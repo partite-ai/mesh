@@ -58,17 +58,23 @@ func NewMeshProvider(
 	}
 }
 
-func (m *MeshProvider) GetMesh(ctx context.Context, meshID mesh.ID, meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*mesh.Mesh, mesh.VersionID, error) {
-	var meshVersionInfo remotestore.MeshVersionInfo
+func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
 	query := make(url.Values)
-	query.Set("mesh_id", string(meshID))
-	if meshOrdinal.Value() != 0 {
-		query.Set("mesh_version_ordinal", fmt.Sprintf("%d", meshOrdinal.Value()))
-	} else if meshVersionLabel.Value() != "" {
-		query.Set("mesh_version_label", meshVersionLabel.Value())
+	if meshID.HasValue() {
+		query.Set("mesh_id", string(meshID.Value()))
+
+		if meshOrdinal.Value() != 0 {
+			query.Set("mesh_version_ordinal", fmt.Sprintf("%d", meshOrdinal.Value()))
+		} else if meshVersionLabel.Value() != "" {
+			query.Set("mesh_version_label", meshVersionLabel.Value())
+		}
 	} else if routeID.HasValue() {
 		query.Set("route_id", string(routeID.Value()))
+	} else {
+		return "", nil, "", fmt.Errorf("invalid request, mesh_id or route_id are required.")
 	}
+
+	var meshVersionInfo remotestore.MeshVersionInfo
 	err := m.rsc.Get(ctx, requestInfo{
 		Path:   "/meshversion",
 		Query:  query,
@@ -76,14 +82,15 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshID mesh.ID, meshOrdinal 
 	})
 
 	if err != nil {
-		return nil, "", fmt.Errorf("error fetching mesh version: %w", err)
+		return "", nil, "", fmt.Errorf("error fetching mesh version: %w", err)
 	}
 
 	m2, err := m.createMeshFromVersion(&meshVersionInfo)
 	if err != nil {
-		return nil, "", fmt.Errorf("error creating mesh from version: %w", err)
+		return "", nil, "", fmt.Errorf("error creating mesh from version: %w", err)
 	}
-	return m2, mesh.VersionID(meshVersionInfo.MeshVersionID), nil
+
+	return mesh.ID(meshVersionInfo.MeshID), m2, mesh.VersionID(meshVersionInfo.MeshVersionID), nil
 }
 
 func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {

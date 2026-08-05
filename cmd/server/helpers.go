@@ -141,7 +141,7 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		}
 	}
 
-	return func(ctx context.Context, fn func(ctx context.Context, meshID mesh.ID, meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {
+	return func(ctx context.Context, fn func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {
 		ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
 		if err != nil {
 			return "", fmt.Errorf("failed to start transaction: %w", err)
@@ -153,7 +153,7 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			route = optional.Of(mesh.RouteID(webhookDestination.RouteID.Value().ExternalRepresentation()))
 		}
 
-		requestID, err := fn(ctx, mesh.ID(webhookDestination.MeshID.ExternalRepresentation()), webhookDestination.MeshVersionLabel, webhookDestination.InputName, route)
+		requestID, err := fn(ctx, optional.Of(mesh.ID(webhookDestination.MeshID.ExternalRepresentation())), webhookDestination.MeshVersionLabel, webhookDestination.InputName, route)
 		if err != nil {
 			return "", fmt.Errorf("failed to execute webhook function: %w", err)
 		}

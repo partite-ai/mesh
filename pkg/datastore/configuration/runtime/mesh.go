@@ -96,54 +96,56 @@ func NewMeshProvider(
 	}
 }
 
-func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr mesh.ID, meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (*mesh.Mesh, mesh.VersionID, error) {
-	meshID, err := common.ParseID[configuration.Mesh](string(meshIDStr))
-	if err != nil {
-		return nil, "", fmt.Errorf("invalid mesh_id %q: %w", meshIDStr, err)
-	}
-
+func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
 	var resolvedVersion *configuration.MeshVersion
-	if meshOrdinal.HasValue() {
-		version, err := m.meshVersionQueries.GetMeshVersionByOrdinal(ctx, meshID, meshOrdinal.Value())
+	if meshIDStr.HasValue() {
+		meshID, err := common.ParseID[configuration.Mesh](string(meshIDStr.Value()))
 		if err != nil {
-			return nil, "", err
+			return "", nil, "", fmt.Errorf("invalid mesh_id %q: %w", meshIDStr.Value(), err)
 		}
+		if meshOrdinal.HasValue() {
+			version, err := m.meshVersionQueries.GetMeshVersionByOrdinal(ctx, meshID, meshOrdinal.Value())
+			if err != nil {
+				return "", nil, "", err
+			}
 
-		resolvedVersion = version
-	} else if meshVersionLabel.HasValue() {
-		version, err := m.meshVersionQueries.GetMeshVersionByLabel(ctx, meshID, meshVersionLabel.Value())
-		if err != nil {
-			return nil, "", err
+			resolvedVersion = version
+		} else if meshVersionLabel.HasValue() {
+			version, err := m.meshVersionQueries.GetMeshVersionByLabel(ctx, meshID, meshVersionLabel.Value())
+			if err != nil {
+				return "", nil, "", err
+			}
+
+			resolvedVersion = version
+		} else {
+			version, err := m.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+			if err != nil {
+				return "", nil, "", err
+			}
+			resolvedVersion = version
 		}
-
-		resolvedVersion = version
-
 	} else if routeIDStr.HasValue() {
 		routeID, err := common.ParseID[configuration.Route](string(routeIDStr.Value()))
 		if err != nil {
-			return nil, "", fmt.Errorf("invalid route_id %q: %w", routeIDStr.Value(), err)
+			return "", nil, "", fmt.Errorf("invalid route_id %q: %w", routeIDStr.Value(), err)
 		}
 
-		version, err := m.routeProvider.GetRouteVersion(ctx, meshID, routeID)
+		version, err := m.routeProvider.GetRouteVersion(ctx, routeID)
 		if err != nil {
-			return nil, "", err
+			return "", nil, "", err
 		}
 
 		resolvedVersion = version
 	} else {
-		version, err := m.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
-		if err != nil {
-			return nil, "", err
-		}
-		resolvedVersion = version
+		return "", nil, "", fmt.Errorf("invalid request, mesh_id or route_id are required.")
 	}
 
 	m2, err := m.createMeshFromVersion(ctx, resolvedVersion)
 	if err != nil {
-		return nil, "", err
+		return "", nil, "", err
 	}
 
-	return m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+	return mesh.ID(resolvedVersion.ID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
 }
 
 func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh.VersionID) (*mesh.Mesh, error) {

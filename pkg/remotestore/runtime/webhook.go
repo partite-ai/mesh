@@ -55,12 +55,12 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)
 	}
 
-	return func(ctx context.Context, f func(ctx context.Context, meshID mesh.ID, meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {
+	return func(ctx context.Context, f func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {
 		route := optional.Nil[mesh.RouteID]()
 		if webhookInfo.RouteID.HasValue() {
 			route = optional.Of(mesh.RouteID(webhookInfo.RouteID.Value()))
 		}
 
-		return f(ctx, mesh.ID(webhookInfo.MeshID), webhookInfo.MeshVersionLabel, webhookInfo.InputName, route)
+		return f(ctx, optional.Of(mesh.ID(webhookInfo.MeshID)), webhookInfo.MeshVersionLabel, webhookInfo.InputName, route)
 	}, handler, nil
 }

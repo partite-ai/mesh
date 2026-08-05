@@ -379,7 +379,10 @@ func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, er
 	sqlText__ += "FROM "
 	sqlText__ += "route "
 	sqlText__ += "WHERE "
-	sqlText__ += "id = $id; "
+	sqlText__ += "id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
 
 	var result__ Route
 

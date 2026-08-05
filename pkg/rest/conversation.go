@@ -28,7 +28,7 @@ import (
 )
 
 type MeshProvider interface {
-	GetMesh(ctx context.Context, meshID mesh.ID, meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*mesh.Mesh, mesh.VersionID, error)
+	GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error)
 	GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error)
 }
 
@@ -107,15 +107,14 @@ func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly boo
 
 // handleNewConversationNoRequest handles creating a new conversation without an initial request.
 func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) response {
-	meshID := mesh.ID(r.URL.Query().Get("mesh_id"))
-	if meshID == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "missing mesh_id")
-		return &parameterErrorResponse{"mesh_id", "mesh_id is required"}
-	}
-
 	var meshOrdinal optional.Optional[int]
 	var meshLabel optional.Optional[string]
 	var routeID optional.Optional[mesh.RouteID]
+	var meshID optional.Optional[mesh.ID]
+
+	if meshIDStr := mesh.ID(r.URL.Query().Get("mesh_id")); meshIDStr != "" {
+		meshID = optional.Of(mesh.ID(meshIDStr))
+	}
 
 	if versionOrdinalStr := r.URL.Query().Get("version_ordinal"); versionOrdinalStr != "" {
 		meshOrdinalInt, err := strconv.ParseInt(versionOrdinalStr, 10, 32)
@@ -130,11 +129,11 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 		meshLabel = optional.Of(versionLabelStr)
 	}
 
-	if routeIDStr := r.URL.Query().Get("route"); routeIDStr != "" {
+	if routeIDStr := r.URL.Query().Get("route_id"); routeIDStr != "" {
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
+	resolvedMeshID, mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			log.Warn(r.Context(), "Mesh not found", "meshID", meshID, "meshVersionOrdinal", meshOrdinal, "meshVersionLabel", meshLabel)
@@ -146,7 +145,7 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 		}
 	}
 
-	convo, err := a.convoStore.NewConversation(r.Context(), meshID, meshVersionID)
+	convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
 		return &errorResponse{
@@ -192,15 +191,14 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 		return unsupportedMediaTypeResponse{}
 	}
 
-	meshID := mesh.ID(r.URL.Query().Get("mesh_id"))
-	if meshID == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "missing mesh_id")
-		return &parameterErrorResponse{"mesh_id", "mesh_id is required"}
-	}
-
+	var meshID optional.Optional[mesh.ID]
 	var meshOrdinal optional.Optional[int]
 	var meshLabel optional.Optional[string]
 	var routeID optional.Optional[mesh.RouteID]
+
+	if meshIDStr := r.URL.Query().Get("mesh_id"); meshIDStr != "" {
+		meshID = optional.Of(mesh.ID(meshIDStr))
+	}
 
 	if versionOrdinalStr := r.URL.Query().Get("version_ordinal"); versionOrdinalStr != "" {
 		meshOrdinalInt, err := strconv.ParseInt(versionOrdinalStr, 10, 32)
@@ -215,11 +213,11 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 		meshLabel = optional.Of(versionLabelStr)
 	}
 
-	if routeIDStr := r.URL.Query().Get("route"); routeIDStr != "" {
+	if routeIDStr := r.URL.Query().Get("route_id"); routeIDStr != "" {
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
+	resolvedMeshID, mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			log.Warn(r.Context(), "Mesh not found", "meshID", meshID, "meshVersionOrdinal", meshOrdinal, "meshVersionLabel", meshLabel)
@@ -248,7 +246,7 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 		return &parameterErrorResponse{"intent_name", "intent_name is invalid"}
 	}
 
-	convo, err := a.convoStore.NewConversation(r.Context(), meshID, meshVersionID)
+	convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
 		return &errorResponse{
@@ -324,14 +322,13 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 
 // handleGetIntents handles getting the intents associated with a mesh.
 func (a *ConversationAPI) handleGetNewConversationIntents(r *http.Request) response {
-	meshID := mesh.ID(r.URL.Query().Get("mesh_id"))
-	if meshID == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "missing mesh_id")
-		return &parameterErrorResponse{"mesh_id", "mesh_id is required"}
-	}
-
+	var meshID optional.Optional[mesh.ID]
 	var meshOrdinal optional.Optional[int]
 	var meshLabel optional.Optional[string]
+
+	if meshIDStr := mesh.ID(r.URL.Query().Get("mesh_id")); meshIDStr != "" {
+		meshID = optional.Of(mesh.ID(meshIDStr))
+	}
 
 	if versionOrdinalStr := r.URL.Query().Get("version_ordinal"); versionOrdinalStr != "" {
 		meshOrdinalInt, err := strconv.ParseInt(versionOrdinalStr, 10, 32)
@@ -346,7 +343,7 @@ func (a *ConversationAPI) handleGetNewConversationIntents(r *http.Request) respo
 		meshLabel = optional.Of(versionLabelStr)
 	}
 
-	mesh, _, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, optional.Nil[mesh.RouteID]())
+	_, mesh, _, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, optional.Nil[mesh.RouteID]())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			log.Warn(r.Context(), "Mesh not found", "meshID", meshID, "meshVersionOrdinal", meshOrdinal, "meshVersionLabel", meshLabel)

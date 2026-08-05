@@ -17,7 +17,7 @@ import (
 	"github.com/partite-ai/optional"
 )
 
-type WebhookDestinationExecutor func(context.Context, func(ctx context.Context, meshID mesh.ID, meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error)
+type WebhookDestinationExecutor func(context.Context, func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error)
 
 type WebhookDestinationResolver interface {
 	ResolveWebhookDestination(ctx context.Context, externalID string) (WebhookDestinationExecutor, webhook.RequestHandler, error)
@@ -76,14 +76,14 @@ func (api *WebhooksAPI) handleWebhookDestinationByID(w http.ResponseWriter, r *h
 
 		var convo conversation.Conversation
 
-		requestID, err := executor(ctx, func(ctx context.Context, meshID mesh.ID, meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error) {
-			mesh, meshVersionID, err := api.meshProvider.GetMesh(ctx, meshID, optional.Optional[int]{}, meshVersionLabel, routeID)
+		requestID, err := executor(ctx, func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error) {
+			resolvedMeshID, mesh, meshVersionID, err := api.meshProvider.GetMesh(ctx, meshID, optional.Optional[int]{}, meshVersionLabel, routeID)
 			if err != nil {
 				log.Error(ctx, "Failed to retrieve mesh", "error", err)
 				return "", err
 			}
 
-			convo, err = api.convoStore.NewConversation(ctx, meshID, meshVersionID)
+			convo, err = api.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID)
 			if err != nil {
 				log.LogAttrs(ctx, slog.LevelError, "error creating conversation", slog.Any("error", err))
 				return "", err
