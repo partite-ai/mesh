@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://partite.ai/minimesh/schema/link.json",
+  "title": "Link",
+  "description": "A link",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/TransferLink"
+    },
+    {
+      "$ref": "#/$defs/ResponseLink"
+    }
+  ],
+  "$defs": {
+    "TransferLink": {
+      "title": "TransferLink",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The unique identifier of the link",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the link",
+          "type": "string"
+        },
+        "description": {
+          "description": "The description of the link",
+          "type": "string"
+        },
+        "from": {
+          "description": "The agent to link from.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The agent to link to.",
+          "type": "string"
+        },
+        "transfersControl": {
+          "description": "Whether the link transfers control.",
+          "const": "yes"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "from",
+        "to",
+        "transfersControl"
+      ]
+    },
+    "ResponseLink": {
+      "title": "ResponseLink",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The unique identifier of the link",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the link",
+          "type": "string"
+        },
+        "description": {
+          "description": "The description of the link",
+          "type": "string"
+        },
+        "from": {
+          "description": "The agent to link from.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The agent to link to.",
+          "type": "string"
+        },
+        "transfersControl": {
+          "description": "Whether the link transfers control.",
+          "const": "no"
+        },
+        "responseMessageType": {
+          "description": "The response message type.",
+          "$ref": "./message.json"
+        },
+        "responseName": {
+          "description": "The response name.",
+          "type": "string"
+        },
+        "responseDescription": {
+          "description": "The response description.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "from",
+        "to",
+        "responseMessageType",
+        "responseName",
+        "responseDescription"
+      ]
+    }
+  }
+}

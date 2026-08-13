@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://partite.ai/minimesh/schema/agent.json",
+  "title": "Agent",
+  "description": "An agent",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The unique identifier of the agent",
+      "type": "string"
+    },
+    "identity": {
+      "description": "Instructions for the persona the agent should assume.",
+      "type": "string"
+    },
+    "taskInstructions": {
+      "description": "Instructions for the task the agent should perform.",
+      "type": "string"
+    },
+    "inputMessage": {
+      "description": "The input message to the agent.",
+      "$ref": "./message.json"
+    },
+    "tags": {
+      "description": "The tags for the agent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "complexity": {
+      "description": "The complexity of the agent.",
+      "$ref": "#/$defs/Complexity"
+    },
+    "mcpServers": {
+      "description": "The mcp servers the agent uses.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "identity",
+    "taskInstructions",
+    "inputMessage"
+  ],
+  "$defs": {
+    "Complexity": {
+      "description": "The complexity of the agent.",
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  }
+}

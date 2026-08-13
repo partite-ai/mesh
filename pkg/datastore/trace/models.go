@@ -1,0 +1,224 @@
+package trace
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+)
+
+//go:generate go run github.com/partite-ai/modelg/cmd/modelg
+
+type TraceID = common.EntityID[Trace]
+type TraceSnapshotID = common.EntityID[TraceSnapshot]
+type TraceRequestID = common.EntityID[TraceRequest]
+type TraceHopID = common.EntityID[TraceHop]
+type TraceMessageID = common.EntityID[TraceMessage]
+type TraceModelID = common.EntityID[TraceModel]
+type TraceHopCheckpointID = common.EntityID[TraceHopCheckpoint]
+
+func init() {
+	common.RegisterIDType[Trace]("ttrc")
+	common.RegisterIDType[TraceSnapshot]("tsnp")
+	common.RegisterIDType[TraceRequest]("treq")
+	common.RegisterIDType[TraceHop]("thop")
+	common.RegisterIDType[TraceMessage]("tmsg")
+	common.RegisterIDType[TraceModel]("tmdl")
+
+}
+
+type Trace struct {
+	ID             TraceID         `modelg:"pk,computed"`
+	ConversationID string          `modelg:"immutable"`
+	SnapshotID     TraceSnapshotID `modelg:"immutable"`
+	CreatedAt      time.Time       `modelg:"computed"`
+}
+
+// TraceCreateParams defines parameters for creating a new trace
+type TraceCreateParams struct {
+	ConversationID string
+	SnapshotID     TraceSnapshotID
+}
+
+type traceQueries interface {
+	CreateTrace(ctx context.Context, params *TraceCreateParams) (*Trace, error)
+	FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Trace, string], error)
+	FindAllTracesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	DeleteTrace(ctx context.Context, traceID TraceID) error
+	FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error)
+	FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error)
+}
+
+// TraceRequest represents a user request in a trace
+type TraceRequest struct {
+	ID                    TraceRequestID         `modelg:"pk,computed"`
+	TraceID               TraceID                `modelg:"immutable"`
+	Ordinal               int                    `modelg:"immutable"`
+	ConversationRequestID conversation.RequestID `modelg:"immutable"`
+	CreatedAt             time.Time              `modelg:"computed"`
+}
+
+// TraceRequestCreateParams defines parameters for creating a new trace request
+type TraceRequestCreateParams struct {
+	TraceID               TraceID
+	ConversationRequestID conversation.RequestID
+}
+
+type traceRequestQueries interface {
+	CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error)
+	FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error)
+	FindByID(ctx context.Context, id TraceRequestID) (*TraceRequest, error)
+	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceRequest, error)
+}
+
+// TraceHop represents a step in the processing of a request
+type TraceHop struct {
+	ID             TraceHopID                    `modelg:"pk,computed"`
+	ParentID       optional.Optional[TraceHopID] `modelg:"immutable"`
+	Ordinal        int                           `modelg:"immutable"`
+	TraceRequestID TraceRequestID                `modelg:"immutable"`
+	LinkID         string                        `modelg:"immutable"`
+	ActionID       string                        `modelg:"immutable"`
+	CreatedAt      time.Time                     `modelg:"computed"`
+}
+
+// TraceHopCreateParams defines parameters for creating a new trace hop
+type TraceHopCreateParams struct {
+	ParentID       optional.Optional[TraceHopID]
+	LinkID         string
+	ActionID       string
+	TraceRequestID TraceRequestID
+}
+
+type traceHopQueries interface {
+	CreateTraceHop(ctx context.Context, params *TraceHopCreateParams) (*TraceHop, error)
+	FindByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) ([]*TraceHop, error)
+	FindByID(ctx context.Context, id TraceHopID) (*TraceHop, error)
+	FindByParentID(ctx context.Context, parentID TraceHopID) ([]*TraceHop, error)
+	FindRootHopByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) (*TraceHop, error)
+}
+
+// TraceUser represents a "user" message in a trace hop
+type TraceMessage struct {
+	ID           TraceMessageID            `modelg:"pk,computed"`
+	HopID        TraceHopID                `modelg:"immutable"`
+	Ordinal      int                       `modelg:"immutable"`
+	MessageRole  TraceRole                 `modelg:"immutable"`
+	MessageParts serializable.Value        `modelg:"immutable"`
+	IsError      bool                      `modelg:"immutable"`
+	ErrorMessage optional.Optional[string] `modelg:"immutable"`
+	CreatedAt    time.Time                 `modelg:"computed"`
+}
+
+// TraceUserCreateParams defines parameters for creating a new trace user input
+type TraceMessageCreateParams struct {
+	HopID        TraceHopID
+	MessageParts serializable.Value
+	MessageRole  TraceRole
+	IsError      bool
+	ErrorMessage optional.Optional[string]
+}
+
+type traceMessageQueries interface {
+	CreateTraceMessage(ctx context.Context, params *TraceMessageCreateParams) (*TraceMessage, error)
+	FindByHopID(ctx context.Context, hopID TraceHopID) ([]*TraceMessage, error)
+}
+
+type TraceModel struct {
+	ID             TraceModelID                       `modelg:"pk,computed"`
+	TraceMessageID TraceMessageID                     `modelg:"immutable"`
+	TimeStart      time.Time                          `modelg:"immutable"`
+	TimeEnd        time.Time                          `modelg:"immutable"`
+	ProviderType   configuration.ModelProviderType    `modelg:"computed"`
+	TokensIn       optional.Optional[int]             `modelg:"immutable"`
+	TokensOut      optional.Optional[int]             `modelg:"immutable"`
+	ModelName      optional.Optional[string]          `modelg:"immutable"`
+	Config         optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
+	Usage          optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
+	CreatedAt      time.Time                          `modelg:"computed"`
+}
+
+type TraceModelCreateParams struct {
+	TraceMessageID TraceMessageID
+	ProviderType   configuration.ModelProviderType
+	TimeStart      time.Time
+	TimeEnd        time.Time
+	TokensIn       optional.Optional[int]
+	TokensOut      optional.Optional[int]
+	ModelName      optional.Optional[string]
+	Config         optional.Optional[json.RawMessage] `modelg:"converter:json"`
+	Usage          optional.Optional[json.RawMessage] `modelg:"converter:json"`
+}
+
+type traceModelQueries interface {
+	CreateTraceModel(ctx context.Context, params *TraceModelCreateParams) (*TraceModel, error)
+	FindByTraceMessageID(ctx context.Context, traceMessageID TraceMessageID) (*TraceModel, error)
+}
+
+type TraceHopCheckpoint struct {
+	ID           TraceHopCheckpointID `modelg:"pk,computed"`
+	HopID        TraceHopID           `modelg:"immutable"`
+	CheckpointID checkpoint.ID        `modelg:"immutable"`
+	CreatedAt    time.Time            `modelg:"computed"`
+}
+
+type TraceHopCheckpointCreateParams struct {
+	HopID        TraceHopID
+	CheckpointID checkpoint.ID
+}
+
+type traceHopCheckpointQueries interface {
+	CreateTraceHopCheckpoint(ctx context.Context, hopID TraceHopID, checkpointID checkpoint.ID) (*TraceHopCheckpoint, error)
+	FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*TraceHopCheckpoint, error)
+}
+
+// TraceSnapshot represents a snapshot of a mesh configuration
+type TraceSnapshot struct {
+	ID                 TraceSnapshotID             `modelg:"pk,computed"`
+	Name               string                      `modelg:"immutable"`
+	Description        optional.Optional[string]   `modelg:"immutable"`
+	MeshID             configuration.MeshID        `modelg:"immutable"`
+	MeshVersionID      configuration.MeshVersionID `modelg:"immutable"`
+	MeshVersionOrdinal int                         `modelg:"immutable"`
+	MeshConfig         json.RawMessage             `modelg:"immutable,converter:json"`
+	Hash               string                      `modelg:"immutable"`
+	CreatedAt          time.Time                   `modelg:"computed"`
+}
+
+// TraceSnapshotCreateParams defines parameters for creating a new mesh snapshot
+type TraceSnapshotCreateParams struct {
+	Name               string
+	Description        optional.Optional[string]
+	MeshID             configuration.MeshID
+	MeshVersionID      configuration.MeshVersionID
+	MeshVersionOrdinal int
+	MeshConfig         json.RawMessage `modelg:"converter:json"`
+	Hash               string
+}
+
+type traceSnapshotQueries interface {
+	CreateSnapshot(ctx context.Context, params *TraceSnapshotCreateParams) (*TraceSnapshot, error)
+	GetSnapshotIDByHash(ctx context.Context, hash string) (*TraceSnapshotID, error)
+	GetByID(ctx context.Context, id TraceSnapshotID) (*TraceSnapshot, error)
+}
+
+type SortColumn int
+
+const (
+	SortColumnCreatedAt SortColumn = iota + 1
+)
+
+func (o SortColumn) SQLText(mode string) string {
+	switch o {
+	case SortColumnCreatedAt:
+		return "(CONCAT(created_at, ':', CAST(id AS varchar)))"
+	default:
+		return "id"
+	}
+}

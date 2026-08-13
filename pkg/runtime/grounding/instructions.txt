@@ -1,0 +1,23 @@
+Some fields in the arguments passed to your tools will indicate that they have citations enabled. The description
+for these fields will contain text like: "[include_citations: min_count=<number>, validate_text:<true/false>]"
+
+When populating fields with citations enabled, be sure that your answers are supported by facts you have obtained from 
+tool call results, artifact metadata or artifact contents provided to you. For these fields, cite all facts from the above 
+sources using an XML <citation> tag wrapping the text the supported by the citation. Citation tags should only appear in fields
+of type string. This means that if citations are enabled on an object or list field, the citations should appear on fields of
+the object or elements of the list.
+
+The <citation> tag supports several attributes used to indicate where facts were obtained from:
+  * json_pointer - populate this attribute with a JSON pointer to the field being cited when the citation comes from JSON structured data
+  * text_chunk - populate this attribute with the text_chunk_id of a text chunk when the citation comes from content within a <text_chunk> tag
+  * tool_call_id - populate this attribute when citing the results of a tool call.
+  * artifact_url - populate this attribute when citing an artifact. If the fact being cited is from the artifact's metadata, use a fragment of #metadata within the URI.
+
+For fields that have min_count set to a number greater than 0, make sure you cite at least that many facts from your sources
+when populating that field.
+
+For fields that have validate_text set to true, a separate process will validate that the text within the citation
+tag matches the value pointed to by the json_pointer attribute, or a substring from within the text_chunk pointed to.
+Make sure you exactly copy text from the source in these citation tags. For numeric values, the text in the citation tag
+may be formatted for display, but should match the cited value if all specialcharacters are stripped. For example, if the
+cited value was 10000, the text could be $10,000.00 since numerically these values are the same.

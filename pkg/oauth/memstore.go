@@ -1,0 +1,174 @@
+package oauth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// MemExchangeStore is an in-memory ExchangeStore with TTL cleanup. Suitable
+// for single-node mesh deployments where the OAuth flow is initiated and
+// completed by the same process.
+type MemExchangeStore struct {
+	mu        sync.Mutex
+	store     map[string]*exchangeState
+	cleanDone chan struct{}
+}
+
+var _ ExchangeStore = (*MemExchangeStore)(nil)
+
+func NewMemExchangeStore() *MemExchangeStore {
+	cleanDone := make(chan struct{})
+
+	s := &MemExchangeStore{
+		store:     make(map[string]*exchangeState),
+		cleanDone: cleanDone,
+	}
+
+	go func() {
+		ticker := time.NewTicker(1 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				now := time.Now()
+				func() {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+
+					for id, st := range s.store {
+						if st.deadline.Before(now) {
+							delete(s.store, id)
+						}
+					}
+				}()
+			case <-cleanDone:
+				return
+			}
+		}
+	}()
+
+	return s
+}
+
+func (s *MemExchangeStore) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cleanDone != nil {
+		close(s.cleanDone)
+		s.cleanDone = nil
+	}
+}
+
+func (s *MemExchangeStore) Store(ctx context.Context, exch *Exchange) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	exchangeID := generateExchangeID()
+	s.store[exchangeID] = &exchangeState{
+		exch:     exch,
+		deadline: time.Now().Add(15 * time.Minute),
+	}
+	return exchangeID, nil
+}
+
+func (s *MemExchangeStore) Get(ctx context.Context, exchangeID string) (*Exchange, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	state, ok := s.store[exchangeID]
+	if !ok {
+		return nil, fmt.Errorf("exchange not found: %s", exchangeID)
+	}
+	return state.exch, nil
+}
+
+func (s *MemExchangeStore) Status(ctx context.Context, exchangeID string) (bool, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	state, ok := s.store[exchangeID]
+	if !ok {
+		return false, "", fmt.Errorf("exchange not found: %s", exchangeID)
+	}
+	if !state.done {
+		return false, "", nil
+	}
+	if state.success {
+		return true, "", nil
+	}
+	return true, state.message, nil
+}
+
+func (s *MemExchangeStore) Fail(ctx context.Context, exchangeID string, message string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	exchange, ok := s.store[exchangeID]
+	if !ok {
+		return fmt.Errorf("exchange not found: %s", exchangeID)
+	}
+	if exchange.done {
+		return fmt.Errorf("exchange already completed: %s", exchangeID)
+	}
+	exchange.success = false
+	exchange.message = message
+	exchange.done = true
+	return nil
+}
+
+func (s *MemExchangeStore) Complete(ctx context.Context, exchangeID string, token *oauth2.Token) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	exchange, ok := s.store[exchangeID]
+	if !ok {
+		return fmt.Errorf("exchange not found: %s", exchangeID)
+	}
+	if exchange.done {
+		return fmt.Errorf("exchange already completed: %s", exchangeID)
+	}
+	exchange.success = true
+	exchange.token = token
+	exchange.done = true
+	return nil
+}
+
+func (s *MemExchangeStore) Consume(ctx context.Context, exchangeID string) (*ClientInfo, *oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	state, ok := s.store[exchangeID]
+	if !ok {
+		return nil, nil, fmt.Errorf("exchange not found: %s", exchangeID)
+	}
+	if !state.done {
+		return nil, nil, fmt.Errorf("exchange not completed: %s", exchangeID)
+	}
+	if !state.success {
+		return nil, nil, errors.New(state.message)
+	}
+
+	clientInfo := &ClientInfo{
+		ClientID:     state.exch.ClientID,
+		ClientSecret: state.exch.ClientSecret,
+		TokenURL:     state.exch.TokenURL,
+		Scopes:       state.exch.Scopes,
+	}
+	delete(s.store, exchangeID)
+	return clientInfo, state.token, nil
+}
+
+type exchangeState struct {
+	exch     *Exchange
+	success  bool
+	message  string
+	token    *oauth2.Token
+	deadline time.Time
+	done     bool
+}

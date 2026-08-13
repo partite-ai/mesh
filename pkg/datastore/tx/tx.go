@@ -1,0 +1,181 @@
+package tx
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"iter"
+	"sync"
+
+	"github.com/partite-ai/modelg"
+)
+
+type DB struct {
+	db TxProvider
+}
+
+type Opts struct {
+	ForceNewTransaction bool
+	NestedTransaction   bool
+	ReadOnly            bool
+	Isolation           sql.IsolationLevel
+}
+
+type TxProvider interface {
+	BeginTx(ctx context.Context, opts *modelg.TxOpts) (modelg.Tx, error)
+	CreateVariablesScope() modelg.QueryVariablesScope
+}
+
+func NewDB(db TxProvider) *DB {
+	return &DB{db: db}
+}
+
+func (p *DB) Query(ctx context.Context, query string, args ...any) iter.Seq2[modelg.Row, error] {
+	txInfo, ok := ctx.Value(p).(*txInfo)
+	if !ok {
+		return func(yield func(modelg.Row, error) bool) {
+			yield(nil, fmt.Errorf("no transaction found in context"))
+		}
+	}
+
+	return func(yield func(modelg.Row, error) bool) {
+		txInfo.mu.Lock()
+		defer txInfo.mu.Unlock()
+
+		for rs, err := range txInfo.tx.Query(ctx, query, args...) {
+			if !yield(rs, err) {
+				return
+			}
+		}
+	}
+}
+
+func (p *DB) Exec(ctx context.Context, query string, args ...any) (modelg.Result, error) {
+	txInfo, ok := ctx.Value(p).(*txInfo)
+	if !ok {
+		return nil, fmt.Errorf("no transaction found in context")
+	}
+
+	txInfo.mu.Lock()
+	defer txInfo.mu.Unlock()
+	return txInfo.tx.Exec(ctx, query, args...)
+}
+
+func (p *DB) CreateVariablesScope() modelg.QueryVariablesScope {
+	return p.db.CreateVariablesScope()
+}
+
+func (p *DB) TransactionCtx(ctx context.Context, opts *Opts) (context.Context, func() error, context.CancelFunc, error) {
+	// If a nested transaction was requested, use that
+	if opts != nil && opts.NestedTransaction {
+		parentTxi, ok := ctx.Value(p).(*txInfo)
+		if !ok {
+			return nil, nil, nil, fmt.Errorf("no transaction found in context for nested transaction")
+		}
+
+		nestedTx, err := parentTxi.tx.BeginNested(ctx)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to begin nested transaction: %w", err)
+		}
+
+		nestedTxi := &txInfo{tx: nestedTx}
+		childCtx, cancel := context.WithCancel(context.WithValue(ctx, p, nestedTxi))
+
+		committed := false
+		return childCtx, func() error {
+				err := nestedTx.Commit(childCtx)
+				if err != nil {
+					return err
+				}
+				committed = true
+				return nil
+			}, func() {
+				if !committed {
+					nestedTx.Rollback(childCtx)
+				}
+				cancel()
+			}, nil
+	}
+
+	// Not nested: use existing unless force new was specified
+	if opts == nil || !opts.ForceNewTransaction {
+		_, ok := ctx.Value(p).(*txInfo)
+		if ok {
+			return ctx, func() error {
+				return nil
+			}, func() {}, nil
+		}
+	}
+
+	// Not using existing tx, make a new one
+	ctx, cancel := context.WithCancel(ctx)
+	var modelgTxOpts *modelg.TxOpts
+	if opts != nil {
+		modelgTxOpts = &modelg.TxOpts{
+			ReadOnly:  opts.ReadOnly,
+			Isolation: opts.Isolation,
+		}
+	}
+	tx, err := p.db.BeginTx(ctx, modelgTxOpts)
+	if err != nil {
+		cancel()
+		return ctx, nil, func() {}, err
+	}
+
+	txi := &txInfo{tx: tx}
+	ctx = context.WithValue(ctx, p, txi)
+	return ctx, func() error {
+			err := tx.Commit(ctx)
+			if err != nil {
+				return err
+			}
+
+			for _, callback := range txi.afterCommit {
+				callback()
+			}
+
+			return nil
+		}, func() {
+			tx.Rollback(ctx)
+			cancel()
+		}, nil
+}
+
+func (p *DB) Unwrap(target any) bool {
+	if uw, ok := p.db.(modelg.Unwrappable); ok {
+		return uw.Unwrap(target)
+	}
+	return false
+}
+
+func DoTx[T any](ctx context.Context, db *DB, opts *Opts, fn func(ctx context.Context) (T, error)) (T, error) {
+	var zero T
+
+	ctx, commit, done, err := db.TransactionCtx(ctx, opts)
+	if err != nil {
+		return zero, err
+	}
+	defer done()
+
+	result, err := fn(ctx)
+	if err != nil {
+		return zero, err
+	}
+
+	err = commit()
+	if err != nil {
+		return zero, err
+	}
+
+	return result, nil
+}
+
+type txInfo struct {
+	mu          sync.Mutex
+	tx          modelg.Tx
+	afterCommit []func()
+}
+
+func (tx *txInfo) CallAfterCommit(callback func()) {
+	tx.afterCommit = append(tx.afterCommit, callback)
+}

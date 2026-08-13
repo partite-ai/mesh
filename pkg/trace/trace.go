@@ -1,0 +1,600 @@
+package trace
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/trace"
+	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+)
+
+var ErrNoTraceHop = errors.New("trace: trace hop not found in context")
+
+type modelTrace struct {
+	providerType configuration.ModelProviderType
+	timeStart    time.Time
+	timeEnd      time.Time
+	config       any
+	usage        *usage
+}
+
+type modelTraceKeyType struct{}
+
+var modelTraceKey modelTraceKeyType
+
+func modelTraceFromContext(ctx context.Context) (*modelTrace, bool) {
+	p, ok := ctx.Value(modelTraceKey).(*modelTrace)
+	return p, ok
+}
+
+func withModelTrace(ctx context.Context, modelTrace *modelTrace) context.Context {
+	return context.WithValue(ctx, modelTraceKey, modelTrace)
+}
+
+type ProviderContextKeyType struct{}
+
+var traceProviderKey ProviderContextKeyType
+
+func providerFromContext(ctx context.Context) (Provider, bool) {
+	p, ok := ctx.Value(traceProviderKey).(Provider)
+	return p, ok
+}
+
+func WithProvider(ctx context.Context, provider Provider) context.Context {
+	return context.WithValue(ctx, traceProviderKey, provider)
+}
+
+type hopIDKeyType struct{}
+
+var hopIDKey hopIDKeyType
+
+func HopIDFromContext(ctx context.Context) (trace.TraceHopID, bool) {
+	hopID, ok := ctx.Value(hopIDKey).(trace.TraceHopID)
+	return hopID, ok
+}
+
+func WithHopID(ctx context.Context, hopID trace.TraceHopID) context.Context {
+	return context.WithValue(ctx, hopIDKey, hopID)
+}
+
+// Start records that a conversation has begun and that a trace should
+// exist for it. Idempotent — calling it twice for the same conversation
+// is harmless. Intended to be called from the conversation store right
+// after a new conversation row is created so downstream trace operations
+// can assume the trace row is present.
+func Start(ctx context.Context, conversationID string, meshVersionID string) {
+	provider, ok := providerFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	if _, err := provider.startTrace(ctx, conversationID, meshVersionID); err != nil {
+		log.Error(ctx, "failed to start trace", "error", err)
+		return
+	}
+
+	log.Debug(ctx, "trace started", "conversationID", conversationID)
+}
+
+func AddRequest(ctx context.Context, conversationID string, requestID conversation.RequestID, checkpointID checkpoint.ID, message serializable.Value) {
+	provider, ok := providerFromContext(ctx)
+
+	if !ok {
+		return
+	}
+
+	traceRequest, err := provider.createTraceRequest(ctx, conversationID, requestID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			log.Debug(ctx, fmt.Sprintf("trace disabled %s %s", conversationID, requestID))
+		} else {
+			log.Error(ctx, "failed to create trace request", "error", err)
+		}
+		return
+	}
+
+	hop, err := provider.createRootHop(ctx, traceRequest.ID, "start", "request")
+	if err != nil {
+		log.Error(ctx, "failed to create root trace hop", "error", err)
+		return
+	}
+
+	_, err = provider.createTraceHopCheckpoint(ctx, hop.ID, checkpointID)
+	if err != nil {
+		log.Error(ctx, "addRequest: failed to create trace hop checkpoint", "error", err)
+		return
+	}
+
+	parts := serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "conversation_request",
+			Value: message,
+		},
+	)
+
+	_, err = provider.createTraceMessage(ctx, hop.ID, trace.UserRole, parts, false, optional.Nil[string]())
+	if err != nil {
+		log.Error(ctx, "failed to create trace message", "error", err)
+		return
+	}
+}
+
+func AddCheckpoint(ctx context.Context, checkpointID checkpoint.ID) {
+	provider, ok := providerFromContext(ctx)
+
+	if !ok {
+		return
+	}
+
+	hopID, ok := HopIDFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	_, err := provider.createTraceHopCheckpoint(ctx, hopID, checkpointID)
+	if err != nil {
+		log.Error(ctx, "AddCheckpoint: failed to create trace hop checkpoint", "error", err)
+		return
+	}
+}
+
+func SetCheckpoint(ctx context.Context, checkpoint checkpoint.ID) context.Context {
+	provider, ok := providerFromContext(ctx)
+
+	if !ok {
+		return ctx
+	}
+
+	hopCheckpoint, err := provider.findHopByCheckpoint(ctx, checkpoint)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ctx
+		}
+		log.Error(ctx, "failed to find hop for checkpoint", "error", err)
+		return ctx
+	}
+
+	if hopCheckpoint == nil {
+		log.Error(ctx, "hop not found for checkpoint", "checkpointID", checkpoint)
+		return ctx
+	}
+
+	return WithHopID(ctx, hopCheckpoint.HopID)
+}
+
+func AddHop(ctx context.Context, parentCheckpointID checkpoint.ID, conversationRequestID conversation.RequestID, linkID string, actionID string) context.Context {
+	provider, ok := providerFromContext(ctx)
+
+	if !ok {
+		return ctx
+	}
+
+	hopCheckpoint, err := provider.findHopByCheckpoint(ctx, parentCheckpointID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ctx
+		}
+		log.Error(ctx, "failed to find hop for checkpoint", "error", err)
+		return ctx
+	}
+	if hopCheckpoint == nil {
+		log.Error(ctx, "hop not found", "checkpointID", parentCheckpointID)
+		return ctx
+	}
+
+	hop, err := provider.createTraceHop(ctx, hopCheckpoint.HopID, conversationRequestID, linkID, actionID)
+	if err != nil {
+		log.Error(ctx, "failed to create trace hop", "error", err)
+		return ctx
+	}
+
+	return WithHopID(ctx, hop.ID)
+}
+
+func AddUserMessage(ctx context.Context, parts []model.MessagePart) {
+	enc := &userPartEncoder{}
+
+	for _, part := range parts {
+		part.EncodeMessagePart(enc)
+	}
+
+	_, err := addTraceMessage(ctx, trace.UserRole, enc.value(), false, nil)
+	if err != nil {
+		if errors.Is(err, ErrNoTraceHop) {
+			log.Debug(ctx, "trace disabled")
+		} else {
+			log.Error(ctx, "failed to create user trace message", "error", err)
+		}
+	}
+}
+
+type usage struct {
+	TokensIn  int64
+	TokensOut int64
+	ModelName string
+	UsageRaw  any
+}
+
+func SetModelUsage(ctx context.Context, tokensIn, tokensOut int64, modelName string, usageRaw any) {
+	mt, ok := modelTraceFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	mt.usage = &usage{
+		TokensIn:  tokensIn,
+		TokensOut: tokensOut,
+		ModelName: modelName,
+		UsageRaw:  usageRaw,
+	}
+}
+
+func SetModelConfig(ctx context.Context, provider configuration.ModelProviderType, config any) {
+	mt, ok := modelTraceFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	mt.config = config
+	mt.providerType = provider
+}
+
+func AgentStart(ctx context.Context) context.Context {
+	mt := &modelTrace{
+		timeStart: time.Now(),
+	}
+
+	return withModelTrace(ctx, mt)
+}
+
+func AgentError(ctx context.Context, parts []model.ModelResponsePart, agentError error) {
+	modelTrace, ok := modelTraceFromContext(ctx)
+	if ok {
+		modelTrace.timeEnd = time.Now()
+	}
+
+	addAgentMessage(ctx, parts, true, agentError)
+}
+
+func AgentEnd(ctx context.Context, parts []model.ModelResponsePart) {
+	modelTrace, ok := modelTraceFromContext(ctx)
+	if ok {
+		modelTrace.timeEnd = time.Now()
+	}
+
+	addAgentMessage(ctx, parts, false, nil)
+}
+
+func addAgentMessage(ctx context.Context, parts []model.ModelResponsePart, isError bool, agentError error) {
+	enc := &agentPartEncoder{}
+
+	for _, part := range parts {
+		part.EncodeMessagePart(enc)
+	}
+
+	traceMessage, err := addTraceMessage(ctx, trace.AgentRole, enc.value(), isError, agentError)
+	if err != nil {
+		if errors.Is(err, ErrNoTraceHop) {
+			log.Debug(ctx, "trace disabled")
+		} else {
+			log.Error(ctx, "failed to create agent trace message", "error", err)
+		}
+
+		return
+	}
+
+	modelTrace, ok := modelTraceFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	config := optional.Nil[json.RawMessage]()
+	if modelTrace.config != nil {
+		configBytes, err := json.Marshal(modelTrace.config)
+		if err != nil {
+			log.Error(ctx, "failed to marshal model trace config", "error", err)
+			return
+		}
+		config = optional.Of(json.RawMessage(configBytes))
+	}
+
+	usageRaw := optional.Nil[json.RawMessage]()
+	tokensIn := optional.Nil[int]()
+	tokensOut := optional.Nil[int]()
+	modelName := optional.Nil[string]()
+
+	if modelTrace.usage != nil {
+		tokensIn = optional.Of(int(modelTrace.usage.TokensIn))
+		tokensOut = optional.Of(int(modelTrace.usage.TokensOut))
+		modelName = optional.Of(modelTrace.usage.ModelName)
+
+		usageBytes, err := json.Marshal(modelTrace.usage.UsageRaw)
+		if err != nil {
+			log.Error(ctx, "failed to marshal model trace usage", "error", err)
+			return
+		}
+		usageRaw = optional.Of(json.RawMessage(usageBytes))
+	}
+
+	provider, ok := providerFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	_, err = provider.createModelTrace(ctx, modelTrace.providerType, traceMessage.ID, modelTrace.timeStart, modelTrace.timeEnd, tokensIn, tokensOut, modelName, config, usageRaw)
+	if err != nil {
+		log.Error(ctx, "failed to create model trace", "error", err)
+		return
+	}
+}
+
+func AddOutputMessage(ctx context.Context, message serializable.Value) {
+	parts := serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "conversation_response",
+			Value: message,
+		},
+	)
+
+	_, err := addTraceMessage(ctx, trace.AgentRole, parts, false, nil)
+	if err != nil {
+		if errors.Is(err, ErrNoTraceHop) {
+			log.Debug(ctx, "tracing disbaled")
+		} else {
+			log.Error(ctx, "failed to create output trace message", "error", err)
+		}
+	}
+}
+
+func addTraceMessage(ctx context.Context, role trace.TraceRole, parts serializable.Value, isError bool, messageError error) (*trace.TraceMessage, error) {
+	provider, ok := providerFromContext(ctx)
+	if !ok {
+		return nil, errors.New("trace provider not found")
+	}
+
+	hopID, ok := HopIDFromContext(ctx)
+	if !ok {
+		return nil, ErrNoTraceHop
+	}
+
+	var errMsg optional.Optional[string]
+	if messageError != nil {
+		errMsg = optional.Of(messageError.Error())
+	} else {
+		errMsg = optional.Nil[string]()
+	}
+
+	return provider.createTraceMessage(ctx, hopID, role, parts, isError, errMsg)
+}
+
+type userPartEncoder struct {
+	model.NullMessagePartEncoder
+	systemInstructions []serializable.VMap
+	prompt             serializable.Value
+	toolOutput         []serializable.VMap
+	artifacts          []serializable.VMap
+	identity           serializable.VString
+	taskInstructions   serializable.VString
+	toolDefinitions    []serializable.VMap
+	memorySlots        []serializable.VMap
+}
+
+func (e *userPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
+	e.systemInstructions = nil
+	e.prompt = nil
+	e.toolOutput = nil
+	e.artifacts = nil
+	e.identity = ""
+	e.taskInstructions = ""
+	e.toolDefinitions = nil
+	e.memorySlots = nil
+}
+
+func (e *userPartEncoder) EncodeIdentityPart(id string) {
+	e.identity = serializable.VString(id)
+}
+func (e *userPartEncoder) EncodeTaskInstructionsPart(text string) {
+	e.taskInstructions = serializable.VString(text)
+}
+
+func (e *userPartEncoder) EncodeUserPromptPart(data serializable.Value) {
+	e.prompt = data
+}
+
+func (e *userPartEncoder) EncodeMemorySlotPart(slotName string, value serializable.Value) {
+	e.memorySlots = append(e.memorySlots, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "name",
+			Value: serializable.VString(slotName),
+		},
+		serializable.ObjectProperty{
+			Key:   "value",
+			Value: value,
+		},
+	))
+}
+
+func (e *userPartEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
+	properties := []serializable.ObjectProperty{
+		{
+			Key:   "name",
+			Value: serializable.VString(name),
+		},
+		{
+			Key:   "description",
+			Value: serializable.VString(description),
+		},
+	}
+
+	if schema != nil {
+		schemaValue, err := serializable.ReadDeserializedJSON(schema.EncodeJSONSchema())
+		if err != nil {
+			fmt.Println("failed to encode tool schema:", err)
+		}
+
+		schemaProperty := serializable.ObjectProperty{
+			Key:   "schema",
+			Value: schemaValue,
+		}
+
+		properties = append(properties, schemaProperty)
+	}
+
+	e.toolDefinitions = append(e.toolDefinitions, serializable.NewMap(properties...))
+}
+
+func (e *userPartEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
+	e.systemInstructions = append(e.systemInstructions, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "section_name",
+			Value: serializable.VString(sectionName),
+		},
+		serializable.ObjectProperty{
+			Key:   "text",
+			Value: serializable.VString(text),
+		},
+	))
+}
+
+func (e *userPartEncoder) EncodeArtifact(artifact *model.Artifact) {
+	operations := make([]serializable.Value, len(artifact.OperationNames))
+	for i, op := range artifact.OperationNames {
+		operations[i] = serializable.VString(op)
+	}
+
+	e.artifacts = append(e.artifacts, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "uri",
+			Value: serializable.VString(artifact.URI),
+		},
+		serializable.ObjectProperty{
+			Key:   "mime_type",
+			Value: serializable.VString(artifact.MimeType),
+		},
+		serializable.ObjectProperty{
+			Key:   "prompt_instructions",
+			Value: serializable.VString(artifact.PromptInstructions),
+		},
+		serializable.ObjectProperty{
+			Key:   "metadata",
+			Value: artifact.Metadata,
+		},
+		serializable.ObjectProperty{
+			Key:   "operation_names",
+			Value: serializable.NewList(operations...),
+		},
+	))
+}
+
+func (e *userPartEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
+	e.toolOutput = append(e.toolOutput, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "call_id",
+			Value: serializable.VString(callID),
+		},
+		serializable.ObjectProperty{
+			Key:   "output",
+			Value: serializable.NewList(output...),
+		},
+		serializable.ObjectProperty{
+			Key:   "is_error",
+			Value: serializable.VBool(isError),
+		},
+	))
+}
+
+func (e *userPartEncoder) value() serializable.Value {
+	return serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "identity",
+			Value: e.identity,
+		},
+		serializable.ObjectProperty{
+			Key:   "task_instructions",
+			Value: e.taskInstructions,
+		},
+		serializable.ObjectProperty{
+			Key:   "prompt",
+			Value: e.prompt,
+		},
+		serializable.ObjectProperty{
+			Key:   "tool_outputs",
+			Value: serializable.NewList(e.toolOutput...),
+		},
+		serializable.ObjectProperty{
+			Key:   "artifacts",
+			Value: serializable.NewList(e.artifacts...),
+		},
+		serializable.ObjectProperty{
+			Key:   "system_instructions",
+			Value: serializable.NewList(e.systemInstructions...),
+		},
+		serializable.ObjectProperty{
+			Key:   "tool_definitions",
+			Value: serializable.NewList(e.toolDefinitions...),
+		},
+		serializable.ObjectProperty{
+			Key:   "memory_slots",
+			Value: serializable.NewList(e.memorySlots...),
+		},
+	)
+}
+
+type agentPartEncoder struct {
+	model.NullMessagePartEncoder
+
+	thinking          []serializable.VString
+	modelResponseText []serializable.VString
+	toolUse           []serializable.VMap
+}
+
+func (e *agentPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
+	switch p := part.(type) {
+	case model.ModelResponsePartText:
+		e.modelResponseText = append(e.modelResponseText, serializable.VString(p.GetText()))
+	case model.ModelResponsePartToolUse:
+		e.toolUse = append(e.toolUse, serializable.NewMap(
+			serializable.ObjectProperty{
+				Key:   "call_id",
+				Value: serializable.VString(p.GetToolCallID()),
+			},
+			serializable.ObjectProperty{
+				Key:   "name",
+				Value: serializable.VString(p.GetToolName()),
+			},
+			serializable.ObjectProperty{
+				Key:   "input",
+				Value: p.GetInput(),
+			},
+		))
+	case model.ModelResponsePartThinking:
+		e.thinking = append(e.thinking, serializable.VString(p.GetThoughts()))
+	}
+}
+
+func (e *agentPartEncoder) value() serializable.Value {
+	return serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "thinking",
+			Value: serializable.NewList(e.thinking...),
+		},
+		serializable.ObjectProperty{
+			Key:   "model_response_text",
+			Value: serializable.NewList(e.modelResponseText...),
+		},
+		serializable.ObjectProperty{
+			Key:   "tool_uses",
+			Value: serializable.NewList(e.toolUse...),
+		},
+	)
+}

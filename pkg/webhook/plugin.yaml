@@ -1,0 +1,82 @@
+version: v1-draft
+exports:
+  onWebhookReceived:
+    description: |
+      Invoked when a webhook is received. This function has access to the full HTTP request data,
+      and can perform validation, parsing, and any other necessary processing.
+    input:
+      description: The input HTTP request data
+      contentType: application/x-binary
+      type: buffer
+    output:
+      contentType: application/json
+      type: object
+      description: The output JSON object
+imports:
+  getRequestHeader:
+    description: |
+      Function to retrieve a specific header from the incoming HTTP request. If the header has multiple values, the first is returned.
+    input:
+      type: string
+      description: The header name
+      contentType: text/plain; charset=utf-8
+    output:
+      type: string
+      description: The header value
+      contentType: text/plain; charset=utf-8
+
+  setResponse:
+    description: |
+      Sets the HTTP response for the webhook. Calling this function will prevent further processing of the webhook when the handler returns.
+    input:
+      $ref: "#/components/schemas/WebhookResponse"
+      contentType: application/json
+
+  processWebhook:
+    description: |
+      Processes the webhook and returns a conversation ID and request ID. Calling this function will prevent further processing of the webhook when the handler returns.
+    input:
+      $ref: "#/components/schemas/WebhookInput"
+      contentType: application/json
+    output:
+      $ref: "#/components/schemas/ProcessWebhookResponse"
+      contentType: application/json
+components:
+  schemas:
+    WebhookResponse:
+      description: The HTTP response to return for the webhook
+      properties:
+        statusCode:
+          type: integer
+          description: The HTTP status code to return
+        headers:
+          type: object
+          description: The HTTP headers to return
+          additionalProperties:
+            type: string
+        body:
+          type: string
+          description: The HTTP body to return
+    WebhookInput:
+      description: The input data for processing the webhook
+      properties:
+        input:
+          type: object
+          description: The webhook request body
+          additionalProperties:
+            type: string
+    ProcessWebhookResponse:
+      description: The response from processing the webhook
+      properties:
+        conversationId:
+          type: string
+          description: The ID of the conversation
+        requestId:
+          type: string
+          description: The ID of the request
+        error:
+          type: string
+          description: An error message, if any
+        success:
+          type: boolean
+          description: Indicates if the processing was successful

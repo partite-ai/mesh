@@ -1,0 +1,377 @@
+// Generated source. DO NOT EDIT
+package trace
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"github.com/partite-ai/mesh/pkg/datastore/converters"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/modelg"
+	"strings"
+)
+
+// sometimes required, sometimes not, avoid a compile error
+var _ = strings.Contains
+var _ = fmt.Errorf
+
+type TraceRequestQueries struct {
+	*generatedTraceRequestQueries
+}
+
+func NewTraceRequestQueries(db modelg.DB) TraceRequestQueries {
+	return TraceRequestQueries{&generatedTraceRequestQueries{db}}
+}
+
+type generatedTraceRequestQueries struct {
+	db modelg.DB
+}
+
+func (q *generatedTraceRequestQueries) getDb() modelg.DB {
+	return q.db
+}
+
+var _ traceRequestQueries = (*generatedTraceRequestQueries)(nil)
+
+func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "INSERT INTO trace_request ( "
+	sqlText__ += "trace_id, "
+	sqlText__ += "conversation_request_id, "
+	sqlText__ += "created_at "
+	sqlText__ += ") "
+	sqlText__ += "VALUES ( "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(params.TraceID))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("conversation_request_id", params.ConversationRequestID)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "NOW() "
+	sqlText__ += ") RETURNING *; "
+
+	var result__ TraceRequest
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "trace_id":
+					targets__[i__] = cvt__1
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "conversation_request_id":
+					targets__[i__] = &result__.ConversationRequestID
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedTraceRequestQueries) FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT "
+	sqlText__ += "* "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_request "
+	sqlText__ += "WHERE "
+	sqlText__ += "conversation_request_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_request_id", conversationRequestID)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ TraceRequest
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "trace_id":
+					targets__[i__] = cvt__1
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "conversation_request_id":
+					targets__[i__] = &result__.ConversationRequestID
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedTraceRequestQueries) FindByID(ctx context.Context, id TraceRequestID) (*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT "
+	sqlText__ += "* "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_request "
+	sqlText__ += "WHERE "
+	sqlText__ += "id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ TraceRequest
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "trace_id":
+					targets__[i__] = cvt__1
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "conversation_request_id":
+					targets__[i__] = &result__.ConversationRequestID
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT "
+	sqlText__ += "* "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_request "
+	sqlText__ += "WHERE "
+	sqlText__ += "trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "order by "
+	sqlText__ += "id ASC; "
+
+	var allRows__ []*TraceRequest
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ TraceRequest
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "trace_id":
+				targets__[i__] = cvt__1
+
+			case "ordinal":
+				targets__[i__] = &result__.Ordinal
+
+			case "conversation_request_id":
+				targets__[i__] = &result__.ConversationRequestID
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}

@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=./schema/mesh.json
+agents:
+  - id: agent1
+    identity: |
+      You are a general purpose chatbot.
+    taskInstructions: |
+      Answer user questions to the best of your ability using your tools.
+    inputMessage:
+      properties:
+        request:
+          description: |
+            The user's request.
+          type: string
+    mcpServers:
+      - echo
+
+mcpServers:
+  echo:
+    type: stdio
+    command: uvx
+    args:
+      - echo-mcp-server-for-testing
+
+inputs:
+  - id: input1
+    name: Test
+    targetAgent: agent1
+    responseMessageType:
+      properties:
+        response:
+          description: |
+            The response to the user's request.
+          type: string
+          x-partite-grounding-config:
+            enabled: true
+            preserveCitations: true
+        thinking:
+          description: |
+            An explanation of your thinking. Make sure to include a list of all operations you performed.
+          type: string
+        
+    responseName: RespondToUser
+    responseDescription: Respond to the user with the result of your operations.

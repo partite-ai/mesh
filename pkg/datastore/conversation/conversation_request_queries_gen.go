@@ -1,0 +1,400 @@
+// Generated source. DO NOT EDIT
+package conversation
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"github.com/partite-ai/mesh/pkg/datastore/converters"
+	"github.com/partite-ai/modelg"
+	"strings"
+)
+
+// sometimes required, sometimes not, avoid a compile error
+var _ = strings.Contains
+var _ = fmt.Errorf
+
+type ConversationRequestQueries struct {
+	*generatedConversationRequestQueries
+}
+
+func NewConversationRequestQueries(db modelg.DB) ConversationRequestQueries {
+	return ConversationRequestQueries{&generatedConversationRequestQueries{db}}
+}
+
+type generatedConversationRequestQueries struct {
+	db modelg.DB
+}
+
+func (q *generatedConversationRequestQueries) getDb() modelg.DB {
+	return q.db
+}
+
+var _ conversationRequestQueries = (*generatedConversationRequestQueries)(nil)
+
+func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx context.Context, params *ConversationRequestCreateParams) (*ConversationRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "INSERT INTO "
+	sqlText__ += "conversation_request(conversation_id, request, status, created_at, updated_at) "
+	sqlText__ += "VALUES "
+	sqlText__ += "( "
+	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(params.ConversationID))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("request", converters.SerializableValueValuer(params.Request))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("status", params.Status)
+	sqlText__ += " "
+	sqlText__ += ", NOW(), NOW()) RETURNING *; "
+
+	var result__ ConversationRequest
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.SerializableValueScanner(&result__.Request)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "conversation_id":
+					targets__[i__] = cvt__1
+
+				case "request":
+					targets__[i__] = cvt__2
+
+				case "status":
+					targets__[i__] = &result__.Status
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedConversationRequestQueries) FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT * FROM conversation_request WHERE conversation_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
+	sqlText__ += " "
+	sqlText__ += "ORDER BY id ASC; "
+
+	var allRows__ []*ConversationRequest
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ ConversationRequest
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.SerializableValueScanner(&result__.Request)
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "conversation_id":
+				targets__[i__] = cvt__1
+
+			case "request":
+				targets__[i__] = cvt__2
+
+			case "status":
+				targets__[i__] = &result__.Status
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "updated_at":
+				targets__[i__] = &result__.UpdatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
+func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context.Context, id ConversationRequestID) (*ConversationRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT * FROM conversation_request WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ ConversationRequest
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.SerializableValueScanner(&result__.Request)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "conversation_id":
+					targets__[i__] = cvt__1
+
+				case "request":
+					targets__[i__] = cvt__2
+
+				case "status":
+					targets__[i__] = &result__.Status
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedConversationRequestQueries) SetRequestStatus(ctx context.Context, requestID ConversationRequestID, status ConversationRequestStatus) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "UPDATE conversation_request SET status = "
+	sqlText__ += vars__.CreatePlaceholder("status", status)
+	sqlText__ += " "
+	sqlText__ += "WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("request_id", converters.EntityIDValuer(requestID))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedConversationRequestQueries) getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT * FROM conversation_request WHERE conversation_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
+	sqlText__ += " "
+	sqlText__ += "AND id = "
+	sqlText__ += vars__.CreatePlaceholder("request_id", converters.EntityIDValuer(requestID))
+	sqlText__ += " "
+	sqlText__ += forUpdate.SQLText("") + " "
+	sqlText__ += "; "
+
+	var result__ ConversationRequest
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.SerializableValueScanner(&result__.Request)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "conversation_id":
+					targets__[i__] = cvt__1
+
+				case "request":
+					targets__[i__] = cvt__2
+
+				case "status":
+					targets__[i__] = &result__.Status
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}

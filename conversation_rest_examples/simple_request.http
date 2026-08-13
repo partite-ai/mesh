@@ -1,0 +1,55 @@
+@intent_name = user_request
+@message = {"user_request": "hello"}
+@mesh_id = cmsh_11AqAbp2Wz9Nd7UvRXaannSn
+@apiKeyId = EXRZAKP94KQRDS98
+@apiKeySecret = Tr3MNYuRS1QR2IiLlyT86r5//QQ2ZSn1dBzTlK5lTLg
+
+
+// @name createConversation
+POST http://localhost:8080/conversations/new/intents/{{intent_name}}?mesh_id={{mesh_id}}
+Content-Type: application/json
+//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+
+{{message}}
+
+
+###
+@conversationId = {{createConversation.response.body.$.conversation_id}}
+@requestId = {{createConversation.response.body.$.request_id}}
+
+// @name getResponse
+GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/events
+//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+
+###
+// @name getTask
+GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/task
+Content-Type: application/json
+//Accept: text/event-stream
+#Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+
+###
+@replyTaskId = {{getTask.response.body.$.task_id}}
+
+POST http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/tasks/{{replyTaskId}}/complete
+Content-Type: application/json
+//Accept: text/event-stream
+#Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+
+"I am doing well, thank you!"
+
+###
+// @name createFollowup
+POST http://localhost:8080/conversations/{{conversationId}}/intents/{{intent_name}}
+Content-Type: application/json
+//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+
+{"user_request": "what is my favorite color?"}
+
+###
+@followupRequestId = {{createFollowup.response.body.$.request_id}}
+
+GET http://localhost:8080/conversations/{{conversationId}}/requests/{{followupRequestId}}/response
+Content-Type: application/json
+Accept: text/event-stream
+//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}

@@ -1,0 +1,331 @@
+package oauth_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/oauth"
+	"golang.org/x/oauth2/clientcredentials"
+)
+
+// fakeProvider is an OAuth 2.0 provider implemented as an httptest.Server.
+// It responds to /authorize, /token, /device endpoints exactly per the
+// relevant RFCs (6749 §4.1 / §4.4, 8628). Test cases configure it via
+// per-call fields.
+type fakeProvider struct {
+	srv *httptest.Server
+
+	// Device flow state. RFC 8628 requires the token endpoint to return
+	// `authorization_pending` until the user approves. We do that by
+	// returning the token only after pollsUntilGrant /token POSTs have
+	// been observed.
+	devicePolls       atomic.Int32
+	pollsUntilGrant   int32
+	deviceTokenIssued atomic.Bool
+}
+
+func newFakeProvider(t *testing.T, pollsUntilGrant int32) *fakeProvider {
+	t.Helper()
+	p := &fakeProvider{pollsUntilGrant: pollsUntilGrant}
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/device", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"device_code":      "dev-code-xyz",
+			"user_code":        "ABCD-EFGH",
+			"verification_uri": p.srv.URL + "/activate",
+			"expires_in":       60,
+			"interval":         1,
+		})
+	})
+
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		grantType := r.PostForm.Get("grant_type")
+		w.Header().Set("Content-Type", "application/json")
+
+		switch grantType {
+		case "authorization_code":
+			// PKCE verifier comes through as code_verifier.
+			if r.PostForm.Get("code") != "test-auth-code" {
+				http.Error(w, "bad code", http.StatusBadRequest)
+				return
+			}
+			if r.PostForm.Get("code_verifier") == "" {
+				http.Error(w, "missing PKCE verifier", http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "ac-access-token",
+				"refresh_token": "ac-refresh-token",
+				"token_type":    "Bearer",
+				"expires_in":    3600,
+			})
+		case "client_credentials":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token": "cc-access-token",
+				"token_type":   "Bearer",
+				"expires_in":   3600,
+			})
+		case "urn:ietf:params:oauth:grant-type:device_code":
+			n := p.devicePolls.Add(1)
+			if n < p.pollsUntilGrant {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "authorization_pending"})
+				return
+			}
+			p.deviceTokenIssued.Store(true)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "dev-access-token",
+				"refresh_token": "dev-refresh-token",
+				"token_type":    "Bearer",
+				"expires_in":    3600,
+			})
+		default:
+			http.Error(w, "unknown grant_type", http.StatusBadRequest)
+		}
+	})
+
+	p.srv = httptest.NewServer(mux)
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func TestOAuth_AuthorizationCodeFlow(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	// Begin: simulate what particle.BeginAuthCodeExchange does.
+	pkce, err := oauth.GeneratePKCECode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier: pkce,
+		TokenURL:     provider.srv.URL + "/token",
+		ClientID:     "test-client",
+		ClientSecret: "test-secret",
+		Scopes:       []string{"read", "write"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Provider redirects back to mesh's /oauth/callback with state=exchangeID, code=...
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", ""); err != nil {
+		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
+	}
+
+	done, errMsg, err := store.Status(ctx, exchangeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !done || errMsg != "" {
+		t.Fatalf("status: done=%v errMsg=%q want done=true, errMsg=\"\"", done, errMsg)
+	}
+
+	// Consume should return the token bundle.
+	clientInfo, token, err := store.Consume(ctx, exchangeID)
+	if err != nil {
+		t.Fatalf("Consume: %v", err)
+	}
+	if clientInfo.ClientID != "test-client" {
+		t.Errorf("ClientID = %q, want test-client", clientInfo.ClientID)
+	}
+	if token.AccessToken != "ac-access-token" {
+		t.Errorf("AccessToken = %q, want ac-access-token", token.AccessToken)
+	}
+	if token.RefreshToken != "ac-refresh-token" {
+		t.Errorf("RefreshToken = %q, want ac-refresh-token", token.RefreshToken)
+	}
+
+	// Second Consume on the same ID should fail (exchange was deleted).
+	if _, _, err := store.Consume(ctx, exchangeID); err == nil {
+		t.Error("expected second Consume to fail")
+	}
+}
+
+func TestOAuth_AuthorizationCodeFlow_ProviderError(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier: "dummy-verifier",
+		TokenURL:     provider.srv.URL + "/token",
+		ClientID:     "test-client",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// User denied — provider redirects back with error params, no code.
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "", exchangeID, "access_denied", "user denied"); err != nil {
+		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
+	}
+	done, errMsg, err := store.Status(ctx, exchangeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !done {
+		t.Fatal("status should be done")
+	}
+	if !strings.Contains(errMsg, "user denied") {
+		t.Errorf("errMsg = %q, want it to contain 'user denied'", errMsg)
+	}
+
+	if _, _, err := store.Consume(ctx, exchangeID); err == nil {
+		t.Error("Consume on failed exchange should error")
+	}
+}
+
+func TestOAuth_DeviceFlow(t *testing.T) {
+	ctx := context.Background()
+	// Set pollsUntilGrant to 2 so we exercise the authorization_pending
+	// loop at least once.
+	provider := newFakeProvider(t, 2)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	info, err := oauth.BeginDeviceAuthorization(ctx, store, &oauth.DeviceAuthRequest{
+		TokenURL:      provider.srv.URL + "/token",
+		DeviceAuthURL: provider.srv.URL + "/device",
+		ClientID:      "test-client",
+		ClientSecret:  "test-secret",
+		Scopes:        []string{"read"},
+	})
+	if err != nil {
+		t.Fatalf("BeginDeviceAuthorization: %v", err)
+	}
+	if info.UserCode != "ABCD-EFGH" {
+		t.Errorf("UserCode = %q, want ABCD-EFGH", info.UserCode)
+	}
+	if !strings.HasSuffix(info.VerificationURI, "/activate") {
+		t.Errorf("VerificationURI = %q", info.VerificationURI)
+	}
+
+	// Poll the store until READY or timeout.
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		done, errMsg, err := store.Status(ctx, info.ExchangeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			if errMsg != "" {
+				t.Fatalf("device flow failed: %s", errMsg)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("device flow did not complete within deadline")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	if !provider.deviceTokenIssued.Load() {
+		t.Error("provider did not issue device token")
+	}
+	if provider.devicePolls.Load() < 2 {
+		t.Errorf("expected at least 2 token polls (authorization_pending then grant), got %d", provider.devicePolls.Load())
+	}
+
+	_, token, err := store.Consume(ctx, info.ExchangeID)
+	if err != nil {
+		t.Fatalf("Consume: %v", err)
+	}
+	if token.AccessToken != "dev-access-token" {
+		t.Errorf("AccessToken = %q, want dev-access-token", token.AccessToken)
+	}
+}
+
+// TestOAuth_ClientCredentialsFlow exercises a synchronous client-credentials
+// grant via golang.org/x/oauth2/clientcredentials — the same path
+// pkg/particle.FetchClientCredentialsToken takes.
+func TestOAuth_ClientCredentialsFlow(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+
+	cfg := &clientcredentials.Config{
+		ClientID:     "test-client",
+		ClientSecret: "test-secret",
+		TokenURL:     provider.srv.URL + "/token",
+		Scopes:       []string{"read"},
+	}
+	tok, err := cfg.Token(ctx)
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if tok.AccessToken != "cc-access-token" {
+		t.Errorf("AccessToken = %q, want cc-access-token", tok.AccessToken)
+	}
+}
+
+// TestOAuth_SingleCallbackPath confirms the design intent: a single shared
+// store + single callback path can resolve exchanges started by different
+// subsystems (here simulated as two independent Store calls with different
+// "owners" represented by the TokenURL).
+func TestOAuth_SingleCallbackPath(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	// Two pending exchanges in the same store. In production one would be
+	// initiated by MCP, the other by particle — same callback handler
+	// resolves both.
+	idMCP, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier: "mcp-verifier",
+		TokenURL:     provider.srv.URL + "/token",
+		ClientID:     "mcp-client",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idPart, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier: "part-verifier",
+		TokenURL:     provider.srv.URL + "/token",
+		ClientID:     "part-client",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each provider redirect carries its own state token.
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idMCP, "", ""); err != nil {
+		t.Fatalf("complete mcp: %v", err)
+	}
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idPart, "", ""); err != nil {
+		t.Fatalf("complete particle: %v", err)
+	}
+
+	mcpClient, _, err := store.Consume(ctx, idMCP)
+	if err != nil {
+		t.Fatalf("consume mcp: %v", err)
+	}
+	if mcpClient.ClientID != "mcp-client" {
+		t.Errorf("MCP ClientID = %q", mcpClient.ClientID)
+	}
+	partClient, _, err := store.Consume(ctx, idPart)
+	if err != nil {
+		t.Fatalf("consume particle: %v", err)
+	}
+	if partClient.ClientID != "part-client" {
+		t.Errorf("particle ClientID = %q", partClient.ClientID)
+	}
+}
+

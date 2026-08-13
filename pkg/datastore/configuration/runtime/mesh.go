@@ -1,0 +1,489 @@
+package runtime
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/runtime/agent"
+	"github.com/partite-ai/mesh/pkg/runtime/binding"
+	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/task"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
+)
+
+type MeshProvider struct {
+	meshVersionQueries                   configuration.MeshVersionQueries
+	inputQueries                         configuration.InputQueries
+	agentVersionQueries                  configuration.AgentVersionQueries
+	memorySlotQueries                    configuration.MemorySlotQueries
+	linkQueries                          configuration.LinkQueries
+	mcpConnectionQueries                 configuration.McpConnectionQueries
+	mcpConnectionAgentAssociationQueries configuration.McpConnectionAgentAssociationQueries
+	inputResponseQueries                 configuration.InputResponseQueries
+	linkResponseQueries                  configuration.LinkResponseQueries
+	modelSetRuleQueries                  configuration.ModelSetRuleQueries
+
+	actionDispatcherProvider mesh.ActionDispatcherProvider
+	mcpGateway               *mcp.Gateway
+	eventHooks               []eventhooks.EventHook
+
+	particleService                 *particle.Service
+	particleLoader                  particle.Loader
+	particleAgentAssociationQueries configuration.ParticleAgentAssociationQueries
+
+	routeProvider *RouteProvider
+
+	taskDefinitionQueries configuration.TaskDefinitionQueries
+}
+
+func NewMeshProvider(
+	db modelg.DB,
+	mcpGateway *mcp.Gateway,
+	actionDispatcherProvider mesh.ActionDispatcherProvider,
+	eventHooks []eventhooks.EventHook,
+	particleService *particle.Service,
+) *MeshProvider {
+	meshVersionQueries := configuration.NewMeshVersionQueries(db)
+	inputQueries := configuration.NewInputQueries(db)
+	agentVersionQueries := configuration.NewAgentVersionQueries(db)
+	memorySlotQueries := configuration.NewMemorySlotQueries(db)
+	linkQueries := configuration.NewLinkQueries(db)
+	mcpConnectionQueries := configuration.NewMcpConnectionQueries(db)
+	mcpConnectionAgentAssociationQueries := configuration.NewMcpConnectionAgentAssociationQueries(db)
+	inputResponseQueries := configuration.NewInputResponseQueries(db)
+	linkResponseQueries := configuration.NewLinkResponseQueries(db)
+	modelSetRuleQueries := configuration.NewModelSetRuleQueries(db)
+	routeProvider := NewRouteProvider(db)
+
+	return &MeshProvider{
+		meshVersionQueries:                   meshVersionQueries,
+		inputQueries:                         inputQueries,
+		agentVersionQueries:                  agentVersionQueries,
+		memorySlotQueries:                    memorySlotQueries,
+		linkQueries:                          linkQueries,
+		mcpConnectionQueries:                 mcpConnectionQueries,
+		mcpConnectionAgentAssociationQueries: mcpConnectionAgentAssociationQueries,
+		modelSetRuleQueries:                  modelSetRuleQueries,
+		inputResponseQueries:                 inputResponseQueries,
+		linkResponseQueries:                  linkResponseQueries,
+
+		mcpGateway:               mcpGateway,
+		actionDispatcherProvider: actionDispatcherProvider,
+		eventHooks:               eventHooks,
+
+		particleService: particleService,
+		particleLoader: NewLocalParticleLoader(
+			configuration.NewInstalledParticleQueries(db),
+			configuration.NewParticleArtifactQueries(db),
+		),
+		particleAgentAssociationQueries: configuration.NewParticleAgentAssociationQueries(db),
+		routeProvider:                   routeProvider,
+
+		taskDefinitionQueries: configuration.NewTaskDefinitionQueries(db),
+	}
+}
+
+func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr mesh.ID, meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (*mesh.Mesh, mesh.VersionID, error) {
+	meshID, err := common.ParseID[configuration.Mesh](string(meshIDStr))
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid mesh_id %q: %w", meshIDStr, err)
+	}
+
+	var resolvedVersion *configuration.MeshVersion
+	if meshOrdinal.HasValue() {
+		version, err := m.meshVersionQueries.GetMeshVersionByOrdinal(ctx, meshID, meshOrdinal.Value())
+		if err != nil {
+			return nil, "", err
+		}
+
+		resolvedVersion = version
+	} else if meshVersionLabel.HasValue() {
+		version, err := m.meshVersionQueries.GetMeshVersionByLabel(ctx, meshID, meshVersionLabel.Value())
+		if err != nil {
+			return nil, "", err
+		}
+
+		resolvedVersion = version
+
+	} else if routeIDStr.HasValue() {
+		routeID, err := common.ParseID[configuration.Route](string(routeIDStr.Value()))
+		if err != nil {
+			return nil, "", fmt.Errorf("invalid route_id %q: %w", routeIDStr.Value(), err)
+		}
+
+		version, err := m.routeProvider.GetRouteVersion(ctx, meshID, routeID)
+		if err != nil {
+			return nil, "", err
+		}
+
+		resolvedVersion = version
+	} else {
+		version, err := m.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+		if err != nil {
+			return nil, "", err
+		}
+		resolvedVersion = version
+	}
+
+	m2, err := m.createMeshFromVersion(ctx, resolvedVersion)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+}
+
+func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh.VersionID) (*mesh.Mesh, error) {
+	meshVersionID, err := common.ParseID[configuration.MeshVersion](string(meshVersionIDStr))
+	if err != nil {
+		return nil, fmt.Errorf("invalid mesh_version_id %q: %w", meshVersionIDStr, err)
+	}
+	mv, err := m.meshVersionQueries.GetMeshVersion(ctx, meshVersionID)
+	if err != nil {
+		return nil, err
+	}
+	return m.createMeshFromVersion(ctx, mv)
+}
+
+func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *configuration.MeshVersion) (*mesh.Mesh, error) {
+	inputs, err := m.inputQueries.FindInputsForMeshVersion(ctx, meshVersion.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var builder mesh.Builder
+
+	agentNodeBuilders := make(map[configuration.AgentVersionID]*mesh.AgentNodeBuilder)
+	taskDefUnion := make(map[string]task.TaskDefinition)
+	addAgentVersion := func(agentVersionID configuration.AgentVersionID) (*mesh.AgentNodeBuilder, error) {
+		if b, ok := agentNodeBuilders[agentVersionID]; ok {
+			return b, nil
+		}
+
+		av, err := m.agentVersionQueries.GetAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		msInfos, err := m.memorySlotQueries.GetMemorySlotsForAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		mss := make([]*agent.MemorySlot, 0, len(msInfos))
+		for _, msInfo := range msInfos {
+			props := make(serializable.TProperties, 0, len(msInfos)-1)
+			for _, otherMS := range msInfos {
+				if otherMS.Name == msInfo.Name {
+					continue
+				}
+
+				props = append(props, serializable.TProperty{
+					Name:        otherMS.Name,
+					Description: otherMS.Description,
+					Type:        otherMS.MemoryType,
+				})
+			}
+
+			var canRead, canWrite binding.Binding[bool]
+
+			if msInfo.CanRead.HasValue() {
+				canRead, err = binding.NewCELBinding[bool](msInfo.CanRead.Value(), &serializable.TMap{
+					Properties: props,
+				})
+
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				canRead = binding.Const(true)
+			}
+
+			if msInfo.CanWrite.HasValue() {
+				canWrite, err = binding.NewCELBinding[bool](msInfo.CanWrite.Value(), &serializable.TMap{
+					Properties: props,
+				})
+
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				canWrite = binding.Const(true)
+			}
+
+			mss = append(mss, &agent.MemorySlot{
+				Name:          msInfo.Name,
+				Scope:         msInfo.Scope,
+				Description:   msInfo.Description,
+				Type:          msInfo.MemoryType,
+				AgentCanRead:  canRead,
+				AgentCanWrite: canWrite,
+			})
+		}
+
+		connectionAssocs, err := m.mcpConnectionAgentAssociationQueries.FindMcpConnectionAgentAssociationsForAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		selectors := make([]mcp.ConnectionToolSelector, 0, len(connectionAssocs))
+		for _, connectionAssoc := range connectionAssocs {
+			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: connectionAssoc})
+		}
+
+		toolProvider := mesh.MultiToolProvider{
+			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
+		}
+
+		particleAssocs, err := m.particleAgentAssociationQueries.FindParticleAgentAssociationsForAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+		if len(particleAssocs) > 0 {
+			toolProvider = append(toolProvider, particle.NewAgentToolsProvider(m.particleLoader, localParticleAssociations(particleAssocs)))
+		}
+
+		taskDefinitions, err := m.taskDefinitionQueries.FindTaskDefinitionsForAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		var taskDefs []task.TaskDefinition
+		for _, t := range taskDefinitions {
+			td := taskDefinitionFromConfig(t)
+			taskDefs = append(taskDefs, td)
+			taskDefUnion[td.Name] = td
+		}
+
+		if av.AskQuestionsToUser.Value() {
+			const askQuestion = "ask_question"
+			alreadyLocal := slices.ContainsFunc(taskDefs, func(td task.TaskDefinition) bool {
+				return td.Name == askQuestion
+			})
+			if !alreadyLocal {
+				aqDef, ok := taskDefUnion[askQuestion]
+				if !ok {
+					aq, err := m.taskDefinitionQueries.GetTaskDefinitionByName(ctx, askQuestion)
+					if err != nil && !errors.Is(err, sql.ErrNoRows) {
+						return nil, err
+					}
+					if aq != nil {
+						aqDef, ok = taskDefinitionFromConfig(aq), true
+						taskDefUnion[askQuestion] = aqDef
+					}
+				}
+				if ok {
+					taskDefs = append(taskDefs, aqDef)
+				}
+			}
+		}
+
+		if len(taskDefs) > 0 {
+			toolProvider = append(toolProvider, task.NewConfiguredToolsProvider(taskDefs))
+		}
+
+		tags := make(map[string]string, len(av.Tags))
+		for _, tag := range av.Tags {
+			tags[tag.Name] = tag.Value
+		}
+		agent := agent.NewAgent(
+			av.Identity.Value(),
+			av.TaskInstructions,
+			mss,
+			tags,
+			av.ModelComplexity,
+		)
+
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, agent, toolProvider)
+		b.SetSendThinkingToUser(av.SendThinkingToUser.Value())
+		b.SetSendMessagesToUser(av.SendMessagesToUser.Value())
+		b.SetPreserveConversationHistory(av.PreserveConversationHistory.Value())
+
+		agentNodeBuilders[agentVersionID] = b
+		return b, nil
+	}
+
+	for _, input := range inputs {
+		agentVersion, err := m.agentVersionQueries.GetAgentVersion(ctx, input.AgentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		ab, err := addAgentVersion(agentVersion.ID)
+		if err != nil {
+			return nil, err
+		}
+
+		inputResponses, err := m.inputResponseQueries.FindResponsesForInput(ctx, input.ID)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(inputResponses) == 0 {
+			return nil, fmt.Errorf("mesh input %q has no responses", input.Name)
+		}
+
+		inputResponse := inputResponses[0]
+		ib := builder.AddInput(fmt.Sprintf("input:%s", input.ID.ExternalRepresentation()), input.Name, ab, &mesh.ResponseDescription{
+			Name:        inputResponse.Name,
+			Description: inputResponse.Description,
+			MessageType: inputResponse.MessageType,
+		})
+		for _, inputResponse := range inputResponses[1:] {
+			ib.AddResponse(inputResponse.Name, &mesh.ResponseDescription{
+				Name:        inputResponse.Name,
+				Description: inputResponse.Description,
+				MessageType: inputResponse.MessageType,
+			})
+		}
+	}
+
+	links, err := m.linkQueries.FindLinksForMeshVersion(ctx, meshVersion.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, link := range links {
+		from, err := addAgentVersion(link.FromAgentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		to, err := addAgentVersion(link.ToAgentVersionID)
+		if err != nil {
+			return nil, err
+		}
+
+		if link.TransfersControl {
+			from.AddTransferLink(fmt.Sprintf("link:%s", link.ID.ExternalRepresentation()), link.Name, link.Description.Value(), to)
+		} else {
+			linkResponses, err := m.linkResponseQueries.FindResponsesForLink(ctx, link.ID)
+			if err != nil {
+				return nil, err
+			}
+
+			if len(linkResponses) == 0 {
+				return nil, fmt.Errorf("link %s does not have any responses", link.ID.ExternalRepresentation())
+			}
+
+			linkResponse := linkResponses[0]
+			rlb := from.AddResponseLink(fmt.Sprintf("link:%s", link.ID.ExternalRepresentation()), link.Name, link.Description.Value(), to, &mesh.ResponseDescription{
+				Name:        linkResponse.Name,
+				Description: linkResponse.Description,
+				MessageType: linkResponse.MessageType,
+			})
+
+			for _, linkResponse := range linkResponses[1:] {
+				rlb.AddResponse(linkResponse.Name, &mesh.ResponseDescription{
+					Name:        linkResponse.Name,
+					Description: linkResponse.Description,
+					MessageType: linkResponse.MessageType,
+				})
+			}
+		}
+	}
+
+	rules, err := m.modelSetRuleQueries.GetAllModelSetRulesByModelSet(ctx, meshVersion.ModelSetID)
+	if err != nil {
+		return nil, err
+	}
+
+	modelSet := &ModelSet{
+		rules: rules,
+	}
+
+	taskDefs := make([]task.TaskDefinition, 0, len(taskDefUnion))
+	for _, td := range taskDefUnion {
+		taskDefs = append(taskDefs, td)
+	}
+	toolHandler := externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{
+		"mcp":          m.mcpGateway,
+		"mcp-artifact": m.mcpGateway,
+		"task":         task.NewToolHandler(taskDefs),
+		"particle":     particle.NewToolExecutor(m.particleService),
+	})
+
+	mesh, err := builder.Build(modelSet, toolHandler, m.actionDispatcherProvider, m.eventHooks)
+	if err != nil {
+		return nil, err
+	}
+	return mesh, nil
+}
+
+func taskDefinitionFromConfig(t *configuration.TaskDefinition) task.TaskDefinition {
+	return task.TaskDefinition{
+		Name:             t.Name,
+		Description:      t.Description,
+		InputMessageType: messagetype.MessageTypeFromSerializableType(t.InputMessageType),
+		OutputType:       t.OutputMessageType,
+	}
+}
+
+type mcpConnectionAssociationSelector struct {
+	assoc *configuration.McpConnectionAgentAssociation
+}
+
+func (m *mcpConnectionAssociationSelector) ConnectionID() string {
+	return m.assoc.McpConnectionID.ExternalRepresentation()
+}
+
+func (m *mcpConnectionAssociationSelector) SelectTools(tools []*mcp.ToolDefinition) []*mcp.ToolDefinition {
+	if m.assoc.ToolFilter == nil {
+		return tools
+	}
+	switch m.assoc.ToolFilter.FilterType {
+	case configuration.McpConnectionToolFilterTypeNone:
+		return tools
+	case configuration.McpConnectionToolFilterTypeList:
+		filtered := make([]*mcp.ToolDefinition, 0, len(m.assoc.ToolFilter.ToolList))
+		for _, tool := range tools {
+			if slices.Contains(m.assoc.ToolFilter.ToolList, tool.Name) {
+				filtered = append(filtered, tool)
+			}
+		}
+		return filtered
+	case configuration.McpConnectionToolFilterTypePattern:
+		pattern, err := regexp.Compile(m.assoc.ToolFilter.ToolPattern)
+		if err != nil {
+			return nil
+		}
+		filtered := make([]*mcp.ToolDefinition, 0, len(tools))
+		for _, tool := range tools {
+			if pattern.MatchString(tool.Name) {
+				filtered = append(filtered, tool)
+			}
+		}
+		return filtered
+	default:
+		return nil
+	}
+}
+
+// localParticleAssociations rewraps the local typed associations into the
+// opaque-ID shape the particle runtime consumes. The install id flips from
+// configuration.InstalledParticleID (int64) to particle.ID (the local
+// ExternalRep string); filter and KVScope pass through unchanged.
+func localParticleAssociations(in []*configuration.ParticleAgentAssociation) []*particle.Association {
+	out := make([]*particle.Association, 0, len(in))
+	for _, a := range in {
+		out = append(out, &particle.Association{
+			InstalledParticleID: particle.ID(a.InstalledParticleID.ExternalRepresentation()),
+			ToolFilter:          a.ToolFilter,
+			KVScope:             a.KVScope,
+		})
+	}
+	return out
+}

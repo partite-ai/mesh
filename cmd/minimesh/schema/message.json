@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://partite.ai/minimesh/schema/message.json",
+  "title": "Message",
+  "description": "Message definitions",
+  "type": "object",
+  "properties": {
+    "properties": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ObjectProperty"
+      }
+    },
+    "required": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "properties"
+  ],
+  "$defs": {
+    "Type": {
+      "title": "Type",
+      "description": "A type schema.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/StringType"
+        },
+        {
+          "$ref": "#/$defs/IntegerType"
+        },
+        {
+          "$ref": "#/$defs/NumberType"
+        },
+        {
+          "$ref": "#/$defs/BooleanType"
+        },
+        {
+          "$ref": "#/$defs/ArrayType"
+        },
+        {
+          "$ref": "#/$defs/ObjectType"
+        }
+      ]
+    },
+    "StringType": {
+      "description": "A string type schema.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The type of the property.",
+          "const": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "IntegerType": {
+      "description": "An integer type schema.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The type of the property.",
+          "const": "integer"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "NumberType": {
+      "description": "A number type schema.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The type of the property.",
+          "const": "number"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "BooleanType": {
+      "description": "A boolean type schema.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The type of the property.",
+          "const": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "ArrayType": {
+      "description": "An array type schema.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The type of the property.",
+          "const": "array"
+        },
+        "items": {
+          "description": "The items of the array.",
+          "$ref": "#/$defs/Type"
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ]
+    },
+    "ObjectType": {
+      "description": "An object type schema.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "The type of the property.",
+          "const": "object"
+        },
+        "properties": {
+          "description": "The properties of the object.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ObjectProperty"
+          }
+        },
+        "required": {
+          "description": "The required properties of the object.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "properties"
+      ]
+    },
+    "ObjectProperty": {
+      "title": "ObjectPropertyType",
+      "allOf": [
+        {
+          "$ref": "#/$defs/Type"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "description": {
+              "description": "The description of the property.",
+              "type": "string"
+            },
+            "x-partite-grounding-config": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minimumCitationCount": {
+                  "type": "integer"
+                },
+                "validateText": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "required": [
+            "description"
+          ]
+        }
+      ]
+    }
+  }
+}

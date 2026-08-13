@@ -1,0 +1,852 @@
+openapi: 3.1.0
+info:
+  title: Partite.ai Conversation API
+  description: |-
+    This is the API used to manage Conversations on a Partite.ai server.
+  version: 1.0.0
+servers:
+  - url: https://api.partite.ai
+tags:
+  - name: Conversation
+    description: Operations related to initiating conversations on a mesh.
+  - name: Requests
+    description: Operations related to managing requests within an existing conversation.
+  - name: Assets
+    description: Operations related to managing assets within an existing conversation.
+paths:
+  /conversations/new:
+    post:
+      tags:
+        - Conversation
+      summary: Create a new empty conversation.
+      description: Creates a new conversation, without specifying an initial request or assets. If neither the version_ordinal nor version_label query parameters are provided, the draft version of the mesh will be used.
+      operationId: createEmptyConversation
+      parameters:
+        - name: mesh_id
+          in: query
+          description: The ID of the Mesh for which to create a conversation
+          required: true
+          schema:
+            type: string
+        - name: version_ordinal
+          in: query
+          description: The version number of a mesh version for which to create the conversation
+          required: false
+          schema:
+            type: integer
+        - name: version_label
+          in: query
+          description: The version label of a mesh version for which to create the conversation
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateConversationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/new/intents:
+    get:
+      tags:
+        - Conversation
+      summary: Get intents for creating a conversation.
+      description: Retrieves the list of intents defined on a particular mesh version for which a new conversation can be started.
+      operationId: getIntentsForNewConversation
+      parameters:
+        - name: mesh_id
+          in: query
+          description: The ID of the Mesh for which to get intents
+          required: true
+          schema:
+            type: string
+        - name: version_ordinal
+          in: query
+          description: The version number of a mesh version for which to get intents
+          required: false
+          schema:
+            type: integer
+        - name: version_label
+          in: query
+          description: The version label of a mesh version for which to get intents
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListIntentsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/new/intents/{intent_name}:
+    post:
+      tags:
+        - Conversation
+      summary: Create a new conversation with an initial request.
+      description: Creates a new conversation, specifying an initial request and attachments to start the conversation. If neither the version_ordinal nor version_label query parameters are provided, the draft version of the mesh will be used.
+      operationId: createConversationWithInitialRequest
+      parameters:
+        - name: mesh_id
+          in: query
+          description: The ID of the Mesh for which to create a conversation
+          required: true
+          schema:
+            type: string
+        - name: version_ordinal
+          in: query
+          description: The version number of a mesh version for which to create the conversation
+          required: false
+          schema:
+            type: integer
+        - name: version_label
+          in: query
+          description: The version label of a mesh version for which to create the conversation
+          required: false
+          schema:
+            type: string
+        - name: intent_name
+          in: path
+          description: The name of the Intent defined on the target mesh which will be used to start the conversation
+          required: true
+          schema:
+            type: string
+      requestBody:
+        $ref: "#/components/requestBodies/CreateRequestWithAttachments"
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateRequestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/intents:
+    get:
+      tags:
+        - Conversation
+      summary: Get intents associated with a conversation.
+      description: Retrieves the list of intents associated with a particular conversation.
+      operationId: getIntentsForConversation
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListIntentsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/intents/{intent_name}:
+    post:
+      tags:
+        - Requests
+      summary: Adds a request to a conversation.
+      description: Adds a request specified in JSON to an existing conversation.
+      operationId: createConversationRequest
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+        - name: intent_name
+          in: path
+          description: The name of the Intent defined on the target mesh which will be used for this request
+          required: true
+          schema:
+            type: string
+      requestBody:
+        $ref: "#/components/requestBodies/CreateRequestWithAttachments"
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateRequestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/requests:
+    get:
+      tags:
+        - Requests
+      summary: Lists requests in a conversation.
+      description: Retrieves a list of requests that have been made within a particular conversation.
+      operationId: getConversationRequests
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requests:
+                    description: A list of requests within the conversation.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        request_id:
+                          type: string
+                        input_message:
+                          type: object
+                          additionalProperties: true
+                        status:
+                          type: string
+                          enum: [active, cancelled, complete]
+                        events:
+                          type: array
+                          items:
+                            $ref: "#/components/schemas/MessageEventData"
+                      required: [request_id, input_message, status, events]
+                required: [requests]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/requests/{request_id}/cancel:
+    post:
+      tags:
+        - Requests
+      summary: Cancels execution of a request.
+      description: Cancels execution of a previously submitted request. Processing will be stopped at the next checkpoint, and the request will have a cancellation event added to its output.
+      operationId: cancelRequest
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+        - name: request_id
+          in: path
+          description: The ID of an existing request
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Successful operation
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete:
+    post:
+      tags:
+        - Requests
+      summary: Adds results of executing a task to a request.
+      description: Used to submit the results of a task event that previously appeared as an output on the request.
+      operationId: completeTask
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+        - name: request_id
+          in: path
+          description: The ID of an existing request
+          required: true
+          schema:
+            type: string
+        - name: task_id
+          in: path
+          description: The ID of the task to complete
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Information about the task results
+        required: true
+        content:
+          application/json:
+            schema:
+              description: The result of executing the task. The expected format of this value depends on the type of task being executed.
+      responses:
+        "202":
+          description: Successful operation
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/requests/{request_id}/events:
+    get:
+      tags:
+        - Requests
+      summary: Gets the results of a request as an event stream.
+      description: Gets the results of a request, as a stream of events. This allows for real-time updates and progress tracking.
+      operationId: getRequestEvents
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+        - name: request_id
+          in: path
+          description: The ID of an existing request
+          required: true
+          schema:
+            type: string
+        - name: Last-Event-ID
+          in: header
+          description: The ID of the last event received. If provided, the stream will start from the next event after this ID.
+          required: false
+          schema:
+            type: string
+          x-fern-parameter-name: lastEventId
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/jsonl:
+              schema:
+                $ref: "#/components/schemas/ResponseEventData"
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/ResponseEventData"
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/SSEEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/requests/{request_id}/response:
+    get:
+      tags:
+        - Requests
+      summary: Gets the response of a request.
+      description: Gets the final response of a request. This will block until the request is complete.
+      operationId: getRequestResponse
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+        - name: request_id
+          in: path
+          description: The ID of an existing request
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation. The structure of the response object will conform to one of the output message type schemas defined on the Intent.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Request encountered an error and does not have a valid response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/requests/{request_id}/task:
+    get:
+      tags:
+        - Requests
+      summary: Gets the current task for a request.
+      description: If the request is currently waiting for a task to be completed, this endpoint will return the details of the task. It will block until a task is available or the request completes.
+      operationId: getRequestTask
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+        - name: request_id
+          in: path
+          description: The ID of an existing request
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetTaskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Request was already completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}/assets:
+    post:
+      tags:
+        - Assets
+      summary: Adds assets to a conversation.
+      description: Adds assets to an existing conversation.
+      operationId: attachAssetsToConversation
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Assets to add to the conversation.
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                attachments:
+                  description: Multiple parts, each representing a file upload including a `Content-Type` header and a `filename` attribute in the `Content-Disposition` header for the part
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+              required: [attachments]
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attachments:
+                    description: A list of information about the uploaded assets.
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AttachmentInfo"
+                required: [attachments]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+security:
+  - apikey:
+      - mesh:converse
+
+components:
+  requestBodies:
+    CreateRequestWithAttachments:
+      description: Information about the initial message and any assets to include with the request to start the conversation.
+      content:
+        application/json:
+          schema:
+            description: The initial request to start the conversation. The structure of this object must conform to the input message type schema defined on the Intent.
+            type: object
+            additionalProperties: true
+        multipart/form-data:
+          schema:
+            $ref: "#/components/schemas/CreateRequestWithAttachmentsRequest"
+      required: true
+  responses:
+    BadRequest:
+      description: The request was invalid or cannot be otherwise served.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/BadRequestErrorResponse"
+    NotFound:
+      description: The specified resource was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GenericErrorResponse"
+    InternalServerError:
+      description: An unexpected error occurred on the server.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GenericErrorResponse"
+  schemas:
+    CreateRequestWithAttachmentsRequest:
+      description: Create a request and attachments.
+      type: object
+      properties:
+        input_message:
+          description: The input message to provide to the mesh. The structure of this object must conform to the input message type schema defined on the Intent. Within the input message, any asset references may use the syntax `attachment://<filename>` format to refer to assets attached in the same multipart/form-data body.
+          type: object
+          additionalProperties: true
+        attachments:
+          description: Multiple parts, each representing a file upload including a `Content-Type` header and a `filename` attribute in the `Content-Disposition` header for the part
+          type: array
+          items:
+            type: string
+            format: binary
+      required: [input_message]
+    CreateConversationResponse:
+      description: Response returned when a conversation is created without an initial request.
+      type: object
+      properties:
+        conversation_id:
+          type: string
+        intents:
+          $ref: "#/components/schemas/IntentsList"
+      required: [conversation_id, intents]
+    ListIntentsResponse:
+      description: Response returned when listing intents for a mesh version.
+      type: object
+      properties:
+        intents:
+          $ref: "#/components/schemas/IntentsList"
+      required: [intents]
+    CreateRequestResponse:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+        request_id:
+          type: string
+      required: [conversation_id, request_id]
+    GetTaskResponse:
+      type: object
+      properties:
+        task_id:
+          type: string
+        data:
+          description: Details about the task the user must perform to continue processing the request
+          type: object
+          required:
+            - input
+            - task_type
+          properties:
+            input:
+              description: Any information necessary to perform the task. Varies according to `task_type`. For the `ask_question` task type (the only currently supported type), will consist of an object with a single `question` property containing the question the model desires the answer for. In the future, custom task definitions will be allowed, and the object structure will conform to the schema defined in the task type.
+              type: object
+              additionalProperties: true
+            task_type:
+              description: Currently will be "ask_question", additional task types will be defined in the future.
+              type: string
+      required: [task_id, data]
+    SSEEvent:
+      oneOf:
+        - $ref: "#/components/schemas/ErrorEvent"
+        - $ref: "#/components/schemas/MessageEvent"
+      discriminator:
+        propertyName: event
+        mapping:
+          error: "#/components/schemas/ErrorEvent"
+          message: "#/components/schemas/MessageEvent"
+    ErrorEvent:
+      description: A server-sent event containing an error
+      type: object
+      required: [event, data]
+      properties:
+        id:
+          type: string
+        event:
+          const: error
+        data:
+          $ref: "#/components/schemas/ServerErrorEventDetails"
+    MessageEvent:
+      description: A server-sent event containing a message
+      type: object
+      required: [id, event, data]
+      properties:
+        id:
+          type: string
+        event:
+          const: message
+        data:
+          $ref: "#/components/schemas/MessageEventData"
+    ResponseEventData:
+      description: A chunk of data in the event stream
+      oneOf:
+        - $ref: "#/components/schemas/TaskEventDetails"
+        - $ref: "#/components/schemas/TaskResponseEventDetails"
+        - $ref: "#/components/schemas/MessageEventDetails"
+        - $ref: "#/components/schemas/ThinkingEventDetails"
+        - $ref: "#/components/schemas/ResponseEventDetails"
+        - $ref: "#/components/schemas/ErrorEventDetails"
+        - $ref: "#/components/schemas/CancelEventDetails"
+        - $ref: "#/components/schemas/ServerErrorEventDetails"
+      discriminator:
+        propertyName: type
+        mapping:
+          task: "#/components/schemas/TaskEventDetails"
+          task_response: "#/components/schemas/TaskResponseEventDetails"
+          message: "#/components/schemas/MessageEventDetails"
+          thinking: "#/components/schemas/ThinkingEventDetails"
+          response: "#/components/schemas/ResponseEventDetails"
+          error: "#/components/schemas/ErrorEventDetails"
+          cancel: "#/components/schemas/CancelEventDetails"
+          server_error: "#/components/schemas/ServerErrorEventDetails"
+    MessageEventData:
+      description: Details about a message from the model
+      oneOf:
+        - $ref: "#/components/schemas/TaskEventDetails"
+        - $ref: "#/components/schemas/TaskResponseEventDetails"
+        - $ref: "#/components/schemas/MessageEventDetails"
+        - $ref: "#/components/schemas/ThinkingEventDetails"
+        - $ref: "#/components/schemas/ResponseEventDetails"
+        - $ref: "#/components/schemas/ErrorEventDetails"
+        - $ref: "#/components/schemas/CancelEventDetails"
+      discriminator:
+        propertyName: type
+        mapping:
+          task: "#/components/schemas/TaskEventDetails"
+          task_response: "#/components/schemas/TaskResponseEventDetails"
+          message: "#/components/schemas/MessageEventDetails"
+          thinking: "#/components/schemas/ThinkingEventDetails"
+          response: "#/components/schemas/ResponseEventDetails"
+          error: "#/components/schemas/ErrorEventDetails"
+          cancel: "#/components/schemas/CancelEventDetails"
+    ServerErrorEventDetails:
+      description: Details about an error that occurred during request processing
+      type: object
+      required: [type, error]
+      properties:
+        type:
+          const: server_error
+        error:
+          description: A description of the error that occurred.
+          type: string
+    TaskEventDetails:
+      description: Details about a task the user must perform to continue processing the request
+      type: object
+      required: [id, type, data]
+      properties:
+        id:
+          description: The ID of the task event
+          type: string
+        type:
+          const: task
+        data:
+          type: object
+          required: [input, task_type]
+          properties:
+            input:
+              description: Any information necessary to perform the task. Varies according to `task_type`. For the `ask_question` task type (the only currently supported type), will consist of an object with a single `question` property containing the question the model desires the answer for. In the future, custom task definitions will be allowed, and the object structure will conform to the schema defined in the task type.
+              type: object
+              additionalProperties: true
+            task_type:
+              description: Currently will be "ask_question", additional task types will be defined in the future.
+              type: string
+    TaskResponseEventDetails:
+      description: Details about a task the user completed
+      type: object
+      required: [id, type, data, in_reply_to]
+      properties:
+        id:
+          description: The ID of the task response event
+          type: string
+        type:
+          const: task_response
+        data:
+          description: The response to the task. Varies according to the type of task being responded to. For the `ask_question` task type (the only currently supported type), will consist of a string containing the answer to the question asked.
+        in_reply_to:
+          description: The ID of the task event this is a response to.
+          type: string
+
+    MessageEventDetails:
+      description: Details about a message from the model
+      type: object
+      required: [id, type, data]
+      properties:
+        id:
+          description: The ID of the message event
+          type: string
+        type:
+          const: message
+        data:
+          description: A progress message from the model to be shown to the user.
+          type: string
+
+    ThinkingEventDetails:
+      description: Details about a thinking event from the model
+      type: object
+      required: [id, type, data]
+      properties:
+        id:
+          description: The ID of the thinking event
+          type: string
+        type:
+          const: thinking
+        data:
+          description: A description of the model's current thinking process.
+          type: string
+
+    ResponseEventDetails:
+      description: Details about the final response from the model
+      type: object
+      required: [id, type, data]
+      properties:
+        id:
+          description: The ID of the response event
+          type: string
+        type:
+          const: response
+        data:
+          description: The final response from the model. The structure of this object will conform to one of the output message type schemas defined on the Intent.
+          type: object
+          additionalProperties: true
+
+    ErrorEventDetails:
+      description: Details about an error that occurred during request processing
+      type: object
+      required: [id, type, data]
+      properties:
+        id:
+          description: The ID of the error event
+          type: string
+        type:
+          const: error
+        data:
+          description: A description of the error that occurred.
+          type: string
+
+    CancelEventDetails:
+      description: Details about a cancellation event
+      type: object
+      required: [id, type, data]
+      properties:
+        id:
+          description: The ID of the cancellation event
+          type: string
+        type:
+          const: cancel
+        data:
+          description: A description of the cancellation.
+          type: string
+
+    AttachmentInfo:
+      description: Information about an uploaded attachment
+      type: object
+      properties:
+        reference_url:
+          type: string
+          description: A URL that can be used to access the uploaded asset in references.
+        filename:
+          type: string
+          description: The original filename of the uploaded asset.
+      required: [reference_url, filename]
+
+    IntentsList:
+      description: A list of intents available
+      type: array
+      items:
+        type: object
+        required:
+          - name
+          - schema
+        properties:
+          name:
+            type: string
+          description:
+            type: string
+          schema:
+            type: object
+            additionalProperties: true
+          responses:
+            type: array
+            items:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                schema:
+                  type: object
+                  additionalProperties: true
+
+    BadRequestErrorResponse:
+      description: Details about a bad request error
+      type: object
+      properties:
+        error:
+          description: A description of why the request was invalid.
+          type: string
+        parameter:
+          description: The name of the parameter that caused the error, if applicable.
+          type: string
+      required: [error]
+
+    GenericErrorResponse:
+      description: Details about a generic error
+      type: object
+      properties:
+        error:
+          description: A description of the error.
+          type: string
+      required: [error]
+
+  securitySchemes:
+    apikey:
+      type: http
+      scheme: basic
+      description: >
+        Basic authentication using an API Key ID as the username and API Key Secret as the password.
+        To generate an API key, visit your account settings in the Partite dashboard.

@@ -1,0 +1,206 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"iter"
+	"maps"
+	"slices"
+
+	"github.com/partite-ai/mesh/pkg/runtime/artifact"
+	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/memory"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+)
+
+type memConversationStore struct {
+	conversations map[string]*memConversation
+}
+
+func (s *memConversationStore) New(ctx context.Context) (conversation.Conversation, error) {
+	id := fmt.Sprintf("convo-%d", len(s.conversations)+1)
+	c := &memConversation{
+		id:          id,
+		requests:    make(map[conversation.RequestID]chan conversation.RequestOutput),
+		artifacts:   make(map[string]artifact.Handle),
+		checkpoints: make(map[string]*memCheckpoint),
+		memory:      make(map[string]serializable.Value),
+	}
+	s.conversations[id] = c
+	return c, nil
+}
+
+func (s *memConversationStore) Get(ctx context.Context, convoID string) (conversation.Conversation, error) {
+	if convo, ok := s.conversations[convoID]; ok {
+		return convo, nil
+	}
+	return nil, fmt.Errorf("conversation not found")
+}
+
+type memConversation struct {
+	id          string
+	requests    map[conversation.RequestID]chan conversation.RequestOutput
+	artifacts   map[string]artifact.Handle
+	checkpoints map[string]*memCheckpoint
+	memory      map[string]serializable.Value
+}
+
+func (c *memConversation) ID() string {
+	return c.id
+}
+
+func (c *memConversation) Memory(requestID conversation.RequestID, nodeID string) memory.Store {
+	return memoryStore{
+		data:      c.memory,
+		requestID: requestID,
+		nodeID:    nodeID,
+	}
+}
+
+func (c *memConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value) (conversation.RequestID, error) {
+	id := len(c.requests) + 1
+	rid := conversation.RequestID(fmt.Sprintf("%s-%d", c.id, id))
+	c.requests[rid] = make(chan conversation.RequestOutput, 10)
+	return rid, nil
+}
+
+func (c *memConversation) UpdateRequest(ctx context.Context, requestID conversation.RequestID, updater conversation.RequestUpdater) error {
+	return updater(ctx, &memConversationRequest{
+		conv:      c,
+		requestID: requestID,
+	})
+}
+
+func (c *memConversation) GetRequestOutputs(ctx context.Context, requestID conversation.RequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
+	ch, exists := c.requests[requestID]
+	if !exists {
+		return func(yield func(conversation.RequestOutput, error) bool) {
+			yield(conversation.RequestOutput{}, fmt.Errorf("request not found: %s", requestID))
+		}
+	}
+	return func(yield func(conversation.RequestOutput, error) bool) {
+		for output := range ch {
+			if !yield(output, nil) {
+				break
+			}
+		}
+	}
+}
+
+func (c *memConversation) GetRequestOutput(ctx context.Context, requestID conversation.RequestID, outputID conversation.RequestOutputID) (conversation.RequestOutput, error) {
+	return conversation.RequestOutput{}, fmt.Errorf("not implemented")
+}
+
+func (c *memConversation) AddArtifact(ctx context.Context, art artifact.Artifact) (artifact.Handle, error) {
+	id := newID[string]()
+	handle := artifact.NewArtifactHandle(id, art)
+	c.artifacts[id] = handle
+	return handle, nil
+}
+
+func (c *memConversation) RemoveArtifact(ctx context.Context, handle artifact.Handle) error {
+	_, exists := c.artifacts[handle.HandleID()]
+	if !exists {
+		return fmt.Errorf("artifact not found: %s", handle.HandleID())
+	}
+	delete(c.artifacts, handle.HandleID())
+	return nil
+}
+
+func (c *memConversation) GetArtifacts(ctx context.Context) ([]artifact.Handle, error) {
+	return slices.Collect(maps.Values(c.artifacts)), nil
+}
+
+func (c *memConversation) CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {
+	cp := &memCheckpoint{
+		id:        checkpoint.ID(fmt.Sprintf("%d", len(c.checkpoints)+1)),
+		nodeID:    nodeID,
+		responses: responseLinks,
+		nodeState: nodeState,
+		actions:   actions,
+	}
+	c.checkpoints[string(cp.id)] = cp
+	return cp, nil
+}
+
+func (c *memConversation) GetCheckpoint(ctx context.Context, id checkpoint.ID) (checkpoint.Checkpoint, error) {
+	if cp, ok := c.checkpoints[string(id)]; ok {
+		return cp, nil
+	}
+	return nil, fmt.Errorf("checkpoint not found")
+}
+
+func (c *memConversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (c *memConversation) UpdateAttachment(ctx context.Context, attachmentID string, updater conversation.AttachmentUpdater) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (c *memConversation) GetRequestAttachment(ctx context.Context, requestID conversation.RequestID, attachmentID string) (serializable.Value, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (c *memConversation) UpdateRequestAttachment(ctx context.Context, requestID conversation.RequestID, attachmentID string, updater conversation.AttachmentUpdater) error {
+	return fmt.Errorf("not implemented")
+}
+
+type memConversationRequest struct {
+	conv      *memConversation
+	requestID conversation.RequestID
+}
+
+func (r *memConversationRequest) ID() conversation.RequestID {
+	return r.requestID
+}
+
+func (r *memConversationRequest) AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error {
+	return r.addOutput(ctx, conversation.RequestOutputTypeTask, data, resumeToken, optional.Optional[conversation.RequestOutputID]{})
+}
+func (r *memConversationRequest) AddTaskResponse(ctx context.Context, data serializable.Value, inReplyTo conversation.RequestOutputID) error {
+	return r.addOutput(ctx, conversation.RequestOutputTypeTaskResponse, data, nil, optional.Of(inReplyTo))
+}
+func (r *memConversationRequest) AddMessage(ctx context.Context, data serializable.Value) error {
+	return r.addOutput(ctx, conversation.RequestOutputTypeMessage, data, nil, optional.Optional[conversation.RequestOutputID]{})
+}
+func (r *memConversationRequest) AddThinking(ctx context.Context, data serializable.Value) error {
+	return r.addOutput(ctx, conversation.RequestOutputTypeThinking, data, nil, optional.Optional[conversation.RequestOutputID]{})
+}
+func (r *memConversationRequest) AddResponse(ctx context.Context, data serializable.Value) error {
+	return r.addOutput(ctx, conversation.RequestOutputTypeResponse, data, nil, optional.Optional[conversation.RequestOutputID]{})
+}
+func (r *memConversationRequest) AddError(ctx context.Context, data serializable.Value) error {
+	return r.addOutput(ctx, conversation.RequestOutputTypeError, data, nil, optional.Optional[conversation.RequestOutputID]{})
+}
+
+func (r *memConversationRequest) addOutput(ctx context.Context, itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[conversation.RequestOutputID]) error {
+	ch, exists := r.conv.requests[r.requestID]
+	if !exists {
+		return fmt.Errorf("request not found: %s", r.requestID)
+	}
+	ch <- conversation.RequestOutput{
+		ID:          conversation.RequestOutputID(len(ch)),
+		OutputType:  itemType,
+		Data:        data,
+		ResumeToken: resumeToken,
+		InReplyTo:   inReplyTo,
+	}
+	return nil
+}
+
+func (r *memConversationRequest) Cancel(ctx context.Context) error {
+	return nil
+}
+
+func newID[T ~string]() T {
+	// Generate a random ID
+	idBytes := make([]byte, 16)
+	_, _ = rand.Read(idBytes)
+	id := hex.EncodeToString(idBytes)
+	return T(id)
+}

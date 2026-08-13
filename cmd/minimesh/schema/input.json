@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://partite.ai/minimesh/schema/input.json",
+  "title": "Input",
+  "description": "An input",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The unique identifier of the input",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name of the input",
+      "type": "string"
+    },
+    "targetAgent": {
+      "description": "The agent to link to.",
+      "type": "string"
+    },
+    "responseMessageType": {
+      "description": "The response message type.",
+      "$ref": "./message.json"
+    },
+    "responseName": {
+      "description": "The response name.",
+      "type": "string"
+    },
+    "responseDescription": {
+      "description": "The response description.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "targetAgent",
+    "responseName",
+    "responseDescription",
+    "responseMessageType"
+  ]
+}

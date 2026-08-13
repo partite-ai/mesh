@@ -1,0 +1,5 @@
+inputName: Test
+value:
+  request: >
+    Use the echo tool to echo the following message: Hello World!
+    Make sure you cite the source of the echoed message.

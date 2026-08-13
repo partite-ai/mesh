@@ -1,0 +1,34 @@
+models:
+  - name: Checkpoint
+  - name: CheckpointAction
+  - name: ConversationRequest
+  - name: ConversationRequestOutput
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: Conversation
+  - name: ConversationArtifact
+  - name: MemoryValue
+  - name: ConversationTask
+  - name: Asset
+  - name: ConversationAttachment
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: ConversationRequestAttachment
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: ParticleKV
+    skip_create_parameters: true
+    skip_update_parameters: true
+converters:
+  - name: json
+    database: sqlite
+    scanner: github.com/partite-ai/mesh/pkg/datastore/converters.JSONScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.JSONValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableValueScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableValueValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.OptionalScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.OptionalValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableTypeScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableTypeValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.EntityIDScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.EntityIDValuer

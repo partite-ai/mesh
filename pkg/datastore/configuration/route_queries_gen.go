@@ -1,0 +1,595 @@
+// Generated source. DO NOT EDIT
+package configuration
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"fmt"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/converters"
+	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
+	"strings"
+)
+
+// sometimes required, sometimes not, avoid a compile error
+var _ = strings.Contains
+var _ = fmt.Errorf
+
+type RouteQueries struct {
+	*generatedRouteQueries
+}
+
+func NewRouteQueries(db modelg.DB) RouteQueries {
+	return RouteQueries{&generatedRouteQueries{db}}
+}
+
+type generatedRouteQueries struct {
+	db modelg.DB
+}
+
+func (q *generatedRouteQueries) getDb() modelg.DB {
+	return q.db
+}
+
+var _ routeQueries = (*generatedRouteQueries)(nil)
+
+func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateParams) (*Route, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "INSERT INTO route ( "
+	sqlText__ += "name, "
+	sqlText__ += "description, "
+	sqlText__ += "enabled, "
+	sqlText__ += "mesh_id, "
+	sqlText__ += "segments, "
+	sqlText__ += "created_at, "
+	sqlText__ += "updated_at "
+	sqlText__ += ") VALUES ( "
+	sqlText__ += vars__.CreatePlaceholder("name", params.Name)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("description", converters.OptionalValuer(params.Description, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("enabled", params.Enabled)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(params.MeshID))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("segments", converters.JSONValuer(params.Segments))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "NOW(), "
+	sqlText__ += "NOW() "
+	sqlText__ += ") RETURNING *; "
+
+	var result__ Route
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.JSONScanner(&result__.Segments)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "name":
+					targets__[i__] = &result__.Name
+
+				case "description":
+					targets__[i__] = cvt__2
+
+				case "enabled":
+					targets__[i__] = &result__.Enabled
+
+				case "mesh_id":
+					targets__[i__] = cvt__4
+
+				case "segments":
+					targets__[i__] = cvt__5
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedRouteQueries) Delete(ctx context.Context, id RouteID) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "DELETE FROM "
+	sqlText__ += "route "
+	sqlText__ += "WHERE "
+	sqlText__ += "id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Optional[MeshID], params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Route, string], error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "select "
+	sqlText__ += "* "
+	sqlText__ += "FROM "
+	sqlText__ += "route "
+	sqlText__ += "WHERE "
+	sqlText__ += "1=1 "
+	if meshID.IsSet() {
+		sqlText__ += "AND "
+		sqlText__ += "mesh_id= "
+		sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.OptionalValuer(meshID, func(src__ MeshID) driver.Valuer {
+			return converters.EntityIDValuer(src__)
+		}))
+		sqlText__ += " "
+	}
+	if params.Query.IsSet() {
+		sqlText__ += "AND "
+		sqlText__ += "id IN ( "
+		sqlText__ += "SELECT rowid FROM route_search(partite_search_query( "
+		sqlText__ += vars__.CreatePlaceholder("query", converters.OptionalValuer(params.Query, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+		sqlText__ += ") ) "
+		sqlText__ += ") "
+	}
+	sqlText__ += "ORDER BY "
+	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
+		return basicValuer{src: src__}
+	}).SQLText("") + " "
+	sqlText__ += params.Order.SQLText("") + " "
+	if params.Limit.IsSet() {
+		sqlText__ += "LIMIT "
+		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(params.Limit, func(src__ int) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+	}
+	sqlText__ += "; "
+
+	var allRows__ []*common.PagedRow[Route, string]
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ common.PagedRow[Route, string]
+
+		cvt__3 := converters.EntityIDScanner(&result__.Row.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__5 := converters.OptionalScanner(&result__.Row.Description, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__7 := converters.EntityIDScanner(&result__.Row.MeshID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__8 := converters.JSONScanner(&result__.Row.Segments)
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__3
+
+			case "name":
+				targets__[i__] = &result__.Row.Name
+
+			case "description":
+				targets__[i__] = cvt__5
+
+			case "enabled":
+				targets__[i__] = &result__.Row.Enabled
+
+			case "mesh_id":
+				targets__[i__] = cvt__7
+
+			case "segments":
+				targets__[i__] = cvt__8
+
+			case "created_at":
+				targets__[i__] = &result__.Row.CreatedAt
+
+			case "updated_at":
+				targets__[i__] = &result__.Row.UpdatedAt
+
+			case "row":
+				targets__[i__] = &result__.Row
+
+			case "__cursor":
+				targets__[i__] = &result__.Cursor
+
+			case "__last":
+				targets__[i__] = &result__.IsLast
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
+func (q *generatedRouteQueries) FindAllCount(ctx context.Context, meshID optional.Optional[MeshID], query optional.Optional[string]) (int, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT "
+	sqlText__ += "COUNT(*) "
+	sqlText__ += "FROM "
+	sqlText__ += "route "
+	sqlText__ += "WHERE "
+	sqlText__ += "1=1 "
+	if meshID.IsSet() {
+		sqlText__ += "AND "
+		sqlText__ += "mesh_id= "
+		sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.OptionalValuer(meshID, func(src__ MeshID) driver.Valuer {
+			return converters.EntityIDValuer(src__)
+		}))
+		sqlText__ += " "
+	}
+	if query.IsSet() {
+		sqlText__ += "AND "
+		sqlText__ += "id IN ( "
+		sqlText__ += "SELECT rowid FROM route_search(partite_search_query( "
+		sqlText__ += vars__.CreatePlaceholder("query", converters.OptionalValuer(query, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+		sqlText__ += ") ) "
+		sqlText__ += ") "
+	}
+	sqlText__ += "; "
+
+	var result__ int
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				&result__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
+
+func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT "
+	sqlText__ += "* "
+	sqlText__ += "FROM "
+	sqlText__ += "route "
+	sqlText__ += "WHERE "
+	sqlText__ += "id = $id; "
+
+	var result__ Route
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.JSONScanner(&result__.Segments)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "name":
+					targets__[i__] = &result__.Name
+
+				case "description":
+					targets__[i__] = cvt__2
+
+				case "enabled":
+					targets__[i__] = &result__.Enabled
+
+				case "mesh_id":
+					targets__[i__] = cvt__4
+
+				case "segments":
+					targets__[i__] = cvt__5
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedRouteQueries) Update(ctx context.Context, id RouteID, params *RouteUpdateParams) (*Route, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "UPDATE route "
+	sqlText__ += "SET "
+	if params.Name.IsSet() {
+		sqlText__ += "name = "
+		sqlText__ += vars__.CreatePlaceholder("name", converters.OptionalValuer(params.Name, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+		sqlText__ += ", "
+	}
+	if params.Description.IsSet() {
+		sqlText__ += "description = "
+		sqlText__ += vars__.CreatePlaceholder("description", converters.OptionalValuer(params.Description, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+		sqlText__ += ", "
+	}
+	if params.Name.IsSet() {
+		sqlText__ += "enabled = "
+		sqlText__ += vars__.CreatePlaceholder("enabled", converters.OptionalValuer(params.Enabled, func(src__ bool) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+		sqlText__ += ", "
+	}
+	if params.Segments.IsSet() {
+		sqlText__ += "segments = "
+		sqlText__ += vars__.CreatePlaceholder("segments", converters.JSONValuer(params.Segments))
+		sqlText__ += " "
+		sqlText__ += ", "
+	}
+	sqlText__ += "updated_at = NOW() "
+	sqlText__ += "WHERE "
+	sqlText__ += "id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "RETURNING *; "
+
+	var result__ Route
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.JSONScanner(&result__.Segments)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "name":
+					targets__[i__] = &result__.Name
+
+				case "description":
+					targets__[i__] = cvt__2
+
+				case "enabled":
+					targets__[i__] = &result__.Enabled
+
+				case "mesh_id":
+					targets__[i__] = cvt__4
+
+				case "segments":
+					targets__[i__] = cvt__5
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}

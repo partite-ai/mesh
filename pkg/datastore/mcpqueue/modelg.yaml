@@ -1,0 +1,16 @@
+models:
+  - name: McpQueueRequest
+  - name: McpInboundRequest
+converters:
+  - name: json
+    database: sqlite
+    scanner: github.com/partite-ai/mesh/pkg/datastore/converters.JSONScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.JSONValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableValueScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableValueValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.OptionalScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.OptionalValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableTypeScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableTypeValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.EntityIDScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.EntityIDValuer

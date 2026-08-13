@@ -1,0 +1,26 @@
+@input_name = Input
+@mesh_id = cmsh_11BtLpLe9GeqQRzsybMBgsph
+
+// @name createConversation
+POST http://localhost:8080/conversations/new?mesh_id={{mesh_id}}
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
+
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="attachments"; filename="cat.jpg"
+Content-Type: image/jpeg
+
+< ./cat.jpg
+
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="request"
+
+< ./files_request_message.json
+------WebKitFormBoundary7MA4YWxkTrZu0gW--
+
+###
+@conversationId = {{createConversation.response.body.$.conversation_id}}
+@requestId = {{createConversation.response.body.$.request_id}}
+
+// @name getConversation
+GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/response
+Content-Type: application/json

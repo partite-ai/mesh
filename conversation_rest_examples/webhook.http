@@ -1,0 +1,9 @@
+@webhook_id = _LxOeESQ1s1EhaleyrP02wU8V3OWH5ueQO_gYxxe44M
+@message = {"input": "hi"}
+
+
+// @name sendWebhookMessage
+POST http://localhost:8080/webhooks/{{webhook_id}}
+Content-Type: application/json
+
+{{message}}

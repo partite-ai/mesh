@@ -1,0 +1,2359 @@
+enum SchemaRefType {
+  PARTITE_OBJECT_SCHEMA
+  PARTITE_VALUE_SCHEMA
+}
+
+directive @jsonSchema(schema: JSON, schemaRef: SchemaRefType) on SCALAR
+
+scalar Time @jsonSchema(schema: { type: "string", format: "date-time" })
+scalar SerializableType @jsonSchema(schemaRef: PARTITE_VALUE_SCHEMA)
+scalar SerializableTMap @jsonSchema(schemaRef: PARTITE_OBJECT_SCHEMA)
+scalar Tag
+  @jsonSchema(
+    schema: {
+      type: "object"
+      properties: {
+        name: { type: "string", description: "The name of the tag." }
+        value: { type: "string", description: "The value of the tag." }
+      }
+      required: ["name", "value"]
+    }
+  )
+scalar SerializableValue
+  @jsonSchema(
+    schema: {
+      oneOf: [
+        { type: "object" }
+        { type: "array" }
+        { type: "string" }
+        { type: "number" }
+        { type: "boolean" }
+        { type: "null" }
+      ]
+    }
+  )
+scalar JSON @jsonSchema(schema: { type: "object" })
+
+scalar ApiKeyID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ApiKeyID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar AgentID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar AgentVersionID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentVersionID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MeshID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MeshVersionID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshVersionID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar InputID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar InputResponseID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputResponseID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar LinkID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar LinkStableID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkStableID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar LinkResponseID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponseID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemorySlotID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemorySlotID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar McpConnectionID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar WebhookDestinationID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookDestinationID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar ModelProviderID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelProviderID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar ModelProfileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelProfileID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar ModelSetID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelSetID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar TraceID
+  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceID")
+  @jsonSchema(schema: { type: "string" })
+scalar TraceRequestID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceRequestID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar TraceHopID
+  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceHopID")
+  @jsonSchema(schema: { type: "string" })
+scalar TraceMessageID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceMessageID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar TraceModelID
+  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceModelID")
+  @jsonSchema(schema: { type: "string" })
+scalar ConversationArtifactID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifactID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar InstalledParticleID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InstalledParticleID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar ParticleArtifactID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ParticleArtifactID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar RouteID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.RouteID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar TaskDefinitionID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar TaskAgentAssociationID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar Upload
+
+enum ModelComplexity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum MeshOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum AgentOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum McpConnectionOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum ApiKeyOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum WebhookDestinationOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum ModelProviderOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum ModelProfileSummaryOrderBy {
+  NAME
+}
+
+enum ModelSetOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum TraceOrderBy {
+  CREATED_AT
+}
+
+enum InstalledParticleOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum RouteOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum TaskDefinitionOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum Order {
+  ASC
+  DESC
+}
+
+enum MemoryScope {
+  """
+  The memory is accessible to all agents participating in the current conversation.
+  """
+  GLOBAL
+
+  """
+  The memory is accessible only to the agent that created it.
+  """
+  LOCAL
+
+  """
+  The memory is accessible to all agents participating in the current conversation, but only for the duration of the current request.
+  """
+  REQUEST
+}
+
+enum McpAuthFlow {
+  NONE
+  BASIC
+  HEADER
+  OAUTH2_AUTHORIZATION_CODE
+  OAUTH2_CLIENT_CREDENTIALS
+}
+
+enum McpTransport {
+  HTTP
+  STDIO
+  SERVER_INITIATED_HTTP
+}
+
+enum ModelProviderType {
+  ANTHROPIC
+  OPEN_AI
+  GOOGLE_GEN_AI
+  OPEN_AI_COMPATIBLE
+}
+
+enum OpenAIReasoningEffort {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TraceRole {
+  AGENT
+  USER
+}
+
+enum RequestStatus {
+  ACTIVE
+  CANCELLED
+  COMPLETE
+}
+
+"""
+Tool filter shape shared by all per-agent tool-provider associations
+(MCP connections, installed particles). NONE = all tools exposed; LIST =
+only tools whose name appears in toolNames; PATTERN = only tools whose
+name matches toolNamePattern (a regex).
+"""
+enum ToolFilterType {
+  NONE
+  LIST
+  PATTERN
+}
+
+directive @goModel(
+  model: String
+  models: [String!]
+  forceGenerate: Boolean
+) on OBJECT | INPUT_OBJECT | SCALAR | ENUM | INTERFACE | UNION
+
+directive @goField(
+  forceResolver: Boolean
+  name: String
+  omittable: Boolean
+) on INPUT_FIELD_DEFINITION | FIELD_DEFINITION
+
+directive @goTag(
+  key: String!
+  value: String
+) on INPUT_FIELD_DEFINITION | FIELD_DEFINITION
+
+type PageInfo {
+  hasPreviousPage: Boolean!
+  hasNextPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+type Agent
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Agent"
+  ) {
+  id: AgentID! @goField(name: "ID")
+  name: String!
+  description: String
+  tags: [Tag!]! @goField(name: "Tags")
+  createdAt: Time!
+  updatedAt: Time!
+
+  versions(
+    first: Int! = 10
+    after: String
+    order: Order! = DESC
+    query: String
+  ): AgentVersionsConnection!
+  latestVersion: AgentVersion!
+}
+
+type AgentsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [AgentEdge!]!
+}
+
+type AgentEdge {
+  node: Agent!
+  cursor: String!
+}
+
+type AgentVersion
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentVersion"
+  ) {
+  id: AgentVersionID!
+  label: String
+  identity: String
+  taskInstructions: String!
+  tags: [Tag!]! @goField(name: "Tags")
+  modelComplexity: ModelComplexity!
+  inputMessageType: SerializableType!
+  sendThinkingToUser: Boolean!
+  sendMessagesToUser: Boolean!
+  askQuestionsToUser: Boolean!
+  preserveConversationHistory: Boolean!
+  ordinal: Int!
+  createdAt: Time!
+
+  agent: Agent!
+  outboundLinks: [Link!]!
+  inboundLinks: [Link!]!
+  mcpConnections: [McpConnectionAgentAssociation!]!
+  particles: [ParticleAgentAssociation!]!
+  tasks: [TaskAgentAssociation!]!
+  memorySlots: [MemorySlot!]!
+}
+
+type AgentVersionsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [AgentVersionEdge!]!
+}
+
+type AgentVersionEdge {
+  node: AgentVersion!
+  cursor: String!
+}
+
+type InputResponse
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputResponse"
+  ) {
+  id: InputResponseID!
+  name: String!
+  description: String!
+  messageType: SerializableType!
+  updatedAt: Time!
+  createdAt: Time!
+}
+
+type Input
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Input"
+  ) {
+  id: InputID!
+  name: String!
+  updatedAt: Time!
+  createdAt: Time!
+
+  meshVersion: MeshVersion!
+  agentVersion: AgentVersion!
+
+  inputResponses: [InputResponse!]!
+}
+
+type InputsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [InputEdge!]!
+}
+
+type InputEdge {
+  node: Input!
+  cursor: String!
+}
+
+type LinkResponse
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponse"
+  ) {
+  id: LinkResponseID!
+  name: String!
+  description: String!
+  messageType: SerializableType!
+  updatedAt: Time!
+  createdAt: Time!
+}
+
+type Link
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Link"
+  ) {
+  id: LinkID!
+  stableID: LinkStableID!
+  name: String!
+  description: String
+  transfersControl: Boolean!
+  updatedAt: Time!
+  createdAt: Time!
+
+  meshVersion: MeshVersion!
+  fromAgentVersion: AgentVersion!
+  toAgentVersion: AgentVersion!
+
+  linkResponses: [LinkResponse!]!
+}
+
+type LinksConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [LinkEdge!]!
+}
+
+type LinkEdge {
+  node: Link!
+  cursor: String!
+}
+
+type MemorySlot
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemorySlot"
+  ) {
+  id: MemorySlotID!
+  name: String!
+  description: String!
+  memoryType: SerializableType!
+  memoryScope: MemoryScope!
+  canRead: String
+  canWrite: String
+  createdAt: Time!
+}
+
+type McpConnectionAgentAssociation
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionAgentAssociation"
+  ) {
+  mcpConnection: McpConnection!
+  filterType: ToolFilterType!
+  toolNames: [String!]
+  toolNamePattern: String
+}
+
+type Mesh
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Mesh"
+  ) {
+  id: MeshID!
+  name: String!
+  tags: [Tag!]! @goField(name: "Tags")
+  description: String
+  createdAt: Time!
+  updatedAt: Time!
+
+  versions(
+    first: Int! = 10
+    after: String
+    order: Order! = DESC
+  ): MeshVersionsConnection!
+  draftVersion: MeshVersion!
+  labels: [String!]!
+}
+
+type MeshesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MeshEdge!]!
+}
+
+type MeshEdge {
+  node: Mesh!
+  cursor: String!
+}
+
+type MeshVersion
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshVersion"
+  ) {
+  id: MeshVersionID!
+  ordinal: Int!
+  mesh: Mesh!
+  modelSet: ModelSet!
+  label: String
+  createdAt: Time!
+  updatedAt: Time!
+
+  links: [Link!]!
+  inputs: [Input!]!
+}
+
+type MeshVersionsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MeshVersionEdge!]!
+}
+
+type MeshVersionEdge {
+  node: MeshVersion!
+  cursor: String!
+}
+
+type McpConnection
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnection"
+  ) {
+  id: McpConnectionID!
+  name: String!
+  transport: McpTransport!
+
+  httpTransport: HttpMcpTransport
+  stdioTransport: StdioMcpTransport
+  serverInitiatedHttpTransport: ServerInitiatedHttpMcpTransport
+
+  currentTools: [McpConnectionTool!]!
+  agentUsageCount: Int!
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type McpConnectionTool {
+  name: String!
+}
+
+type HttpMcpTransport {
+  url: String!
+  authFlow: McpAuthFlow!
+}
+
+type ServerInitiatedHttpMcpTransport {
+  placeholder: String
+    @deprecated(
+      reason: "Placeholder for future server-initiated HTTP transport support"
+    )
+}
+
+type StdioMcpTransport {
+  command: String!
+  arguments: [String!]
+  environment: [String!]
+}
+
+type McpConnectionConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [McpConnectionEdge!]!
+}
+
+type McpConnectionEdge {
+  node: McpConnection!
+  cursor: String!
+}
+
+type OAuthExchangeInitiateResult {
+  id: ID!
+  redirectUrl: String!
+}
+
+type ApiKey
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ApiKey"
+  ) {
+  id: ApiKeyID!
+  name: String!
+  description: String
+  kid: String!
+  scopes: [String!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type ApiKeysConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [ApiKeyEdge!]!
+}
+
+type ApiKeyEdge {
+  node: ApiKey!
+  cursor: String!
+}
+
+type WebhookDestination
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookDestination"
+  ) {
+  id: WebhookDestinationID!
+  name: String!
+  description: String
+  externalID: String!
+  mesh: Mesh!
+  meshVersionLabel: String
+  inputName: String!
+  handler: WebhookHandler
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type WebhookHandler
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookHandler"
+  ) {
+  type: String!
+  config: JSON
+}
+
+type WebhookDestinationsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [WebhookDestinationEdge!]!
+}
+
+type WebhookDestinationEdge {
+  node: WebhookDestination!
+  cursor: String!
+}
+
+type ModelProvider
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelProvider"
+  ) {
+  id: ModelProviderID!
+  name: String!
+  description: String
+  providerType: ModelProviderType!
+  providerConfig: ModelProviderConfig!
+  tags: [Tag!]! @goField(name: "Tags")
+  profiles: [ModelProfile!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+union ModelProviderConfig =
+  | ModelProviderConfigAnthropic
+  | ModelProviderConfigOpenAI
+  | ModelProviderConfigGoogleGenAI
+  | ModelProviderConfigOpenAICompatible
+
+type ModelProviderConfigAnthropic {
+  apiKey: String!
+}
+
+type ModelProviderConfigOpenAI {
+  apiKey: String!
+}
+
+type ModelProviderConfigGoogleGenAI {
+  gemini: ModelProviderConfigGoogleGenAIGeminiApi
+  vertex: ModelProviderConfigGoogleGenAIVertex
+}
+
+type ModelProviderConfigGoogleGenAIGeminiApi {
+  apiKey: String!
+}
+
+type ModelProviderConfigGoogleGenAIVertex {
+  serviceAccountKey: String!
+  projectID: String!
+  location: String!
+}
+
+type ModelProviderConfigOpenAICompatible {
+  url: String!
+  apiToken: String
+}
+
+type ModelProviderConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [ModelProviderEdge!]!
+}
+
+type ModelProviderEdge {
+  node: ModelProvider!
+  cursor: String!
+}
+
+type ModelProfile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelProfile"
+  ) {
+  id: ModelProfileID!
+  name: String!
+  description: String
+  configuration: ModelProfileConfig!
+  tags: [Tag!]! @goField(name: "Tags")
+  provider: ModelProvider!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type ModelProfileSummary
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelProfileSummary"
+  ) {
+  id: ModelProfileID!
+  name: String!
+  description: String
+  providerName: String!
+  providerType: ModelProviderType!
+}
+
+type TraceModel
+  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceModel") {
+  id: TraceModelID!
+  timeStart: Time!
+  timeEnd: Time!
+  providerType: ModelProviderType!
+  configuration: ModelProfileConfig
+  tokensIn: Int
+  tokensOut: Int
+  modelName: String
+  usage: JSON
+  createdAt: Time!
+}
+
+type TraceMessage
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceMessage"
+  ) {
+  id: TraceMessageID!
+  role: TraceRole!
+  isError: Boolean!
+  error: String
+  createdAt: Time!
+  messageParts: TraceMessageParts
+  modelTrace: TraceModel @goField(omittable: true)
+}
+
+type TraceHop
+  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceHop") {
+  id: TraceHopID!
+  parentID: TraceHopID
+  linkID: String!
+  actionID: String!
+  createdAt: Time!
+  messages: [TraceMessage!]!
+}
+
+type TraceRequest
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceRequest"
+  ) {
+  id: TraceRequestID!
+  conversationRequestID: String!
+  createdAt: Time!
+  status: RequestStatus
+  statusData: SerializableValue
+  hops: [TraceHop!]!
+}
+
+type AgentSnapshot
+  @goModel(model: "github.com/partite-ai/mesh/pkg/trace.AgentSnapshot") {
+  id: AgentID!
+  name: String!
+  description: String
+  versionID: AgentVersionID!
+  ordinal: Int!
+  label: String
+  identity: String
+  taskInstructions: String!
+  inputMessageType: SerializableType!
+}
+
+type InputResponseSnapshot
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/trace.InputResponseSnapshot"
+  ) {
+  id: InputResponseID!
+  name: String!
+  description: String!
+  messageType: SerializableType!
+}
+
+type InputSnapshot
+  @goModel(model: "github.com/partite-ai/mesh/pkg/trace.InputSnapshot") {
+  id: InputID!
+  name: String!
+  agentID: AgentID!
+  agentVersionID: AgentVersionID!
+  responses: [InputResponseSnapshot!]!
+}
+
+type LinkResponseSnapshot
+  @goModel(model: "github.com/partite-ai/mesh/pkg/trace.LinkResponseSnapshot") {
+  id: LinkResponseID!
+  name: String!
+  description: String!
+  messageType: SerializableType!
+}
+type LinkSnapshot
+  @goModel(model: "github.com/partite-ai/mesh/pkg/trace.LinkSnapshot") {
+  id: LinkID!
+  name: String!
+  description: String
+  transfersControl: Boolean!
+  fromAgentID: AgentID!
+  fromAgentVersionID: AgentVersionID!
+  toAgentID: AgentID!
+  toAgentVersionID: AgentVersionID!
+  responses: [LinkResponseSnapshot!]!
+}
+
+type MeshSnapshot
+  @goModel(model: "github.com/partite-ai/mesh/pkg/trace.MeshSnapshot") {
+  id: MeshID!
+  name: String!
+  description: String
+  meshID: MeshID
+  versionID: MeshVersionID!
+  versionOrdinal: Int!
+  modelSetID: ModelSetID!
+  modelSetName: String
+
+  agents: [AgentSnapshot!]!
+  inputs: [InputSnapshot!]!
+  links: [LinkSnapshot!]!
+}
+
+type ArtifactOperation
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifactOperation"
+  ) {
+  url: String
+  name: String
+  description: String
+  inputSchema: JSON
+}
+
+type Artifact
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifact"
+  ) {
+  id: ConversationArtifactID
+  handleID: String
+  url: String
+  mimeType: String
+  promptInstructions: String
+  metadata: SerializableValue
+  operations: [ArtifactOperation!]!
+  createdAt: Time
+  updatedAt: Time
+}
+
+type Trace
+  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.Trace") {
+  id: TraceID!
+  conversationID: String!
+  createdAt: Time!
+
+  meshSnapshot: MeshSnapshot!
+  requests: [TraceRequest!]!
+  artifacts: [Artifact!]!
+}
+
+type MemorySlotPart {
+  name: String!
+  value: JSON
+}
+
+type ToolDefinitionPart {
+  name: String!
+  description: String!
+  schema: JSON!
+}
+
+type ToolUsePart {
+  callID: String!
+  name: String!
+  input: JSON!
+}
+
+type ToolOutputPart {
+  callID: String!
+  isError: Boolean!
+  output: [JSON!]!
+}
+
+type ArtifactPart {
+  uri: String!
+  mimeType: String!
+  promptInstructions: String
+  metadata: JSON
+  operationNames: [String!]!
+}
+
+type TraceUserSystemInstructions {
+  sectionName: String
+  text: String
+}
+
+type TraceMessageParts {
+  conversationRequest: JSON
+  conversationResponse: JSON
+  userIdentity: String
+  userTaskInstructions: String
+  userSystemInstructions: [TraceUserSystemInstructions!]
+  userPrompt: JSON
+  userToolOutputs: [ToolOutputPart!]
+  userArtifacts: [ArtifactPart!]
+  userMemorySlots: [MemorySlotPart!]
+  userToolDefinitions: [ToolDefinitionPart!]
+  agentText: [String!]
+  agentToolUses: [ToolUsePart!]
+  agentThinking: [String!]
+}
+
+union ModelProfileConfig =
+  | ModelProfileConfigAnthropic
+  | ModelProfileConfigOpenAI
+  | ModelProfileConfigGoogle
+
+type ModelProfileConfigAnthropic {
+  model: String!
+  maxTokens: Int # Note: will always be set
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+}
+
+type ModelProfileConfigOpenAI {
+  model: String!
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  reasoningEffort: OpenAIReasoningEffort
+}
+
+type ModelProfileConfigGoogle {
+  model: String!
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+}
+
+type ModelProfileSummaryConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [ModelProfileSummaryEdge!]!
+}
+
+type ModelProfileSummaryEdge {
+  node: ModelProfileSummary!
+  cursor: String!
+}
+
+type ModelSet
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelSet"
+  ) {
+  id: ModelSetID!
+  name: String!
+  description: String
+  tags: [Tag!]! @goField(name: "Tags")
+  defaultModelProfile: ModelProfile!
+  rules: [ModelSetRule!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type ModelSetRule
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelSetRule"
+  ) {
+  modelProfileID: ModelProfileID!
+  modelProfileName: String!
+  modelProviderID: ModelProviderID!
+  modelProviderName: String!
+  complexity: ModelComplexity
+  matchTags: [Tag!]!
+}
+
+type ModelSetsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [ModelSetEdge!]!
+}
+
+type ModelSetEdge {
+  node: ModelSet!
+  cursor: String!
+}
+
+type TraceConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [TraceEdge!]!
+}
+
+type TraceEdge {
+  node: Trace!
+  cursor: String!
+}
+
+type InstalledParticleConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [InstalledParticleEdge!]!
+}
+
+type InstalledParticleEdge {
+  node: InstalledParticle!
+  cursor: String!
+}
+
+type RouteSegment {
+	meshVersionID: MeshVersionID
+	weight:        Int
+}
+
+type Route
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Route"
+  ) {
+  id: RouteID! @goField(name: "ID")
+  name: String!
+  description: String
+  enabled: Boolean!
+  segments: [RouteSegment!]!
+  meshID: MeshID!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type RoutesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [RouteEdge!]!
+}
+
+type RouteEdge {
+  node: Route!
+  cursor: String!
+}
+
+
+type TaskDefinitionConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [TaskDefinitionEdge!]!
+}
+
+type TaskDefinitionEdge {
+  node: TaskDefinition!
+  cursor: String!
+}
+
+type Query {
+  agentMeshCount(agentID: AgentID!): Int!
+
+  meshes(
+    first: Int! = 10
+    after: String
+    order_by: MeshOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): MeshesConnection!
+  mesh(id: MeshID!): Mesh
+
+  meshVersion(id: MeshVersionID!): MeshVersion
+
+  agents(
+    first: Int! = 10
+    after: String
+    order_by: AgentOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): AgentsConnection!
+
+  agent(id: AgentID!): Agent
+
+  agentVersion(id: AgentVersionID!): AgentVersion
+
+  mcpConnections(
+    first: Int! = 10
+    after: String
+    order_by: McpConnectionOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): McpConnectionConnection!
+  mcpConnection(id: McpConnectionID!): McpConnection
+
+  testMcpConnectionCredentials(
+    mcpConnectionID: McpConnectionID!
+  ): AuthenticationResult!
+
+  testHttpConnectionCredentials(
+    targetUrl: String!
+    oauthClientCredentials: McpConnectionOauthClientCredentials
+    basicCredentials: McpConnectionBasicCredentials
+    headerCredentials: McpConnectionHeaderCredentials
+  ): AuthenticationResult!
+
+  oauthExchangeResult(id: ID!): AuthenticationResult!
+
+  apiKeys(
+    first: Int! = 10
+    after: String
+    order_by: ApiKeyOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): ApiKeysConnection!
+  apiKey(id: ApiKeyID!): ApiKey!
+
+  webhookDestinations(
+    first: Int! = 10
+    after: String
+    order_by: WebhookDestinationOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): WebhookDestinationsConnection!
+  webhookDestination(id: WebhookDestinationID!): WebhookDestination!
+
+  modelProviders(
+    first: Int! = 10
+    after: String
+    order_by: ModelProviderOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): ModelProviderConnection!
+  modelProvider(id: ModelProviderID!): ModelProvider!
+
+  modelProfileSummaries(
+    first: Int! = 10
+    after: String
+    order_by: ModelProfileSummaryOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): ModelProfileSummaryConnection!
+
+  modelProfile(id: ModelProfileID!): ModelProfile!
+  modelProfileByProviderAndName(
+    providerID: ModelProviderID!
+    name: String!
+  ): ModelProfile!
+
+  modelSets(
+    first: Int! = 10
+    after: String
+    order_by: ModelSetOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): ModelSetsConnection!
+  modelSet(id: ModelSetID!): ModelSet!
+
+  traces(
+    first: Int! = 10
+    after: String
+    order_by: TraceOrderBy! = CREATED_AT
+    order: Order! = DESC
+    query: String
+  ): TraceConnection!
+  trace(id: TraceID, conversationID: String): Trace!
+
+  installedParticles(
+    first: Int! = 10
+    after: String
+    order_by: InstalledParticleOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): InstalledParticleConnection!
+  installedParticle(id: InstalledParticleID!): InstalledParticle
+
+  routes(
+    meshID: MeshID
+    first: Int! = 10
+    after: String
+    order_by: RouteOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): RoutesConnection!
+  route(id: RouteID!): Route
+
+  """
+  Invoke the installed particle's optional `ping` health-check handler on its
+  active artifact. NOT_IMPLEMENTED means the particle didn't declare one.
+  UNHEALTHY with a non-empty message is set when the handler errored.
+  """
+  pingInstalledParticle(installedParticleID: InstalledParticleID!): ParticlePingResult!
+
+  particleArtifact(id: ParticleArtifactID!): ParticleArtifact
+
+  "Status of an in-flight OAuth exchange. Used by clients (esp. for DEVICE flows) to poll until status transitions away from PENDING."
+  particleOAuthExchange(id: String!): ParticleOAuthExchange
+
+  taskDefinitions(
+    first: Int! = 10
+    after: String
+    order_by: TaskDefinitionOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): TaskDefinitionConnection!
+  taskDefinition(id: TaskDefinitionID!): TaskDefinition
+  taskDefinitionByName(name: String!): TaskDefinition
+}
+
+input NewMesh {
+  name: String!
+  description: String
+  tags: [Tag!]
+  modelSetID: ModelSetID!
+}
+
+input UpdateMesh {
+  name: String
+  description: String
+  tags: [Tag!]
+  modelSetID: ModelSetID
+}
+
+input NewInput {
+  name: String!
+  responses: [NewInputResponse!]
+  agentID: AgentID
+  agent: NewMeshAgent
+}
+
+input NewAgent {
+  name: String!
+  description: String
+  tags: [Tag!]
+  identity: String
+  taskInstructions: String!
+  modelComplexity: ModelComplexity!
+  inputMessageType: SerializableTMap!
+  sendThinkingToUser: Boolean
+  sendMessagesToUser: Boolean
+  askQuestionsToUser: Boolean
+  preserveConversationHistory: Boolean
+
+  memorySlots: [NewMemorySlot!]
+  mcpConnections: [NewMcpConnectionAgentAssociation!]
+  particles: [NewParticleAgentAssociation!]
+  tasks: [NewTaskAgentAssociation!]
+}
+
+input UpdateMeshAgent {
+  name: String
+  description: String
+  tags: [Tag!]
+
+  identity: String
+  taskInstructions: String
+  modelComplexity: ModelComplexity
+  inputMessageType: SerializableTMap
+  sendThinkingToUser: Boolean
+  sendMessagesToUser: Boolean
+  askQuestionsToUser: Boolean
+  preserveConversationHistory: Boolean
+  memorySlots: [NewMemorySlot!]
+  mcpConnections: [NewMcpConnectionAgentAssociation!]
+  particles: [NewParticleAgentAssociation!]
+  tasks: [NewTaskAgentAssociation!]
+}
+
+input UpdateAgent {
+  name: String
+  description: String
+  tags: [Tag!]
+  identity: String
+  taskInstructions: String
+  modelComplexity: ModelComplexity
+  inputMessageType: SerializableTMap
+  sendThinkingToUser: Boolean
+  sendMessagesToUser: Boolean
+  askQuestionsToUser: Boolean
+  preserveConversationHistory: Boolean
+
+  memorySlots: [NewMemorySlot!]
+  mcpConnections: [NewMcpConnectionAgentAssociation!]
+  particles: [NewParticleAgentAssociation!]
+  tasks: [NewTaskAgentAssociation!]
+}
+
+input NewLink {
+  name: String!
+  description: String!
+  fromAgentID: AgentID!
+  fromAgentVersionID: AgentVersionID
+  toAgentID: AgentID
+  toAgentVersionID: AgentVersionID
+  toAgent: NewMeshAgent
+  transfersControl: Boolean!
+
+  responses: [NewLinkResponse!]
+}
+
+input NewMemorySlot {
+  """
+  The name of the memory slot. Must be unique within the agent.
+  """
+  name: String!
+
+  """
+  The scope of the memory slot. Determines where the memory is accessible.
+  """
+  scope: MemoryScope!
+
+  """
+  A description of the data the memory slot is intended to hold, and when it should be used.
+  """
+  description: String!
+
+  """
+  A JSON schema describing the structure of the data to be stored in the memory slot.
+  """
+  memoryType: SerializableType!
+
+  """
+  An optional expression defining whether this memory slot is currently readable.
+  """
+  canRead: String
+
+  """
+  An optional expression defining whether this memory slot is currently writable.
+  """
+  canWrite: String
+}
+
+input NewMcpConnectionAgentAssociation {
+  """
+  The ID of the MCP connection to associate with the agent.
+  """
+  mcpConnectionID: McpConnectionID!
+
+  """
+  The filter type to apply to the MCP connection.
+
+  NONE: All tools from the MCP connection are available to the agent.
+  LIST: Only the tools specified in toolNames are available to the agent.
+  PATTERN: Only tools matching the toolNamePattern regex are available to the agent.
+  """
+  filterType: ToolFilterType!
+
+  """
+  The list of tool names to allow the agent to use. Only applicable if filterType is LIST. Required to have at least one entry if filterType is LIST.
+  """
+  toolNames: [String!]
+
+  """
+  A regex pattern to match tool names against. Only applicable if filterType is PATTERN. Required to be a valid regex if filterType is PATTERN.
+  """
+  toolNamePattern: String
+}
+
+input NewTaskAgentAssociation {
+  """
+  The ID of the task definition to expose to this agent version as a tool.
+  """
+  taskDefinitionID: TaskDefinitionID!
+}
+
+input NewParticleAgentAssociation {
+  """
+  The ID of the installed particle to expose to this agent version.
+  """
+  installedParticleID: InstalledParticleID!
+
+  """
+  Tool filter behavior. NONE exposes every tool the particle declares; LIST
+  exposes only those whose name appears in toolNames; PATTERN exposes only
+  those whose name matches toolNamePattern.
+  """
+  filterType: ToolFilterType!
+
+  """
+  Required (and non-empty) when filterType is LIST. Ignored otherwise.
+  """
+  toolNames: [String!]
+
+  """
+  A regex matched against tool names. Required when filterType is PATTERN.
+  """
+  toolNamePattern: String
+
+  """
+  KV scope under which this particle's persistent state is keyed when
+  invoked through this agent association.
+  """
+  kvScope: ParticleKVScope!
+}
+
+input UpdateLink {
+  name: String
+  description: String
+  transfersControl: Boolean
+  fromAgentVersionID: AgentVersionID
+  toAgentVersionID: AgentVersionID
+  responses: [NewLinkResponse!]
+}
+
+input NewLinkResponse {
+  """
+  The name of the response. Must be unique within the link. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
+  """
+  name: String!
+
+  """
+  A description of when this response should be used. This will be shown to agents when they are deciding which response to select.
+  """
+  description: String!
+
+  """
+  The JSON schema describing the structure of the response message.
+  """
+  messageType: SerializableTMap!
+}
+
+input UpdateLinkResponse {
+  name: String
+  description: String
+  messageType: SerializableTMap
+}
+
+input UpdateInput {
+  name: String
+  agentVersionID: AgentVersionID
+  responses: [NewInputResponse!]
+}
+
+input NewInputResponse {
+  """
+  The name of the response. Must be unique within the input. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
+  """
+  name: String!
+
+  """
+  A description of when this response should be used. This will be shown to agents when they are deciding which response to select.
+  """
+  description: String!
+
+  """
+  The JSON schema describing the structure of the response message.
+  """
+  messageType: SerializableTMap!
+}
+
+input UpdateInputResponse {
+  name: String
+  description: String
+  messageType: SerializableTMap
+}
+
+input NewMcpConnection {
+  name: String!
+  transport: McpTransport!
+
+  httpTransport: McpConnectionHttpTransportSettings
+  stdioTransport: McpConnectionStdioTransportSettings
+
+  oauthClientCredentials: McpConnectionOauthClientCredentials
+  oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
+  basicCredentials: McpConnectionBasicCredentials
+  headerCredentials: McpConnectionHeaderCredentials
+}
+
+input McpConnectionHttpTransportSettings {
+  url: String!
+  authFlow: McpAuthFlow!
+}
+
+input McpConnectionStdioTransportSettings {
+  command: String!
+  arguments: [String!]
+  environment: [String!]
+}
+
+input McpConnectionOauthClientCredentials {
+  clientID: String!
+  clientSecret: String!
+  scopes: [String!]
+}
+
+input McpConnectionOauthAuthorizationCodeCredentials {
+  exchangeID: String!
+}
+
+input McpConnectionBasicCredentials {
+  username: String!
+  password: String!
+}
+
+input McpConnectionHeaderCredentials {
+  name: String!
+  value: String!
+}
+
+input UpdateMcpConnection {
+  name: String
+  transport: McpTransport
+
+  httpTransport: McpConnectionHttpTransportSettings
+  stdioTransport: McpConnectionStdioTransportSettings
+
+  oauthClientCredentials: McpConnectionOauthClientCredentials
+  oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
+  basicCredentials: McpConnectionBasicCredentials
+  headerCredentials: McpConnectionHeaderCredentials
+}
+
+type AuthenticationResult {
+  completed: Boolean!
+  authenticated: Boolean!
+  message: String
+}
+
+type DeleteResult {
+  id: ID!
+  success: Boolean!
+  message: String
+}
+
+type DeleteResults {
+  ids: [ID!]!
+}
+
+type CreateApiKeyResult {
+  apiKey: ApiKey!
+  secret: String!
+}
+
+input WebhookHandlerCreateInput {
+  type: String!
+  code: Upload!
+  config: JSON
+}
+
+input WebhookHandlerUpdateInput {
+  type: String
+  code: Upload
+  config: JSON
+}
+
+input NewWebhookDestination {
+  name: String!
+  description: String
+  meshID: MeshID!
+  meshVersionLabel: String
+  inputName: String!
+  handler: WebhookHandlerCreateInput
+}
+
+input UpdateWebhookDestination {
+  name: String
+  description: String
+  meshID: MeshID
+  meshVersionLabel: String
+  inputName: String
+  handler: WebhookHandlerUpdateInput
+}
+
+input NewModelProvider {
+  name: String!
+  description: String
+  providerType: ModelProviderType!
+  providerConfig: ModelProviderConfigInput!
+  tags: [Tag!]
+}
+
+input UpdateModelProvider {
+  name: String
+  description: String
+  providerConfig: ModelProviderConfigInput!
+  tags: [Tag!]
+}
+
+input ModelProviderConfigInput {
+  anthropic: ModelProviderConfigInputAnthropic
+  openAI: ModelProviderConfigInputOpenAI
+  googleGenAI: ModelProviderConfigInputGoogleGenAI
+  openAICompatible: ModelProviderConfigInputOpenAICompatible
+}
+
+input ModelProviderConfigInputAnthropic {
+  apiKey: String!
+}
+
+input ModelProviderConfigInputOpenAI {
+  apiKey: String!
+}
+
+input ModelProviderConfigInputGoogleGenAI {
+  gemini: ModelProviderConfigInputGoogleGenAIGeminiApi
+  vertex: ModelProviderConfigInputGoogleGenAIVertex
+}
+
+input ModelProviderConfigInputGoogleGenAIGeminiApi {
+  apiKey: String!
+}
+
+input ModelProviderConfigInputGoogleGenAIVertex {
+  serviceAccountKey: String!
+  projectID: String!
+  location: String!
+}
+
+input ModelProviderConfigInputOpenAICompatible {
+  url: String!
+  apiToken: String
+}
+
+input NewModelProfile {
+  name: String!
+  description: String
+  configurationAnthropic: ModelProfileConfigInputAnthropic
+  configurationOpenAI: ModelProfileConfigInputOpenAI
+  configurationGoogle: ModelProfileConfigInputGoogle
+  tags: [Tag!]
+}
+
+input UpdateModelProfile {
+  name: String
+  description: String
+  configurationAnthropic: ModelProfileConfigInputAnthropic
+  configurationOpenAI: ModelProfileConfigInputOpenAI
+  configurationGoogle: ModelProfileConfigInputGoogle
+  tags: [Tag!]
+}
+
+input ModelProfileConfigInputAnthropic {
+  model: String!
+  maxTokens: Int!
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+}
+
+input ModelProfileConfigInputOpenAI {
+  model: String!
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  reasoningEffort: OpenAIReasoningEffort
+}
+
+input ModelProfileConfigInputGoogle {
+  model: String!
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+}
+
+input NewModelSet {
+  name: String!
+  description: String
+  tags: [Tag!]
+  defaultModelProfileID: ModelProfileID!
+  rules: [ModelSetRuleInput!]
+}
+
+input UpdateModelSet {
+  name: String
+  description: String
+  tags: [Tag!]
+  defaultModelProfileID: ModelProfileID
+  rules: [ModelSetRuleInput!]
+}
+
+input ModelSetRuleInput {
+  modelProfileID: ModelProfileID!
+  complexity: ModelComplexity
+  matchTags: [Tag!]
+}
+
+input NewMeshAgent {
+  name: String!
+  taskInstructions: String!
+  modelComplexity: ModelComplexity!
+  inputMessageType: SerializableTMap!
+}
+
+input NewRouteSegment {
+	meshVersionID: MeshVersionID
+	weight:        Int
+}
+
+input NewRoute {
+  name: String!
+  description: String
+  enabled: Boolean!
+  segments: [NewRouteSegment!]!
+  meshID: MeshID!
+}
+
+input UpdateRoute {
+  name: String
+  description: String
+  enabled: Boolean
+  segments: [NewRouteSegment!]
+}
+
+type Mutation {
+  createRoute(input: NewRoute!): Route!
+
+  updateRoute(
+    routeID: RouteID!
+    input: UpdateRoute!
+  ): Route!
+
+  deleteRoutes(routeIDs: [RouteID!]!): DeleteResults!
+
+  createAgent(input: NewAgent!): AgentVersion!
+
+  updateAgent(
+    agentID: AgentID!
+    input: UpdateAgent!
+    updateDraftMeshes: Boolean
+  ): AgentVersion!
+
+  copyAgent(agentID: AgentID!): AgentVersion!
+  copyMesh(meshID: MeshID!): MeshVersion!
+
+  createMesh(input: NewMesh!): MeshVersion!
+  updateMesh(meshID: MeshID!, input: UpdateMesh!): MeshVersion!
+  addMeshInput(meshID: MeshID!, input: NewInput!): Input!
+  removeMeshInput(meshID: MeshID!, name: String!): DeleteResult!
+  addMeshLink(meshID: MeshID!, newLink: NewLink!): Link!
+  removeMeshLink(
+    meshID: MeshID!
+    fromAgentVersionID: AgentVersionID!
+    toAgentVersionID: AgentVersionID!
+  ): DeleteResult!
+  removeMeshLinkByStableID(stableID: LinkStableID!): DeleteResult!
+
+  updateMeshAgentVersion(
+    meshID: MeshID!
+    agentVersionID: AgentVersionID!
+    targetAgentVersionID: AgentVersionID!
+  ): MeshVersion!
+
+  updateMeshAgent(
+    meshID: MeshID!
+    agentVersionID: AgentVersionID!
+    input: UpdateMeshAgent!
+  ): AgentVersion!
+
+  updateInput(meshID: MeshID!, name: String!, input: UpdateInput!): Input!
+
+  updateLink(
+    meshID: MeshID!
+    fromAgentVersionID: AgentVersionID!
+    toAgentVersionID: AgentVersionID!
+    input: UpdateLink!
+  ): Link!
+
+  updateLinkByStableID(stableID: LinkStableID!, input: UpdateLink!): Link!
+
+  addInputResponse(
+    meshID: MeshID!
+    inputName: String!
+    inputResponse: NewInputResponse!
+  ): MeshVersion!
+  removeInputResponse(
+    meshID: MeshID!
+    inputName: String!
+    inputResponseName: String!
+  ): MeshVersion!
+  updateInputResponse(
+    meshID: MeshID!
+    inputName: String!
+    inputResponseName: String!
+    inputResponse: UpdateInputResponse!
+  ): MeshVersion!
+
+  addLinkResponse(
+    meshID: MeshID!
+    fromAgentVersionID: AgentVersionID!
+    toAgentVersionID: AgentVersionID!
+    linkResponse: NewLinkResponse!
+  ): MeshVersion!
+  removeLinkResponse(
+    meshID: MeshID!
+    fromAgentVersionID: AgentVersionID!
+    toAgentVersionID: AgentVersionID!
+    linkResponseName: String!
+  ): MeshVersion!
+  updateLinkResponse(
+    meshID: MeshID!
+    fromAgentVersionID: AgentVersionID!
+    toAgentVersionID: AgentVersionID!
+    linkResponseName: String!
+    linkResponse: UpdateLinkResponse!
+  ): MeshVersion!
+
+  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!): MeshVersion!
+  labelAgentVersion(
+    agentVersionID: AgentVersionID!
+    label: String!
+  ): AgentVersion!
+
+  createMcpConnection(input: NewMcpConnection!): McpConnection!
+
+  updateMcpConnection(
+    mcpConnectionID: McpConnectionID!
+    input: UpdateMcpConnection
+  ): McpConnection!
+
+  deleteMcpConnections(mcpConnectionIDs: [McpConnectionID!]!): DeleteResults!
+
+  initiateOAuthExchange(
+    targetUrl: String!
+    mcpConnectionID: McpConnectionID
+    clientID: String
+    scopes: [String!]
+  ): OAuthExchangeInitiateResult!
+
+  deleteAgentVerions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
+
+  deleteAgents(agentIDs: [AgentID!]!): DeleteResults!
+
+  deleteMeshVersions(meshVersionIDs: [MeshVersionID!]!): DeleteResults!
+
+  deleteMeshes(meshIDs: [MeshID!]!): DeleteResults!
+
+  deleteTraces(traceIDs: [TraceID!]!): DeleteResults!
+
+  makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
+
+  createApiKey(
+    name: String!
+    description: String
+    scopes: [String!]!
+  ): CreateApiKeyResult!
+
+  updateApiKey(
+    id: ApiKeyID!
+    name: String
+    description: String
+    scopes: [String!]
+  ): ApiKey!
+
+  deleteApiKeys(apiKeyIDs: [ApiKeyID!]!): DeleteResults!
+
+  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination!
+  updateWebhookDestination(
+    id: WebhookDestinationID!
+    input: UpdateWebhookDestination!
+  ): WebhookDestination!
+  deleteWebhookDestinations(
+    webhookDestinationIDs: [WebhookDestinationID!]!
+  ): DeleteResults!
+
+  createModelProvider(input: NewModelProvider!): ModelProvider!
+  updateModelProvider(
+    id: ModelProviderID!
+    input: UpdateModelProvider!
+  ): ModelProvider!
+  deleteModelProviders(modelProviderIDs: [ModelProviderID!]!): DeleteResults!
+
+  createModelProfile(
+    providerID: ModelProviderID!
+    input: NewModelProfile!
+  ): ModelProfile!
+  updateModelProfile(
+    id: ModelProfileID!
+    input: UpdateModelProfile!
+  ): ModelProfile!
+  deleteModelProfiles(modelProfileIDs: [ModelProfileID!]!): DeleteResults!
+
+  createModelSet(input: NewModelSet!): ModelSet!
+  updateModelSet(id: ModelSetID!, input: UpdateModelSet!): ModelSet!
+  deleteModelSets(modelSetIDs: [ModelSetID!]!): DeleteResults!
+
+  "Upload a .particle tarball. Returns the parsed artifact with manifest details. The artifact is not yet attached to any install."
+  uploadParticleArtifact(bytes: Upload!): ParticleArtifact!
+
+  "Create a new installed particle backed by the given artifact. Captures credentials inline if the artifact's manifest declares the credentials capability."
+  createInstalledParticle(
+    input: CreateInstalledParticleInput!
+  ): InstalledParticle!
+
+  """
+  General update on an installed particle. Any subset of fields may be
+  supplied; an empty update beyond installedParticleID is a no-op. When
+  changing the active artifact, call InstalledParticle.replacementRequirements
+  first to determine what credentials need supplying.
+  """
+  updateInstalledParticle(
+    input: UpdateInstalledParticleInput!
+  ): InstalledParticle!
+
+  "Delete installed particles. Cascades credentials, secrets, and agent associations for each. Artifacts remain and are GC'd later if no other install references them."
+  deleteInstalledParticles(
+    installedParticleIDs: [InstalledParticleID!]!
+  ): DeleteResults!
+
+  "Start an interactive OAuth exchange for an artifact's OAuth2 credential method. The returned exchange ID is consumed by passing it to a subsequent create/replace/reconfigure mutation via credentials.oauth2ExchangeId."
+  beginParticleOAuthExchange(
+    input: BeginParticleOAuthExchangeInput!
+  ): ParticleOAuthExchange!
+
+  "Create a new author-defined TaskDefinition. Name must be unique."
+  createTaskDefinition(input: NewTaskDefinition!): TaskDefinition!
+
+  """
+  Update an author-defined TaskDefinition. Any subset of input fields may be
+  supplied; an empty input is a no-op.
+  """
+  updateTaskDefinition(
+    taskDefinitionID: TaskDefinitionID!
+    input: UpdateTaskDefinition!
+  ): TaskDefinition!
+
+  """
+  Delete TaskDefinitions. Fails if any definition is still associated with an
+  agent — remove the associations first.
+  """
+  deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
+}
+
+type ParticleArtifact
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ParticleArtifact"
+  ) {
+  id: ParticleArtifactID!
+  "Manifest's name field — the publisher's identity for this artifact."
+  name: String!
+  "Manifest's version field — publisher-supplied, NOT used by mesh for compatibility decisions."
+  version: String!
+  description: String
+
+  capabilities: ParticleCapabilities!
+
+  """
+  Credentials this artifact declares (manifest top-level `credentials`).
+  Each entry is a named credential the install configures separately; the
+  user picks one method from `methods` per credential at setup.
+  """
+  credentials: [ParticleArtifactCredential!]!
+
+  tools: [ParticleTool!]!
+  createdAt: Time!
+}
+
+"""
+ParticleArtifactCredential is one entry in the manifest's top-level
+`credentials` map — a named slot the user provisions (independently
+from other slots) with one of its declared methods.
+"""
+type ParticleArtifactCredential {
+  name: String!
+  hosts: [String!]
+  required: Boolean!
+  methods: [ParticleCredentialMethod!]!
+}
+
+type InstalledParticle
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InstalledParticle"
+  ) {
+  id: InstalledParticleID!
+  "User-chosen identifier. Unique across installs."
+  name: String!
+  activeArtifact: ParticleArtifact!
+  credentialsConfigured: Boolean!
+
+  "Computes what's needed to replace the active artifact with the given new artifact. Use to drive UI before calling updateInstalledParticle with a new artifactID."
+  replacementRequirements(
+    artifactID: ParticleArtifactID!
+  ): ParticleReplacementRequirements!
+
+  agentUsageCount: Int!
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"""
+Namespace under which a particle's KV state is keyed when invoked through a
+specific agent association. GLOBAL means the state is shared across every
+conversation an agent participates in. CONVERSATION isolates state per
+conversation, so each conversation sees a fresh slate.
+"""
+enum ParticleKVScope {
+  GLOBAL
+  CONVERSATION
+}
+
+type ParticleAgentAssociation
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ParticleAgentAssociation"
+  ) {
+  installedParticle: InstalledParticle!
+  filterType: ToolFilterType!
+  toolNames: [String!]
+  toolNamePattern: String
+  kvScope: ParticleKVScope!
+}
+
+"""
+An author-defined TaskDefinition describing a task an agent can send to the
+user as a tool call. Carries an input schema (what the agent supplies) and an
+output schema (what the user submits when completing it). One TaskDefinition
+is reusable across agents and meshes via TaskAgentAssociation.
+"""
+type TaskDefinition
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinition"
+  ) {
+  id: TaskDefinitionID!
+  "Tool name exposed to the LLM. Unique across all task definitions."
+  name: String!
+  description: String!
+  "JSON Schema the agent must satisfy when invoking the task."
+  inputMessageType: SerializableType!
+  "JSON Schema the user must satisfy when completing the task."
+  outputMessageType: SerializableType!
+  "Number of agents currently associated with this task definition."
+  agentUsageCount: Int!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type TaskAgentAssociation
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociation"
+  ) {
+  taskDefinition: TaskDefinition!
+}
+
+type ParticleReplacementRequirements {
+  "Additive capability changes the new artifact introduces beyond what's accepted. Lists may be empty."
+  capabilityChanges: ParticleCapabilityDiff!
+
+  """
+  Credential names the user must supply in the updateInstalledParticle call
+  that swaps to this artifact. Includes credentials whose configured method
+  is gone or whose shape changed in the new manifest, plus credentials the
+  new manifest marks as required that aren't already configured.
+  """
+  credentialsToReconfigure: [String!]!
+}
+
+type ParticleCapabilityDiff {
+  addedHttpHosts: [String!]!
+}
+
+type ParticleTool {
+  name: String!
+  description: String
+  inputSchema: JSON!
+}
+
+type ParticlePingResult {
+  status: ParticlePingStatus!
+  "Particle-supplied summary line. Empty when the handler returned no message."
+  message: String
+  "Particle-supplied free-form details. Empty when the handler returned none."
+  details: String
+}
+
+enum ParticlePingStatus {
+  OK
+  DEGRADED
+  UNHEALTHY
+  "The particle didn't declare a ping handler."
+  NOT_IMPLEMENTED
+}
+
+type ParticleCapabilities {
+  http: ParticleHttpCapability
+}
+
+type ParticleHttpCapability {
+  allowedHosts: [String!]!
+}
+
+type ParticleCredentialMethod {
+  name: String!
+  type: ParticleCredentialMethodType!
+  description: String
+
+  "Set when type is APIKEY. Describes where the key value is injected into outbound HTTP requests."
+  apiKeyLocation: ParticleApiKeyLocation
+
+  "Set when type is OAUTH2."
+  oauth2: ParticleOAuth2MethodDetails
+
+  "Set when type is SIGNING_KEY."
+  signingKey: ParticleSigningKeyMethodDetails
+}
+
+enum ParticleCredentialMethodType {
+  BASIC
+  APIKEY
+  OAUTH2
+  SIGNING_KEY
+  RAW
+}
+
+type ParticleApiKeyLocation {
+  kind: ParticleApiKeyLocationKind!
+  "Header name (kind = HEADER) or query parameter name (kind = QUERY_PARAM)."
+  name: String
+  "Auth-scheme prefix (kind = AUTH_SCHEME), e.g. 'Bearer'."
+  scheme: String
+}
+
+enum ParticleApiKeyLocationKind {
+  HEADER
+  QUERY_PARAM
+  AUTH_SCHEME
+}
+
+type ParticleOAuth2MethodDetails {
+  authorizationUrl: String
+  tokenUrl: String
+  deviceAuthUrl: String
+  scopes: [String!]!
+  "OAuth2 grant types the manifest declares this method supports. Unknown manifest values are dropped."
+  flows: [ParticleOAuth2Flow!]!
+}
+
+enum ParticleOAuth2Flow {
+  "Browser-based; client-secret-bearing OAuth app (no PKCE)."
+  AUTH_CODE
+  "Browser-based; PKCE-only client (typically no client secret)."
+  AUTH_CODE_PKCE
+  "Headless / SSH-friendly; user authorizes on a separate device."
+  DEVICE_CODE
+}
+
+type ParticleSigningKeyMethodDetails {
+  algorithm: String!
+}
+
+input CreateInstalledParticleInput {
+  "User-chosen unique name for this install."
+  name: String!
+  artifactID: ParticleArtifactID!
+  """
+  One entry per credential being provisioned. Must include every credential
+  the manifest declares as required. Each entry's credentialName must be
+  unique and must match a credential declared in the manifest.
+  """
+  credentials: [ParticleCredentialInput!]
+}
+
+input NewTaskDefinition {
+  "Tool name exposed to the LLM. Must be unique across task definitions."
+  name: String!
+  description: String!
+  "JSON Schema the agent must satisfy when invoking the task."
+  inputMessageType: SerializableTMap!
+  "JSON Schema the user must satisfy when completing the task."
+  outputMessageType: SerializableTMap!
+}
+
+input UpdateTaskDefinition {
+  name: String
+  description: String
+  inputMessageType: SerializableTMap
+  outputMessageType: SerializableTMap
+}
+
+input UpdateInstalledParticleInput {
+  installedParticleID: InstalledParticleID!
+
+  "New user-chosen identifier for this install. Must be unique across installs."
+  name: String
+
+  """
+  New active artifact. When set, the call replaces the active artifact;
+  credentials are validated against the new artifact's manifest and must
+  satisfy any required-credential changes (see replacementRequirements).
+  """
+  artifactID: ParticleArtifactID
+
+  """
+  Credentials to (re)configure on the install. Each entry's credentialName
+  must be unique and must match a credential declared in the (new, if
+  artifactID is set; otherwise active) artifact's manifest. When artifactID
+  is set, every required credential in the new manifest must be configured
+  by the end of the call — either preserved from the prior install or
+  supplied here.
+  """
+  credentials: [ParticleCredentialInput!]
+}
+
+input ParticleCredentialInput {
+  """
+  Manifest credential being provisioned — a key in the manifest's top-level
+  `credentials` map (e.g. "github", "openai"). One install can configure
+  multiple named credentials.
+  """
+  credentialName: String!
+
+  "Manifest method name being provisioned (one of credentials.<credentialName>.methods)."
+  method: String!
+
+  "Exactly one of the following variants must be set."
+  basic: BasicParticleCredentialInput
+  apikey: ApiKeyParticleCredentialInput
+  signingKey: SigningKeyParticleCredentialInput
+  raw: RawParticleCredentialInput
+  "Inline client-credentials grant. Mesh performs the M2M exchange synchronously."
+  oauth2ClientCredentials: OAuth2ClientCredentialsParticleCredentialInput
+  "References a completed beginParticleOAuthExchange (AUTH_CODE or DEVICE flow)."
+  oauth2ExchangeId: String
+}
+
+input OAuth2ClientCredentialsParticleCredentialInput {
+  clientID: String!
+  clientSecret: String!
+  """
+  Token endpoint to use for the client_credentials grant. Overrides the
+  manifest's tokenUrl and is persisted with the credential. Required when
+  the manifest doesn't declare a tokenUrl for the chosen method.
+  """
+  tokenUrl: String
+}
+
+input BasicParticleCredentialInput {
+  username: String!
+  password: String!
+}
+
+input ApiKeyParticleCredentialInput {
+  key: String!
+}
+
+input SigningKeyParticleCredentialInput {
+  algorithm: String!
+  key: String!
+}
+
+input RawParticleCredentialInput {
+  value: String!
+}
+
+enum ParticleOAuthExchangeVariant {
+  AUTH_CODE
+  DEVICE
+}
+
+enum ParticleOAuthExchangeStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+type ParticleOAuthExchange {
+  id: String!
+  variant: ParticleOAuthExchangeVariant!
+  status: ParticleOAuthExchangeStatus!
+
+  "AUTH_CODE: URL the user should be redirected to. Empty for DEVICE flows."
+  authorizeUrl: String
+
+  "DEVICE: human-typed code shown to the user."
+  userCode: String
+
+  "DEVICE: URL the user opens to enter the user code."
+  verificationUri: String
+
+  "When the exchange expires."
+  expiresAt: Time!
+
+  "Set when status is FAILED."
+  errorMessage: String
+}
+
+input BeginParticleOAuthExchangeInput {
+  "Artifact whose manifest supplies default OAuth provider URLs for the named method."
+  artifactID: ParticleArtifactID!
+
+  """
+  Manifest credential name — a key in the manifest's top-level `credentials`
+  map (e.g. "github"). Identifies which credential slot the OAuth flow is
+  being initiated for; the install can have multiple, each with its own
+  provider URLs.
+  """
+  credentialName: String!
+
+  "Method name within the chosen credential. Must be of type oauth2."
+  method: String!
+
+  variant: ParticleOAuthExchangeVariant!
+
+  clientID: String!
+  clientSecret: String
+
+  "AUTH_CODE only: mesh's /oauth/callback URL, externally addressable from the user's browser. Must match what's registered with the provider."
+  redirectUrl: String
+
+  "Authorization endpoint (AUTH_CODE only). Overrides the manifest's authorizationUrl. Required when the manifest doesn't declare one."
+  authorizationUrl: String
+
+  "Device authorization endpoint (DEVICE only). Overrides the manifest's deviceAuthUrl. Required when the manifest doesn't declare one."
+  deviceAuthUrl: String
+
+  "Token endpoint. Overrides the manifest's tokenUrl. Required when the manifest doesn't declare one."
+  tokenUrl: String
+}

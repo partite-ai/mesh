@@ -1,0 +1,250 @@
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/serializable"
+)
+
+type response interface {
+	CanCommit() bool
+	WriteResponse(w http.ResponseWriter)
+}
+
+type acceptedResponse struct {
+}
+
+func (r acceptedResponse) CanCommit() bool {
+	return true
+}
+
+func (r acceptedResponse) WriteResponse(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusAccepted)
+}
+
+type jsonResponse struct {
+	data any
+}
+
+func (r jsonResponse) CanCommit() bool {
+	return true
+}
+
+func (r jsonResponse) WriteResponse(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(r.data)
+}
+
+type serializableResponse struct {
+	data serializable.Value
+}
+
+func (r serializableResponse) CanCommit() bool {
+	return true
+}
+
+func (r serializableResponse) WriteResponse(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	serializable.WriteJSON(w, r.data)
+}
+
+type notFoundResponse struct {
+	message string
+}
+
+func (r notFoundResponse) CanCommit() bool {
+	return false
+}
+
+func (r notFoundResponse) WriteResponse(w http.ResponseWriter) {
+	writeJsonError(w, http.StatusNotFound, map[string]string{"error": r.message})
+}
+
+type parameterErrorResponse struct {
+	parameter string
+	message   string
+}
+
+func (r parameterErrorResponse) CanCommit() bool {
+	return false
+}
+
+func (r parameterErrorResponse) WriteResponse(w http.ResponseWriter) {
+	writeJsonError(w, http.StatusBadRequest, map[string]string{"parameter": r.parameter, "error": r.message})
+}
+
+type unsupportedMediaTypeResponse struct{}
+
+func (r unsupportedMediaTypeResponse) CanCommit() bool {
+	return false
+}
+
+func (r unsupportedMediaTypeResponse) WriteResponse(w http.ResponseWriter) {
+	writeJsonError(w, http.StatusUnsupportedMediaType, map[string]string{"error": "unsupported media type"})
+}
+
+type errorResponse struct {
+	err error
+}
+
+func (r errorResponse) CanCommit() bool {
+	return false
+}
+
+func (r errorResponse) WriteResponse(w http.ResponseWriter) {
+	status := http.StatusInternalServerError
+	message := "Internal Server Error"
+	if ce, ok := errors.AsT[errors.CategorizedError](r.err); ok {
+		switch ce.ErrorCategory() {
+		case errors.ErrorCategoryValidation:
+			status = http.StatusBadRequest
+		case errors.ErrorCategoryConflict:
+			status = http.StatusConflict
+		case errors.ErrorCategoryNotFound:
+			status = http.StatusNotFound
+		default:
+			status = http.StatusInternalServerError
+		}
+	}
+
+	if me, ok := errors.AsT[errors.ErrorWithMessage](r.err); ok {
+		message = me.ErrorMessage()
+	}
+
+	writeJsonError(w, status, map[string]string{"error": message})
+}
+
+type funcResponse func(w http.ResponseWriter)
+
+func (f funcResponse) CanCommit() bool {
+	return false
+}
+
+func (f funcResponse) WriteResponse(w http.ResponseWriter) {
+	f(w)
+}
+
+func writeJsonError(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+type streamEventWriter interface {
+	WriteEvent(id string, event string, data any) error
+	WriteError(msg string)
+	Close()
+}
+
+type sseEventWriter struct {
+	mu     sync.Mutex
+	w      http.ResponseWriter
+	cancel func()
+}
+
+func newSSEEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController) *sseEventWriter {
+	ew := &sseEventWriter{w: w}
+
+	tickerCtx, cancel := context.WithCancel(ctx)
+	ew.cancel = cancel
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-tickerCtx.Done():
+				return
+			case <-ticker.C:
+				ew.mu.Lock()
+				_, err := ew.w.Write([]byte(": ping\n\n"))
+				if err != nil {
+					ew.mu.Unlock()
+					return
+				}
+				ew.mu.Unlock()
+				rc.Flush()
+			}
+		}
+	}()
+
+	return ew
+}
+
+func (ew *sseEventWriter) WriteEvent(id string, event string, data any) error {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
+	if id != "" {
+		_, err := ew.w.Write([]byte("id: " + id + "\n"))
+		if err != nil {
+			return err
+		}
+	}
+	if event != "" {
+		_, err := ew.w.Write([]byte("event: " + event + "\n"))
+		if err != nil {
+			return err
+		}
+	}
+	dataBytes, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	_, err = ew.w.Write([]byte("data: " + string(dataBytes) + "\n\n"))
+	return err
+}
+
+func (ew *sseEventWriter) WriteError(msg string) {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
+	_, _ = ew.w.Write([]byte("event: error\n"))
+	dataBytes, _ := json.Marshal(map[string]string{
+		"type":  "server_error",
+		"error": msg,
+	})
+	_, _ = ew.w.Write([]byte("data: " + string(dataBytes) + "\n\n"))
+}
+
+func (ew *sseEventWriter) Close() {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
+	if ew.cancel != nil {
+		ew.cancel()
+		ew.cancel = nil
+	}
+}
+
+type jsonlEventWriter struct {
+	w http.ResponseWriter
+}
+
+func newJSONLEventWriter(w http.ResponseWriter) *jsonlEventWriter {
+	return &jsonlEventWriter{w: w}
+}
+
+func (ew *jsonlEventWriter) WriteEvent(id string, event string, data any) error {
+	dataBytes, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	_, err = ew.w.Write(append(dataBytes, '\n'))
+	return err
+}
+
+func (ew *jsonlEventWriter) WriteError(msg string) {
+	dataBytes, _ := json.Marshal(map[string]string{
+		"type":  "server_error",
+		"error": msg,
+	})
+	_, _ = ew.w.Write(append(dataBytes, '\n'))
+}
+
+func (ew *jsonlEventWriter) Close() {
+	// no-op
+}

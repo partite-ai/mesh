@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/rest"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/webhook"
+	"github.com/partite-ai/optional"
+)
+
+// defaultDataDir returns the on-disk root where mesh keeps per-host state
+// ($HOME/.partite). Mirrors the path getDefaultDBURL constructs but without
+// URL encoding — used for raw filesystem paths (e.g. the particle blob
+// cache).
+func defaultDataDir(name string) (string, error) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get home directory: %w", err)
+	}
+	root := filepath.Join(homeDir, ".partite")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", root, err)
+	}
+	return filepath.Join(root, name), nil
+}
+
+func getDefaultDBURL(dbName string) (string, error) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get home directory: %w", err)
+	}
+	os.MkdirAll(filepath.Join(homeDir, ".partite"), 0755)
+	absPath, err := filepath.Abs(filepath.Join(os.Getenv("HOME"), ".partite", dbName))
+	if err != nil {
+		return "", fmt.Errorf("failed to get absolute path: %w", err)
+	}
+	parts := strings.Split(absPath, string(filepath.Separator))
+	dbURL := "file:"
+	for _, part := range parts {
+		if part != "" {
+			dbURL += "/" + url.PathEscape(part)
+		}
+	}
+	return dbURL, nil
+}
+
+type conversationMeshProvider struct {
+	meshProvider rest.MeshProvider
+	convStore    *convruntime.ConversationStore
+}
+
+func (p *conversationMeshProvider) GetConversationMesh(ctx context.Context, conversationID string) (conversation.Conversation, *mesh.Mesh, error) {
+	conv, err := p.convStore.Get(ctx, conversationID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get conversation: %w", err)
+	}
+
+	mesh, err := p.meshProvider.GetMeshVersion(ctx, conv.MeshVersionID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get mesh: %w", err)
+	}
+
+	return conv, mesh, nil
+}
+
+type apiKeyResolver struct {
+	db      *tx.DB
+	queries configuration.ApiKeyQueries
+}
+
+func (r *apiKeyResolver) GetAPIKeyExecutorByKid(ctx context.Context, kid string) (authz.APIKeyExecutor, error) {
+	ctx, _, done, err := r.db.TransactionCtx(ctx, &tx.Opts{
+		ReadOnly: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	apiKey, err := r.queries.GetApiKeyByKid(ctx, kid)
+	if err != nil {
+		return nil, err
+	}
+
+	return func(ctx context.Context, f func(ctx context.Context, hash []byte, scopes []authz.Scope)) {
+		scopes := make([]authz.Scope, len(apiKey.Scopes))
+		for i, scope := range apiKey.Scopes {
+			scopes[i] = authz.Scope(scope)
+		}
+		f(ctx, apiKey.SecretHash, scopes)
+	}, nil
+}
+
+type webhookDestinationResolver struct {
+	db                 *tx.DB
+	destinationQueries configuration.WebhookDestinationQueries
+	handlerQueries     configuration.WebhookHandlerQueries
+}
+
+func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Context, externalID string) (rest.WebhookDestinationExecutor, webhook.RequestHandler, error) {
+	txctx, _, done, err := r.db.TransactionCtx(ctx, &tx.Opts{
+		ReadOnly: true,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to start transaction: %w", err)
+	}
+	defer done()
+
+	webhookDestination, err := r.destinationQueries.GetWebhookDestinationByExternalID(txctx, externalID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get webhook destination: %w", err)
+	}
+
+	var handler webhook.RequestHandler
+	webhookHandler, err := r.handlerQueries.FindWebhookHandlerByDestinationID(txctx, webhookDestination.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)
+		} else {
+			return nil, nil, fmt.Errorf("failed to get webhook handler: %w", err)
+		}
+	} else {
+		switch webhookHandler.Type {
+		case configuration.WebhookHandlerTypeExtism:
+			handler = webhook.NewExtismRequestHandler(webhookHandler.Code, webhookHandler.Config, webhook.WebhookHandlerMaxBodySizeBytes)
+		default:
+			return nil, nil, fmt.Errorf("unsupported webhook handler type: %s", webhookHandler.Type)
+		}
+	}
+
+	return func(ctx context.Context, fn func(ctx context.Context, meshID mesh.ID, meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {
+		ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
+		if err != nil {
+			return "", fmt.Errorf("failed to start transaction: %w", err)
+		}
+		defer done()
+
+		route := optional.Nil[mesh.RouteID]()
+		if webhookDestination.RouteID.HasValue() {
+			route = optional.Of(mesh.RouteID(webhookDestination.RouteID.Value().ExternalRepresentation()))
+		}
+
+		requestID, err := fn(ctx, mesh.ID(webhookDestination.MeshID.ExternalRepresentation()), webhookDestination.MeshVersionLabel, webhookDestination.InputName, route)
+		if err != nil {
+			return "", fmt.Errorf("failed to execute webhook function: %w", err)
+		}
+
+		if err := commit(); err != nil {
+			return "", fmt.Errorf("failed to commit transaction: %w", err)
+		}
+
+		return requestID, nil
+	}, handler, nil
+}

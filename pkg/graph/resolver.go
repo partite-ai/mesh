@@ -1,0 +1,162 @@
+package graph
+
+import (
+	"net/http"
+
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	"github.com/partite-ai/mesh/pkg/datastore/trace"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/oauth"
+	"github.com/partite-ai/mesh/pkg/particle"
+)
+
+type Resolver struct {
+	db                                   *tx.DB
+	agentVersionQueries                  configuration.AgentVersionQueries
+	agentQueries                         configuration.AgentQueries
+	inputQueries                         configuration.InputQueries
+	linkQueries                          configuration.LinkQueries
+	meshVersionQueries                   configuration.MeshVersionQueries
+	meshQueries                          configuration.MeshQueries
+	memorySlotQueries                    configuration.MemorySlotQueries
+	inputResponseQueries                 configuration.InputResponseQueries
+	linkResponseQueries                  configuration.LinkResponseQueries
+	mcpConnectionQueries                 configuration.McpConnectionQueries
+	mcpConnectionAgentAssociationQueries configuration.McpConnectionAgentAssociationQueries
+	apiKeyQueries                        configuration.ApiKeyQueries
+	webhookDestinationQueries            configuration.WebhookDestinationQueries
+	webhookHandlerQueries                configuration.WebhookHandlerQueries
+	modelProviderQueries                 configuration.ModelProviderQueries
+	modelProfileQueries                  configuration.ModelProfileQueries
+	modelSetQueries                      configuration.ModelSetQueries
+	modelSetRuleQueries                  configuration.ModelSetRuleQueries
+	routeQueries                         configuration.RouteQueries
+	traceQueries                         trace.TraceQueries
+	snapshotQueries                      trace.TraceSnapshotQueries
+	requestQueries                       trace.TraceRequestQueries
+	hopQueries                           trace.TraceHopQueries
+	messageQueries                       trace.TraceMessageQueries
+	modelTraceQueries                    trace.TraceModelQueries
+	conversationArtifactQueries          conversation.ConversationArtifactQueries
+	conversationQueries                  conversation.ConversationQueries
+	conversationRequestQueries           conversation.ConversationRequestQueries
+	requestOutputQueries                 conversation.ConversationRequestOutputQueries
+	mcpConnectionStore                   mcp.ConnectionStore
+	gateway                              *mcp.Gateway
+	mcpRoundTripper                      http.RoundTripper
+	oauthClient                          *mcp.OAuthClient
+
+	installedParticleQueries        configuration.InstalledParticleQueries
+	particleArtifactQueries         configuration.ParticleArtifactQueries
+	particleCredentialQueries       configuration.ParticleCredentialQueries
+	particleCredentialSecretQueries configuration.ParticleCredentialSecretQueries
+	particleAgentAssociationQueries configuration.ParticleAgentAssociationQueries
+	particleService                 *particle.Service
+	oauthExchangeStore              oauth.ExchangeStore
+	oauthCallbackURL                string
+
+	taskDefinitionQueries       configuration.TaskDefinitionQueries
+	taskAgentAssociationQueries configuration.TaskAgentAssociationQueries
+}
+
+func NewResolver(
+	db *tx.DB,
+	mcpConnectionStore mcp.ConnectionStore,
+	oauthClient *mcp.OAuthClient,
+	oauthExchangeStore oauth.ExchangeStore,
+	oauthCallbackURL string,
+	gateway *mcp.Gateway,
+	mcpRoundTripper http.RoundTripper,
+	particleService *particle.Service,
+) *Resolver {
+
+	agentVersionQueries := configuration.NewAgentVersionQueries(db)
+	agentQueries := configuration.NewAgentQueries(db)
+	inputQueries := configuration.NewInputQueries(db)
+	linkQueries := configuration.NewLinkQueries(db)
+	meshVersionQueries := configuration.NewMeshVersionQueries(db)
+	meshQueries := configuration.NewMeshQueries(db)
+	memorySlotQueries := configuration.NewMemorySlotQueries(db)
+	inputResponseQueries := configuration.NewInputResponseQueries(db)
+	linkResponseQueries := configuration.NewLinkResponseQueries(db)
+	mcpConnectionQueries := configuration.NewMcpConnectionQueries(db)
+	mcpConnectionAgentAssociationQueries := configuration.NewMcpConnectionAgentAssociationQueries(db)
+	apiKeyQueries := configuration.NewApiKeyQueries(db)
+	webhookDestinationQueries := configuration.NewWebhookDestinationQueries(db)
+	webhookHandlerQueries := configuration.NewWebhookHandlerQueries(db)
+	modelProviderQueries := configuration.NewModelProviderQueries(db)
+	modelProfileQueries := configuration.NewModelProfileQueries(db)
+	modelSetQueries := configuration.NewModelSetQueries(db)
+	modelSetRuleQueries := configuration.NewModelSetRuleQueries(db)
+	routeQueries := configuration.NewRouteQueries(db)
+	snapshotQueries := trace.NewTraceSnapshotQueries(db)
+	traceQueries := trace.NewTraceQueries(db)
+	requestQueries := trace.NewTraceRequestQueries(db)
+	messageQueries := trace.NewTraceMessageQueries(db)
+	hopQueries := trace.NewTraceHopQueries(db)
+	modelTraceQueries := trace.NewTraceModelQueries(db)
+	conversationArtifactQueries := conversation.NewConversationArtifactQueries(db)
+	conversationQueries := conversation.NewConversationQueries(db)
+	conversationRequestQueries := conversation.NewConversationRequestQueries(db)
+	requestOutputQueries := conversation.NewConversationRequestOutputQueries(db)
+
+	installedParticleQueries := configuration.NewInstalledParticleQueries(db)
+	particleArtifactQueries := configuration.NewParticleArtifactQueries(db)
+	particleCredentialQueries := configuration.NewParticleCredentialQueries(db)
+	particleCredentialSecretQueries := configuration.NewParticleCredentialSecretQueries(db)
+	particleAgentAssociationQueries := configuration.NewParticleAgentAssociationQueries(db)
+
+	taskDefinitionQueries := configuration.NewTaskDefinitionQueries(db)
+	taskAgentAssociationQueries := configuration.NewTaskAgentAssociationQueries(db)
+
+	return &Resolver{
+		agentVersionQueries:                  agentVersionQueries,
+		agentQueries:                         agentQueries,
+		inputQueries:                         inputQueries,
+		linkQueries:                          linkQueries,
+		meshVersionQueries:                   meshVersionQueries,
+		meshQueries:                          meshQueries,
+		memorySlotQueries:                    memorySlotQueries,
+		inputResponseQueries:                 inputResponseQueries,
+		linkResponseQueries:                  linkResponseQueries,
+		mcpConnectionQueries:                 mcpConnectionQueries,
+		mcpConnectionAgentAssociationQueries: mcpConnectionAgentAssociationQueries,
+		apiKeyQueries:                        apiKeyQueries,
+		webhookDestinationQueries:            webhookDestinationQueries,
+		webhookHandlerQueries:                webhookHandlerQueries,
+		modelProviderQueries:                 modelProviderQueries,
+		modelProfileQueries:                  modelProfileQueries,
+		modelSetQueries:                      modelSetQueries,
+		modelSetRuleQueries:                  modelSetRuleQueries,
+		traceQueries:                         traceQueries,
+		requestQueries:                       requestQueries,
+		messageQueries:                       messageQueries,
+		hopQueries:                           hopQueries,
+		modelTraceQueries:                    modelTraceQueries,
+		snapshotQueries:                      snapshotQueries,
+		conversationArtifactQueries:          conversationArtifactQueries,
+		conversationQueries:                  conversationQueries,
+		conversationRequestQueries:           conversationRequestQueries,
+		requestOutputQueries:                 requestOutputQueries,
+		mcpConnectionStore:                   mcpConnectionStore,
+		oauthClient:                          oauthClient,
+		gateway:                              gateway,
+		db:                                   db,
+		mcpRoundTripper:                      mcpRoundTripper,
+		routeQueries:                         routeQueries,
+
+		installedParticleQueries:        installedParticleQueries,
+		particleArtifactQueries:         particleArtifactQueries,
+		particleCredentialQueries:       particleCredentialQueries,
+		particleCredentialSecretQueries: particleCredentialSecretQueries,
+		particleAgentAssociationQueries: particleAgentAssociationQueries,
+		particleService:                 particleService,
+		oauthExchangeStore:              oauthExchangeStore,
+		oauthCallbackURL:                oauthCallbackURL,
+
+		taskDefinitionQueries:       taskDefinitionQueries,
+		taskAgentAssociationQueries: taskAgentAssociationQueries,
+	}
+}

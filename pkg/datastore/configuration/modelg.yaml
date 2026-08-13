@@ -1,0 +1,70 @@
+models:
+  - name: Agent
+  - name: AgentVersion
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: Input
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Mesh Intent
+  - name: Link
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Mesh Link
+  - name: MemorySlot
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: Mesh
+    skip_create_parameters: true
+  - name: MeshVersion
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: InputResponse
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: LinkResponse
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: McpConnection
+  - name: McpConnectionAgentAssociation
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Agent
+  - name: ApiKey
+  - name: WebhookDestination
+  - name: ModelProvider
+  - name: ModelProfile
+  - name: ModelSet
+  - name: ModelSetRule
+  - name: WebhookHandler
+  - name: InstalledParticle
+    display_name: Particle
+  - name: ParticleArtifact
+    skip_update_parameters: true
+  - name: ParticleAgentAssociation
+    display_name: Agent
+  - name: ParticleCredential
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: ParticleCredentialSecret
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: Route
+    skip_create_parameters: false
+    skip_update_parameters: false
+  - name: TaskDefinition
+  - name: TaskAgentAssociation
+    display_name: Agent
+converters:
+  - name: json
+    database: sqlite
+    scanner: github.com/partite-ai/mesh/pkg/datastore/converters.JSONScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.JSONValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.OptionalScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.OptionalValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableTypeScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableTypeValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableValueScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.SerializableValueValuer
+  - scanner: github.com/partite-ai/mesh/pkg/datastore/converters.EntityIDScanner
+    valuer: github.com/partite-ai/mesh/pkg/datastore/converters.EntityIDValuer

@@ -1,0 +1,11 @@
+{
+  "input_name": "Input",
+  "message": {
+    "request": "describe each attached photo",
+    "photos": [
+      {
+        "$ref": "attachment://cat.jpg"
+      }
+    ]
+  }
+}

@@ -1,0 +1,921 @@
+package configuration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/runtime/memory"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+)
+
+//go:generate go run github.com/partite-ai/modelg/cmd/modelg
+
+type AgentID = common.EntityID[Agent]
+type AgentVersionID = common.EntityID[AgentVersion]
+type McpConnectionAgentAssociationID = common.EntityID[McpConnectionAgentAssociation]
+type InputID = common.EntityID[Input]
+type InputResponseID = common.EntityID[InputResponse]
+type LinkID = common.EntityID[Link]
+type LinkResponseID = common.EntityID[LinkResponse]
+type MemorySlotID = common.EntityID[MemorySlot]
+type MeshID = common.EntityID[Mesh]
+type MeshVersionID = common.EntityID[MeshVersion]
+type McpConnectionID = common.EntityID[McpConnection]
+type ApiKeyID = common.EntityID[ApiKey]
+type WebhookDestinationID = common.EntityID[WebhookDestination]
+type WebhookHandlerID = common.EntityID[WebhookHandler]
+type ModelProviderID = common.EntityID[ModelProvider]
+type ModelProfileID = common.EntityID[ModelProfile]
+type ModelSetID = common.EntityID[ModelSet]
+type ModelSetRuleID = common.EntityID[ModelSetRule]
+type InstalledParticleID = common.EntityID[InstalledParticle]
+type ParticleArtifactID = common.EntityID[ParticleArtifact]
+type ParticleAgentAssociationID = common.EntityID[ParticleAgentAssociation]
+type ParticleCredentialID = common.EntityID[ParticleCredential]
+type ParticleCredentialSecretID = common.EntityID[ParticleCredentialSecret]
+type RouteID = common.EntityID[Route]
+type TaskDefinitionID = common.EntityID[TaskDefinition]
+type TaskAgentAssociationID = common.EntityID[TaskAgentAssociation]
+
+type LinkStableID string
+
+func (l LinkStableID) MarshalGQL(w io.Writer) {
+	v := "clns_" + string(l)
+	b, _ := json.Marshal(v)
+	w.Write(b)
+}
+
+func (l *LinkStableID) UnmarshalGQL(v interface{}) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("link stable id must be a string")
+	}
+	if !strings.HasPrefix(s, "clns_") {
+		return fmt.Errorf("link stable id must have prefix 'clns_'")
+	}
+	*l = LinkStableID(s[len("clns_"):])
+	return nil
+}
+
+func init() {
+	common.RegisterIDType[Agent]("cagt")
+	common.RegisterIDType[AgentVersion]("cagv")
+	common.RegisterIDType[Input]("cinp")
+	common.RegisterIDType[InputResponse]("cinr")
+	common.RegisterIDType[Link]("clnk")
+	common.RegisterIDType[LinkResponse]("clnr")
+	common.RegisterIDType[MemorySlot]("cmem")
+	common.RegisterIDType[Mesh]("cmsh")
+	common.RegisterIDType[MeshVersion]("cmsv")
+	common.RegisterIDType[McpConnection]("cmco")
+	common.RegisterIDType[ApiKey]("ckey")
+	common.RegisterIDType[WebhookDestination]("chkd")
+	common.RegisterIDType[ModelProvider]("cmpo")
+	common.RegisterIDType[ModelProfile]("cmpr")
+	common.RegisterIDType[ModelSet]("cmds")
+	common.RegisterIDType[ModelSetRule]("cmsr")
+	common.RegisterIDType[InstalledParticle]("cipa")
+	common.RegisterIDType[ParticleArtifact]("cpar")
+	common.RegisterIDType[ParticleAgentAssociation]("cpaa")
+	common.RegisterIDType[ParticleCredential]("cprc")
+	common.RegisterIDType[ParticleCredentialSecret]("cprs")
+	common.RegisterIDType[TaskDefinition]("ctsk")
+	common.RegisterIDType[TaskAgentAssociation]("ctaa")
+	common.RegisterIDType[Route]("rte")
+}
+
+type Agent struct {
+	ID          AgentID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+	Tags        []*common.Tag `modelg:"converter:json"`
+	CreatedAt   time.Time     `modelg:"computed"`
+	UpdatedAt   time.Time     `modelg:"computed"`
+}
+
+type agentQueries interface {
+	FindAllAgents(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Agent, string], error)
+	FindAllAgentsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	DeleteAgent(ctx context.Context, agentID AgentID) error
+	FindMeshAgentCount(ctx context.Context, agentID AgentID) (int, error)
+}
+
+type AgentVersion struct {
+	ID                          AgentVersionID `modelg:"pk,computed"`
+	AgentID                     AgentID        `modelg:"immutable"`
+	IsLatest                    bool           `modelg:"computed"`
+	Ordinal                     int            `modelg:"computed"`
+	Label                       optional.Optional[string]
+	Identity                    optional.Optional[string]
+	TaskInstructions            string
+	Tags                        []*common.Tag `modelg:"computed,converter:json"`
+	ModelComplexity             model.Complexity
+	InputMessageType            *serializable.TMap
+	SendThinkingToUser          optional.Optional[bool]
+	SendMessagesToUser          optional.Optional[bool]
+	AskQuestionsToUser          optional.Optional[bool] // FUTURE: We should allow defining arbitrary tasks the agents can send to users, each with a tool name and schema.
+	PreserveConversationHistory optional.Optional[bool]
+	CreatedAt                   time.Time `modelg:"computed"`
+}
+
+type AgentVersionCreateParams struct {
+	AgentID                     AgentID `modelg:"immutable"`
+	Label                       optional.Optional[string]
+	Identity                    optional.Optional[string]
+	TaskInstructions            optional.Optional[string]
+	ModelComplexity             optional.Optional[model.Complexity]
+	InputMessageType            optional.Optional[*serializable.TMap]
+	SendThinkingToUser          optional.Optional[bool]
+	SendMessagesToUser          optional.Optional[bool]
+	AskQuestionsToUser          optional.Optional[bool]
+	PreserveConversationHistory optional.Optional[bool]
+}
+
+type agentVersionQueries interface {
+	CreateAgentVersion(ctx context.Context, params *AgentVersionCreateParams) (*AgentVersion, error)
+	GetLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error)
+	FindAllAgentVersions(ctx context.Context, agentID AgentID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[AgentVersion, int], error)
+	FindAllAgentVersionsCount(ctx context.Context, agentID AgentID, query optional.Optional[string]) (int, error)
+	LabelAgentVersion(ctx context.Context, agentVersionID AgentVersionID, label string) (*AgentVersion, error)
+	DeleteAgentVersion(ctx context.Context, agentVersionID AgentVersionID) error
+}
+
+type Input struct {
+	ID             InputID       `modelg:"pk,computed"`
+	MeshVersionID  MeshVersionID `modelg:"immutable"`
+	AgentVersionID AgentVersionID
+	Name           string
+	UpdatedAt      time.Time `modelg:"computed"`
+	CreatedAt      time.Time `modelg:"computed"`
+}
+
+type InputCreateParams struct {
+	MeshID  MeshID
+	AgentID AgentID
+	Name    string
+}
+
+type InputUpdateParams struct {
+	NewInputName      optional.Optional[string]
+	NewAgentVersionID optional.Optional[AgentVersionID]
+}
+
+type inputQueries interface {
+	Get(ctx context.Context, ID InputID) (*Input, error)
+	CreateInput(ctx context.Context, params *InputCreateParams) (*Input, error)
+	DeleteInput(ctx context.Context, meshID MeshID, name string) (*Input, error)
+	FindInputsForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error)
+	UpdateInput(ctx context.Context, meshID MeshID, name string, params *InputUpdateParams) (*Input, error)
+	UpdateMeshInputAgentVersions(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error
+	UpdateDraftAgentVersions(ctx context.Context, newAgentVersionID AgentVersionID) error
+	AgentVersionInputCount(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID) (int, error)
+}
+
+type InputResponse struct {
+	ID          InputResponseID `modelg:"pk,computed"`
+	InputID     InputID         `modelg:"immutable"`
+	Name        string
+	Description string
+	MessageType *serializable.TMap
+	UpdatedAt   time.Time `modelg:"computed"`
+	CreatedAt   time.Time `modelg:"computed"`
+}
+
+type InputResponseCreateParams struct {
+	Name        string
+	Description string
+	MessageType *serializable.TMap
+}
+
+type InputResponseUpdateParams struct {
+	Name        optional.Optional[string]
+	Description optional.Optional[string]
+	MessageType optional.Optional[*serializable.TMap]
+}
+
+type inputResponseQueries interface {
+	CreateInputResponse(ctx context.Context, meshID MeshID, inputName string, params *InputResponseCreateParams) (*InputResponse, error)
+	DeleteInputResponse(ctx context.Context, meshID MeshID, inputName string, inputResponseName string) error
+	UpdateInputResponse(ctx context.Context, meshID MeshID, inputName string, inputResponseName string, params *InputResponseUpdateParams) (*InputResponse, error)
+	FindResponsesForInput(ctx context.Context, inputID InputID) ([]*InputResponse, error)
+	CreateInputResponseForInput(ctx context.Context, inputID InputID, params *InputResponseCreateParams) (*InputResponse, error)
+	DeleteInputResponsesForInput(ctx context.Context, inputID InputID) error
+}
+
+type Link struct {
+	ID                 LinkID         `modelg:"pk,computed"`
+	StableID           LinkStableID   `modelg:"computed"`
+	MeshVersionID      MeshVersionID  `modelg:"immutable"`
+	FromAgentVersionID AgentVersionID `modelg:"immutable"`
+	ToAgentVersionID   AgentVersionID
+	Name               string
+	Description        optional.Optional[string]
+	TransfersControl   bool
+	UpdatedAt          time.Time `modelg:"computed"`
+	CreatedAt          time.Time `modelg:"computed"`
+}
+
+type LinkStable struct{}
+
+type LinkCreateParams struct {
+	MeshID             MeshID
+	FromAgentID        AgentID
+	FromAgentVersionID optional.Optional[AgentVersionID]
+	ToAgentID          AgentID
+	ToAgentVersionID   optional.Optional[AgentVersionID]
+	Name               string
+	Description        optional.Optional[string]
+	TransfersControl   bool
+	Responses          optional.Optional[[]*LinkResponseCreateParams]
+}
+
+type LinkUpdateParams struct {
+	Name                  optional.Optional[string]
+	Description           optional.Optional[string]
+	TransfersControl      optional.Optional[bool]
+	NewToAgentVersionID   optional.Optional[AgentVersionID]
+	NewFromAgentVersionID optional.Optional[AgentVersionID]
+}
+
+type linkQueries interface {
+	Get(ctx context.Context, ID LinkID) (*Link, error)
+	CreateLink(ctx context.Context, params *LinkCreateParams) (*Link, error)
+	DeleteLinkByUniqueKey(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID) (*Link, error)
+	DeleteLinkByStableID(ctx context.Context, stableID LinkStableID) (*Link, error)
+	FindLinksForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error)
+	FindOutboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error)
+	FindInboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error)
+	UpdateLinkByUniqueKey(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, params *LinkUpdateParams) (*Link, error)
+	UpdateLinkByStableID(ctx context.Context, stableID LinkStableID, params *LinkUpdateParams) (*Link, error)
+	UpdateMeshLinkFromAgentVersions(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error
+	UpdateMeshLinkToAgentVersions(ctx context.Context, meshID MeshID, toAgentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error
+	UpdateDraftAgentVersions(ctx context.Context, newAgentVersionID AgentVersionID) error
+	AgentVersionLinkCount(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID) (int, error)
+}
+
+type LinkResponse struct {
+	ID          LinkResponseID `modelg:"pk,computed"`
+	LinkID      LinkID         `modelg:"immutable"`
+	Name        string
+	Description string
+	MessageType *serializable.TMap
+	UpdatedAt   time.Time `modelg:"computed"`
+	CreatedAt   time.Time `modelg:"computed"`
+}
+
+type LinkResponseCreateParams struct {
+	Name        string
+	Description string
+	MessageType *serializable.TMap
+}
+
+type LinkResponseUpdateParams struct {
+	Name        optional.Optional[string]
+	Description optional.Optional[string]
+	MessageType optional.Optional[*serializable.TMap]
+}
+
+type linkResponseQueries interface {
+	CreateLinkResponseForLink(ctx context.Context, linkID LinkID, params *LinkResponseCreateParams) (*LinkResponse, error)
+	DeleteLinkResponsesForLink(ctx context.Context, linkID LinkID) error
+	CreateLinkResponse(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, params *LinkResponseCreateParams) (*LinkResponse, error)
+	DeleteLinkResponse(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, linkResponseName string) error
+	UpdateLinkResponse(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, linkResponseName string, params *LinkResponseUpdateParams) (*LinkResponse, error)
+	FindResponsesForLink(ctx context.Context, linkID LinkID) ([]*LinkResponse, error)
+}
+
+type MemorySlot struct {
+	ID             MemorySlotID   `modelg:"pk,computed"`
+	AgentVersionID AgentVersionID `modelg:"immutable"`
+	Name           string
+	Scope          memory.Scope
+	Description    string
+	MemoryType     serializable.Type
+	CanRead        optional.Optional[string]
+	CanWrite       optional.Optional[string]
+	CreatedAt      time.Time `modelg:"computed"`
+	UpdatedAt      time.Time `modelg:"computed"`
+}
+
+type MemorySlotCreateParams struct {
+	Name        string
+	Scope       memory.Scope
+	Description string
+	MemoryType  serializable.Type
+	CanRead     optional.Optional[string]
+	CanWrite    optional.Optional[string]
+}
+
+type MemorySlotUpdateParams struct {
+	Name        optional.Optional[string]
+	Scope       optional.Optional[memory.Scope]
+	Description optional.Optional[string]
+	MemoryType  optional.Optional[serializable.Type]
+	CanRead     optional.Optional[string]
+	CanWrite    optional.Optional[string]
+}
+
+type memorySlotQueries interface {
+	copyLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error)
+	createMemorySlotForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, params *MemorySlotCreateParams) (*MemorySlot, error)
+	GetMemorySlotsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*MemorySlot, error)
+	deleteMemorySlotForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, name string) error
+	updateMemorySlot(ctx context.Context, id MemorySlotID, params *MemorySlotCreateParams) (*MemorySlot, error)
+}
+
+type Mesh struct {
+	ID          MeshID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+	Tags        []*common.Tag `modelg:"converter:json"`
+	CreatedAt   time.Time     `modelg:"computed"`
+	UpdatedAt   time.Time     `modelg:"computed"`
+}
+
+type MeshCreateParams struct {
+	Name        string
+	Description optional.Optional[string]
+	Tags        []*common.Tag `modelg:"converter:json"`
+	ModelSetID  ModelSetID
+}
+
+type meshQueries interface {
+	createMesh(ctx context.Context, params *MeshCreateParams) (*Mesh, error)
+	createInitialMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID) error
+	FindAllMeshes(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Mesh, string], error)
+	FindAllMeshesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	DeleteMesh(ctx context.Context, meshID MeshID) error
+	FindVersionLabels(ctx context.Context, meshID MeshID) ([]string, error)
+	FindMeshForVersion(ctx context.Context, meshVersionID MeshVersionID) (*Mesh, error)
+}
+
+type MeshVersion struct {
+	ID         MeshVersionID `modelg:"pk,computed"`
+	MeshID     MeshID        `modelg:"immutable"`
+	ModelSetID ModelSetID
+	IsDraft    bool `modelg:"computed"`
+	Ordinal    int  `modelg:"computed"`
+	Label      optional.Optional[string]
+	CreatedAt  time.Time `modelg:"computed"`
+	UpdatedAt  time.Time `modelg:"computed"`
+}
+
+type meshVersionQueries interface {
+	GetMeshVersionByLabel(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
+	GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error)
+	GetMeshVersionByOrdinal(ctx context.Context, meshID MeshID, ordinal int) (*MeshVersion, error)
+	FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int]) (common.PagedRowSet[MeshVersion, int], error)
+	FindAllMeshVersionsCount(ctx context.Context, meshID MeshID) (int, error)
+	UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error)
+	deleteMeshVersion(ctx context.Context, meshVersionID MeshVersionID) error
+	labelMeshVersion(ctx context.Context, meshVersionID MeshVersionID, label string) (*MeshVersion, error)
+	createMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID, isDraft bool) (*MeshVersion, error)
+	findMeshLinks(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error)
+	copyLink(ctx context.Context, sourceLinkID LinkID, targetMeshVersionID MeshVersionID) (*Link, error)
+	copyLinkResponses(ctx context.Context, sourceLinkID LinkID, targetLinkID LinkID) ([]*LinkResponse, error)
+	findMeshInputs(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error)
+	copyInput(ctx context.Context, sourceInputID InputID, targetMeshVersionID MeshVersionID) (*Input, error)
+	copyInputResponses(ctx context.Context, sourceInputID InputID, targetInputID InputID) ([]*InputResponse, error)
+}
+
+type McpConnection struct {
+	ID        McpConnectionID `modelg:"pk,computed"`
+	Name      string
+	Transport McpConnectionTransport
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type McpConnectionTransport interface {
+	isMcpConnectionTransport()
+}
+
+type McpConnectionTransportHTTP struct {
+	URL                string
+	AuthenticationType McpConnectionAuthenticationType
+}
+
+type McpConnectionAuthenticationType int
+
+const (
+	McpConnectionAuthenticationTypeNone McpConnectionAuthenticationType = iota
+	McpConnectionAuthenticationTypeOAuthClientCredentials
+	McpConnectionAuthenticationTypeOAuthAuthorizationCode
+	McpConnectionAuthenticationTypeBasic
+	McpConnectionAuthenticationTypeHeaders
+)
+
+func (*McpConnectionTransportHTTP) isMcpConnectionTransport() {}
+
+type McpConnectionTransportServerInitiatedHTTP struct {
+}
+
+func (*McpConnectionTransportServerInitiatedHTTP) isMcpConnectionTransport() {}
+
+type McpConnectionTransportStdio struct {
+	Command     string
+	Arguments   []string `modelg:"converter:json"`
+	Environment []string `modelg:"converter:json"`
+}
+
+func (*McpConnectionTransportStdio) isMcpConnectionTransport() {}
+
+type McpConnectionOAuthClient struct {
+	Scopes       []string `modelg:"converter:json"`
+	TokenURL     string
+	ClientID     string
+	ClientSecret string
+	ClientExpiry optional.Optional[time.Time]
+}
+
+type McpConnectionOAuthTokens struct {
+	AccessToken       string
+	RefreshToken      string
+	AccessTokenExpiry optional.Optional[time.Time]
+}
+
+type McpConnectionBasicCredentials struct {
+	User     string
+	Password string
+}
+
+type McpConnectionHeaderCredentials struct {
+	Name  string
+	Value string
+}
+
+type mcpConnectionCreateResult struct {
+	ID        McpConnectionID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type mcpConnectionDBState struct {
+	ID        McpConnectionID
+	Name      string
+	Transport string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+
+	HttpUrl                optional.Optional[string]
+	HttpAuthenticationType optional.Optional[McpConnectionAuthenticationType]
+
+	StdioCommand     optional.Optional[string]
+	StdioArguments   []string `modelg:"converter:json"`
+	StdioEnvironment []string `modelg:"converter:json"`
+}
+
+type mcpConnectionQueries interface {
+	createMcpConnection(ctx context.Context, name string, transport string) (*mcpConnectionCreateResult, error)
+	createMcpConnectionHttpSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportHTTP) error
+	createMcpConnectionStdioSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportStdio) error
+
+	updateMcpConnection(ctx context.Context, id McpConnectionID, name, transport optional.Optional[string]) error
+
+	findAllMcpConnections(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[mcpConnectionDBState, string], error)
+	getMcpConnectionByID(ctx context.Context, id McpConnectionID) (*mcpConnectionDBState, error)
+
+	FindAllMcpConnectionsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+
+	SetMcpConnectionOAuthClient(ctx context.Context, connectionID McpConnectionID, params *McpConnectionOAuthClient) error
+	GetMcpConnectionOAuthClient(ctx context.Context, connectionID McpConnectionID) (*McpConnectionOAuthClient, error)
+
+	SetMcpConnectionOAuthTokens(ctx context.Context, connectionID McpConnectionID, params *McpConnectionOAuthTokens) error
+	GetMcpConnectionOAuthTokens(ctx context.Context, connectionID McpConnectionID) (*McpConnectionOAuthTokens, error)
+
+	SetMcpConnectionBasicCredentials(ctx context.Context, connectionID McpConnectionID, params *McpConnectionBasicCredentials) error
+	GetMcpConnectionBasicCredentials(ctx context.Context, connectionID McpConnectionID) (*McpConnectionBasicCredentials, error)
+
+	SetMcpConnectionHeaderCredentials(ctx context.Context, connectionID McpConnectionID, params *McpConnectionHeaderCredentials) error
+	GetMcpConnectionHeaderCredentials(ctx context.Context, connectionID McpConnectionID) (*McpConnectionHeaderCredentials, error)
+
+	GetConnectionAgentCount(ctx context.Context, mcpConnectionID McpConnectionID) (int, error)
+}
+
+type McpConnectionAgentAssociation struct {
+	ID              McpConnectionAgentAssociationID `modelg:"pk,computed"`
+	AgentVersionID  AgentVersionID                  `modelg:"immutable"`
+	McpConnectionID McpConnectionID                 `modelg:"immutable"`
+	ToolFilter      *McpConnectionToolFilterSpec    `modelg:"converter:json"`
+	CreatedAt       time.Time                       `modelg:"computed"`
+}
+
+type McpConnectionToolFilterType int
+
+const (
+	McpConnectionToolFilterTypeNone McpConnectionToolFilterType = iota
+	McpConnectionToolFilterTypeList
+	McpConnectionToolFilterTypePattern
+)
+
+type McpConnectionToolFilterSpec struct {
+	FilterType  McpConnectionToolFilterType `json:"filterType"`
+	ToolList    []string                    `json:"toolList"`
+	ToolPattern string                      `json:"toolPattern"`
+}
+
+type SetMcpConnectionToolFilterInput struct {
+	ToolFilter *McpConnectionToolFilterSpec `modelg:"converter:json"`
+}
+
+type mcpConnectionAgentAssociationCreateParams struct {
+	AgentVersionID  AgentVersionID
+	McpConnectionID McpConnectionID
+	ToolFilter      *McpConnectionToolFilterSpec `modelg:"converter:json"`
+}
+
+type mcpConnectionAgentAssociationQueries interface {
+	SetMcpConnectionAgentAssociationToolFilter(ctx context.Context, id McpConnectionAgentAssociationID, params *SetMcpConnectionToolFilterInput) error
+	FindMcpConnectionAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*McpConnectionAgentAssociation, error)
+	copyLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error)
+	createMcpConnectionAgentAssociationForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, params *mcpConnectionAgentAssociationCreateParams) (*McpConnectionAgentAssociation, error)
+	deleteMcpConnectionAgentAssociationForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, mcpConnectionID McpConnectionID) error
+}
+
+type ApiKey struct {
+	ID          ApiKeyID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+	Kid         string    `modelg:"immutable"`
+	SecretHash  []byte    `modelg:"immutable"`
+	Scopes      []string  `modelg:"converter:json"`
+	CreatedAt   time.Time `modelg:"computed,immutable"`
+	UpdatedAt   time.Time `modelg:"computed"`
+}
+
+type apiKeyQueries interface {
+	createApiKey(ctx context.Context, params *ApiKeyCreateParams) (*ApiKey, error)
+	FindAllApiKeysCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	FindAllApiKeys(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[ApiKey, string], error)
+	GetApiKey(ctx context.Context, id ApiKeyID) (*ApiKey, error)
+	GetApiKeyByKid(ctx context.Context, kid string) (*ApiKey, error)
+}
+
+type WebhookDestination struct {
+	ID               WebhookDestinationID `modelg:"pk,computed"`
+	Name             string
+	Description      optional.Optional[string]
+	ExternalID       string `modelg:"computed"`
+	MeshID           MeshID
+	RouteID          optional.Optional[MeshID]
+	MeshVersionLabel optional.Optional[string]
+	InputName        string
+	CreatedAt        time.Time `modelg:"computed"`
+	UpdatedAt        time.Time `modelg:"computed"`
+}
+
+type webhookDestinationInternalCreateParams struct {
+	Name             string
+	Description      optional.Optional[string]
+	MeshID           MeshID
+	RouteID          optional.Optional[MeshID]
+	MeshVersionLabel optional.Optional[string]
+	InputName        string
+	ExternalID       string
+}
+
+type webhookDestinationQueries interface {
+	createWebhookDestination(ctx context.Context, params *webhookDestinationInternalCreateParams) (*WebhookDestination, error)
+	GetWebhookDestination(ctx context.Context, id WebhookDestinationID) (*WebhookDestination, error)
+	GetWebhookDestinationByExternalID(ctx context.Context, externalID string) (*WebhookDestination, error)
+	FindAllWebhookDestinationsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	FindAllWebhookDestinations(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[WebhookDestination, string], error)
+}
+
+type WebhookHandler struct {
+	ID                   WebhookHandlerID `modelg:"pk,computed"`
+	WebhookDestinationID WebhookDestinationID
+	Type                 WebhookHandlerType
+	Config               map[string]string `modelg:"converter:json"`
+	Code                 []byte
+	CreatedAt            time.Time `modelg:"computed"`
+	UpdatedAt            time.Time `modelg:"computed"`
+}
+
+type webhookHandlerQueries interface {
+	CreateWebhookHandler(ctx context.Context, params *WebhookHandlerCreateParams) error
+	DeleteWebhookHandlerByDestinationID(ctx context.Context, id WebhookDestinationID) error
+	UpdateWebhookHandlerByDestinationID(ctx context.Context, id WebhookDestinationID, params *WebhookHandlerUpdateParams) error
+	FindWebhookHandlerByDestinationID(ctx context.Context, id WebhookDestinationID) (*WebhookHandler, error)
+}
+
+type WebhookHandlerType string
+
+const (
+	WebhookHandlerTypeExtism WebhookHandlerType = "application/vnd.partiteai.extism"
+)
+
+type ModelProvider struct {
+	ID             ModelProviderID `modelg:"pk,computed"`
+	Name           string
+	Description    optional.Optional[string]
+	ProviderType   ModelProviderType `modelg:"immutable"`
+	ProviderConfig json.RawMessage   `modelg:"converter:json"`
+	Tags           []*common.Tag     `modelg:"converter:json"`
+	CreatedAt      time.Time         `modelg:"computed"`
+	UpdatedAt      time.Time         `modelg:"computed"`
+}
+
+type modelProviderQueries interface {
+	FindAllModelProviders(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[ModelProvider, string], error)
+	FindAllModelProvidersCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	GetModelProvider(ctx context.Context, id ModelProviderID) (*ModelProvider, error)
+}
+
+type ModelProviderType int
+
+const (
+	ModelProviderTypeAnthropic ModelProviderType = iota + 1
+	ModelProviderTypeOpenAI
+	ModelProviderTypeGoogleGenAI
+	ModelProviderTypeOpenAICompatible
+)
+
+type ModelProfile struct {
+	ID             ModelProfileID `modelg:"pk,computed"`
+	Name           string
+	Description    optional.Optional[string]
+	ProviderID     ModelProviderID   `modelg:"immutable"`
+	ProviderName   string            `modelg:"computed"`
+	ProviderType   ModelProviderType `modelg:"computed"`
+	ProviderConfig json.RawMessage   `modelg:"computed,converter:json"`
+	ProfileConfig  json.RawMessage   `modelg:"converter:json"`
+	Tags           []*common.Tag     `modelg:"converter:json"`
+	CreatedAt      time.Time         `modelg:"computed"`
+	UpdatedAt      time.Time         `modelg:"computed"`
+}
+
+type ModelProfileSummary struct {
+	ID           ModelProfileID
+	Name         string
+	Description  optional.Optional[string]
+	ProviderName string
+	ProviderType ModelProviderType
+}
+
+type ModelProfileSortColumn int
+
+const (
+	ModelProfileSortColumnName ModelProfileSortColumn = iota + 1
+)
+
+func (o ModelProfileSortColumn) SQLText(mode string) string {
+	switch o {
+	case ModelProfileSortColumnName:
+		return "(CONCAT(m.name, ':', mp.name, ':', CAST(mp.id AS varchar)))"
+	default:
+		return "mp.id"
+	}
+}
+
+type modelProfileQueries interface {
+	GetModelProfile(ctx context.Context, id ModelProfileID) (*ModelProfile, error)
+	GetModelProfilesByProvider(ctx context.Context, providerID ModelProviderID) ([]*ModelProfile, error)
+	GetModelProfileByProviderAndName(ctx context.Context, providerID ModelProviderID, name string) (*ModelProfile, error)
+	FindAllModelProfileSummaries(ctx context.Context, params *common.OrderByPageSearchParameters[string, ModelProfileSortColumn]) (common.PagedRowSet[ModelProfileSummary, string], error)
+	FindAllModelProfileSummariesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+}
+
+type ModelSet struct {
+	ID                    ModelSetID `modelg:"pk,computed"`
+	Name                  string
+	Description           optional.Optional[string]
+	DefaultModelProfileID ModelProfileID
+	Tags                  []*common.Tag `modelg:"converter:json"`
+	CreatedAt             time.Time     `modelg:"computed"`
+	UpdatedAt             time.Time     `modelg:"computed"`
+}
+
+type modelSetQueries interface {
+	FindAllModelSets(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[ModelSet, string], error)
+	FindAllModelSetsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	GetModelSet(ctx context.Context, id ModelSetID) (*ModelSet, error)
+}
+
+type ModelSetRule struct {
+	ID                  ModelSetRuleID `modelg:"pk,computed"`
+	ModelSetID          ModelSetID     `modelg:"immutable"`
+	Order               int
+	Complexity          optional.Optional[model.Complexity]
+	MatchTags           []*common.Tag `modelg:"converter:json"`
+	ModelProfileID      ModelProfileID
+	ModelProviderType   ModelProviderType `modelg:"computed"`
+	ModelProviderID     ModelProviderID   `modelg:"computed"`
+	ModelProviderName   string            `modelg:"computed"`
+	ModelProviderConfig json.RawMessage   `modelg:"computed,converter:json"`
+	ModelProfileName    string            `modelg:"computed"`
+	ModelProfileConfig  json.RawMessage   `modelg:"computed,converter:json"`
+}
+
+type modelSetRuleQueries interface {
+	GetEditableModelSetRulesByModelSet(ctx context.Context, modelSetID ModelSetID) ([]*ModelSetRule, error)
+	GetAllModelSetRulesByModelSet(ctx context.Context, modelSetID ModelSetID) ([]*ModelSetRule, error)
+	DeleteModelSetRulesByModelSet(ctx context.Context, modelSetID ModelSetID) error
+}
+
+type SortColumn int
+
+const (
+	SortColumnName SortColumn = iota + 1
+	SortColumnCreatedAt
+)
+
+func (o SortColumn) SQLText(mode string) string {
+	switch o {
+	case SortColumnCreatedAt:
+		return "(CONCAT(created_at, ':', CAST(id AS varchar)))"
+	case SortColumnName:
+		return "(CONCAT(name, ':', CAST(id AS varchar)))"
+	default:
+		return "id"
+	}
+}
+
+// ParticleArtifact is an uploaded .particle tarball, identified by an opaque
+// ID. Many artifacts can be stored; not all are referenced by an install.
+type ParticleArtifact struct {
+	ID            ParticleArtifactID `modelg:"pk,computed"`
+	Name          string             `modelg:"immutable"`
+	Version       string             `modelg:"immutable"`
+	ManifestJSON  []byte             `modelg:"immutable"`
+	ArtifactBytes []byte             `modelg:"immutable"`
+	CreatedAt     time.Time          `modelg:"computed"`
+}
+
+type particleArtifactQueries interface {
+	GetParticleArtifactWithBytes(ctx context.Context, id ParticleArtifactID) (*ParticleArtifact, error)
+	DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) error
+}
+
+// InstalledParticle is a user-controlled install with a user-chosen unique
+// name. Always active — there is no disabled state. The active artifact is
+// mandatory: an install cannot exist without one.
+type InstalledParticle struct {
+	ID                       InstalledParticleID `modelg:"pk,computed"`
+	Name                     string
+	ActiveArtifactID         ParticleArtifactID
+	AcceptedCapabilitiesJSON []byte
+	CreatedAt                time.Time `modelg:"computed"`
+	UpdatedAt                time.Time `modelg:"computed"`
+}
+
+type installedParticleQueries interface {
+	GetInstalledParticleByName(ctx context.Context, name string) (*InstalledParticle, error)
+	FindAllInstalledParticles(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[InstalledParticle, string], error)
+	FindAllInstalledParticlesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	GetInstalledParticleAgentCount(ctx context.Context, installedParticleID InstalledParticleID) (int, error)
+}
+
+// ParticleCredential is one row in particle_credential. A single install
+// can have multiple credentials, each identified by the manifest credential
+// name (e.g. "github", "openai") and configured to one method (e.g. "pat",
+// "oauth"). The synthetic ID is the row's stable identity; the business
+// key (InstalledParticleID, Name) is enforced via a UNIQUE constraint and
+// is what queries lookup by.
+type ParticleCredential struct {
+	ID                  ParticleCredentialID `modelg:"pk,computed"`
+	InstalledParticleID InstalledParticleID  `modelg:"immutable"`
+	Name                string               `modelg:"immutable"`
+	MethodName          string
+	MetadataJSON        []byte
+	CreatedAt           time.Time `modelg:"computed"`
+	UpdatedAt           time.Time `modelg:"computed"`
+}
+
+type particleCredentialQueries interface {
+	UpsertParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name, methodName string, metadataJSON []byte) (*ParticleCredential, error)
+	GetParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string) (*ParticleCredential, error)
+	GetParticleCredentialByID(ctx context.Context, id ParticleCredentialID) (*ParticleCredential, error)
+	FindParticleCredentials(ctx context.Context, installedParticleID InstalledParticleID) ([]*ParticleCredential, error)
+	DeleteParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string) error
+	DeleteAllParticleCredentials(ctx context.Context, installedParticleID InstalledParticleID) error
+}
+
+type ParticleCredentialSecret struct {
+	ID                  ParticleCredentialSecretID `modelg:"pk,computed"`
+	InstalledParticleID InstalledParticleID        `modelg:"immutable"`
+	Name                string                     `modelg:"immutable"`
+	Role                string                     `modelg:"immutable"`
+	Value               []byte
+	CreatedAt           time.Time `modelg:"computed"`
+	UpdatedAt           time.Time `modelg:"computed"`
+}
+
+type particleCredentialSecretQueries interface {
+	UpsertParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name, role string, value []byte) error
+	GetParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name, role string) ([]byte, error)
+	FindParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) ([]*ParticleCredentialSecret, error)
+	DeleteParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name, role string) error
+	DeleteAllParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) error
+}
+
+type ParticleAgentAssociation struct {
+	ID                  ParticleAgentAssociationID       `modelg:"pk,computed"`
+	AgentVersionID      AgentVersionID                   `modelg:"immutable"`
+	InstalledParticleID InstalledParticleID              `modelg:"immutable"`
+	ToolFilter          *InstalledParticleToolFilterSpec `modelg:"converter:json"`
+	KVScope             ParticleKVScope                  `db:"kv_scope"`
+	CreatedAt           time.Time                        `modelg:"computed"`
+	UpdatedAt           time.Time                        `modelg:"computed"`
+}
+
+// InstalledParticleToolFilterType selects which subset of an installed
+// particle's tools is exposed to an agent through a particular association.
+// Mirrors McpConnectionToolFilterType.
+type InstalledParticleToolFilterType int
+
+const (
+	InstalledParticleToolFilterTypeNone InstalledParticleToolFilterType = iota
+	InstalledParticleToolFilterTypeList
+	InstalledParticleToolFilterTypePattern
+)
+
+type InstalledParticleToolFilterSpec struct {
+	FilterType  InstalledParticleToolFilterType `json:"filterType"`
+	ToolList    []string                        `json:"toolList"`
+	ToolPattern string                          `json:"toolPattern"`
+}
+
+// ParticleKVScope is the namespacing scope a particle's KV store uses when
+// invoked through a given agent association. Stored as INTEGER.
+type ParticleKVScope int
+
+const (
+	ParticleKVScopeGlobal ParticleKVScope = iota
+	ParticleKVScopeConversation
+)
+
+type particleAgentAssociationQueries interface {
+	FindParticleAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*ParticleAgentAssociation, error)
+	DeleteParticleAgentAssociationsByInstalledParticle(ctx context.Context, installedParticleID InstalledParticleID) error
+}
+
+type RouteSegment struct {
+	MeshVersionID MeshVersionID
+	Weight        int
+}
+
+type Route struct {
+	ID          RouteID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+	Enabled     bool
+	MeshID      MeshID         `modelg:"immutable"`
+	Segments    []RouteSegment `modelg:"converter:json"`
+	CreatedAt   time.Time      `modelg:"computed"`
+	UpdatedAt   time.Time      `modelg:"computed"`
+}
+
+type routeQueries interface {
+	Get(ctx context.Context, id RouteID) (*Route, error)
+	Create(ctx context.Context, params *RouteCreateParams) (*Route, error)
+	Update(ctx context.Context, id RouteID, params *RouteUpdateParams) (*Route, error)
+	Delete(ctx context.Context, id RouteID) error
+	FindAll(ctx context.Context, meshID optional.Optional[MeshID], params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Route, string], error)
+	FindAllCount(ctx context.Context, meshID optional.Optional[MeshID], query optional.Optional[string]) (int, error)
+}
+
+// TaskDefinition is an author-defined task an agent can send to the user.
+// Each definition carries an input schema (what the agent fills in when
+// invoking the task as a tool) and an output schema (what the user fills in
+// when completing it). One task definition is reusable across agents and
+// meshes via task_agent_association rows.
+type TaskDefinition struct {
+	ID                TaskDefinitionID `modelg:"pk,computed"`
+	Name              string
+	Description       string
+	InputMessageType  *serializable.TMap
+	OutputMessageType *serializable.TMap
+	CreatedAt         time.Time `modelg:"computed"`
+	UpdatedAt         time.Time `modelg:"computed"`
+}
+
+type taskDefinitionQueries interface {
+	GetTaskDefinitionByName(ctx context.Context, name string) (*TaskDefinition, error)
+	FindAllTaskDefinitions(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[TaskDefinition, string], error)
+	FindAllTaskDefinitionsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	GetTaskDefinitionAgentCount(ctx context.Context, taskDefinitionID TaskDefinitionID) (int, error)
+	FindTaskDefinitionsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*TaskDefinition, error)
+}
+
+// TaskAgentAssociation links a TaskDefinition to an AgentVersion, exposing
+// the task as a tool the agent can invoke.
+type TaskAgentAssociation struct {
+	ID               TaskAgentAssociationID `modelg:"pk,computed"`
+	AgentVersionID   AgentVersionID         `modelg:"immutable"`
+	TaskDefinitionID TaskDefinitionID       `modelg:"immutable"`
+	CreatedAt        time.Time              `modelg:"computed"`
+	UpdatedAt        time.Time              `modelg:"computed"`
+}
+
+type taskAgentAssociationQueries interface {
+	FindTaskAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*TaskAgentAssociation, error)
+	DeleteTaskAgentAssociationsByTaskDefinition(ctx context.Context, taskDefinitionID TaskDefinitionID) error
+}
