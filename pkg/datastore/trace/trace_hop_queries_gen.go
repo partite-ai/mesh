@@ -434,6 +434,58 @@ func (q *generatedTraceHopQueries) FindByTraceRequestID(ctx context.Context, tra
 
 }
 
+func (q *generatedTraceHopQueries) FindInputHopID(ctx context.Context, traceRequestID TraceRequestID) (*string, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "SELECT "
+	sqlText__ += "link_id "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_hop "
+	sqlText__ += "WHERE "
+	sqlText__ += "parent_id = ( "
+	sqlText__ += "SELECT "
+	sqlText__ += "id "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_hop "
+	sqlText__ += "WHERE "
+	sqlText__ += "trace_request_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_request_id", converters.EntityIDValuer(traceRequestID))
+	sqlText__ += " "
+	sqlText__ += "AND "
+	sqlText__ += "parent_id IS NULL "
+	sqlText__ += "); "
+
+	var result__ string
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				&result__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
 func (q *generatedTraceHopQueries) FindRootHopByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) (*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

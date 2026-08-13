@@ -46,3 +46,19 @@ FROM
 WHERE 
     trace_request_id = :trace_request_id AND
     parent_id IS NULL;
+
+-- name: FindInputHopID
+SELECT 
+    link_id
+FROM
+    trace_hop
+WHERE
+    parent_id = (
+        SELECT 
+            id 
+        FROM 
+            trace_hop 
+        WHERE
+            trace_request_id = :trace_request_id AND
+            parent_id IS NULL
+    );
