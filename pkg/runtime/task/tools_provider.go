@@ -27,7 +27,7 @@ func (p ConfiguredToolsProvider) GetAgentToolDefinitions(ctx context.Context, _ 
 		defs = append(defs, &externaltool.Definition{
 			URL: &url.URL{
 				Scheme:  "task",
-				Path:    t.Name,
+				Path:    "/" + t.Name,
 				RawPath: "/" + url.PathEscape(t.Name),
 			},
 			Name:        t.Name,
