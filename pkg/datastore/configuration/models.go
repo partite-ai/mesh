@@ -858,7 +858,7 @@ type particleAgentAssociationQueries interface {
 }
 
 type RouteSegment struct {
-	MeshVersionID MeshVersionID
+	MeshVersionID optional.Optional[MeshVersionID]
 	Weight        int
 }
 

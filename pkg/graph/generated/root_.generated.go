@@ -6726,7 +6726,7 @@ type InstalledParticleEdge {
 
 type RouteSegment {
 	meshVersionID: MeshVersionID
-	weight:        Int
+	weight:        Int!
 }
 
 type Route
@@ -7401,7 +7401,7 @@ input NewMeshAgent {
 
 input NewRouteSegment {
 	meshVersionID: MeshVersionID
-	weight:        Int
+	weight:        Int!
 }
 
 input NewRoute {

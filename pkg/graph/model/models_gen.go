@@ -569,7 +569,7 @@ type NewRoute struct {
 
 type NewRouteSegment struct {
 	MeshVersionID graphql.Omittable[*common.EntityID[configuration.MeshVersion]] `json:"meshVersionID,omitempty"`
-	Weight        graphql.Omittable[*int]                                        `json:"weight,omitempty"`
+	Weight        int                                                            `json:"weight"`
 }
 
 type NewTaskAgentAssociation struct {
@@ -741,7 +741,7 @@ type RouteEdge struct {
 
 type RouteSegment struct {
 	MeshVersionID *common.EntityID[configuration.MeshVersion] `json:"meshVersionID,omitempty"`
-	Weight        *int                                        `json:"weight,omitempty"`
+	Weight        int                                         `json:"weight"`
 }
 
 type RoutesConnection struct {

@@ -16419,11 +16419,11 @@ func (ec *executionContext) _RouteSegment_weight(ctx context.Context, field grap
 			return obj.Weight, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
-			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
 		},
 		true,
-		false,
+		true,
 	)
 }
 func (ec *executionContext) fieldContext_RouteSegment_weight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -20921,11 +20921,11 @@ func (ec *executionContext) unmarshalInputNewRouteSegment(ctx context.Context, o
 			it.MeshVersionID = graphql.OmittableOf(data)
 		case "weight":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("weight"))
-			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			data, err := ec.unmarshalNInt2int(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Weight = graphql.OmittableOf(data)
+			it.Weight = data
 		}
 	}
 	return it, nil
@@ -30308,6 +30308,9 @@ func (ec *executionContext) _RouteSegment(ctx context.Context, sel ast.Selection
 			out.Values[i] = ec._RouteSegment_meshVersionID(ctx, field, obj)
 		case "weight":
 			out.Values[i] = ec._RouteSegment_weight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

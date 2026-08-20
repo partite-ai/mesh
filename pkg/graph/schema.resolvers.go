@@ -4485,13 +4485,20 @@ func (r *queryResolver) TaskDefinitionByName(ctx context.Context, name string) (
 func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error) {
 	segments := make([]*model.RouteSegment, 0, len(obj.Segments))
 	for _, segment := range obj.Segments {
-		meshVersionID := segment.MeshVersionID
+		var meshVersionID *common.EntityID[configuration.MeshVersion]
+
+		if value := segment.MeshVersionID.Value(); segment.MeshVersionID.HasValue() {
+			meshVersionID = &value
+		}
+
 		weight := segment.Weight
+
 		segments = append(segments, &model.RouteSegment{
-			MeshVersionID: &meshVersionID,
-			Weight:        &weight,
+			MeshVersionID: meshVersionID,
+			Weight:        weight,
 		})
 	}
+
 	return segments, nil
 }
 

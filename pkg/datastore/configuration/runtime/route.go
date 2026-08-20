@@ -50,13 +50,16 @@ func (rp *RouteProvider) GetRouteVersion(ctx context.Context, routeID configurat
 			cumulative += segment.Weight
 
 			if chance <= cumulative {
-				mv, err := rp.meshVersionQueries.GetMeshVersion(ctx, segment.MeshVersionID)
+				if segment.MeshVersionID.HasValue() {
+					mv, err := rp.meshVersionQueries.GetMeshVersion(ctx, segment.MeshVersionID.Value())
+					if err != nil {
+						return nil, err
+					}
 
-				if err != nil {
-					return nil, err
+					return mv, nil
+				} else {
+					return rp.meshVersionQueries.GetDraftMeshVersion(ctx, route.MeshID)
 				}
-
-				return mv, nil
 			}
 		}
 	}
