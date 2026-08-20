@@ -2,9 +2,11 @@ package task
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -37,6 +39,13 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 		return err
 	}
 
+	outputType, ok := h.outputTypes[taskType]
+	if !ok {
+		return errors.Enhanced(
+			fmt.Errorf("unknown task type %q in tool URL %q", taskType, req.ToolURL),
+		).WithUserMessage(fmt.Sprintf("unknown task type %q", taskType))
+	}
+
 	data := serializable.NewMap(
 		serializable.ObjectProperty{
 			Key:   "input",
@@ -48,7 +57,7 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 		},
 		serializable.ObjectProperty{
 			Key:   "output_schema",
-			Value: serializable.JsonSchemaFromType(h.outputTypes[taskType]).AsVMap(),
+			Value: serializable.JsonSchemaFromType(outputType).AsVMap(),
 		},
 	)
 
