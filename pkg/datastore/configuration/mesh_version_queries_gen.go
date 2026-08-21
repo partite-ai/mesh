@@ -603,6 +603,54 @@ func (q *generatedMeshVersionQueries) GetMeshVersionByOrdinal(ctx context.Contex
 
 }
 
+func (q *generatedMeshVersionQueries) IsMeshVersion(ctx context.Context, meshID MeshID, meshVersionID MeshVersionID) (bool, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+
+	sqlText__ += "select exists ( "
+	sqlText__ += "select "
+	sqlText__ += "1 "
+	sqlText__ += "from "
+	sqlText__ += "mesh_version "
+	sqlText__ += "where "
+	sqlText__ += "mesh_version.mesh_id = "
+	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
+	sqlText__ += " "
+	sqlText__ += "and mesh_version.id = "
+	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
+	sqlText__ += " "
+	sqlText__ += "); "
+
+	var result__ bool
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				&result__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
+
 func (q *generatedMeshVersionQueries) UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

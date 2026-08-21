@@ -383,6 +383,7 @@ type meshVersionQueries interface {
 	findMeshInputs(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error)
 	copyInput(ctx context.Context, sourceInputID InputID, targetMeshVersionID MeshVersionID) (*Input, error)
 	copyInputResponses(ctx context.Context, sourceInputID InputID, targetInputID InputID) ([]*InputResponse, error)
+	IsMeshVersion(ctx context.Context, meshID MeshID, meshVersionID MeshVersionID) (bool, error)
 }
 
 type McpConnection struct {

@@ -789,6 +789,7 @@ type ComplexityRoot struct {
 		Description func(childComplexity int) int
 		Enabled     func(childComplexity int) int
 		ID          func(childComplexity int) int
+		Mesh        func(childComplexity int) int
 		MeshID      func(childComplexity int) int
 		Name        func(childComplexity int) int
 		Segments    func(childComplexity int) int
@@ -4743,6 +4744,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Route.ID(childComplexity), true
 
+	case "Route.mesh":
+		if e.ComplexityRoot.Route.Mesh == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Route.Mesh(childComplexity), true
+
 	case "Route.meshID":
 		if e.ComplexityRoot.Route.MeshID == nil {
 			break
@@ -6739,6 +6747,7 @@ type Route
   enabled: Boolean!
   segments: [RouteSegment!]!
   meshID: MeshID!
+  mesh: Mesh!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -9164,6 +9173,8 @@ func (ec *executionContext) childFields_Route(ctx context.Context, field graphql
 		return ec.fieldContext_Route_segments(ctx, field)
 	case "meshID":
 		return ec.fieldContext_Route_meshID(ctx, field)
+	case "mesh":
+		return ec.fieldContext_Route_mesh(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_Route_createdAt(ctx, field)
 	case "updatedAt":

@@ -148,3 +148,13 @@ INSERT INTO
     WHERE 
         input_id = :source_input_id
 RETURNING *;
+
+-- name: IsMeshVersion
+select exists (
+	select 
+		1
+	from 
+		mesh_version
+	where
+		mesh_version.mesh_id = :mesh_id and mesh_version.id = :mesh_version_id
+);

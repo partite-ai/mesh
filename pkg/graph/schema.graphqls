@@ -1080,6 +1080,7 @@ type Route
   enabled: Boolean!
   segments: [RouteSegment!]!
   meshID: MeshID!
+  mesh: Mesh!
   createdAt: Time!
   updatedAt: Time!
 }

@@ -636,6 +636,26 @@ func (r *mutationResolver) CreateRoute(ctx context.Context, input model.NewRoute
 		return nil, err
 	}
 
+	sum := 0
+	for _, segment := range segments {
+		sum += segment.Weight
+
+		if segment.MeshVersionID.HasValue() {
+			isValid, err := r.meshVersionQueries.IsMeshVersion(ctx, input.MeshID, segment.MeshVersionID.Value())
+			if err != nil {
+				return nil, err
+			}
+
+			if !isValid {
+				return nil, fmt.Errorf("mesh_version (%v) invalid for mesh_id %v", input.MeshID, segment.MeshVersionID.Value())
+			}
+		}
+	}
+
+	if sum != 100 {
+		return nil, fmt.Errorf("the total of all route segments must equal 100")
+	}
+
 	return log.Check(r.routeQueries.Create(ctx, &configuration.RouteCreateParams{
 		Name:        input.Name,
 		Description: OptOfOmittable(input.Description),
@@ -4514,6 +4534,13 @@ func (r *taskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *confi
 	return log.Check(
 		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
 	).LogError(ctx, "failed to get task definition agent count")
+}
+
+// Mesh is the resolver for the mesh field.
+func (r *routeResolver) Mesh(ctx context.Context, obj *configuration.Route) (*configuration.Mesh, error) {
+	return log.Check(
+		r.meshQueries.GetMesh(ctx, obj.MeshID),
+	).LogError(ctx, "failed to get latest agent version")
 }
 
 // MeshSnapshot is the resolver for the meshSnapshot field.
