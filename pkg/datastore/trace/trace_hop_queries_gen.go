@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TraceHopQueries struct {
 	*generatedTraceHopQueries
@@ -36,6 +38,14 @@ var _ traceHopQueries = (*generatedTraceHopQueries)(nil)
 func (q *generatedTraceHopQueries) CreateTraceHop(ctx context.Context, params *TraceHopCreateParams) (*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO trace_hop ( "
 	sqlText__ += "link_id, "
@@ -63,6 +73,10 @@ func (q *generatedTraceHopQueries) CreateTraceHop(ctx context.Context, params *T
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceHop
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -147,6 +161,14 @@ func (q *generatedTraceHopQueries) CreateTraceHop(ctx context.Context, params *T
 func (q *generatedTraceHopQueries) FindByID(ctx context.Context, id TraceHopID) (*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -159,6 +181,10 @@ func (q *generatedTraceHopQueries) FindByID(ctx context.Context, id TraceHopID) 
 	sqlText__ += "; "
 
 	var result__ TraceHop
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -243,6 +269,14 @@ func (q *generatedTraceHopQueries) FindByID(ctx context.Context, id TraceHopID) 
 func (q *generatedTraceHopQueries) FindByParentID(ctx context.Context, parentID TraceHopID) ([]*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -253,6 +287,10 @@ func (q *generatedTraceHopQueries) FindByParentID(ctx context.Context, parentID 
 	sqlText__ += vars__.CreatePlaceholder("parent_id", converters.EntityIDValuer(parentID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*TraceHop
 
@@ -340,6 +378,14 @@ func (q *generatedTraceHopQueries) FindByParentID(ctx context.Context, parentID 
 func (q *generatedTraceHopQueries) FindByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) ([]*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -350,6 +396,10 @@ func (q *generatedTraceHopQueries) FindByTraceRequestID(ctx context.Context, tra
 	sqlText__ += vars__.CreatePlaceholder("trace_request_id", converters.EntityIDValuer(traceRequestID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*TraceHop
 
@@ -437,6 +487,14 @@ func (q *generatedTraceHopQueries) FindByTraceRequestID(ctx context.Context, tra
 func (q *generatedTraceHopQueries) FindRootHopByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) (*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -450,6 +508,10 @@ func (q *generatedTraceHopQueries) FindRootHopByTraceRequestID(ctx context.Conte
 	sqlText__ += "parent_id IS NULL; "
 
 	var result__ TraceHop
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

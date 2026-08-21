@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type LinkQueries struct {
 	*generatedLinkQueries
@@ -36,6 +38,14 @@ var _ linkQueries = (*generatedLinkQueries)(nil)
 func (q *generatedLinkQueries) AgentVersionLinkCount(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM link "
 	sqlText__ += "WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = "
@@ -50,6 +60,10 @@ func (q *generatedLinkQueries) AgentVersionLinkCount(ctx context.Context, meshID
 	sqlText__ += ") ; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -82,6 +96,14 @@ func (q *generatedLinkQueries) AgentVersionLinkCount(ctx context.Context, meshID
 func (q *generatedLinkQueries) CreateLink(ctx context.Context, params *LinkCreateParams) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO link ( "
 	sqlText__ += "mesh_version_id, "
@@ -147,6 +169,10 @@ func (q *generatedLinkQueries) CreateLink(ctx context.Context, params *LinkCreat
 	sqlText__ += ") RETURNING *; "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -246,6 +272,14 @@ func (q *generatedLinkQueries) CreateLink(ctx context.Context, params *LinkCreat
 func (q *generatedLinkQueries) DeleteLinkByStableID(ctx context.Context, stableID LinkStableID) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH link_to_delete AS ( "
 	sqlText__ += "SELECT link.id FROM link "
@@ -259,6 +293,10 @@ func (q *generatedLinkQueries) DeleteLinkByStableID(ctx context.Context, stableI
 	sqlText__ += "id IN (SELECT id FROM link_to_delete); "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -358,6 +396,14 @@ func (q *generatedLinkQueries) DeleteLinkByStableID(ctx context.Context, stableI
 func (q *generatedLinkQueries) DeleteLinkByUniqueKey(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM link "
 	sqlText__ += "WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = "
@@ -373,6 +419,10 @@ func (q *generatedLinkQueries) DeleteLinkByUniqueKey(ctx context.Context, meshID
 	sqlText__ += "RETURNING *; "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -472,11 +522,23 @@ func (q *generatedLinkQueries) DeleteLinkByUniqueKey(ctx context.Context, meshID
 func (q *generatedLinkQueries) FindInboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM link WHERE to_agent_version_id = "
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*Link
 
@@ -579,11 +641,23 @@ func (q *generatedLinkQueries) FindInboundLinksForAgentVersion(ctx context.Conte
 func (q *generatedLinkQueries) FindLinksForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM link WHERE mesh_version_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*Link
 
@@ -686,11 +760,23 @@ func (q *generatedLinkQueries) FindLinksForMeshVersion(ctx context.Context, mesh
 func (q *generatedLinkQueries) FindOutboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM link WHERE from_agent_version_id = "
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*Link
 
@@ -793,6 +879,14 @@ func (q *generatedLinkQueries) FindOutboundLinksForAgentVersion(ctx context.Cont
 func (q *generatedLinkQueries) Get(ctx context.Context, ID LinkID) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM link WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(ID))
@@ -800,6 +894,10 @@ func (q *generatedLinkQueries) Get(ctx context.Context, ID LinkID) (*Link, error
 	sqlText__ += "; "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -899,6 +997,14 @@ func (q *generatedLinkQueries) Get(ctx context.Context, ID LinkID) (*Link, error
 func (q *generatedLinkQueries) UpdateDraftAgentVersions(ctx context.Context, newAgentVersionID AgentVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE link SET "
 	sqlText__ += "from_agent_version_id = CASE "
@@ -928,6 +1034,9 @@ func (q *generatedLinkQueries) UpdateDraftAgentVersions(ctx context.Context, new
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -936,6 +1045,14 @@ func (q *generatedLinkQueries) UpdateDraftAgentVersions(ctx context.Context, new
 func (q *generatedLinkQueries) UpdateLinkByStableID(ctx context.Context, stableID LinkStableID, params *LinkUpdateParams) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH link_to_update AS ( "
 	sqlText__ += "SELECT link.id FROM link "
@@ -986,6 +1103,10 @@ func (q *generatedLinkQueries) UpdateLinkByStableID(ctx context.Context, stableI
 	sqlText__ += "RETURNING *; "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -1085,6 +1206,14 @@ func (q *generatedLinkQueries) UpdateLinkByStableID(ctx context.Context, stableI
 func (q *generatedLinkQueries) UpdateLinkByUniqueKey(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, params *LinkUpdateParams) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE link SET "
 	sqlText__ += "updated_at = NOW() "
@@ -1136,6 +1265,10 @@ func (q *generatedLinkQueries) UpdateLinkByUniqueKey(ctx context.Context, meshID
 	sqlText__ += "RETURNING *; "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -1235,6 +1368,14 @@ func (q *generatedLinkQueries) UpdateLinkByUniqueKey(ctx context.Context, meshID
 func (q *generatedLinkQueries) UpdateMeshLinkFromAgentVersions(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE link SET "
 	sqlText__ += "from_agent_version_id = "
@@ -1249,6 +1390,9 @@ func (q *generatedLinkQueries) UpdateMeshLinkFromAgentVersions(ctx context.Conte
 	sqlText__ += vars__.CreatePlaceholder("from_agent_version_id", converters.EntityIDValuer(fromAgentVersionID))
 	sqlText__ += " "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -1257,6 +1401,14 @@ func (q *generatedLinkQueries) UpdateMeshLinkFromAgentVersions(ctx context.Conte
 func (q *generatedLinkQueries) UpdateMeshLinkToAgentVersions(ctx context.Context, meshID MeshID, toAgentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE link SET "
 	sqlText__ += "to_agent_version_id = "
@@ -1271,6 +1423,9 @@ func (q *generatedLinkQueries) UpdateMeshLinkToAgentVersions(ctx context.Context
 	sqlText__ += vars__.CreatePlaceholder("to_agent_version_id", converters.EntityIDValuer(toAgentVersionID))
 	sqlText__ += " "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

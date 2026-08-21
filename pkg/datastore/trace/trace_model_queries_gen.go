@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TraceModelQueries struct {
 	*generatedTraceModelQueries
@@ -36,6 +38,14 @@ var _ traceModelQueries = (*generatedTraceModelQueries)(nil)
 func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, params *TraceModelCreateParams) (*TraceModel, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO trace_model ( "
 	sqlText__ += "trace_message_id, "
@@ -87,6 +97,10 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceModel
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -193,6 +207,14 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 func (q *generatedTraceModelQueries) FindByTraceMessageID(ctx context.Context, traceMessageID TraceMessageID) (*TraceModel, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -205,6 +227,10 @@ func (q *generatedTraceModelQueries) FindByTraceMessageID(ctx context.Context, t
 	sqlText__ += "; "
 
 	var result__ TraceModel
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

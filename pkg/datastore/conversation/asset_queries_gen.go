@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type AssetQueries struct {
 	*generatedAssetQueries
@@ -35,6 +37,14 @@ var _ assetQueries = (*generatedAssetQueries)(nil)
 func (q *generatedAssetQueries) CreateAsset(ctx context.Context, params *AssetCreateParams) (*Asset, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "conversation_asset( "
@@ -64,6 +74,10 @@ func (q *generatedAssetQueries) CreateAsset(ctx context.Context, params *AssetCr
 	sqlText__ += ", NOW()) RETURNING *; "
 
 	var result__ Asset
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -138,12 +152,23 @@ func (q *generatedAssetQueries) CreateAsset(ctx context.Context, params *AssetCr
 func (q *generatedAssetQueries) DeleteAsset(ctx context.Context, id AssetID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM conversation_asset WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -152,6 +177,14 @@ func (q *generatedAssetQueries) DeleteAsset(ctx context.Context, id AssetID) err
 func (q *generatedAssetQueries) GetAssetData(ctx context.Context, id AssetID) ([]byte, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT data FROM conversation_asset WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -159,6 +192,10 @@ func (q *generatedAssetQueries) GetAssetData(ctx context.Context, id AssetID) ([
 	sqlText__ += "; "
 
 	var result__ []byte
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -191,6 +228,14 @@ func (q *generatedAssetQueries) GetAssetData(ctx context.Context, id AssetID) ([
 func (q *generatedAssetQueries) GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, expose_to_model, size, filename, content_type FROM conversation_asset WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -198,6 +243,10 @@ func (q *generatedAssetQueries) GetAssetInfo(ctx context.Context, id AssetID) (*
 	sqlText__ += "; "
 
 	var result__ AssetInfo
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

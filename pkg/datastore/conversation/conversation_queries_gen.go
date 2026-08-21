@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ConversationQueries struct {
 	*generatedConversationQueries
@@ -35,6 +37,14 @@ var _ conversationQueries = (*generatedConversationQueries)(nil)
 func (q *generatedConversationQueries) CreateConversation(ctx context.Context, params *ConversationCreateParams) (*Conversation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "conversation(mesh_id, mesh_version_id, created_at, updated_at) "
@@ -48,6 +58,10 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
 	var result__ Conversation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -116,6 +130,14 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 func (q *generatedConversationQueries) GetConversation(ctx context.Context, id ConversationID) (*Conversation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM conversation WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -123,6 +145,10 @@ func (q *generatedConversationQueries) GetConversation(ctx context.Context, id C
 	sqlText__ += "; "
 
 	var result__ Conversation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

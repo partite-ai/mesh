@@ -4,6 +4,7 @@ package trace
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TraceRequestQueries struct {
 	*generatedTraceRequestQueries
@@ -36,6 +38,14 @@ var _ traceRequestQueries = (*generatedTraceRequestQueries)(nil)
 func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO trace_request ( "
 	sqlText__ += "trace_id, "
@@ -53,6 +63,10 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -125,6 +139,14 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 func (q *generatedTraceRequestQueries) FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -137,6 +159,10 @@ func (q *generatedTraceRequestQueries) FindByConversationRequestID(ctx context.C
 	sqlText__ += "; "
 
 	var result__ TraceRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -209,6 +235,14 @@ func (q *generatedTraceRequestQueries) FindByConversationRequestID(ctx context.C
 func (q *generatedTraceRequestQueries) FindByID(ctx context.Context, id TraceRequestID) (*TraceRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -221,6 +255,10 @@ func (q *generatedTraceRequestQueries) FindByID(ctx context.Context, id TraceReq
 	sqlText__ += "; "
 
 	var result__ TraceRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -293,6 +331,14 @@ func (q *generatedTraceRequestQueries) FindByID(ctx context.Context, id TraceReq
 func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -304,6 +350,10 @@ func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceI
 	sqlText__ += " "
 	sqlText__ += "order by "
 	sqlText__ += "id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*TraceRequest
 

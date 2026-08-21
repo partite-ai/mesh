@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ConversationArtifactQueries struct {
 	*generatedConversationArtifactQueries
@@ -35,6 +37,14 @@ var _ conversationArtifactQueries = (*generatedConversationArtifactQueries)(nil)
 func (q *generatedConversationArtifactQueries) CreateConversationArtifact(ctx context.Context, params *ConversationArtifactCreateParams) (*ConversationArtifact, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "conversation_artifact( "
@@ -93,6 +103,10 @@ func (q *generatedConversationArtifactQueries) CreateConversationArtifact(ctx co
 	sqlText__ += "RETURNING *; "
 
 	var result__ ConversationArtifact
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -184,6 +198,14 @@ func (q *generatedConversationArtifactQueries) CreateConversationArtifact(ctx co
 func (q *generatedConversationArtifactQueries) DeleteConversationArtifactByHandleID(ctx context.Context, conversationID ConversationID, handleID string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM conversation_artifact "
 	sqlText__ += "WHERE "
@@ -195,6 +217,9 @@ func (q *generatedConversationArtifactQueries) DeleteConversationArtifactByHandl
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -203,6 +228,14 @@ func (q *generatedConversationArtifactQueries) DeleteConversationArtifactByHandl
 func (q *generatedConversationArtifactQueries) FindConversationArtifactsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationArtifact, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -212,6 +245,10 @@ func (q *generatedConversationArtifactQueries) FindConversationArtifactsByConver
 	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*ConversationArtifact
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TraceQueries struct {
 	*generatedTraceQueries
@@ -38,6 +40,14 @@ var _ traceQueries = (*generatedTraceQueries)(nil)
 func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCreateParams) (*Trace, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO trace ( "
 	sqlText__ += "conversation_id, "
@@ -53,6 +63,10 @@ func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCr
 	sqlText__ += ", NOW()) RETURNING *; "
 
 	var result__ Trace
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -122,12 +136,23 @@ func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCr
 func (q *generatedTraceQueries) DeleteTrace(ctx context.Context, traceID TraceID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM trace where id = "
 	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -136,18 +161,26 @@ func (q *generatedTraceQueries) DeleteTrace(ctx context.Context, traceID TraceID
 func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Trace, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "trace "
@@ -163,10 +196,10 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -189,10 +222,10 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -201,6 +234,10 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[Trace, string]
 
@@ -282,6 +319,14 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM trace "
 	if query.IsSet() {
@@ -298,6 +343,10 @@ func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query op
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -330,6 +379,14 @@ func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query op
 func (q *generatedTraceQueries) FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -342,6 +399,10 @@ func (q *generatedTraceQueries) FindTraceByConversationID(ctx context.Context, c
 	sqlText__ += "; "
 
 	var result__ Trace
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -411,6 +472,14 @@ func (q *generatedTraceQueries) FindTraceByConversationID(ctx context.Context, c
 func (q *generatedTraceQueries) FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -423,6 +492,10 @@ func (q *generatedTraceQueries) FindTraceByID(ctx context.Context, traceID Trace
 	sqlText__ += "; "
 
 	var result__ Trace
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

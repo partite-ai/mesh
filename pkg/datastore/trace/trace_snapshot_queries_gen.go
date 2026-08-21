@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TraceSnapshotQueries struct {
 	*generatedTraceSnapshotQueries
@@ -36,6 +38,14 @@ var _ traceSnapshotQueries = (*generatedTraceSnapshotQueries)(nil)
 func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, params *TraceSnapshotCreateParams) (*TraceSnapshot, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO trace_snapshot ( "
 	sqlText__ += "name, "
@@ -75,6 +85,10 @@ func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, para
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceSnapshot
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -169,6 +183,14 @@ func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, para
 func (q *generatedTraceSnapshotQueries) GetByID(ctx context.Context, id TraceSnapshotID) (*TraceSnapshot, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM trace_snapshot WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -176,6 +198,10 @@ func (q *generatedTraceSnapshotQueries) GetByID(ctx context.Context, id TraceSna
 	sqlText__ += "; "
 
 	var result__ TraceSnapshot
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -270,6 +296,14 @@ func (q *generatedTraceSnapshotQueries) GetByID(ctx context.Context, id TraceSna
 func (q *generatedTraceSnapshotQueries) GetSnapshotIDByHash(ctx context.Context, hash string) (*TraceSnapshotID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id FROM trace_snapshot WHERE hash = "
 	sqlText__ += vars__.CreatePlaceholder("hash", hash)
@@ -277,6 +311,10 @@ func (q *generatedTraceSnapshotQueries) GetSnapshotIDByHash(ctx context.Context,
 	sqlText__ += "; "
 
 	var result__ TraceSnapshotID
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

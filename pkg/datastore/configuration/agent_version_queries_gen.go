@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -18,6 +19,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type AgentVersionQueries struct {
 	*generatedAgentVersionQueries
@@ -40,6 +42,14 @@ var _ agentVersionQueries = (*generatedAgentVersionQueries)(nil)
 func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, params *AgentVersionCreateParams) (*AgentVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH old_version AS MATERIALIZED ( "
 	sqlText__ += "SELECT "
@@ -156,6 +166,10 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 	sqlText__ += ") RETURNING *; "
 
 	var result__ AgentVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -286,6 +300,14 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 func (q *generatedAgentVersionQueries) DeleteAgentVersion(ctx context.Context, agentVersionID AgentVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM agent_version "
 	sqlText__ += "WHERE "
@@ -294,6 +316,9 @@ func (q *generatedAgentVersionQueries) DeleteAgentVersion(ctx context.Context, a
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -302,9 +327,17 @@ func (q *generatedAgentVersionQueries) DeleteAgentVersion(ctx context.Context, a
 func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context, agentID AgentID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[AgentVersion, int], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT *, lead(id) OVER (ORDER BY __cursor "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last FROM ( "
 	sqlText__ += "SELECT "
 	sqlText__ += "av.*, "
@@ -332,7 +365,7 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 			beforeWrite__()
 			needPrefix__ = true
 			sqlText__ += "__cursor "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -356,7 +389,7 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 	}()
 	sqlText__ += "ORDER BY "
 	sqlText__ += "__cursor "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -365,6 +398,10 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[AgentVersion, int]
 
@@ -507,6 +544,14 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 func (q *generatedAgentVersionQueries) FindAllAgentVersionsCount(ctx context.Context, agentID AgentID, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "COUNT(*) "
@@ -530,6 +575,10 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersionsCount(ctx context.Con
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -562,6 +611,14 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersionsCount(ctx context.Con
 func (q *generatedAgentVersionQueries) GetAgentVersion(ctx context.Context, id AgentVersionID) (*AgentVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "av.*, "
@@ -577,6 +634,10 @@ func (q *generatedAgentVersionQueries) GetAgentVersion(ctx context.Context, id A
 	sqlText__ += "; "
 
 	var result__ AgentVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -707,6 +768,14 @@ func (q *generatedAgentVersionQueries) GetAgentVersion(ctx context.Context, id A
 func (q *generatedAgentVersionQueries) GetLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "av.*, "
@@ -722,6 +791,10 @@ func (q *generatedAgentVersionQueries) GetLatestAgentVersion(ctx context.Context
 	sqlText__ += "AND is_latest = true; "
 
 	var result__ AgentVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -852,6 +925,14 @@ func (q *generatedAgentVersionQueries) GetLatestAgentVersion(ctx context.Context
 func (q *generatedAgentVersionQueries) LabelAgentVersion(ctx context.Context, agentVersionID AgentVersionID, label string) (*AgentVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE agent_version "
 	sqlText__ += "SET "
@@ -865,6 +946,10 @@ func (q *generatedAgentVersionQueries) LabelAgentVersion(ctx context.Context, ag
 	sqlText__ += "RETURNING *; "
 
 	var result__ AgentVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

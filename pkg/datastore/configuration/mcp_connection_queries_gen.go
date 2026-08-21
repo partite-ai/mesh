@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -17,6 +18,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type McpConnectionQueries struct {
 	*generatedMcpConnectionQueries
@@ -39,6 +41,14 @@ var _ mcpConnectionQueries = (*generatedMcpConnectionQueries)(nil)
 func (q *generatedMcpConnectionQueries) DeleteMcpConnection(ctx context.Context, id McpConnectionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM mcp_connection "
 	sqlText__ += "WHERE id = "
@@ -46,6 +56,9 @@ func (q *generatedMcpConnectionQueries) DeleteMcpConnection(ctx context.Context,
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -54,6 +67,14 @@ func (q *generatedMcpConnectionQueries) DeleteMcpConnection(ctx context.Context,
 func (q *generatedMcpConnectionQueries) FindAllMcpConnectionsCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM mcp_connection "
 	if query.IsSet() {
@@ -70,6 +91,10 @@ func (q *generatedMcpConnectionQueries) FindAllMcpConnectionsCount(ctx context.C
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -102,6 +127,14 @@ func (q *generatedMcpConnectionQueries) FindAllMcpConnectionsCount(ctx context.C
 func (q *generatedMcpConnectionQueries) GetConnectionAgentCount(ctx context.Context, mcpConnectionID McpConnectionID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(DISTINCT agent.id) "
 	sqlText__ += "FROM mcp_connection_agent_association "
@@ -113,6 +146,10 @@ func (q *generatedMcpConnectionQueries) GetConnectionAgentCount(ctx context.Cont
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -145,6 +182,14 @@ func (q *generatedMcpConnectionQueries) GetConnectionAgentCount(ctx context.Cont
 func (q *generatedMcpConnectionQueries) GetMcpConnectionBasicCredentials(ctx context.Context, connectionID McpConnectionID) (*McpConnectionBasicCredentials, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "\"user\" , "
@@ -156,6 +201,10 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionBasicCredentials(ctx con
 	sqlText__ += "; "
 
 	var result__ McpConnectionBasicCredentials
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -211,6 +260,14 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionBasicCredentials(ctx con
 func (q *generatedMcpConnectionQueries) GetMcpConnectionHeaderCredentials(ctx context.Context, connectionID McpConnectionID) (*McpConnectionHeaderCredentials, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "name, "
@@ -222,6 +279,10 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionHeaderCredentials(ctx co
 	sqlText__ += "; "
 
 	var result__ McpConnectionHeaderCredentials
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -277,6 +338,14 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionHeaderCredentials(ctx co
 func (q *generatedMcpConnectionQueries) GetMcpConnectionOAuthClient(ctx context.Context, connectionID McpConnectionID) (*McpConnectionOAuthClient, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "client_id, "
@@ -291,6 +360,10 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionOAuthClient(ctx context.
 	sqlText__ += "; "
 
 	var result__ McpConnectionOAuthClient
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -361,6 +434,14 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionOAuthClient(ctx context.
 func (q *generatedMcpConnectionQueries) GetMcpConnectionOAuthTokens(ctx context.Context, connectionID McpConnectionID) (*McpConnectionOAuthTokens, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "access_token, "
@@ -373,6 +454,10 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionOAuthTokens(ctx context.
 	sqlText__ += "; "
 
 	var result__ McpConnectionOAuthTokens
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -435,6 +520,14 @@ func (q *generatedMcpConnectionQueries) GetMcpConnectionOAuthTokens(ctx context.
 func (q *generatedMcpConnectionQueries) SetMcpConnectionBasicCredentials(ctx context.Context, connectionID McpConnectionID, params *McpConnectionBasicCredentials) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_basic_credentials ( "
 	sqlText__ += "connection_id, "
@@ -459,6 +552,9 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionBasicCredentials(ctx con
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -467,6 +563,14 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionBasicCredentials(ctx con
 func (q *generatedMcpConnectionQueries) SetMcpConnectionHeaderCredentials(ctx context.Context, connectionID McpConnectionID, params *McpConnectionHeaderCredentials) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_header_credentials ( "
 	sqlText__ += "connection_id, "
@@ -491,6 +595,9 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionHeaderCredentials(ctx co
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -499,6 +606,14 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionHeaderCredentials(ctx co
 func (q *generatedMcpConnectionQueries) SetMcpConnectionOAuthClient(ctx context.Context, connectionID McpConnectionID, params *McpConnectionOAuthClient) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_oauth_client ( "
 	sqlText__ += "connection_id, "
@@ -551,6 +666,9 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionOAuthClient(ctx context.
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -559,6 +677,14 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionOAuthClient(ctx context.
 func (q *generatedMcpConnectionQueries) SetMcpConnectionOAuthTokens(ctx context.Context, connectionID McpConnectionID, params *McpConnectionOAuthTokens) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_oauth_tokens ( "
 	sqlText__ += "connection_id, "
@@ -595,6 +721,9 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionOAuthTokens(ctx context.
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -603,6 +732,14 @@ func (q *generatedMcpConnectionQueries) SetMcpConnectionOAuthTokens(ctx context.
 func (q *generatedMcpConnectionQueries) createMcpConnection(ctx context.Context, name string, transport string) (*mcpConnectionCreateResult, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection ( "
 	sqlText__ += "name, "
@@ -621,6 +758,10 @@ func (q *generatedMcpConnectionQueries) createMcpConnection(ctx context.Context,
 	sqlText__ += ") RETURNING id, created_at, updated_at; "
 
 	var result__ mcpConnectionCreateResult
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -683,6 +824,14 @@ func (q *generatedMcpConnectionQueries) createMcpConnection(ctx context.Context,
 func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportHTTP) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_http_settings ( "
 	sqlText__ += "connection_id, "
@@ -707,6 +856,9 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx cont
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -715,6 +867,14 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx cont
 func (q *generatedMcpConnectionQueries) createMcpConnectionStdioSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportStdio) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_stdio_settings ( "
 	sqlText__ += "connection_id, "
@@ -747,6 +907,9 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionStdioSettings(ctx con
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -755,6 +918,14 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionStdioSettings(ctx con
 func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[mcpConnectionDBState, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "mcp_connection.id AS id, "
@@ -767,15 +938,15 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 	sqlText__ += "mcp_connection_stdio_settings.command AS stdio_command, "
 	sqlText__ += "mcp_connection_stdio_settings.arguments AS stdio_arguments, "
 	sqlText__ += "mcp_connection_stdio_settings.environment AS stdio_environment, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "mcp_connection "
@@ -793,10 +964,10 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -819,10 +990,10 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -831,6 +1002,10 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[mcpConnectionDBState, string]
 
@@ -942,6 +1117,14 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context, id McpConnectionID) (*mcpConnectionDBState, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "mcp_connection.id AS id, "
@@ -963,6 +1146,10 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 	sqlText__ += "; "
 
 	var result__ mcpConnectionDBState
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -1062,6 +1249,14 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 func (q *generatedMcpConnectionQueries) updateMcpConnection(ctx context.Context, id McpConnectionID, name optional.Optional[string], transport optional.Optional[string]) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mcp_connection "
 	sqlText__ += "SET "
@@ -1085,6 +1280,9 @@ func (q *generatedMcpConnectionQueries) updateMcpConnection(ctx context.Context,
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

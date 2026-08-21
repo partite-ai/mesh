@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ConversationAttachmentQueries struct {
 	*generatedConversationAttachmentQueries
@@ -36,6 +38,14 @@ var _ conversationAttachmentQueries = (*generatedConversationAttachmentQueries)(
 func (q *generatedConversationAttachmentQueries) CreateOrUpdateConversationAttachment(ctx context.Context, conversationID ConversationID, attachmentID string, data serializable.Value) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO conversation_attachment ( "
 	sqlText__ += "conversation_id, "
@@ -64,6 +74,9 @@ func (q *generatedConversationAttachmentQueries) CreateOrUpdateConversationAttac
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW(); "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -72,6 +85,14 @@ func (q *generatedConversationAttachmentQueries) CreateOrUpdateConversationAttac
 func (q *generatedConversationAttachmentQueries) getConversationAttachmentForUpdate(ctx context.Context, conversationID ConversationID, attachmentID string, forUpdate LockMode) (*ConversationAttachment, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM conversation_attachment "
 	sqlText__ += "WHERE "
@@ -81,10 +102,14 @@ func (q *generatedConversationAttachmentQueries) getConversationAttachmentForUpd
 	sqlText__ += "AND attachment_id = "
 	sqlText__ += vars__.CreatePlaceholder("attachment_id", attachmentID)
 	sqlText__ += " "
-	sqlText__ += forUpdate.SQLText("") + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return forUpdate.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "; "
 
 	var result__ ConversationAttachment
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

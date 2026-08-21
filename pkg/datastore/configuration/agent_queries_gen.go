@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type AgentQueries struct {
 	*generatedAgentQueries
@@ -38,6 +40,14 @@ var _ agentQueries = (*generatedAgentQueries)(nil)
 func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCreateParams) (*Agent, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO agent( "
 	sqlText__ += "name, "
@@ -60,6 +70,10 @@ func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCr
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
 	var result__ Agent
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -137,6 +151,14 @@ func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCr
 func (q *generatedAgentQueries) DeleteAgent(ctx context.Context, agentID AgentID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM agent "
 	sqlText__ += "WHERE "
@@ -145,6 +167,9 @@ func (q *generatedAgentQueries) DeleteAgent(ctx context.Context, agentID AgentID
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -153,18 +178,26 @@ func (q *generatedAgentQueries) DeleteAgent(ctx context.Context, agentID AgentID
 func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Agent, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "agent "
@@ -180,10 +213,10 @@ func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -206,10 +239,10 @@ func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -218,6 +251,10 @@ func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[Agent, string]
 
@@ -307,6 +344,14 @@ func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.
 func (q *generatedAgentQueries) FindAllAgentsCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM agent "
 	if query.IsSet() {
@@ -323,6 +368,10 @@ func (q *generatedAgentQueries) FindAllAgentsCount(ctx context.Context, query op
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -355,6 +404,14 @@ func (q *generatedAgentQueries) FindAllAgentsCount(ctx context.Context, query op
 func (q *generatedAgentQueries) FindMeshAgentCount(ctx context.Context, agentID AgentID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(DISTINCT m.id) as count "
 	sqlText__ += "FROM mesh m "
@@ -377,6 +434,10 @@ func (q *generatedAgentQueries) FindMeshAgentCount(ctx context.Context, agentID 
 	sqlText__ += "); "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -409,6 +470,14 @@ func (q *generatedAgentQueries) FindMeshAgentCount(ctx context.Context, agentID 
 func (q *generatedAgentQueries) GetAgent(ctx context.Context, id AgentID) (*Agent, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -421,6 +490,10 @@ func (q *generatedAgentQueries) GetAgent(ctx context.Context, id AgentID) (*Agen
 	sqlText__ += "; "
 
 	var result__ Agent
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -498,6 +571,14 @@ func (q *generatedAgentQueries) GetAgent(ctx context.Context, id AgentID) (*Agen
 func (q *generatedAgentQueries) UpdateAgent(ctx context.Context, id AgentID, params *AgentUpdateParams) (*Agent, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE agent SET "
 	sqlText__ += "updated_at = NOW() "
@@ -527,6 +608,10 @@ func (q *generatedAgentQueries) UpdateAgent(ctx context.Context, id AgentID, par
 	sqlText__ += "RETURNING *; "
 
 	var result__ Agent
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

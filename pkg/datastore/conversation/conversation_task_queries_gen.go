@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ConversationTaskQueries struct {
 	*generatedConversationTaskQueries
@@ -35,6 +37,14 @@ var _ conversationTaskQueries = (*generatedConversationTaskQueries)(nil)
 func (q *generatedConversationTaskQueries) CreateConversationTask(ctx context.Context, params *ConversationTaskCreateParams) (*ConversationTask, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "conversation_task(conversation_id, tool_id, input, created_at, updated_at) "
@@ -51,6 +61,10 @@ func (q *generatedConversationTaskQueries) CreateConversationTask(ctx context.Co
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
 	var result__ ConversationTask
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type CheckpointQueries struct {
 	*generatedCheckpointQueries
@@ -35,6 +37,14 @@ var _ checkpointQueries = (*generatedCheckpointQueries)(nil)
 func (q *generatedCheckpointQueries) CreateCheckpoint(ctx context.Context, params *CheckpointCreateParams) (*Checkpoint, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "checkpoint(conversation_id, node_id, node_state, response_links, created_at) "
@@ -55,6 +65,10 @@ func (q *generatedCheckpointQueries) CreateCheckpoint(ctx context.Context, param
 	sqlText__ += "RETURNING *; "
 
 	var result__ Checkpoint
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -134,6 +148,14 @@ func (q *generatedCheckpointQueries) CreateCheckpoint(ctx context.Context, param
 func (q *generatedCheckpointQueries) FindCheckpoint(ctx context.Context, conversationID ConversationID, checkpointID CheckpointID) (*Checkpoint, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -149,6 +171,10 @@ func (q *generatedCheckpointQueries) FindCheckpoint(ctx context.Context, convers
 	sqlText__ += "; "
 
 	var result__ Checkpoint
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

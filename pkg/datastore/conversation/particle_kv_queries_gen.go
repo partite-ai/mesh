@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/modelg"
 	"strings"
@@ -12,6 +13,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ParticleKVQueries struct {
 	*generatedParticleKVQueries
@@ -34,6 +36,14 @@ var _ particleKvQueries = (*generatedParticleKVQueries)(nil)
 func (q *generatedParticleKVQueries) DeleteParticleKV(ctx context.Context, namespace string, key string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_kv "
 	sqlText__ += "WHERE namespace = "
@@ -44,6 +54,9 @@ func (q *generatedParticleKVQueries) DeleteParticleKV(ctx context.Context, names
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -52,6 +65,14 @@ func (q *generatedParticleKVQueries) DeleteParticleKV(ctx context.Context, names
 func (q *generatedParticleKVQueries) GetParticleKV(ctx context.Context, namespace string, key string) ([]byte, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT value "
 	sqlText__ += "FROM particle_kv "
@@ -64,6 +85,10 @@ func (q *generatedParticleKVQueries) GetParticleKV(ctx context.Context, namespac
 	sqlText__ += "; "
 
 	var result__ []byte
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -96,6 +121,14 @@ func (q *generatedParticleKVQueries) GetParticleKV(ctx context.Context, namespac
 func (q *generatedParticleKVQueries) ListParticleKVWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT key "
 	sqlText__ += "FROM particle_kv "
@@ -107,6 +140,10 @@ func (q *generatedParticleKVQueries) ListParticleKVWithPrefix(ctx context.Contex
 	sqlText__ += " "
 	sqlText__ += "|| '%' "
 	sqlText__ += "ORDER BY key; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []string
 
@@ -140,6 +177,14 @@ func (q *generatedParticleKVQueries) ListParticleKVWithPrefix(ctx context.Contex
 func (q *generatedParticleKVQueries) UpsertParticleKV(ctx context.Context, namespace string, key string, value string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO particle_kv (namespace, key, value, updated_at) "
 	sqlText__ += "VALUES ( "
@@ -159,6 +204,9 @@ func (q *generatedParticleKVQueries) UpsertParticleKV(ctx context.Context, names
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW(); "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

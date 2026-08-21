@@ -4,6 +4,7 @@ package configuration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ParticleArtifactQueries struct {
 	*generatedParticleArtifactQueries
@@ -36,6 +38,14 @@ var _ particleArtifactQueries = (*generatedParticleArtifactQueries)(nil)
 func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Context, params *ParticleArtifactCreateParams) (*ParticleArtifact, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO particle_artifact ( "
 	sqlText__ += "name, "
@@ -60,6 +70,10 @@ func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Co
 	sqlText__ += ") RETURNING id, name, version, manifest_json, created_at; "
 
 	var result__ ParticleArtifact
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -131,6 +145,14 @@ func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Co
 func (q *generatedParticleArtifactQueries) DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_artifact "
 	sqlText__ += "WHERE created_at < "
@@ -138,6 +160,9 @@ func (q *generatedParticleArtifactQueries) DeleteOrphanParticleArtifactsOlderTha
 	sqlText__ += " "
 	sqlText__ += "AND id NOT IN (SELECT active_artifact_id FROM installed_particle); "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -146,12 +171,23 @@ func (q *generatedParticleArtifactQueries) DeleteOrphanParticleArtifactsOlderTha
 func (q *generatedParticleArtifactQueries) DeleteParticleArtifact(ctx context.Context, id ParticleArtifactID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_artifact WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -160,6 +196,14 @@ func (q *generatedParticleArtifactQueries) DeleteParticleArtifact(ctx context.Co
 func (q *generatedParticleArtifactQueries) GetParticleArtifact(ctx context.Context, id ParticleArtifactID) (*ParticleArtifact, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, name, version, manifest_json, created_at "
 	sqlText__ += "FROM particle_artifact "
@@ -169,6 +213,10 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifact(ctx context.Conte
 	sqlText__ += "; "
 
 	var result__ ParticleArtifact
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -240,6 +288,14 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifact(ctx context.Conte
 func (q *generatedParticleArtifactQueries) GetParticleArtifactWithBytes(ctx context.Context, id ParticleArtifactID) (*ParticleArtifact, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, name, version, manifest_json, artifact_bytes, created_at "
 	sqlText__ += "FROM particle_artifact "
@@ -249,6 +305,10 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifactWithBytes(ctx cont
 	sqlText__ += "; "
 
 	var result__ ParticleArtifact
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

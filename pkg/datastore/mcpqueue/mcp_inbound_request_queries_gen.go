@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type McpInboundRequestQueries struct {
 	*generatedMcpInboundRequestQueries
@@ -35,6 +37,14 @@ var _ mcpInboundRequestQueries = (*generatedMcpInboundRequestQueries)(nil)
 func (q *generatedMcpInboundRequestQueries) CreateMcpInboundRequest(ctx context.Context, params *McpInboundRequestCreateParams) (*McpInboundRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_inbound_request ( "
 	sqlText__ += "connection_id, "
@@ -55,6 +65,10 @@ func (q *generatedMcpInboundRequestQueries) CreateMcpInboundRequest(ctx context.
 	sqlText__ += ") RETURNING *; "
 
 	var result__ McpInboundRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -125,6 +139,14 @@ func (q *generatedMcpInboundRequestQueries) CreateMcpInboundRequest(ctx context.
 func (q *generatedMcpInboundRequestQueries) DeliverMcpInboundRequestForConnection(ctx context.Context, connectionID string, sessionID string) (*DeliverMcpInboundRequestForConnectionResult, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH selected_request AS ( "
 	sqlText__ += "SELECT id FROM mcp_inbound_request "
@@ -142,6 +164,10 @@ func (q *generatedMcpInboundRequestQueries) DeliverMcpInboundRequestForConnectio
 	sqlText__ += "RETURNING mcp_inbound_request.message; "
 
 	var result__ DeliverMcpInboundRequestForConnectionResult
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

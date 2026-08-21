@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ConversationRequestQueries struct {
 	*generatedConversationRequestQueries
@@ -35,6 +37,14 @@ var _ conversationRequestQueries = (*generatedConversationRequestQueries)(nil)
 func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx context.Context, params *ConversationRequestCreateParams) (*ConversationRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "conversation_request(conversation_id, request, status, created_at, updated_at) "
@@ -51,6 +61,10 @@ func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx cont
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
 	var result__ ConversationRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -128,11 +142,23 @@ func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx cont
 func (q *generatedConversationRequestQueries) FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM conversation_request WHERE conversation_id = "
 	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
 	sqlText__ += " "
 	sqlText__ += "ORDER BY id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*ConversationRequest
 
@@ -213,6 +239,14 @@ func (q *generatedConversationRequestQueries) FindConversationRequestsByConversa
 func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context.Context, id ConversationRequestID) (*ConversationRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM conversation_request WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -220,6 +254,10 @@ func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context
 	sqlText__ += "; "
 
 	var result__ ConversationRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -297,6 +335,14 @@ func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context
 func (q *generatedConversationRequestQueries) SetRequestStatus(ctx context.Context, requestID ConversationRequestID, status ConversationRequestStatus) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE conversation_request SET status = "
 	sqlText__ += vars__.CreatePlaceholder("status", status)
@@ -306,6 +352,9 @@ func (q *generatedConversationRequestQueries) SetRequestStatus(ctx context.Conte
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -314,6 +363,14 @@ func (q *generatedConversationRequestQueries) SetRequestStatus(ctx context.Conte
 func (q *generatedConversationRequestQueries) getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM conversation_request WHERE conversation_id = "
 	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
@@ -321,10 +378,14 @@ func (q *generatedConversationRequestQueries) getConversationRequest(ctx context
 	sqlText__ += "AND id = "
 	sqlText__ += vars__.CreatePlaceholder("request_id", converters.EntityIDValuer(requestID))
 	sqlText__ += " "
-	sqlText__ += forUpdate.SQLText("") + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return forUpdate.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "; "
 
 	var result__ ConversationRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

@@ -4,6 +4,7 @@ package configuration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ParticleCredentialSecretQueries struct {
 	*generatedParticleCredentialSecretQueries
@@ -35,6 +37,14 @@ var _ particleCredentialSecretQueries = (*generatedParticleCredentialSecretQueri
 func (q *generatedParticleCredentialSecretQueries) DeleteAllParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_credential_secret "
 	sqlText__ += "WHERE installed_particle_id = "
@@ -45,6 +55,9 @@ func (q *generatedParticleCredentialSecretQueries) DeleteAllParticleCredentialSe
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -53,6 +66,14 @@ func (q *generatedParticleCredentialSecretQueries) DeleteAllParticleCredentialSe
 func (q *generatedParticleCredentialSecretQueries) DeleteParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name string, role string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_credential_secret "
 	sqlText__ += "WHERE installed_particle_id = "
@@ -66,6 +87,9 @@ func (q *generatedParticleCredentialSecretQueries) DeleteParticleCredentialSecre
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -74,6 +98,14 @@ func (q *generatedParticleCredentialSecretQueries) DeleteParticleCredentialSecre
 func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) ([]*ParticleCredentialSecret, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, installed_particle_id, name, role, value, created_at, updated_at "
 	sqlText__ += "FROM particle_credential_secret "
@@ -84,6 +116,10 @@ func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets
 	sqlText__ += vars__.CreatePlaceholder("name", name)
 	sqlText__ += " "
 	sqlText__ += "ORDER BY role; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*ParticleCredentialSecret
 
@@ -165,6 +201,14 @@ func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets
 func (q *generatedParticleCredentialSecretQueries) GetParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name string, role string) ([]byte, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT value "
 	sqlText__ += "FROM particle_credential_secret "
@@ -180,6 +224,10 @@ func (q *generatedParticleCredentialSecretQueries) GetParticleCredentialSecret(c
 	sqlText__ += "; "
 
 	var result__ []byte
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -212,6 +260,14 @@ func (q *generatedParticleCredentialSecretQueries) GetParticleCredentialSecret(c
 func (q *generatedParticleCredentialSecretQueries) UpsertParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name string, role string, value []byte) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO particle_credential_secret ( "
 	sqlText__ += "installed_particle_id, "
@@ -242,6 +298,9 @@ func (q *generatedParticleCredentialSecretQueries) UpsertParticleCredentialSecre
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW(); "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

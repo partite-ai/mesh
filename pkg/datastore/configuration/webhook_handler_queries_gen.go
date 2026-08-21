@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type WebhookHandlerQueries struct {
 	*generatedWebhookHandlerQueries
@@ -36,6 +38,14 @@ var _ webhookHandlerQueries = (*generatedWebhookHandlerQueries)(nil)
 func (q *generatedWebhookHandlerQueries) CreateWebhookHandler(ctx context.Context, params *WebhookHandlerCreateParams) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO webhook_handler ( "
 	sqlText__ += "webhook_destination_id, "
@@ -61,6 +71,9 @@ func (q *generatedWebhookHandlerQueries) CreateWebhookHandler(ctx context.Contex
 	sqlText__ += "NOW() "
 	sqlText__ += "); "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -69,6 +82,14 @@ func (q *generatedWebhookHandlerQueries) CreateWebhookHandler(ctx context.Contex
 func (q *generatedWebhookHandlerQueries) DeleteWebhookHandlerByDestinationID(ctx context.Context, id WebhookDestinationID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM "
 	sqlText__ += "webhook_handler "
@@ -78,6 +99,9 @@ func (q *generatedWebhookHandlerQueries) DeleteWebhookHandlerByDestinationID(ctx
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -86,6 +110,14 @@ func (q *generatedWebhookHandlerQueries) DeleteWebhookHandlerByDestinationID(ctx
 func (q *generatedWebhookHandlerQueries) FindWebhookHandlerByDestinationID(ctx context.Context, id WebhookDestinationID) (*WebhookHandler, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM webhook_handler WHERE webhook_destination_id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -93,6 +125,10 @@ func (q *generatedWebhookHandlerQueries) FindWebhookHandlerByDestinationID(ctx c
 	sqlText__ += "; "
 
 	var result__ WebhookHandler
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -173,6 +209,14 @@ func (q *generatedWebhookHandlerQueries) FindWebhookHandlerByDestinationID(ctx c
 func (q *generatedWebhookHandlerQueries) UpdateWebhookHandlerByDestinationID(ctx context.Context, id WebhookDestinationID, params *WebhookHandlerUpdateParams) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE webhook_handler SET "
 	sqlText__ += "updated_at = NOW() "
@@ -201,6 +245,9 @@ func (q *generatedWebhookHandlerQueries) UpdateWebhookHandlerByDestinationID(ctx
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type InputQueries struct {
 	*generatedInputQueries
@@ -36,6 +38,14 @@ var _ inputQueries = (*generatedInputQueries)(nil)
 func (q *generatedInputQueries) AgentVersionInputCount(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM input "
 	sqlText__ += "WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = "
@@ -47,6 +57,10 @@ func (q *generatedInputQueries) AgentVersionInputCount(ctx context.Context, mesh
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -79,6 +93,14 @@ func (q *generatedInputQueries) AgentVersionInputCount(ctx context.Context, mesh
 func (q *generatedInputQueries) CreateInput(ctx context.Context, params *InputCreateParams) (*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO input ( "
 	sqlText__ += "mesh_version_id, "
@@ -103,6 +125,10 @@ func (q *generatedInputQueries) CreateInput(ctx context.Context, params *InputCr
 	sqlText__ += ") RETURNING *; "
 
 	var result__ Input
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -182,6 +208,14 @@ func (q *generatedInputQueries) CreateInput(ctx context.Context, params *InputCr
 func (q *generatedInputQueries) DeleteInput(ctx context.Context, meshID MeshID, name string) (*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM input "
 	sqlText__ += "WHERE name = "
@@ -194,6 +228,10 @@ func (q *generatedInputQueries) DeleteInput(ctx context.Context, meshID MeshID, 
 	sqlText__ += "RETURNING *; "
 
 	var result__ Input
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -273,11 +311,23 @@ func (q *generatedInputQueries) DeleteInput(ctx context.Context, meshID MeshID, 
 func (q *generatedInputQueries) FindInputsForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM input WHERE mesh_version_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*Input
 
@@ -360,6 +410,14 @@ func (q *generatedInputQueries) FindInputsForMeshVersion(ctx context.Context, me
 func (q *generatedInputQueries) Get(ctx context.Context, ID InputID) (*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM input WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(ID))
@@ -367,6 +425,10 @@ func (q *generatedInputQueries) Get(ctx context.Context, ID InputID) (*Input, er
 	sqlText__ += "; "
 
 	var result__ Input
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -446,6 +508,14 @@ func (q *generatedInputQueries) Get(ctx context.Context, ID InputID) (*Input, er
 func (q *generatedInputQueries) UpdateDraftAgentVersions(ctx context.Context, newAgentVersionID AgentVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE input SET "
 	sqlText__ += "agent_version_id = "
@@ -464,6 +534,9 @@ func (q *generatedInputQueries) UpdateDraftAgentVersions(ctx context.Context, ne
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -472,6 +545,14 @@ func (q *generatedInputQueries) UpdateDraftAgentVersions(ctx context.Context, ne
 func (q *generatedInputQueries) UpdateInput(ctx context.Context, meshID MeshID, name string, params *InputUpdateParams) (*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE input SET "
 	sqlText__ += "updated_at = NOW() "
@@ -498,6 +579,10 @@ func (q *generatedInputQueries) UpdateInput(ctx context.Context, meshID MeshID, 
 	sqlText__ += "RETURNING *; "
 
 	var result__ Input
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -577,6 +662,14 @@ func (q *generatedInputQueries) UpdateInput(ctx context.Context, meshID MeshID, 
 func (q *generatedInputQueries) UpdateMeshInputAgentVersions(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE input SET "
 	sqlText__ += "agent_version_id = "
@@ -592,6 +685,9 @@ func (q *generatedInputQueries) UpdateMeshInputAgentVersions(ctx context.Context
 	sqlText__ += " "
 	sqlText__ += "RETURNING *; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

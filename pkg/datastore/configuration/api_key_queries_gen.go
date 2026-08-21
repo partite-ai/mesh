@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ApiKeyQueries struct {
 	*generatedApiKeyQueries
@@ -38,6 +40,14 @@ var _ apiKeyQueries = (*generatedApiKeyQueries)(nil)
 func (q *generatedApiKeyQueries) DeleteApiKey(ctx context.Context, id ApiKeyID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM api_key "
 	sqlText__ += "WHERE "
@@ -46,6 +56,9 @@ func (q *generatedApiKeyQueries) DeleteApiKey(ctx context.Context, id ApiKeyID) 
 	sqlText__ += " "
 	sqlText__ += "RETURNING *; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -54,18 +67,26 @@ func (q *generatedApiKeyQueries) DeleteApiKey(ctx context.Context, id ApiKeyID) 
 func (q *generatedApiKeyQueries) FindAllApiKeys(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[ApiKey, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "api_key "
@@ -81,10 +102,10 @@ func (q *generatedApiKeyQueries) FindAllApiKeys(ctx context.Context, params *com
 		if params.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += params.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(params.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -107,10 +128,10 @@ func (q *generatedApiKeyQueries) FindAllApiKeys(ctx context.Context, params *com
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if params.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(params.Limit, func(src__ int) driver.Valuer {
@@ -119,6 +140,10 @@ func (q *generatedApiKeyQueries) FindAllApiKeys(ctx context.Context, params *com
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[ApiKey, string]
 
@@ -214,6 +239,14 @@ func (q *generatedApiKeyQueries) FindAllApiKeys(ctx context.Context, params *com
 func (q *generatedApiKeyQueries) FindAllApiKeysCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM api_key "
 	if query.IsSet() {
@@ -230,6 +263,10 @@ func (q *generatedApiKeyQueries) FindAllApiKeysCount(ctx context.Context, query 
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -262,6 +299,14 @@ func (q *generatedApiKeyQueries) FindAllApiKeysCount(ctx context.Context, query 
 func (q *generatedApiKeyQueries) GetApiKey(ctx context.Context, id ApiKeyID) (*ApiKey, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM api_key WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -269,6 +314,10 @@ func (q *generatedApiKeyQueries) GetApiKey(ctx context.Context, id ApiKeyID) (*A
 	sqlText__ += "; "
 
 	var result__ ApiKey
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -352,6 +401,14 @@ func (q *generatedApiKeyQueries) GetApiKey(ctx context.Context, id ApiKeyID) (*A
 func (q *generatedApiKeyQueries) GetApiKeyByKid(ctx context.Context, kid string) (*ApiKey, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM api_key WHERE kid = "
 	sqlText__ += vars__.CreatePlaceholder("kid", kid)
@@ -359,6 +416,10 @@ func (q *generatedApiKeyQueries) GetApiKeyByKid(ctx context.Context, kid string)
 	sqlText__ += "; "
 
 	var result__ ApiKey
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -442,6 +503,14 @@ func (q *generatedApiKeyQueries) GetApiKeyByKid(ctx context.Context, kid string)
 func (q *generatedApiKeyQueries) UpdateApiKey(ctx context.Context, id ApiKeyID, params *ApiKeyUpdateParams) (*ApiKey, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE api_key SET "
 	sqlText__ += "updated_at = NOW() "
@@ -471,6 +540,10 @@ func (q *generatedApiKeyQueries) UpdateApiKey(ctx context.Context, id ApiKeyID, 
 	sqlText__ += "RETURNING *; "
 
 	var result__ ApiKey
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -554,6 +627,14 @@ func (q *generatedApiKeyQueries) UpdateApiKey(ctx context.Context, id ApiKeyID, 
 func (q *generatedApiKeyQueries) createApiKey(ctx context.Context, params *ApiKeyCreateParams) (*ApiKey, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO api_key( "
 	sqlText__ += "name, "
@@ -584,6 +665,10 @@ func (q *generatedApiKeyQueries) createApiKey(ctx context.Context, params *ApiKe
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
 	var result__ ApiKey
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type InstalledParticleQueries struct {
 	*generatedInstalledParticleQueries
@@ -38,6 +40,14 @@ var _ installedParticleQueries = (*generatedInstalledParticleQueries)(nil)
 func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.Context, params *InstalledParticleCreateParams) (*InstalledParticle, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO installed_particle ( "
 	sqlText__ += "name, "
@@ -60,6 +70,10 @@ func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.
 	sqlText__ += ") RETURNING id, created_at, updated_at; "
 
 	var result__ InstalledParticle
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -135,12 +149,23 @@ func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.
 func (q *generatedInstalledParticleQueries) DeleteInstalledParticle(ctx context.Context, id InstalledParticleID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM installed_particle WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -149,6 +174,14 @@ func (q *generatedInstalledParticleQueries) DeleteInstalledParticle(ctx context.
 func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[InstalledParticle, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "id, "
@@ -157,15 +190,15 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 	sqlText__ += "accepted_capabilities_json, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "installed_particle "
@@ -181,10 +214,10 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -207,10 +240,10 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -219,6 +252,10 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[InstalledParticle, string]
 
@@ -306,6 +343,14 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 func (q *generatedInstalledParticleQueries) FindAllInstalledParticlesCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM installed_particle "
 	if query.IsSet() {
@@ -322,6 +367,10 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticlesCount(ctx c
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -354,6 +403,14 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticlesCount(ctx c
 func (q *generatedInstalledParticleQueries) GetInstalledParticle(ctx context.Context, id InstalledParticleID) (*InstalledParticle, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, name, active_artifact_id, accepted_capabilities_json, created_at, updated_at "
 	sqlText__ += "FROM installed_particle "
@@ -363,6 +420,10 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticle(ctx context.Con
 	sqlText__ += "; "
 
 	var result__ InstalledParticle
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -438,6 +499,14 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticle(ctx context.Con
 func (q *generatedInstalledParticleQueries) GetInstalledParticleAgentCount(ctx context.Context, installedParticleID InstalledParticleID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(DISTINCT agent.id) "
 	sqlText__ += "FROM particle_agent_association "
@@ -449,6 +518,10 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleAgentCount(ctx c
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -481,6 +554,14 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleAgentCount(ctx c
 func (q *generatedInstalledParticleQueries) GetInstalledParticleByName(ctx context.Context, name string) (*InstalledParticle, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, name, active_artifact_id, accepted_capabilities_json, created_at, updated_at "
 	sqlText__ += "FROM installed_particle "
@@ -490,6 +571,10 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleByName(ctx conte
 	sqlText__ += "; "
 
 	var result__ InstalledParticle
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -565,6 +650,14 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleByName(ctx conte
 func (q *generatedInstalledParticleQueries) UpdateInstalledParticle(ctx context.Context, id InstalledParticleID, params *InstalledParticleUpdateParams) (*InstalledParticle, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE installed_particle "
 	sqlText__ += "SET updated_at = NOW() "
@@ -595,6 +688,10 @@ func (q *generatedInstalledParticleQueries) UpdateInstalledParticle(ctx context.
 	sqlText__ += "RETURNING *; "
 
 	var result__ InstalledParticle
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
