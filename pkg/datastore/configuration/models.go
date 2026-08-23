@@ -371,8 +371,8 @@ type meshVersionQueries interface {
 	GetMeshVersionByLabel(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
 	GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error)
 	GetMeshVersionByOrdinal(ctx context.Context, meshID MeshID, ordinal int) (*MeshVersion, error)
-	FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int]) (common.PagedRowSet[MeshVersion, int], error)
-	FindAllMeshVersionsCount(ctx context.Context, meshID MeshID) (int, error)
+	FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[MeshVersion, int], error)
+	FindAllMeshVersionsCount(ctx context.Context, meshID MeshID, query optional.Optional[string]) (int, error)
 	UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error)
 	deleteMeshVersion(ctx context.Context, meshVersionID MeshVersionID) error
 	labelMeshVersion(ctx context.Context, meshVersionID MeshVersionID, label string) (*MeshVersion, error)

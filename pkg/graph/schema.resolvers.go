@@ -423,7 +423,7 @@ func (r *memorySlotResolver) MemoryScope(ctx context.Context, obj *configuration
 }
 
 // Versions is the resolver for the versions field.
-func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order) (*model.MeshVersionsConnection, error) {
+func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order, query *string) (*model.MeshVersionsConnection, error) {
 	var cursor *int
 	if after != nil {
 		ordinal, err := log.Check(strconv.Atoi(*after)).LogError(ctx, "failed to parse cursor", "cursor", *after)
@@ -432,12 +432,19 @@ func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, fi
 		}
 		cursor = &ordinal
 	}
+
+	queryOpt := optional.Uninitialized[string]()
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+
 	conn, err := log.Check(OrderByDefaultPaginatedQuery(
 		ctx,
 		&meshVersionPaginatedQueryAdapter{
 			meshID: obj.ID,
 			q:      r.meshVersionQueries,
 			order:  order,
+			query:  queryOpt,
 		},
 		first,
 		cursor,
@@ -4504,11 +4511,26 @@ func (r *queryResolver) TaskDefinitionByName(ctx context.Context, name string) (
 // Segments is the resolver for the segments field.
 func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error) {
 	segments := make([]*model.RouteSegment, 0, len(obj.Segments))
+
 	for _, segment := range obj.Segments {
 		var meshVersionID *common.EntityID[configuration.MeshVersion]
+		var ordinal *int
+		var label *string
 
 		if value := segment.MeshVersionID.Value(); segment.MeshVersionID.HasValue() {
 			meshVersionID = &value
+
+			meshV, err := r.meshVersionQueries.GetMeshVersion(ctx, *meshVersionID)
+			if err != nil {
+				return nil, err
+			}
+
+			ordinal = &meshV.Ordinal
+
+			if meshV.Label.HasValue() {
+				v := meshV.Label.Value()
+				label = &v
+			}
 		}
 
 		weight := segment.Weight
@@ -4516,6 +4538,8 @@ func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) 
 		segments = append(segments, &model.RouteSegment{
 			MeshVersionID: meshVersionID,
 			Weight:        weight,
+			Ordinal:       ordinal,
+			Label:         label,
 		})
 	}
 

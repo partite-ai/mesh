@@ -9,6 +9,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
 	"strings"
 )
 
@@ -34,7 +35,7 @@ func (q *generatedMeshVersionQueries) getDb() modelg.DB {
 
 var _ meshVersionQueries = (*generatedMeshVersionQueries)(nil)
 
-func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int]) (common.PagedRowSet[MeshVersion, int], error) {
+func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[MeshVersion, int], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 
@@ -51,15 +52,41 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, m
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
 	sqlText__ += " "
 	sqlText__ += ") mv "
-	if page.Cursor.IsSet() {
-		sqlText__ += "WHERE "
-		sqlText__ += "__cursor "
-		sqlText__ += page.Order.SQLText("compare") + " "
-		sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
-			return basicValuer{src: src__}
-		}))
-		sqlText__ += " "
-	}
+	func() {
+		needPrefix__ := false
+		wroteHead__ := false
+		beforeWrite__ := func() {
+			if !wroteHead__ {
+				wroteHead__ = true
+				sqlText__ += "WHERE "
+			}
+		}
+		if page.Cursor.IsSet() {
+			beforeWrite__()
+			needPrefix__ = true
+			sqlText__ += "__cursor "
+			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
+				return basicValuer{src: src__}
+			}))
+			sqlText__ += " "
+		}
+		if query.IsSet() {
+			beforeWrite__()
+			if needPrefix__ {
+				sqlText__ += "AND "
+			}
+			needPrefix__ = true
+			sqlText__ += "id IN ( "
+			sqlText__ += "SELECT rowid FROM mesh_version_search(partite_search_query( "
+			sqlText__ += vars__.CreatePlaceholder("query", converters.OptionalValuer(query, func(src__ string) driver.Valuer {
+				return basicValuer{src: src__}
+			}))
+			sqlText__ += " "
+			sqlText__ += ") ) "
+			sqlText__ += ") "
+		}
+	}()
 	sqlText__ += "ORDER BY "
 	sqlText__ += "__cursor "
 	sqlText__ += page.Order.SQLText("") + " "
@@ -169,7 +196,7 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, m
 
 }
 
-func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Context, meshID MeshID) (int, error) {
+func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Context, meshID MeshID, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 
@@ -181,6 +208,17 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Conte
 	sqlText__ += "mesh_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
 	sqlText__ += " "
+	if query.IsSet() {
+		sqlText__ += "AND "
+		sqlText__ += "id IN ( "
+		sqlText__ += "SELECT rowid FROM mesh_version_search(partite_search_query( "
+		sqlText__ += vars__.CreatePlaceholder("query", converters.OptionalValuer(query, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+		sqlText__ += ") ) "
+		sqlText__ += ") "
+	}
 	sqlText__ += "; "
 
 	var result__ int

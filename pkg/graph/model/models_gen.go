@@ -742,6 +742,8 @@ type RouteEdge struct {
 type RouteSegment struct {
 	MeshVersionID *common.EntityID[configuration.MeshVersion] `json:"meshVersionID,omitempty"`
 	Weight        int                                         `json:"weight"`
+	Ordinal       *int                                        `json:"ordinal,omitempty"`
+	Label         *string                                     `json:"label,omitempty"`
 }
 
 type RoutesConnection struct {

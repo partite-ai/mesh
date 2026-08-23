@@ -131,14 +131,15 @@ type meshVersionPaginatedQueryAdapter struct {
 	q      configuration.MeshVersionQueries
 	order  model.Order
 	meshID configuration.MeshID
+	query  optional.Optional[string]
 }
 
 func (a *meshVersionPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
-	return a.q.FindAllMeshVersionsCount(ctx, a.meshID)
+	return a.q.FindAllMeshVersionsCount(ctx, a.meshID, a.query)
 }
 
 func (a *meshVersionPaginatedQueryAdapter) List(ctx context.Context, pp *common.OrderByDefaultPageParameters[int]) (common.PagedRowSet[configuration.MeshVersion, int], error) {
-	return a.q.FindAllMeshVersions(ctx, a.meshID, pp)
+	return a.q.FindAllMeshVersions(ctx, a.meshID, pp, a.query)
 }
 
 func (a *meshVersionPaginatedQueryAdapter) CursorToPageInfo(cursor int) string {

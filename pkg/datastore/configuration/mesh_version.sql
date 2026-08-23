@@ -22,6 +22,10 @@ SELECT *, lead(id) OVER (ORDER BY __cursor :order!)  IS NULL AS __last FROM (
 ) mv
 WHERE --<when :cursor.IsSet
     __cursor :order!compare :cursor
+AND --+when :query.IsSet
+  id IN (
+    SELECT rowid FROM mesh_version_search(partite_search_query(:query))
+  )
 --endwhen
 ORDER BY
     __cursor :order!
@@ -36,7 +40,13 @@ SELECT
 FROM
     mesh_version
 WHERE
-    mesh_id = :mesh_id;
+    mesh_id = :mesh_id
+AND --<when :query.IsSet
+  id IN (
+    SELECT rowid FROM mesh_version_search(partite_search_query(:query))
+  )
+--endwhen
+;
 
 -- name: UpdateModelSet
 UPDATE mesh_version

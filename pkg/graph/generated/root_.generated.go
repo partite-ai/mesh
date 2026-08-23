@@ -389,7 +389,7 @@ type ComplexityRoot struct {
 		Name         func(childComplexity int) int
 		Tags         func(childComplexity int) int
 		UpdatedAt    func(childComplexity int) int
-		Versions     func(childComplexity int, first int, after *string, order model.Order) int
+		Versions     func(childComplexity int, first int, after *string, order model.Order, query *string) int
 	}
 
 	MeshEdge struct {
@@ -802,7 +802,9 @@ type ComplexityRoot struct {
 	}
 
 	RouteSegment struct {
+		Label         func(childComplexity int) int
 		MeshVersionID func(childComplexity int) int
+		Ordinal       func(childComplexity int) int
 		Weight        func(childComplexity int) int
 	}
 
@@ -2419,7 +2421,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mesh.Versions(childComplexity, args["first"].(int), args["after"].(*string), args["order"].(model.Order)), true
+		return e.ComplexityRoot.Mesh.Versions(childComplexity, args["first"].(int), args["after"].(*string), args["order"].(model.Order), args["query"].(*string)), true
 
 	case "MeshEdge.cursor":
 		if e.ComplexityRoot.MeshEdge.Cursor == nil {
@@ -4793,12 +4795,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.RouteEdge.Node(childComplexity), true
 
+	case "RouteSegment.label":
+		if e.ComplexityRoot.RouteSegment.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RouteSegment.Label(childComplexity), true
+
 	case "RouteSegment.meshVersionID":
 		if e.ComplexityRoot.RouteSegment.MeshVersionID == nil {
 			break
 		}
 
 		return e.ComplexityRoot.RouteSegment.MeshVersionID(childComplexity), true
+
+	case "RouteSegment.ordinal":
+		if e.ComplexityRoot.RouteSegment.Ordinal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RouteSegment.Ordinal(childComplexity), true
 
 	case "RouteSegment.weight":
 		if e.ComplexityRoot.RouteSegment.Weight == nil {
@@ -6182,6 +6198,7 @@ type Mesh
     first: Int! = 10
     after: String
     order: Order! = DESC
+    query: String
   ): MeshVersionsConnection!
   draftVersion: MeshVersion!
   labels: [String!]!
@@ -6734,7 +6751,9 @@ type InstalledParticleEdge {
 
 type RouteSegment {
 	meshVersionID: MeshVersionID
-	weight:        Int!
+	weight:         Int!
+  ordinal:        Int
+  label:          String
 }
 
 type Route
@@ -9199,6 +9218,10 @@ func (ec *executionContext) childFields_RouteSegment(ctx context.Context, field 
 		return ec.fieldContext_RouteSegment_meshVersionID(ctx, field)
 	case "weight":
 		return ec.fieldContext_RouteSegment_weight(ctx, field)
+	case "ordinal":
+		return ec.fieldContext_RouteSegment_ordinal(ctx, field)
+	case "label":
+		return ec.fieldContext_RouteSegment_label(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RouteSegment", field.Name)
 }

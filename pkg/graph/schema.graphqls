@@ -515,6 +515,7 @@ type Mesh
     first: Int! = 10
     after: String
     order: Order! = DESC
+    query: String
   ): MeshVersionsConnection!
   draftVersion: MeshVersion!
   labels: [String!]!
@@ -1067,7 +1068,9 @@ type InstalledParticleEdge {
 
 type RouteSegment {
 	meshVersionID: MeshVersionID
-	weight:        Int!
+	weight:         Int!
+  ordinal:        Int
+  label:          String
 }
 
 type Route
