@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	kvmem "github.com/partite-ai/particles/kv/memory"
 	prt "github.com/partite-ai/particles/runtime"
 )
 
@@ -21,8 +21,9 @@ import (
 //     unpack, runtime instantiation). The caller should bubble this up as a
 //     transport error.
 //
-// Ping uses a GLOBAL KV scope and no conversation ID — the handler shouldn't
-// be writing per-conversation state during a health check.
+// Ping uses an ephemeral in-memory KV and no mounts — the handler is a
+// health probe, not user-state code; per-install workspace bindings are
+// out of scope for the lifecycle check.
 func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *prt.HealthError, error) {
 	loaded, err := s.loader.Load(ctx, installedID)
 	if err != nil {
@@ -33,15 +34,9 @@ func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *p
 	}
 
 	credStore := s.credFactory.Scoped(installedID)
-	kvStore, err := s.kvFactory.Scoped(KVScope{
-		Scope:               configuration.ParticleKVScopeGlobal,
-		InstalledParticleID: installedID,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("particle ping: scope kv store: %w", err)
-	}
+	kvStore := kvmem.New().Scoped("ping")
 
-	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, prt.WithLog(forwardParticleLog))
+	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, nil, prt.WithLog(forwardParticleLog))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle ping: NewParticle: %w", err)
 	}

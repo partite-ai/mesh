@@ -1,21 +1,25 @@
--- name: UpsertParticleKV
-INSERT INTO particle_kv (namespace, key, value, updated_at)
+-- name: Upsert
+INSERT INTO workspace_kv (namespace, key, value, updated_at)
 VALUES (:namespace, :key, :value, NOW())
 ON CONFLICT (namespace, key) DO UPDATE SET
     value = :value,
     updated_at = NOW();
 
--- name: GetParticleKV
+-- name: Get
 SELECT value
-FROM particle_kv
+FROM workspace_kv
 WHERE namespace = :namespace AND key = :key;
 
--- name: DeleteParticleKV
-DELETE FROM particle_kv
+-- name: Delete
+DELETE FROM workspace_kv
 WHERE namespace = :namespace AND key = :key;
 
--- name: ListParticleKVWithPrefix
+-- name: ListWithPrefix
 SELECT key
-FROM particle_kv
+FROM workspace_kv
 WHERE namespace = :namespace AND key LIKE :prefix || '%'
 ORDER BY key;
+
+-- name: DeleteByNamespacePrefix
+DELETE FROM workspace_kv
+WHERE namespace LIKE :namespace_prefix || '%';

@@ -83,8 +83,9 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 		}
 		out.install2ID = install2.ID
 
-		// Associate both on v1, with distinct tool filter and kv scope so we
-		// can verify those fields are copied (not just the IDs).
+		// Associate both on v1 with distinct tool filters so we can verify
+		// the filter is copied (not just the IDs). KV scope has moved to
+		// the binding tables and is exercised in their own tests.
 		if _, err := assocQueries.CreateParticleAgentAssociation(ctx, &configuration.ParticleAgentAssociationCreateParams{
 			AgentVersionID:      v1.ID,
 			InstalledParticleID: install1.ID,
@@ -92,7 +93,6 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 				FilterType: configuration.InstalledParticleToolFilterTypeList,
 				ToolList:   []string{"greet"},
 			},
-			KVScope: configuration.ParticleKVScopeConversation,
 		}); err != nil {
 			return out, err
 		}
@@ -100,7 +100,6 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 			AgentVersionID:      v1.ID,
 			InstalledParticleID: install2.ID,
 			ToolFilter:          nil, // FilterType=NONE via NULL row, must remain NULL on copy
-			KVScope:             configuration.ParticleKVScopeGlobal,
 		}); err != nil {
 			return out, err
 		}
@@ -155,9 +154,6 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 		len(a1.ToolFilter.ToolList) != 1 || a1.ToolFilter.ToolList[0] != "greet" {
 		t.Errorf("install-A tool filter not preserved: %+v", a1.ToolFilter)
 	}
-	if a1.KVScope != configuration.ParticleKVScopeConversation {
-		t.Errorf("install-A kv scope not preserved: got %v want Conversation", a1.KVScope)
-	}
 
 	a2 := byInstall[fx.install2ID]
 	if a2 == nil {
@@ -165,9 +161,6 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 	}
 	if a2.ToolFilter != nil {
 		t.Errorf("install-B should have nil ToolFilter (NULL row), got %+v", a2.ToolFilter)
-	}
-	if a2.KVScope != configuration.ParticleKVScopeGlobal {
-		t.Errorf("install-B kv scope not preserved: got %v want Global", a2.KVScope)
 	}
 
 	// The copied rows have to be distinct from the originals — same data,
@@ -235,7 +228,6 @@ func TestDeleteInstalledParticle_RESTRICT(t *testing.T) {
 		_, err = assocQueries.CreateParticleAgentAssociation(ctx, &configuration.ParticleAgentAssociationCreateParams{
 			AgentVersionID:      v1.ID,
 			InstalledParticleID: install.ID,
-			KVScope:             configuration.ParticleKVScopeGlobal,
 		})
 		return struct{}{}, err
 	}); err != nil {

@@ -19,8 +19,8 @@ require (
 	github.com/openai/openai-go v1.12.0
 	github.com/partite-ai/modelg v0.0.0-20260821221318-579794ee6c56
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
-	github.com/partite-ai/particles v0.0.0-20260518105952-ac60cac1f0d7
-	github.com/partite-ai/wacogo v0.0.0-20260518102611-1bbfd2696bf6
+	github.com/partite-ai/particles v1.0.0-rc.1.0.20260617064159-21a72112550d
+	github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c
 	github.com/pressly/goose/v3 v3.27.1
 	github.com/rs/cors v1.11.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
@@ -41,6 +41,7 @@ require (
 	cloud.google.com/go v0.121.6 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
 	github.com/agnivade/levenshtein v1.2.1 // indirect
+	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
@@ -70,6 +71,7 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.10.0 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mfridman/interpolate v0.0.2 // indirect
@@ -81,7 +83,7 @@ require (
 	github.com/sosodev/duration v1.4.0 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/tetratelabs/wabin v0.0.0-20230304001439-f6f874872834 // indirect
-	github.com/tetratelabs/wazero v1.11.1-0.20260511190115-a3374cf27a3a // indirect
+	github.com/tetratelabs/wazero v1.12.1-0.20260529094615-5500f5c25288 // indirect
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect

@@ -262,16 +262,21 @@ type assetQueries interface {
 	DeleteAsset(ctx context.Context, id AssetID) error
 }
 
-type ParticleKV struct {
+// WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes
+// the owning workspaces and (for conversation-scoped workspaces) the
+// conversation: "mb-g/{workspaces_id}" or "mb-c/{conv_id}/{workspace_id}".
+// Built by the workspaces package; callers never construct it directly.
+type WorkspaceKV struct {
 	Namespace string `modelg:"immutable"`
 	Key       string `modelg:"immutable"`
 	Value     string
 	UpdatedAt time.Time `modelg:"computed"`
 }
 
-type particleKvQueries interface {
-	UpsertParticleKV(ctx context.Context, namespace string, key string, value string) error
-	GetParticleKV(ctx context.Context, namespace string, key string) ([]byte, error)
-	DeleteParticleKV(ctx context.Context, namespace string, key string) error
-	ListParticleKVWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
+type workspaceKvQueries interface {
+	Upsert(ctx context.Context, namespace string, key string, value string) error
+	Get(ctx context.Context, namespace string, key string) ([]byte, error)
+	Delete(ctx context.Context, namespace string, key string) error
+	ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
+	DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error
 }

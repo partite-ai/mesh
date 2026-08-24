@@ -248,13 +248,38 @@ type ParticleOAuthToken struct {
 
 // ParticleAgentAssociationInfo is the embed in AgentVersionInfo describing
 // which installed particles an agent version uses, with tool-level
-// selection and KV scope. Mirrors McpConnectionAssociationInfo.
+// selection.
 type ParticleAgentAssociationInfo struct {
 	InstalledParticleID string                                        `json:"installed_particle_id"`
 	FilterType          configuration.InstalledParticleToolFilterType `json:"tool_filter_type"`
 	ToolNames           []string                                      `json:"tool_names,omitempty"`
 	ToolNamePattern     string                                        `json:"tool_name_pattern,omitempty"`
-	KVScope             configuration.ParticleKVScope                 `json:"kv_scope"`
+}
+
+// InstalledParticleMountInfo is one mount entry in the cloud DTO.
+type InstalledParticleMountInfo struct {
+	MountName   string `json:"mount_name"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+// InstalledParticleMountsInfo is the cloud response to GET
+// /installed_particles/{id}/mounts. It carries the resolved kv +
+// mount workspace wiring the executor needs to dispatch any tool
+// call on this install. KVWorkspaceID is empty when the install has
+// no kv binding — a normal state for particles whose manifest doesn't
+// grant the KV capability; omitempty keeps the empty case off the
+// wire.
+type InstalledParticleMountsInfo struct {
+	KvWorkspaceID string                       `json:"kv_workspace_id,omitempty"`
+	Mounts        []InstalledParticleMountInfo `json:"mounts,omitempty"`
+}
+
+// WorkspaceInfo is the cloud response shape for the workspace CRUD
+// endpoints. Scope is the integer-encoded configuration.WorkspaceScope.
+type WorkspaceInfo struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Scope int    `json:"scope"`
 }
 
 type MemorySlotInfo struct {

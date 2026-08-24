@@ -61,11 +61,10 @@ func (p *AgentToolsProvider) GetAgentToolDefinitions(
 			host := string(a.InstalledParticleID)
 			out = append(out, &externaltool.Definition{
 				URL: &url.URL{
-					Scheme:   URLScheme,
-					Host:     host,
-					Path:     "/" + tool.Name,
-					RawPath:  "/" + url.PathEscape(tool.Name),
-					RawQuery: "kvScope=" + scopeToQueryString(a.KVScope),
+					Scheme:  URLScheme,
+					Host:    host,
+					Path:    "/" + tool.Name,
+					RawPath: "/" + url.PathEscape(tool.Name),
 				},
 				Name:        tool.Name,
 				Description: tool.Description,
@@ -126,12 +125,3 @@ func toolInputSchema(tool prt.ManifestTool) (map[string]any, error) {
 	return m, nil
 }
 
-func scopeToQueryString(s configuration.ParticleKVScope) string {
-	switch s {
-	case configuration.ParticleKVScopeGlobal:
-		return "GLOBAL"
-	case configuration.ParticleKVScopeConversation:
-		return "CONVERSATION"
-	}
-	return "GLOBAL"
-}

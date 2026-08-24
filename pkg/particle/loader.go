@@ -5,6 +5,7 @@ import (
 	"io/fs"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/optional"
 	prt "github.com/partite-ai/particles/runtime"
 )
 
@@ -44,15 +45,35 @@ type Loaded struct {
 	FS       fs.FS
 }
 
-// Association is one installed-particle slot on an agent: which install,
-// which tools survive, and how KV storage is scoped. The runtime treats
-// InstalledParticleID as opaque and forwards it to the Loader.
-//
-// ToolFilter and KVScope continue to use the configuration package types —
-// they're data shapes that don't depend on the IDKey, so there's no benefit
-// to translating them at the boundary.
+// Association is one installed-particle slot on an agent: which install
+// and which tools survive. The runtime treats InstalledParticleID as opaque
+// and forwards it to the Loader.
 type Association struct {
 	InstalledParticleID ID
 	ToolFilter          *configuration.InstalledParticleToolFilterSpec
-	KVScope             configuration.ParticleKVScope
+}
+
+// Mount maps one manifest mount name to the workspace whose fs.FS is
+// exposed under that mount.
+type Mount struct {
+	MountName   string
+	WorkspaceID configuration.WorkspaceID
+}
+
+// InstalledParticleMounts is the per-install workspace wiring the
+// executor needs to build the kv.Store + mount map for one tool
+// dispatch. KVWorkspaceID is unset when the install has no KV binding
+// — a normal state for particles whose manifest doesn't grant the KV
+// capability. The executor consults the loaded manifest to decide
+// whether to require the binding or wire an ephemeral in-memory KV.
+type InstalledParticleMounts struct {
+	KVWorkspaceID optional.Optional[configuration.WorkspaceID]
+	Mounts        []Mount
+}
+
+// InstalledParticleMountsResolver looks up the workspace wiring for
+// an installed particle. Local mode reads the configuration DB; cloud
+// mode hits the remotestore endpoints.
+type InstalledParticleMountsResolver interface {
+	Resolve(ctx context.Context, installedID ID) (*InstalledParticleMounts, error)
 }

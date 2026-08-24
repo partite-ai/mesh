@@ -43,6 +43,9 @@ type ParticleCredentialSecretID = common.EntityID[ParticleCredentialSecret]
 type RouteID = common.EntityID[Route]
 type TaskDefinitionID = common.EntityID[TaskDefinition]
 type TaskAgentAssociationID = common.EntityID[TaskAgentAssociation]
+type WorkspaceID = common.EntityID[Workspace]
+type InstalledParticleMountID = common.EntityID[InstalledParticleMount]
+type WorkspacePendingDeleteID = common.EntityID[WorkspacePendingDelete]
 
 type LinkStableID string
 
@@ -88,7 +91,10 @@ func init() {
 	common.RegisterIDType[ParticleCredentialSecret]("cprs")
 	common.RegisterIDType[TaskDefinition]("ctsk")
 	common.RegisterIDType[TaskAgentAssociation]("ctaa")
-	common.RegisterIDType[Route]("rte")
+	common.RegisterIDType[Route]("crte")
+	common.RegisterIDType[Workspace]("cwsp")
+	common.RegisterIDType[InstalledParticleMount]("cipm")
+	common.RegisterIDType[WorkspacePendingDelete]("cwpd")
 }
 
 type Agent struct {
@@ -762,8 +768,9 @@ type InstalledParticle struct {
 	Name                     string
 	ActiveArtifactID         ParticleArtifactID
 	AcceptedCapabilitiesJSON []byte
-	CreatedAt                time.Time `modelg:"computed"`
-	UpdatedAt                time.Time `modelg:"computed"`
+	KvWorkspaceID            optional.Optional[WorkspaceID] `db:"kv_workspace_id"`
+	CreatedAt                time.Time                      `modelg:"computed"`
+	UpdatedAt                time.Time                      `modelg:"computed"`
 }
 
 type installedParticleQueries interface {
@@ -821,7 +828,6 @@ type ParticleAgentAssociation struct {
 	AgentVersionID      AgentVersionID                   `modelg:"immutable"`
 	InstalledParticleID InstalledParticleID              `modelg:"immutable"`
 	ToolFilter          *InstalledParticleToolFilterSpec `modelg:"converter:json"`
-	KVScope             ParticleKVScope                  `db:"kv_scope"`
 	CreatedAt           time.Time                        `modelg:"computed"`
 	UpdatedAt           time.Time                        `modelg:"computed"`
 }
@@ -842,15 +848,6 @@ type InstalledParticleToolFilterSpec struct {
 	ToolList    []string                        `json:"toolList"`
 	ToolPattern string                          `json:"toolPattern"`
 }
-
-// ParticleKVScope is the namespacing scope a particle's KV store uses when
-// invoked through a given agent association. Stored as INTEGER.
-type ParticleKVScope int
-
-const (
-	ParticleKVScopeGlobal ParticleKVScope = iota
-	ParticleKVScopeConversation
-)
 
 type particleAgentAssociationQueries interface {
 	FindParticleAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*ParticleAgentAssociation, error)
@@ -918,4 +915,69 @@ type TaskAgentAssociation struct {
 type taskAgentAssociationQueries interface {
 	FindTaskAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*TaskAgentAssociation, error)
 	DeleteTaskAgentAssociationsByTaskDefinition(ctx context.Context, taskDefinitionID TaskDefinitionID) error
+}
+
+// WorkspaceScope discriminates a workspace's lifetime/visibility.
+type WorkspaceScope int
+
+const (
+	WorkspaceScopeGlobal       WorkspaceScope = 1
+	WorkspaceScopeConversation WorkspaceScope = 2
+)
+
+// Workspace is a named, scoped persistent store a particle install binds
+// to. It owns a KV (rows in workspace_kv) and an fs.FS (subdirectory
+// under the filestore root).
+type Workspace struct {
+	ID        WorkspaceID `modelg:"pk,computed"`
+	Name      string
+	Scope     WorkspaceScope `modelg:"immutable"`
+	CreatedAt time.Time      `modelg:"computed"`
+	UpdatedAt time.Time      `modelg:"computed"`
+}
+
+type workspaceQueries interface {
+	GetWorkspaceByName(ctx context.Context, name string) (*Workspace, error)
+	FindAllWorkspaces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Workspace, string], error)
+	FindAllWorkspacesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	FindWorkspacesByIDs(ctx context.Context, ids []WorkspaceID) ([]*Workspace, error)
+}
+
+// InstalledParticleMount maps one mount_name (matching a manifest
+// entry in Capabilities.Filesystem.Mounts) to the workspace whose
+// fs.FS the particle sees at that mount. N per install, keyed by
+// mount_name; the same workspace may appear under several names.
+type InstalledParticleMount struct {
+	ID                  InstalledParticleMountID `modelg:"pk,computed"`
+	InstalledParticleID InstalledParticleID      `modelg:"immutable"`
+	MountName           string                   `modelg:"immutable"`
+	WorkspaceID         WorkspaceID
+	CreatedAt           time.Time `modelg:"computed"`
+	UpdatedAt           time.Time `modelg:"computed"`
+}
+
+type installedParticleMountQueries interface {
+	FindInstalledParticleMountsForInstall(ctx context.Context, installedParticleID InstalledParticleID) ([]*InstalledParticleMount, error)
+	FindInstalledParticleMountsByWorkspace(ctx context.Context, workspaceID WorkspaceID) ([]*InstalledParticleMount, error)
+	DeleteInstalledParticleMountsForInstall(ctx context.Context, installedParticleID InstalledParticleID) error
+}
+
+// WorkspacePendingDelete is a queued cleanup for a workspace the user
+// deleted. The workspace row is gone by the time the worker sees this;
+// the snapshotted id+scope is enough to derive the KV namespace prefix
+// and the fs subpath.
+type WorkspacePendingDelete struct {
+	ID            WorkspacePendingDeleteID `modelg:"pk,computed"`
+	WorkspaceID   WorkspaceID              `modelg:"immutable"`
+	Scope         WorkspaceScope           `modelg:"immutable"`
+	EnqueuedAt    time.Time                `modelg:"computed"`
+	LastAttemptAt optional.Optional[time.Time]
+	Attempts      int
+	LastError     optional.Optional[string]
+}
+
+type workspacePendingDeleteQueries interface {
+	EnqueueWorkspacePendingDelete(ctx context.Context, workspaceID WorkspaceID, scope WorkspaceScope) error
+	ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, limit int) ([]*WorkspacePendingDelete, error)
+	MarkWorkspacePendingDeleteFailed(ctx context.Context, id WorkspacePendingDeleteID, lastError string) error
 }

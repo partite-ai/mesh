@@ -18,12 +18,12 @@ import (
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
-	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/modelg"
 	prt "github.com/partite-ai/particles/runtime"
 	"github.com/partite-ai/wacogo"
@@ -52,20 +52,23 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 	installQueries := configuration.NewInstalledParticleQueries(txDB)
 	credQueries := configuration.NewParticleCredentialQueries(txDB)
 	credSecretQueries := configuration.NewParticleCredentialSecretQueries(txDB)
-	kvQueries := conversation.NewParticleKVQueries(txDB)
+	dsQueries := configuration.NewWorkspaceQueries(txDB)
+	mountQueries := configuration.NewInstalledParticleMountQueries(txDB)
+	kvQueries := conversation.NewWorkspaceKVQueries(txDB)
 
 	credBackend := confruntime.NewParticleCredentialBackend(credQueries, credSecretQueries)
-	kvBackend := convruntime.NewParticleKVBackend(kvQueries)
 	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries)
-
+	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries)
+	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
 	engine := wacogo.NewEngine(ctx)
 	defer engine.Close(ctx)
 
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
-		Engine:           engine,
-		CredStoreFactory: credBackend,
-		KVStoreFactory:   kvBackend,
-		Loader:           loader,
+		Engine:                          engine,
+		CredStoreFactory:                credBackend,
+		Workspace:                       registry,
+		InstalledParticleMountsResolver: mountsResolver,
+		Loader:                          loader,
 	})
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
@@ -109,20 +112,25 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 			return struct{}{}, err
 		}
 		installID = install.ID
+
+		// The hello fixture's manifest doesn't declare the KV capability
+		// (no `kv` block), so no KV workspace binding is written — the
+		// executor wires an ephemeral in-memory KV based on the manifest.
+		// It also declares no mounts.
 		return struct{}{}, nil
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
-	// Build a tool URL and dispatch through the executor.
+	// Build a tool URL and dispatch through the executor. The URL only
+	// needs the installed_particle_id; bindings live on the install.
 	executor := particle.NewToolExecutor(svc)
 	rep := &captureReplier{}
 	req := &externaltool.CallRequest{
 		ToolURL: &url.URL{
-			Scheme:   particle.URLScheme,
-			Host:     installID.ExternalRepresentation(),
-			Path:     "/greet",
-			RawQuery: "kvScope=GLOBAL",
+			Scheme: particle.URLScheme,
+			Host:   installID.ExternalRepresentation(),
+			Path:   "/greet",
 		},
 		// Conversation may be nil for global-scoped KV; the executor handles it.
 		Input:   serializable.AsVMap(map[string]serializable.Value{"who": serializable.VString("world")}),
@@ -203,4 +211,4 @@ type captureReplier struct {
 }
 
 func (c *captureReplier) Reply(r *externaltool.CallResponse) error { c.resp = r; return nil }
-func (c *captureReplier) GetResumeToken() serializable.Value        { return nil }
+func (c *captureReplier) GetResumeToken() serializable.Value       { return nil }
