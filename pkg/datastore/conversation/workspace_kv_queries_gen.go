@@ -15,25 +15,25 @@ var _ = strings.Contains
 var _ = fmt.Errorf
 var _ = errors.Join
 
-type ParticleKVQueries struct {
-	*generatedParticleKVQueries
+type WorkspaceKVQueries struct {
+	*generatedWorkspaceKVQueries
 }
 
-func NewParticleKVQueries(db modelg.DB) ParticleKVQueries {
-	return ParticleKVQueries{&generatedParticleKVQueries{db}}
+func NewWorkspaceKVQueries(db modelg.DB) WorkspaceKVQueries {
+	return WorkspaceKVQueries{&generatedWorkspaceKVQueries{db}}
 }
 
-type generatedParticleKVQueries struct {
+type generatedWorkspaceKVQueries struct {
 	db modelg.DB
 }
 
-func (q *generatedParticleKVQueries) getDb() modelg.DB {
+func (q *generatedWorkspaceKVQueries) getDb() modelg.DB {
 	return q.db
 }
 
-var _ particleKvQueries = (*generatedParticleKVQueries)(nil)
+var _ workspaceKvQueries = (*generatedWorkspaceKVQueries)(nil)
 
-func (q *generatedParticleKVQueries) DeleteParticleKV(ctx context.Context, namespace string, key string) error {
+func (q *generatedWorkspaceKVQueries) Delete(ctx context.Context, namespace string, key string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -45,7 +45,7 @@ func (q *generatedParticleKVQueries) DeleteParticleKV(ctx context.Context, names
 	}
 	_ = collectErr__
 
-	sqlText__ += "DELETE FROM particle_kv "
+	sqlText__ += "DELETE FROM workspace_kv "
 	sqlText__ += "WHERE namespace = "
 	sqlText__ += vars__.CreatePlaceholder("namespace", namespace)
 	sqlText__ += " "
@@ -62,7 +62,33 @@ func (q *generatedParticleKVQueries) DeleteParticleKV(ctx context.Context, names
 
 }
 
-func (q *generatedParticleKVQueries) GetParticleKV(ctx context.Context, namespace string, key string) ([]byte, error) {
+func (q *generatedWorkspaceKVQueries) DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM workspace_kv "
+	sqlText__ += "WHERE namespace LIKE "
+	sqlText__ += vars__.CreatePlaceholder("namespace_prefix", namespacePrefix)
+	sqlText__ += " "
+	sqlText__ += "|| '%' ; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedWorkspaceKVQueries) Get(ctx context.Context, namespace string, key string) ([]byte, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -75,7 +101,7 @@ func (q *generatedParticleKVQueries) GetParticleKV(ctx context.Context, namespac
 	_ = collectErr__
 
 	sqlText__ += "SELECT value "
-	sqlText__ += "FROM particle_kv "
+	sqlText__ += "FROM workspace_kv "
 	sqlText__ += "WHERE namespace = "
 	sqlText__ += vars__.CreatePlaceholder("namespace", namespace)
 	sqlText__ += " "
@@ -118,7 +144,7 @@ func (q *generatedParticleKVQueries) GetParticleKV(ctx context.Context, namespac
 
 }
 
-func (q *generatedParticleKVQueries) ListParticleKVWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error) {
+func (q *generatedWorkspaceKVQueries) ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -131,7 +157,7 @@ func (q *generatedParticleKVQueries) ListParticleKVWithPrefix(ctx context.Contex
 	_ = collectErr__
 
 	sqlText__ += "SELECT key "
-	sqlText__ += "FROM particle_kv "
+	sqlText__ += "FROM workspace_kv "
 	sqlText__ += "WHERE namespace = "
 	sqlText__ += vars__.CreatePlaceholder("namespace", namespace)
 	sqlText__ += " "
@@ -174,7 +200,7 @@ func (q *generatedParticleKVQueries) ListParticleKVWithPrefix(ctx context.Contex
 
 }
 
-func (q *generatedParticleKVQueries) UpsertParticleKV(ctx context.Context, namespace string, key string, value string) error {
+func (q *generatedWorkspaceKVQueries) Upsert(ctx context.Context, namespace string, key string, value string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -186,7 +212,7 @@ func (q *generatedParticleKVQueries) UpsertParticleKV(ctx context.Context, names
 	}
 	_ = collectErr__
 
-	sqlText__ += "INSERT INTO particle_kv (namespace, key, value, updated_at) "
+	sqlText__ += "INSERT INTO workspace_kv (namespace, key, value, updated_at) "
 	sqlText__ += "VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("namespace", namespace)
 	sqlText__ += " "

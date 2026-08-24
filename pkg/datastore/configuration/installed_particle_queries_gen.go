@@ -53,6 +53,7 @@ func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.
 	sqlText__ += "name, "
 	sqlText__ += "active_artifact_id, "
 	sqlText__ += "accepted_capabilities_json, "
+	sqlText__ += "kv_workspace_id, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
@@ -65,9 +66,14 @@ func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.
 	sqlText__ += vars__.CreatePlaceholder("accepted_capabilities_json", params.AcceptedCapabilitiesJSON)
 	sqlText__ += " "
 	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("kv_workspace_id", converters.OptionalValuer(params.KvWorkspaceID, func(src__ WorkspaceID) driver.Valuer {
+		return converters.EntityIDValuer(src__)
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
 	sqlText__ += "NOW(), "
 	sqlText__ += "NOW() "
-	sqlText__ += ") RETURNING id, created_at, updated_at; "
+	sqlText__ += ") RETURNING id, name, active_artifact_id, accepted_capabilities_json, kv_workspace_id, created_at, updated_at; "
 
 	var result__ InstalledParticle
 
@@ -83,6 +89,12 @@ func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.
 
 	cvt__2 := converters.EntityIDScanner(&result__.ActiveArtifactID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.OptionalScanner(&result__.KvWorkspaceID, func(dst__ *WorkspaceID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
 	})
 
 	var targets__ []any
@@ -114,6 +126,9 @@ func (q *generatedInstalledParticleQueries) CreateInstalledParticle(ctx context.
 
 				case "accepted_capabilities_json":
 					targets__[i__] = &result__.AcceptedCapabilitiesJSON
+
+				case "kv_workspace_id":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -188,6 +203,7 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 	sqlText__ += "name, "
 	sqlText__ += "active_artifact_id, "
 	sqlText__ += "accepted_capabilities_json, "
+	sqlText__ += "kv_workspace_id, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at, "
 	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
@@ -285,6 +301,12 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__7 := converters.OptionalScanner(&result__.Row.KvWorkspaceID, func(dst__ *WorkspaceID) sql.Scanner {
+			return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+				return basicScanner{dest: dst__}
+			})
+		})
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -299,6 +321,9 @@ func (q *generatedInstalledParticleQueries) FindAllInstalledParticles(ctx contex
 
 			case "accepted_capabilities_json":
 				targets__[i__] = &result__.Row.AcceptedCapabilitiesJSON
+
+			case "kv_workspace_id":
+				targets__[i__] = cvt__7
 
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
@@ -412,7 +437,7 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticle(ctx context.Con
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT id, name, active_artifact_id, accepted_capabilities_json, created_at, updated_at "
+	sqlText__ += "SELECT id, name, active_artifact_id, accepted_capabilities_json, kv_workspace_id, created_at, updated_at "
 	sqlText__ += "FROM installed_particle "
 	sqlText__ += "WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -433,6 +458,12 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticle(ctx context.Con
 
 	cvt__2 := converters.EntityIDScanner(&result__.ActiveArtifactID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.OptionalScanner(&result__.KvWorkspaceID, func(dst__ *WorkspaceID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
 	})
 
 	var targets__ []any
@@ -464,6 +495,9 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticle(ctx context.Con
 
 				case "accepted_capabilities_json":
 					targets__[i__] = &result__.AcceptedCapabilitiesJSON
+
+				case "kv_workspace_id":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -563,7 +597,7 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleByName(ctx conte
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT id, name, active_artifact_id, accepted_capabilities_json, created_at, updated_at "
+	sqlText__ += "SELECT id, name, active_artifact_id, accepted_capabilities_json, kv_workspace_id, created_at, updated_at "
 	sqlText__ += "FROM installed_particle "
 	sqlText__ += "WHERE name = "
 	sqlText__ += vars__.CreatePlaceholder("name", name)
@@ -584,6 +618,12 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleByName(ctx conte
 
 	cvt__2 := converters.EntityIDScanner(&result__.ActiveArtifactID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.OptionalScanner(&result__.KvWorkspaceID, func(dst__ *WorkspaceID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
 	})
 
 	var targets__ []any
@@ -615,6 +655,9 @@ func (q *generatedInstalledParticleQueries) GetInstalledParticleByName(ctx conte
 
 				case "accepted_capabilities_json":
 					targets__[i__] = &result__.AcceptedCapabilitiesJSON
+
+				case "kv_workspace_id":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -682,6 +725,13 @@ func (q *generatedInstalledParticleQueries) UpdateInstalledParticle(ctx context.
 		}))
 		sqlText__ += " "
 	}
+	if params.KvWorkspaceID.IsSet() {
+		sqlText__ += ", kv_workspace_id = "
+		sqlText__ += vars__.CreatePlaceholder("kv_workspace_id", converters.OptionalValuer(params.KvWorkspaceID, func(src__ WorkspaceID) driver.Valuer {
+			return converters.EntityIDValuer(src__)
+		}))
+		sqlText__ += " "
+	}
 	sqlText__ += "WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
@@ -701,6 +751,12 @@ func (q *generatedInstalledParticleQueries) UpdateInstalledParticle(ctx context.
 
 	cvt__2 := converters.EntityIDScanner(&result__.ActiveArtifactID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.OptionalScanner(&result__.KvWorkspaceID, func(dst__ *WorkspaceID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
 	})
 
 	var targets__ []any
@@ -732,6 +788,9 @@ func (q *generatedInstalledParticleQueries) UpdateInstalledParticle(ctx context.
 
 				case "accepted_capabilities_json":
 					targets__[i__] = &result__.AcceptedCapabilitiesJSON
+
+				case "kv_workspace_id":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

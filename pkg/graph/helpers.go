@@ -74,15 +74,6 @@ func translateMemoryScope(input model.MemoryScope) memory.Scope {
 	return scope
 }
 
-func translateParticleKVScope(input model.ParticleKVScope) configuration.ParticleKVScope {
-	switch input {
-	case model.ParticleKVScopeConversation:
-		return configuration.ParticleKVScopeConversation
-	default:
-		return configuration.ParticleKVScopeGlobal
-	}
-}
-
 func parseParticleToolFilter(assoc *model.NewParticleAgentAssociation) (*configuration.InstalledParticleToolFilterSpec, error) {
 	switch assoc.FilterType {
 	case model.ToolFilterTypeNone:
@@ -809,21 +800,64 @@ func canonicalParticleCapabilitiesJSON(m prt.Manifest) ([]byte, error) {
 
 // particleCapabilitiesShape returns the manifest's capability block as a
 // canonical Go map. Empty lists are normalized to nil and host lists are
-// sorted so byte-equal comparisons mean what they look like.
+// sorted so byte-equal comparisons mean what they look like. The KV
+// capability is normalized: nil and `enabled: false` are both written
+// as `{"enabled": false}`, matching the runtime's KVGranted semantics.
 func particleCapabilitiesShape(m prt.Manifest) map[string]any {
 	out := map[string]any{}
 	hosts := append([]string(nil), m.Capabilities.HTTP.AllowedHosts...)
 	sort.Strings(hosts)
 	out["http"] = map[string]any{"allowedHosts": hosts}
+	out["kv"] = map[string]any{"enabled": m.Capabilities.KVGranted()}
 	return out
 }
 
-// particleManifestCapabilitiesToGraphQL builds the GraphQL ParticleCapabilities view.
+// particleManifestCapabilitiesToGraphQL builds the GraphQL
+// ParticleCapabilities view. Mount entries are sorted by name so the
+// UI sees a stable order across calls; map iteration on the manifest
+// side has no inherent order. KV is surfaced only when the manifest
+// declares the block — a nil pointer in the manifest maps to a null
+// `kv` field, distinct from `enabled: false`.
 func particleManifestCapabilitiesToGraphQL(m prt.Manifest) *model.ParticleCapabilities {
-	return &model.ParticleCapabilities{
+	out := &model.ParticleCapabilities{
 		HTTP: &model.ParticleHTTPCapability{
 			AllowedHosts: append([]string(nil), m.Capabilities.HTTP.AllowedHosts...),
 		},
+	}
+	if mounts := m.Capabilities.Filesystem.Mounts; len(mounts) > 0 {
+		names := make([]string, 0, len(mounts))
+		for name := range mounts {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		out.Filesystem = &model.ParticleFilesystemCapability{
+			Mounts: make([]*model.ParticleFilesystemMount, 0, len(names)),
+		}
+		for _, name := range names {
+			d := mounts[name]
+			out.Filesystem.Mounts = append(out.Filesystem.Mounts, &model.ParticleFilesystemMount{
+				Name:        name,
+				Description: d.Description,
+				Path:        d.Path,
+				Access:      mountAccessToGraphQL(d.Access),
+				Required:    d.Required,
+			})
+		}
+	}
+	if m.Capabilities.KV != nil {
+		out.Kv = &model.ParticleKVCapability{
+			Enabled: m.Capabilities.KV.Enabled,
+		}
+	}
+	return out
+}
+
+func mountAccessToGraphQL(a prt.MountAccess) model.ParticleFilesystemMountAccess {
+	switch a {
+	case prt.MountReadWrite:
+		return model.ParticleFilesystemMountAccessReadwrite
+	default:
+		return model.ParticleFilesystemMountAccessReadonly
 	}
 }
 
@@ -857,10 +891,111 @@ func computeParticleReplacementRequirements(
 	if err != nil {
 		return nil, err
 	}
+
+	mountsToBind, err := particleMountsNeedingBinding(ctx, r.Resolver, install, newManifest)
+	if err != nil {
+		return nil, err
+	}
+
+	kvBindingNeeded, err := particleKVBindingNeeded(ctx, r.Resolver, install, newManifest)
+	if err != nil {
+		return nil, err
+	}
+
 	return &model.ParticleReplacementRequirements{
 		CapabilityChanges:        diff,
 		CredentialsToReconfigure: credsToReconfigure,
+		MountsToBind:             mountsToBind,
+		KvWorkspaceBindingNeeded: kvBindingNeeded,
 	}, nil
+}
+
+// particleKVBindingNeeded reports whether the new manifest grants the
+// KV capability and the install lacks a binding. The swap will reject
+// otherwise (when granted with no binding, the user has to supply
+// kvWorkspaceID on updateInstalledParticle). When the new manifest
+// stops granting KV, this returns false — the swap drops the existing
+// binding automatically, no user action needed.
+func particleKVBindingNeeded(
+	_ context.Context,
+	_ *Resolver,
+	install *configuration.InstalledParticle,
+	newManifest prt.Manifest,
+) (bool, error) {
+	if !newManifest.Capabilities.KVGranted() {
+		return false, nil
+	}
+	return !install.KvWorkspaceID.IsSet(), nil
+}
+
+// particleMountsNeedingBinding returns the mount slots in newManifest
+// whose names aren't already bound on the install. The UI uses this to
+// know which mounts to prompt the operator for when swapping
+// artifacts; mounts whose names also exist in the new manifest carry
+// their existing bindings over.
+func particleMountsNeedingBinding(
+	ctx context.Context,
+	r *Resolver,
+	install *configuration.InstalledParticle,
+	newManifest prt.Manifest,
+) ([]*model.ParticleFilesystemMount, error) {
+	declared := newManifest.Capabilities.Filesystem.Mounts
+	if len(declared) == 0 {
+		return []*model.ParticleFilesystemMount{}, nil
+	}
+	existing, err := r.installedParticleMountQueries.FindInstalledParticleMountsForInstall(ctx, install.ID)
+	if err != nil {
+		return nil, fmt.Errorf("find existing mounts: %w", err)
+	}
+	bound := make(map[string]struct{}, len(existing))
+	for _, b := range existing {
+		bound[b.MountName] = struct{}{}
+	}
+
+	names := make([]string, 0, len(declared))
+	for name := range declared {
+		if _, ok := bound[name]; ok {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := make([]*model.ParticleFilesystemMount, 0, len(names))
+	for _, name := range names {
+		d := declared[name]
+		out = append(out, &model.ParticleFilesystemMount{
+			Name:        name,
+			Description: d.Description,
+			Path:        d.Path,
+			Access:      mountAccessToGraphQL(d.Access),
+			Required:    d.Required,
+		})
+	}
+	return out, nil
+}
+
+// missingRequiredParticleMounts returns the names of every required
+// mount declared in `manifest` that isn't covered by `boundNames`. The
+// install create/update flows call this to reject incomplete bindings
+// before committing — same shape as missingRequiredParticleCredentials.
+func missingRequiredParticleMounts(manifest prt.Manifest, boundNames map[string]struct{}) []string {
+	declared := manifest.Capabilities.Filesystem.Mounts
+	if len(declared) == 0 {
+		return nil
+	}
+	var missing []string
+	for name, d := range declared {
+		if !d.Required {
+			continue
+		}
+		if _, ok := boundNames[name]; ok {
+			continue
+		}
+		missing = append(missing, name)
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 // particleCapabilityAdditionsDiff compares the install's accepted capabilities against

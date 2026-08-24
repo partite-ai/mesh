@@ -4,7 +4,6 @@ package configuration
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -51,7 +50,6 @@ func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociatio
 	sqlText__ += "agent_version_id, "
 	sqlText__ += "installed_particle_id, "
 	sqlText__ += "tool_filter, "
-	sqlText__ += "kv_scope, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
@@ -62,9 +60,6 @@ func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociatio
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("tool_filter", converters.JSONValuer(params.ToolFilter))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("kvscope", params.KVScope)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "NOW(), "
@@ -122,9 +117,6 @@ func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociatio
 
 				case "tool_filter":
 					targets__[i__] = cvt__3
-
-				case "kv_scope":
-					targets__[i__] = &result__.KVScope
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -221,7 +213,7 @@ func (q *generatedParticleAgentAssociationQueries) FindParticleAgentAssociations
 	_ = collectErr__
 
 	sqlText__ += "SELECT id, agent_version_id, installed_particle_id, "
-	sqlText__ += "tool_filter, kv_scope, "
+	sqlText__ += "tool_filter, "
 	sqlText__ += "created_at, updated_at "
 	sqlText__ += "FROM particle_agent_association "
 	sqlText__ += "WHERE agent_version_id = "
@@ -282,9 +274,6 @@ func (q *generatedParticleAgentAssociationQueries) FindParticleAgentAssociations
 			case "tool_filter":
 				targets__[i__] = cvt__3
 
-			case "kv_scope":
-				targets__[i__] = &result__.KVScope
-
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
 
@@ -329,7 +318,7 @@ func (q *generatedParticleAgentAssociationQueries) GetParticleAgentAssociation(c
 	_ = collectErr__
 
 	sqlText__ += "SELECT id, agent_version_id, installed_particle_id, "
-	sqlText__ += "tool_filter, kv_scope, "
+	sqlText__ += "tool_filter, "
 	sqlText__ += "created_at, updated_at "
 	sqlText__ += "FROM particle_agent_association "
 	sqlText__ += "WHERE id = "
@@ -389,9 +378,6 @@ func (q *generatedParticleAgentAssociationQueries) GetParticleAgentAssociation(c
 				case "tool_filter":
 					targets__[i__] = cvt__3
 
-				case "kv_scope":
-					targets__[i__] = &result__.KVScope
-
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
@@ -440,13 +426,6 @@ func (q *generatedParticleAgentAssociationQueries) UpdateParticleAgentAssociatio
 	if params.ToolFilter.IsSet() {
 		sqlText__ += ", tool_filter = "
 		sqlText__ += vars__.CreatePlaceholder("tool_filter", converters.JSONValuer(params.ToolFilter))
-		sqlText__ += " "
-	}
-	if params.KVScope.IsSet() {
-		sqlText__ += ", kv_scope = "
-		sqlText__ += vars__.CreatePlaceholder("kvscope", converters.OptionalValuer(params.KVScope, func(src__ ParticleKVScope) driver.Valuer {
-			return basicValuer{src: src__}
-		}))
 		sqlText__ += " "
 	}
 	sqlText__ += "WHERE id = "
@@ -505,9 +484,6 @@ func (q *generatedParticleAgentAssociationQueries) UpdateParticleAgentAssociatio
 
 				case "tool_filter":
 					targets__[i__] = cvt__3
-
-				case "kv_scope":
-					targets__[i__] = &result__.KVScope
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

@@ -472,17 +472,17 @@ func (m *mcpConnectionAssociationSelector) SelectTools(tools []*mcp.ToolDefiniti
 	}
 }
 
-// localParticleAssociations rewraps the local typed associations into the
-// opaque-ID shape the particle runtime consumes. The install id flips from
-// configuration.InstalledParticleID (int64) to particle.ID (the local
-// ExternalRep string); filter and KVScope pass through unchanged.
+// localParticleAssociations rewraps the local typed associations into
+// the opaque-ID shape the particle runtime consumes. The install id
+// flips from configuration.InstalledParticleID (int64) to particle.ID
+// (the local ExternalRep string); the executor looks bindings up by
+// install id at dispatch time, since bindings live on the install.
 func localParticleAssociations(in []*configuration.ParticleAgentAssociation) []*particle.Association {
 	out := make([]*particle.Association, 0, len(in))
 	for _, a := range in {
 		out = append(out, &particle.Association{
 			InstalledParticleID: particle.ID(a.InstalledParticleID.ExternalRepresentation()),
 			ToolFilter:          a.ToolFilter,
-			KVScope:             a.KVScope,
 		})
 	}
 	return out

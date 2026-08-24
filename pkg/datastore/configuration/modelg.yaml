@@ -55,6 +55,11 @@ models:
   - name: TaskDefinition
   - name: TaskAgentAssociation
     display_name: Agent
+  - name: Workspace
+  - name: InstalledParticleMount
+  - name: WorkspacePendingDelete
+    skip_create_parameters: true
+    skip_update_parameters: true
 converters:
   - name: json
     database: sqlite

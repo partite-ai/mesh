@@ -596,3 +596,48 @@ func (c *tracePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[trace.Trace, 
 		Cursor: row.Cursor,
 	}
 }
+
+type workspacePaginatedQueryAdapter struct {
+	q       configuration.WorkspaceQueries
+	order   model.Order
+	orderBy model.WorkspaceOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *workspacePaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllWorkspacesCount(ctx, a.query)
+}
+
+func (a *workspacePaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.Workspace, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.WorkspaceOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.WorkspaceOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllWorkspaces(ctx, op)
+}
+
+func (a *workspacePaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *workspacePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.Workspace, string]) *model.WorkspaceEdge {
+	return &model.WorkspaceEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}

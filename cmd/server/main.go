@@ -28,6 +28,8 @@ import (
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/filestore"
+	filestoredisk "github.com/partite-ai/mesh/pkg/filestore/disk"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/middleware"
@@ -37,6 +39,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
+	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
 	"github.com/partite-ai/modelg"
 	prtruntime "github.com/partite-ai/particles/runtime"
 	"github.com/partite-ai/wacogo"
@@ -63,6 +67,7 @@ type config struct {
 	MaxIterationsPerRequest int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
 	MaxToolFailures         int           `env:"MAX_TOOL_FAILURES" default:"10"`
 	MaxToolFailuresPerTool  int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
+	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
 }
 
 func main() {
@@ -226,6 +231,16 @@ func run(ctx context.Context) error {
 	// wazero only checks for cancellation at host-call boundaries — a
 	// pure-compute runaway never yields. The per-instruction overhead it
 	// adds is the cost of trusting untrusted bundles.
+	var filestoreBackend filestore.Backend
+	if conf.FilestoreRootDir != "" {
+		fb, err := filestoredisk.New(conf.FilestoreRootDir)
+		if err != nil {
+			return fmt.Errorf("filestore: %w", err)
+		}
+		defer fb.Close()
+		filestoreBackend = fb
+	}
+
 	wasmOpts := prtruntime.WasmOptions{}
 	if conf.ParticleMemoryLimitMB > 0 {
 		const bytesPerPage = 64 * 1024
@@ -237,7 +252,12 @@ func run(ctx context.Context) error {
 	}
 	wacogoEngine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(prtruntime.NewWasmConfig(wasmOpts)))
 	defer wacogoEngine.Close(ctx)
-	particleKVBackend := convruntime.NewParticleKVBackend(conversation.NewParticleKVQueries(txDB))
+
+	workspaceReg := workspace.NewRegistry(
+		configuration.NewWorkspaceQueries(txDB),
+		conversation.NewWorkspaceKVQueries(txDB),
+		filestoreBackend,
+	)
 
 	var particleService *particle.Service
 	var configProvider configProvider
@@ -250,17 +270,35 @@ func run(ctx context.Context) error {
 			configuration.NewInstalledParticleQueries(txDB),
 			configuration.NewParticleArtifactQueries(txDB),
 		)
+		mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(
+			configuration.NewInstalledParticleQueries(txDB),
+			configuration.NewInstalledParticleMountQueries(txDB),
+		)
 
 		particleService, err = particle.NewService(ctx, particle.ServiceConfig{
-			Engine:           wacogoEngine,
-			CredStoreFactory: particleCredBackend,
-			KVStoreFactory:   particleKVBackend,
-			Loader:           particleLoader,
-			ToolCallTimeout:  conf.ParticleToolCallTimeout,
+			Engine:                          wacogoEngine,
+			CredStoreFactory:                particleCredBackend,
+			Workspace:                       workspaceReg,
+			InstalledParticleMountsResolver: mountsResolver,
+			Loader:                          particleLoader,
+			ToolCallTimeout:                 conf.ParticleToolCallTimeout,
 		})
 		if err != nil {
 			return fmt.Errorf("particle service: %w", err)
 		}
+
+		// Background drain for deleted workspaces. Deletion enqueues a
+		// row in workspace_pending_delete and removes the metadata row;
+		// the worker purges the KV namespace + fs subtree on its own
+		// cadence so file IO stays off the delete hotpath.
+		cleanupWorker := cleanup.NewWorker(
+			txDB,
+			configuration.NewWorkspacePendingDeleteQueries(txDB),
+			conversation.NewWorkspaceKVQueries(txDB),
+			filestoreBackend,
+			cleanup.Config{},
+		)
+		go cleanupWorker.Run(ctx)
 
 		// Sweep orphan particle artifacts every 5 minutes. Artifacts older
 		// than 1 hour with no install referencing them are deleted. The
@@ -316,13 +354,15 @@ func run(ctx context.Context) error {
 
 		particleCredBackend := remoteruntime.NewParticleCredentialBackend(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
 		particleLoader := remoteruntime.NewRemoteParticleLoader(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret, blobCache)
+		mountsResolver := remoteruntime.NewRemoteInstalledParticleMountsResolver(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
 
 		particleService, err = particle.NewService(ctx, particle.ServiceConfig{
-			Engine:           wacogoEngine,
-			CredStoreFactory: particleCredBackend,
-			KVStoreFactory:   particleKVBackend,
-			Loader:           particleLoader,
-			ToolCallTimeout:  conf.ParticleToolCallTimeout,
+			Engine:                          wacogoEngine,
+			CredStoreFactory:                particleCredBackend,
+			Workspace:                       workspaceReg,
+			InstalledParticleMountsResolver: mountsResolver,
+			Loader:                          particleLoader,
+			ToolCallTimeout:                 conf.ParticleToolCallTimeout,
 		})
 		if err != nil {
 			return fmt.Errorf("particle service: %w", err)

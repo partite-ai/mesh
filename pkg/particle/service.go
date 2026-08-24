@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/workspace"
 	creds "github.com/partite-ai/particles/credentials"
 	kvpkg "github.com/partite-ai/particles/kv"
 	prt "github.com/partite-ai/particles/runtime"
@@ -19,13 +20,6 @@ import (
 // how to map a particle install ID to its bound Store.
 type CredStoreFactory interface {
 	Scoped(installedID ID) creds.Store
-}
-
-// KVStoreFactory produces a per-call kv.Store. The scope captures install id
-// plus the GLOBAL-vs-CONVERSATION namespacing; Scoped returns an error if the
-// scope is malformed (e.g. conversation scope with no conversation id).
-type KVStoreFactory interface {
-	Scoped(scope KVScope) (kvpkg.Store, error)
 }
 
 // forwardParticleLog routes a wasi:logging/log call from a running particle
@@ -71,8 +65,9 @@ type Service struct {
 	kvMgr   *kvpkg.Manager
 	engine  *wacogo.Engine
 
-	credFactory CredStoreFactory
-	kvFactory   KVStoreFactory
+	credFactory             CredStoreFactory
+	workspace               *workspace.Registry
+	installedParticleMounts InstalledParticleMountsResolver
 
 	loader Loader
 
@@ -88,8 +83,15 @@ type ServiceConfig struct {
 	// CredStoreFactory produces per-install creds.Store views. Required.
 	CredStoreFactory CredStoreFactory
 
-	// KVStoreFactory produces per-call kv.Store views. Required.
-	KVStoreFactory KVStoreFactory
+	// Workspace opens the KV + FS views for a Workspace row. Required.
+	// The executor uses InstalledParticleMountsResolver to look up the
+	// install's wiring (kv workspace + mount → workspace map) and
+	// resolves each via this registry.
+	Workspace *workspace.Registry
+
+	// InstalledParticleMountsResolver supplies the per-install workspace
+	// wiring (kv + mounts). Required.
+	InstalledParticleMountsResolver InstalledParticleMountsResolver
 
 	// Loader resolves an installed-particle ID to the manifest + bytes
 	// needed to enumerate and execute tools. Local mode walks the local
@@ -119,8 +121,11 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 	if cfg.CredStoreFactory == nil {
 		return nil, fmt.Errorf("particle: NewService: CredStoreFactory is required")
 	}
-	if cfg.KVStoreFactory == nil {
-		return nil, fmt.Errorf("particle: NewService: KVStoreFactory is required")
+	if cfg.Workspace == nil {
+		return nil, fmt.Errorf("particle: NewService: Workspace is required")
+	}
+	if cfg.InstalledParticleMountsResolver == nil {
+		return nil, fmt.Errorf("particle: NewService: InstalledParticleMountsResolver is required")
 	}
 
 	credMgr, err := creds.NewManager(ctx, creds.ManagerConfig{
@@ -148,14 +153,15 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 	}
 
 	return &Service{
-		rt:              rt,
-		credMgr:         credMgr,
-		kvMgr:           kvMgr,
-		engine:          cfg.Engine,
-		credFactory:     cfg.CredStoreFactory,
-		kvFactory:       cfg.KVStoreFactory,
-		loader:          cfg.Loader,
-		toolCallTimeout: cfg.ToolCallTimeout,
+		rt:                      rt,
+		credMgr:                 credMgr,
+		kvMgr:                   kvMgr,
+		engine:                  cfg.Engine,
+		credFactory:             cfg.CredStoreFactory,
+		workspace:               cfg.Workspace,
+		installedParticleMounts: cfg.InstalledParticleMountsResolver,
+		loader:                  cfg.Loader,
+		toolCallTimeout:         cfg.ToolCallTimeout,
 	}, nil
 }
 
