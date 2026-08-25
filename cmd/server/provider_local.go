@@ -26,6 +26,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 )
@@ -64,6 +65,7 @@ type localConfigProvider struct {
 	db                 *tx.DB
 	oauthExchangeStore *oauth.MemExchangeStore
 	particleService    *particle.Service
+	workspaceRegistry  *workspace.Registry
 }
 
 func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore {
@@ -123,6 +125,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		mcpGateway,
 		nil,
 		p.particleService,
+		p.workspaceRegistry,
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{

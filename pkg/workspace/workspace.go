@@ -7,6 +7,7 @@
 package workspace
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -53,11 +54,11 @@ func (d *Workspace) KV(access AccessContext) (kvpkg.Store, error) {
 
 // FS opens the on-disk root for this workspace + access context via the
 // injected filestore.Backend.
-func (d *Workspace) FS(access AccessContext) (fs.FS, error) {
+func (d *Workspace) FS(ctx context.Context, access AccessContext) (fs.FS, error) {
 	if err := d.validateAccess(access); err != nil {
 		return nil, err
 	}
-	return d.fsBackend.Open(filestore.Description{
+	return d.fsBackend.Open(ctx, filestore.Description{
 		// The on-disk path is keyed by id, not name, so a rename never
 		// has to move files. The filestore's escapePathSegment handles
 		// the segment safely even though a numeric id needs no escaping.

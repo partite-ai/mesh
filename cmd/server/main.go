@@ -326,8 +326,9 @@ func run(ctx context.Context) error {
 		}()
 
 		configProvider = &localConfigProvider{
-			db:              txDB,
-			particleService: particleService,
+			db:                txDB,
+			particleService:   particleService,
+			workspaceRegistry: workspaceReg,
 		}
 	} else {
 		baseURL, err := url.Parse(conf.CloudBaseUrl)

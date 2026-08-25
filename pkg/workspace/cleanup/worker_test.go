@@ -71,7 +71,7 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 	}
 
 	// Open the fs root so the worker has something to remove.
-	if _, err := ds.FS(access); err != nil {
+	if _, err := ds.FS(t.Context(), access); err != nil {
 		t.Fatalf("fs open: %v", err)
 	}
 	// Sanity: the per-store dir exists on disk.

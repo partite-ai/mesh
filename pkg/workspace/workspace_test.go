@@ -97,7 +97,7 @@ func TestWorkspaceGlobalRoundTrip(t *testing.T) {
 	// via OpenAt; for a simple visibility check we use os.WriteFile against
 	// the backend's path scheme (storeSubpath is private but the layout is
 	// "global/<id>").
-	fsys, err := ds.FS(workspace.AccessContext{})
+	fsys, err := ds.FS(t.Context(), workspace.AccessContext{})
 	if err != nil {
 		t.Fatalf("FS: %v", err)
 	}

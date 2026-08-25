@@ -1,6 +1,7 @@
 package filestore
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 )
@@ -55,6 +56,6 @@ func (d Description) Validate() error {
 // ScopeConversation, the implementation walks every conversation
 // directory and removes the store subtree under each.
 type Backend interface {
-	Open(desc Description) (fs.FS, error)
-	Remove(desc Description) error
+	Open(ctx context.Context, desc Description) (fs.FS, error)
+	Remove(ctx context.Context, desc Description) error
 }

@@ -626,6 +626,11 @@ type OAuthExchangeInitiateResult struct {
 	RedirectURL string `json:"redirectUrl"`
 }
 
+type OperationResult struct {
+	Success bool    `json:"success"`
+	Message *string `json:"message,omitempty"`
+}
+
 type PageInfo struct {
 	HasPreviousPage bool    `json:"hasPreviousPage"`
 	HasNextPage     bool    `json:"hasNextPage"`
@@ -1074,6 +1079,22 @@ type WebhookHandlerUpdateInput struct {
 type WorkspaceEdge struct {
 	Node   *configuration.Workspace `json:"node"`
 	Cursor string                   `json:"cursor"`
+}
+
+type WorkspaceFile struct {
+	FileType  WorkspaceFileType `json:"fileType"`
+	Name      string            `json:"name"`
+	SizeBytes *int              `json:"sizeBytes,omitempty"`
+}
+
+type WorkspaceFileEdge struct {
+	Node   *WorkspaceFile `json:"node"`
+	Cursor string         `json:"cursor"`
+}
+
+type WorkspaceFilesConnection struct {
+	PageInfo *PageInfo            `json:"pageInfo"`
+	Edges    []*WorkspaceFileEdge `json:"edges"`
 }
 
 type WorkspacesConnection struct {
@@ -2715,6 +2736,61 @@ func (e *WebhookDestinationOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e WebhookDestinationOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkspaceFileType string
+
+const (
+	WorkspaceFileTypeFolder WorkspaceFileType = "FOLDER"
+	WorkspaceFileTypeFile   WorkspaceFileType = "FILE"
+)
+
+var AllWorkspaceFileType = []WorkspaceFileType{
+	WorkspaceFileTypeFolder,
+	WorkspaceFileTypeFile,
+}
+
+func (e WorkspaceFileType) IsValid() bool {
+	switch e {
+	case WorkspaceFileTypeFolder, WorkspaceFileTypeFile:
+		return true
+	}
+	return false
+}
+
+func (e WorkspaceFileType) String() string {
+	return string(e)
+}
+
+func (e *WorkspaceFileType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkspaceFileType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkspaceFileType", str)
+	}
+	return nil
+}
+
+func (e WorkspaceFileType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkspaceFileType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkspaceFileType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
