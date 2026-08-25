@@ -85,9 +85,6 @@ func (b *Backend) Remove(ctx context.Context, desc filestore.Description) error 
 	}
 	switch desc.Scope {
 	case filestore.ScopeGlobal:
-		if desc.ConversationID != "" {
-			return fmt.Errorf("filestore disk: Remove: ConversationID must be empty for global scope")
-		}
 		return b.removeOne(storeSubpath(desc))
 	case filestore.ScopeConversation:
 		name := escapePathSegment(desc.Name)

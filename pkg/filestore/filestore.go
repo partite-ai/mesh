@@ -30,9 +30,6 @@ func (d Description) Validate() error {
 	}
 	switch d.Scope {
 	case ScopeGlobal:
-		if d.ConversationID != "" {
-			return errors.New("filestore: ConversationID must be empty for global scope")
-		}
 	case ScopeConversation:
 		if d.ConversationID == "" {
 			return errors.New("filestore: ConversationID required for conversation scope")
