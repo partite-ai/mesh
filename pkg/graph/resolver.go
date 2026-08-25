@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
 type Resolver struct {
@@ -60,6 +61,7 @@ type Resolver struct {
 	oauthCallbackURL                     string
 	taskDefinitionQueries                configuration.TaskDefinitionQueries
 	taskAgentAssociationQueries          configuration.TaskAgentAssociationQueries
+	workspaceRegistry                    *workspace.Registry
 }
 
 func NewResolver(
@@ -71,6 +73,7 @@ func NewResolver(
 	gateway *mcp.Gateway,
 	mcpRoundTripper http.RoundTripper,
 	particleService *particle.Service,
+	workspaceRegistry *workspace.Registry,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -163,5 +166,6 @@ func NewResolver(
 		oauthCallbackURL:                     oauthCallbackURL,
 		taskDefinitionQueries:                taskDefinitionQueries,
 		taskAgentAssociationQueries:          taskAgentAssociationQueries,
+		workspaceRegistry:                    workspaceRegistry,
 	}
 }

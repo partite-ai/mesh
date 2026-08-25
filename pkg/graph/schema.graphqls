@@ -1269,6 +1269,27 @@ type Query {
     query: String
   ): WorkspacesConnection!
   workspace(id: WorkspaceID!): Workspace
+
+  workspaceFiles(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    fileType: WorkspaceFileType
+    first: Int! = 1000
+    after: String
+  ): WorkspaceFilesConnection!
+
+  workspaceKeyNames(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    prefix: String! = ""
+  ): [String!]!
+
+  workspaceKeyValue(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): String!
 }
 
 input NewMesh {
@@ -1588,6 +1609,11 @@ type DeleteResult {
 
 type DeleteResults {
   ids: [ID!]!
+}
+
+type OperationResult {
+  success: Boolean!
+  message: String
 }
 
 type CreateApiKeyResult {
@@ -1986,6 +2012,28 @@ type Mutation {
   createWorkspace(input: NewWorkspace!): Workspace!
   renameWorkspace(id: WorkspaceID!, name: String!): Workspace!
   deleteWorkspaces(workspaceIDs: [WorkspaceID!]!): DeleteResults!
+
+  uploadWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+    bytes: Upload!
+  ): OperationResult!
+
+  createWorkspaceFolder(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
+
+  deleteWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
 }
 
 type ParticleArtifact
@@ -2117,6 +2165,27 @@ type WorkspacesConnection {
 type WorkspaceEdge {
   node: Workspace!
   cursor: String!
+}
+
+enum WorkspaceFileType {
+  FOLDER
+  FILE
+}
+
+type WorkspaceFilesConnection {
+  pageInfo: PageInfo!
+  edges: [WorkspaceFileEdge!]!
+}
+
+type WorkspaceFileEdge {
+  node: WorkspaceFile!
+  cursor: String!
+}
+
+type WorkspaceFile {
+  fileType: WorkspaceFileType!
+  name: String!
+  sizeBytes: Int
 }
 
 """

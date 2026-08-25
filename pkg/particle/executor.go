@@ -196,7 +196,7 @@ func (e *ToolExecutor) resolveWorkspace(ctx context.Context, installedID ID, man
 		if !ok {
 			return nil, nil, fmt.Errorf("mount %q workspace %v not found", m.MountName, m.WorkspaceID)
 		}
-		fsys, err := ds.FS(access)
+		fsys, err := ds.FS(ctx, access)
 		if err != nil {
 			return nil, nil, fmt.Errorf("mount %q workspace %v: %w", m.MountName, m.WorkspaceID, err)
 		}

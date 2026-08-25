@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -44,7 +45,7 @@ func (b *Backend) Close() error {
 }
 
 // Open implements filestore.Backend.
-func (b *Backend) Open(desc filestore.Description) (fs.FS, error) {
+func (b *Backend) Open(ctx context.Context, desc filestore.Description) (fs.FS, error) {
 	if err := desc.Validate(); err != nil {
 		return nil, err
 	}
@@ -78,7 +79,7 @@ func storeSubpath(desc filestore.Description) string {
 // caller doesn't know which conversations created data). Missing
 // directories are not errors. All deletions go through *os.Root, so
 // nothing outside the backend root is reachable.
-func (b *Backend) Remove(desc filestore.Description) error {
+func (b *Backend) Remove(ctx context.Context, desc filestore.Description) error {
 	if desc.Name == "" {
 		return fmt.Errorf("filestore disk: Remove: name is required")
 	}

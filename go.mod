@@ -19,7 +19,7 @@ require (
 	github.com/openai/openai-go v1.12.0
 	github.com/partite-ai/modelg v0.0.0-20260821221318-579794ee6c56
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
-	github.com/partite-ai/particles v1.0.0-rc.1.0.20260617064159-21a72112550d
+	github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf
 	github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c
 	github.com/pressly/goose/v3 v3.27.1
 	github.com/rs/cors v1.11.1
@@ -113,3 +113,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+replace github.com/tetratelabs/wazero => github.com/mpoindexter/wazero v0.0.0-20260824195113-bbffa6a24693

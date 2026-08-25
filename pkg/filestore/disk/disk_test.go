@@ -24,7 +24,7 @@ func newBackend(t *testing.T) (*Backend, string) {
 
 func TestOpenGlobalLayout(t *testing.T) {
 	b, root := newBackend(t)
-	_, err := b.Open(filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal})
+	_, err := b.Open(t.Context(), filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestOpenGlobalLayout(t *testing.T) {
 
 func TestOpenConversationLayout(t *testing.T) {
 	b, root := newBackend(t)
-	_, err := b.Open(filestore.Description{
+	_, err := b.Open(t.Context(), filestore.Description{
 		Name:           "notes",
 		Scope:          filestore.ScopeConversation,
 		ConversationID: "conv-1",
@@ -60,7 +60,7 @@ func TestOpenConversationLayout(t *testing.T) {
 
 func TestOpenEscapesNameAndConversationID(t *testing.T) {
 	b, root := newBackend(t)
-	_, err := b.Open(filestore.Description{
+	_, err := b.Open(t.Context(), filestore.Description{
 		Name:           "weird/name",
 		Scope:          filestore.ScopeConversation,
 		ConversationID: "conv/with/slash",
@@ -76,7 +76,7 @@ func TestOpenEscapesNameAndConversationID(t *testing.T) {
 
 func TestOpenInvalidDescription(t *testing.T) {
 	b, _ := newBackend(t)
-	_, err := b.Open(filestore.Description{Scope: filestore.ScopeGlobal})
+	_, err := b.Open(t.Context(), filestore.Description{Scope: filestore.ScopeGlobal})
 	if err == nil {
 		t.Fatal("expected error for empty Name")
 	}
@@ -84,7 +84,7 @@ func TestOpenInvalidDescription(t *testing.T) {
 
 func TestOpenReturnsDirectoryAsRootFile(t *testing.T) {
 	b, _ := newBackend(t)
-	fsys, err := b.Open(filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal})
+	fsys, err := b.Open(t.Context(), filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestOpenReturnsDirectoryAsRootFile(t *testing.T) {
 // the named global store.
 func openRoot(t *testing.T, b *Backend, name string) *storeDir {
 	t.Helper()
-	fsys, err := b.Open(filestore.Description{Name: name, Scope: filestore.ScopeGlobal})
+	fsys, err := b.Open(t.Context(), filestore.Description{Name: name, Scope: filestore.ScopeGlobal})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

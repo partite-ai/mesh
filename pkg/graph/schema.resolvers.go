@@ -17,6 +17,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -31,6 +33,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -3954,6 +3957,184 @@ func (r *mutationResolver) DeleteWorkspaces(ctx context.Context, workspaceIDs []
 	return &model.DeleteResults{Ids: results}, nil
 }
 
+// UploadWorkspaceFile is the resolver for the uploadWorkspaceFile field.
+func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) (*model.OperationResult, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
+	if err != nil {
+		return nil, err
+	}
+
+	oa, ok := dir.(filestore.OpenAter)
+	if !ok {
+		log.Error(ctx, "filesystem does not support file creation")
+		msg := "filesystem does not support file creation"
+		return &model.OperationResult{
+			Success: false,
+			Message: &msg,
+		}, nil
+	}
+
+	f, err := log.Check(oa.OpenAt(name, os.O_WRONLY|os.O_CREATE, 0o666)).LogError(ctx, "failed to create file", "fileName", name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	w, ok := f.(io.Writer)
+	if !ok {
+		log.Error(ctx, "file is not writeable")
+		msg := "filesystem does not support file creation"
+		return &model.OperationResult{
+			Success: false,
+			Message: &msg,
+		}, nil
+	}
+
+	_, err = io.Copy(w, bytes.File)
+	if err != nil {
+		log.Error(ctx, "failed to copy file content", "err", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// CreateWorkspaceFolder is the resolver for the createWorkspaceFolder field.
+func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
+	if err != nil {
+		return nil, err
+	}
+
+	md, ok := dir.(filestore.MkdirAter)
+	if !ok {
+		log.Error(ctx, "filesystem does not support directory creation")
+		msg := "filesystem does not support directory creation"
+		return &model.OperationResult{
+			Success: false,
+			Message: &msg,
+		}, nil
+	}
+
+	err = md.MkdirAt(name, 0o777)
+	if err != nil {
+		log.Error(ctx, "failed to create directory", "fileName", name, "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// DeleteWorkspaceFile is the resolver for the deleteWorkspaceFile field.
+func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
+	if err != nil {
+		return nil, err
+	}
+
+	rmer, ok := dir.(filestore.RemoveAter)
+	if !ok {
+		log.Error(ctx, "directory does not support deletion")
+	}
+
+	err = rmer.RemoveAt(name)
+	if err != nil {
+		log.Error(ctx, "cannot remove file", "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
 // InstalledParticle is the resolver for the installedParticle field.
 func (r *particleAgentAssociationResolver) InstalledParticle(ctx context.Context, obj *configuration.ParticleAgentAssociation) (*configuration.InstalledParticle, error) {
 	return log.Check(
@@ -4661,6 +4842,139 @@ func (r *queryResolver) Workspaces(ctx context.Context, first int, after *string
 // Workspace is the resolver for the workspace field.
 func (r *queryResolver) Workspace(ctx context.Context, id common.EntityID[configuration.Workspace]) (*configuration.Workspace, error) {
 	return r.workspaceQueries.GetWorkspace(ctx, id)
+}
+
+// WorkspaceFiles is the resolver for the workspaceFiles field.
+func (r *queryResolver) WorkspaceFiles(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) (*model.WorkspaceFilesConnection, error) {
+	if first > 1000 || first < 1 {
+		return nil, fmt.Errorf("first must be in the range [1, 1000]")
+	}
+
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open directory")
+	if err != nil {
+		return nil, err
+	}
+
+	afterStr := ""
+	if after != nil {
+		afterStr = *after
+	}
+
+	hasNextPage := false
+	results := make([]*model.WorkspaceFileEdge, 0, first)
+	for entry, err := range filestore.IterateDirFrom(f, afterStr) {
+		if err != nil {
+			return nil, err
+		}
+
+		if len(results) == first {
+			hasNextPage = true
+			break
+		}
+
+		afterStr = entry.Name()
+
+		ft := model.WorkspaceFileTypeFile
+		if entry.IsDir() {
+			ft = model.WorkspaceFileTypeFolder
+		}
+		if fileType != nil && *fileType != ft {
+			continue
+		}
+
+		var sizeIntP *int
+		if info, err := entry.Info(); err == nil {
+			sizeInt := int(info.Size())
+			sizeIntP = &sizeInt
+		}
+
+		results = append(results, &model.WorkspaceFileEdge{
+			Cursor: entry.Name(),
+			Node: &model.WorkspaceFile{
+				FileType:  ft,
+				Name:      entry.Name(),
+				SizeBytes: sizeIntP,
+			},
+		})
+	}
+
+	return &model.WorkspaceFilesConnection{
+		PageInfo: &model.PageInfo{
+			EndCursor:   &afterStr,
+			HasNextPage: hasNextPage,
+		},
+		Edges: results,
+	}, nil
+}
+
+// WorkspaceKeyNames is the resolver for the workspaceKeyNames field.
+func (r *queryResolver) WorkspaceKeyNames(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) ([]string, error) {
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	kv, err := log.Check(wsp.KV(ac)).LogError(ctx, "failed to get workspace key value store")
+	if err != nil {
+		return nil, err
+	}
+
+	return log.Check(kv.List(ctx, prefix)).LogError(ctx, "failed to list keys")
+}
+
+// WorkspaceKeyValue is the resolver for the workspaceKeyValue field.
+func (r *queryResolver) WorkspaceKeyValue(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) (string, error) {
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return "", err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return "", err
+	}
+
+	kv, err := log.Check(wsp.KV(ac)).LogError(ctx, "failed to get workspace key value store")
+	if err != nil {
+		return "", err
+	}
+
+	value, found, err := kv.Get(ctx, key)
+	if err != nil {
+		log.Error(ctx, "failed to get key", "key", key)
+		return "", err
+	}
+
+	if !found {
+		return "", fmt.Errorf("key not found")
+	}
+
+	return value, nil
 }
 
 // Segments is the resolver for the segments field.

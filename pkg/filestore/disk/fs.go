@@ -15,18 +15,12 @@ type storeFS struct {
 }
 
 var _ fs.FS = (*storeFS)(nil)
+var _ fs.StatFS = (*storeFS)(nil)
 
 // Open follows fs.FS semantics. "." returns a directory file for the
 // store root; any other name opens the entry read-only and wraps it
 // according to type.
 func (s *storeFS) Open(name string) (fs.File, error) {
-	if name == "." {
-		f, err := s.root.Open(".")
-		if err != nil {
-			return nil, err
-		}
-		return &storeDir{root: s.root, file: f}, nil
-	}
 	f, err := s.root.Open(name)
 	if err != nil {
 		return nil, err
@@ -42,9 +36,13 @@ func (s *storeFS) Open(name string) (fs.File, error) {
 			_ = f.Close()
 			return nil, err
 		}
-		return &storeDir{root: subRoot, file: f}, nil
+		return &storeDir{root: subRoot, f: f}, nil
 	}
 	return &storeFile{f: f}, nil
+}
+
+func (s *storeFS) Stat(name string) (fs.FileInfo, error) {
+	return s.root.Stat(name)
 }
 
 // storeDir is an open directory file. It carries both the open *os.File
@@ -52,7 +50,7 @@ func (s *storeFS) Open(name string) (fs.File, error) {
 // the directory (for dirfd-relative *At operations).
 type storeDir struct {
 	root *os.Root
-	file *os.File
+	f    *os.File
 }
 
 var (
@@ -60,23 +58,20 @@ var (
 	_ fs.ReadDirFile = (*storeDir)(nil)
 )
 
-func (d *storeDir) Stat() (fs.FileInfo, error) { return d.file.Stat() }
+func (d *storeDir) Stat() (fs.FileInfo, error) { return d.f.Stat() }
 
 func (d *storeDir) Read(_ []byte) (int, error) {
-	return 0, &fs.PathError{Op: "read", Path: d.file.Name(), Err: errors.New("is a directory")}
+	return 0, &fs.PathError{Op: "read", Path: d.f.Name(), Err: errors.New("is a directory")}
 }
 
 func (d *storeDir) Close() error {
-	fileErr := d.file.Close()
-	rootErr := d.root.Close()
-	if fileErr != nil {
-		return fileErr
-	}
-	return rootErr
+	rerr := d.root.Close()
+	ferr := d.f.Close()
+	return errors.Join(rerr, ferr)
 }
 
 func (d *storeDir) ReadDir(n int) ([]fs.DirEntry, error) {
-	return d.file.ReadDir(n)
+	return d.f.ReadDir(n)
 }
 
 // OpenAt opens an entry under this directory, dirfd-relative. If the
@@ -90,7 +85,6 @@ func (d *storeDir) OpenAt(name string, flag int, perm fs.FileMode) (fs.File, err
 	}
 	info, err := f.Stat()
 	if err != nil {
-		_ = f.Close()
 		return nil, err
 	}
 	if info.IsDir() {
@@ -99,7 +93,7 @@ func (d *storeDir) OpenAt(name string, flag int, perm fs.FileMode) (fs.File, err
 			_ = f.Close()
 			return nil, rerr
 		}
-		return &storeDir{root: subRoot, file: f}, nil
+		return &storeDir{root: subRoot, f: f}, nil
 	}
 	return &storeFile{f: f}, nil
 }
@@ -113,12 +107,30 @@ func (d *storeDir) MkdirAt(name string, perm fs.FileMode) error {
 // UnlinkAt removes an entry. Go's *os.Root.Remove handles both files
 // and empty directories, matching the WASI mapping wacogo expects.
 func (d *storeDir) UnlinkAt(name string) error {
+	fi, err := d.root.Stat(name)
+	if err != nil {
+		return err
+	}
+	if fi.IsDir() {
+		return &fs.PathError{Op: "rmdir", Path: name, Err: errors.New("is a directory")}
+	}
 	return d.root.Remove(name)
 }
 
 // RmdirAt removes an empty directory.
 func (d *storeDir) RmdirAt(name string) error {
+	fi, err := d.root.Stat(name)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return &fs.PathError{Op: "rmdir", Path: name, Err: errors.New("is a not directory")}
+	}
 	return d.root.Remove(name)
+}
+
+func (d *storeDir) RemoveAt(name string) error {
+	return d.root.RemoveAll(name)
 }
 
 // StatAt stats an entry under this directory.

@@ -163,7 +163,7 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 	// the tx would risk leaving orphan files on a tx commit failure
 	// after the rm succeeded.
 	if w.fsBackend != nil {
-		if err := w.fsBackend.Remove(fsDesc); err != nil {
+		if err := w.fsBackend.Remove(ctx, fsDesc); err != nil {
 			log.Error(ctx, "workspace pending delete: fs removal after kv drain failed",
 				"workspace_id", row.WorkspaceID, "scope", row.Scope, "error", err)
 			// Not re-enqueued: a partial-success row stuck forever

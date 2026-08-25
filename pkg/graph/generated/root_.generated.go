@@ -607,6 +607,7 @@ type ComplexityRoot struct {
 		CreateTaskDefinition       func(childComplexity int, input model.NewTaskDefinition) int
 		CreateWebhookDestination   func(childComplexity int, input model.NewWebhookDestination) int
 		CreateWorkspace            func(childComplexity int, input model.NewWorkspace) int
+		CreateWorkspaceFolder      func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		DeleteAPIKeys              func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
 		DeleteAgentVerions         func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
 		DeleteAgents               func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
@@ -621,6 +622,7 @@ type ComplexityRoot struct {
 		DeleteTaskDefinitions      func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
 		DeleteTraces               func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
 		DeleteWebhookDestinations  func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
+		DeleteWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		DeleteWorkspaces           func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		InitiateOAuthExchange      func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
 		LabelAgentVersion          func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
@@ -651,11 +653,17 @@ type ComplexityRoot struct {
 		UpdateTaskDefinition       func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
 		UpdateWebhookDestination   func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
 		UploadParticleArtifact     func(childComplexity int, bytes graphql.Upload) int
+		UploadWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
 	}
 
 	OAuthExchangeInitiateResult struct {
 		ID          func(childComplexity int) int
 		RedirectURL func(childComplexity int) int
+	}
+
+	OperationResult struct {
+		Message func(childComplexity int) int
+		Success func(childComplexity int) int
 	}
 
 	PageInfo struct {
@@ -814,6 +822,9 @@ type ComplexityRoot struct {
 		WebhookDestination            func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
 		WebhookDestinations           func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
 		Workspace                     func(childComplexity int, id common.EntityID[configuration.Workspace]) int
+		WorkspaceFiles                func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) int
+		WorkspaceKeyNames             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) int
+		WorkspaceKeyValue             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) int
 		Workspaces                    func(childComplexity int, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) int
 	}
 
@@ -1020,6 +1031,22 @@ type ComplexityRoot struct {
 	WorkspaceEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	WorkspaceFile struct {
+		FileType  func(childComplexity int) int
+		Name      func(childComplexity int) int
+		SizeBytes func(childComplexity int) int
+	}
+
+	WorkspaceFileEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	WorkspaceFilesConnection struct {
+		Edges    func(childComplexity int) int
+		PageInfo func(childComplexity int) int
 	}
 
 	WorkspacesConnection struct {
@@ -3484,6 +3511,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateWorkspace(childComplexity, args["input"].(model.NewWorkspace)), true
 
+	case "Mutation.createWorkspaceFolder":
+		if e.ComplexityRoot.Mutation.CreateWorkspaceFolder == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createWorkspaceFolder_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateWorkspaceFolder(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
+
 	case "Mutation.deleteApiKeys":
 		if e.ComplexityRoot.Mutation.DeleteAPIKeys == nil {
 			break
@@ -3651,6 +3690,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteWebhookDestinations(childComplexity, args["webhookDestinationIDs"].([]common.EntityID[configuration.WebhookDestination])), true
+
+	case "Mutation.deleteWorkspaceFile":
+		if e.ComplexityRoot.Mutation.DeleteWorkspaceFile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteWorkspaceFile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteWorkspaceFile(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
 
 	case "Mutation.deleteWorkspaces":
 		if e.ComplexityRoot.Mutation.DeleteWorkspaces == nil {
@@ -4012,6 +4063,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UploadParticleArtifact(childComplexity, args["bytes"].(graphql.Upload)), true
 
+	case "Mutation.uploadWorkspaceFile":
+		if e.ComplexityRoot.Mutation.UploadWorkspaceFile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_uploadWorkspaceFile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UploadWorkspaceFile(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string), args["bytes"].(graphql.Upload)), true
+
 	case "OAuthExchangeInitiateResult.id":
 		if e.ComplexityRoot.OAuthExchangeInitiateResult.ID == nil {
 			break
@@ -4025,6 +4088,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.OAuthExchangeInitiateResult.RedirectURL(childComplexity), true
+
+	case "OperationResult.message":
+		if e.ComplexityRoot.OperationResult.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OperationResult.Message(childComplexity), true
+
+	case "OperationResult.success":
+		if e.ComplexityRoot.OperationResult.Success == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OperationResult.Success(childComplexity), true
 
 	case "PageInfo.endCursor":
 		if e.ComplexityRoot.PageInfo.EndCursor == nil {
@@ -4913,6 +4990,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Workspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace])), true
 
+	case "Query.workspaceFiles":
+		if e.ComplexityRoot.Query.WorkspaceFiles == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceFiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceFiles(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["fileType"].(*model.WorkspaceFileType), args["first"].(int), args["after"].(*string)), true
+
+	case "Query.workspaceKeyNames":
+		if e.ComplexityRoot.Query.WorkspaceKeyNames == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceKeyNames_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceKeyNames(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["prefix"].(string)), true
+
+	case "Query.workspaceKeyValue":
+		if e.ComplexityRoot.Query.WorkspaceKeyValue == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceKeyValue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceKeyValue(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string)), true
+
 	case "Query.workspaces":
 		if e.ComplexityRoot.Query.Workspaces == nil {
 			break
@@ -5771,6 +5884,55 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkspaceEdge.Node(childComplexity), true
+
+	case "WorkspaceFile.fileType":
+		if e.ComplexityRoot.WorkspaceFile.FileType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFile.FileType(childComplexity), true
+
+	case "WorkspaceFile.name":
+		if e.ComplexityRoot.WorkspaceFile.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFile.Name(childComplexity), true
+
+	case "WorkspaceFile.sizeBytes":
+		if e.ComplexityRoot.WorkspaceFile.SizeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFile.SizeBytes(childComplexity), true
+
+	case "WorkspaceFileEdge.cursor":
+		if e.ComplexityRoot.WorkspaceFileEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileEdge.Cursor(childComplexity), true
+
+	case "WorkspaceFileEdge.node":
+		if e.ComplexityRoot.WorkspaceFileEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileEdge.Node(childComplexity), true
+
+	case "WorkspaceFilesConnection.edges":
+		if e.ComplexityRoot.WorkspaceFilesConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFilesConnection.Edges(childComplexity), true
+
+	case "WorkspaceFilesConnection.pageInfo":
+		if e.ComplexityRoot.WorkspaceFilesConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFilesConnection.PageInfo(childComplexity), true
 
 	case "WorkspacesConnection.edges":
 		if e.ComplexityRoot.WorkspacesConnection.Edges == nil {
@@ -7210,6 +7372,27 @@ type Query {
     query: String
   ): WorkspacesConnection!
   workspace(id: WorkspaceID!): Workspace
+
+  workspaceFiles(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    fileType: WorkspaceFileType
+    first: Int! = 1000
+    after: String
+  ): WorkspaceFilesConnection!
+
+  workspaceKeyNames(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    prefix: String! = ""
+  ): [String!]!
+
+  workspaceKeyValue(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): String!
 }
 
 input NewMesh {
@@ -7529,6 +7712,11 @@ type DeleteResult {
 
 type DeleteResults {
   ids: [ID!]!
+}
+
+type OperationResult {
+  success: Boolean!
+  message: String
 }
 
 type CreateApiKeyResult {
@@ -7927,6 +8115,28 @@ type Mutation {
   createWorkspace(input: NewWorkspace!): Workspace!
   renameWorkspace(id: WorkspaceID!, name: String!): Workspace!
   deleteWorkspaces(workspaceIDs: [WorkspaceID!]!): DeleteResults!
+
+  uploadWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+    bytes: Upload!
+  ): OperationResult!
+
+  createWorkspaceFolder(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
+
+  deleteWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
 }
 
 type ParticleArtifact
@@ -8058,6 +8268,27 @@ type WorkspacesConnection {
 type WorkspaceEdge {
   node: Workspace!
   cursor: String!
+}
+
+enum WorkspaceFileType {
+  FOLDER
+  FILE
+}
+
+type WorkspaceFilesConnection {
+  pageInfo: PageInfo!
+  edges: [WorkspaceFileEdge!]!
+}
+
+type WorkspaceFileEdge {
+  node: WorkspaceFile!
+  cursor: String!
+}
+
+type WorkspaceFile {
+  fileType: WorkspaceFileType!
+  name: String!
+  sizeBytes: Int
 }
 
 """
@@ -9407,6 +9638,16 @@ func (ec *executionContext) childFields_OAuthExchangeInitiateResult(ctx context.
 	return nil, fmt.Errorf("no field named %q was found under type OAuthExchangeInitiateResult", field.Name)
 }
 
+func (ec *executionContext) childFields_OperationResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "success":
+		return ec.fieldContext_OperationResult_success(ctx, field)
+	case "message":
+		return ec.fieldContext_OperationResult_message(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type OperationResult", field.Name)
+}
+
 func (ec *executionContext) childFields_PageInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "hasPreviousPage":
@@ -10053,6 +10294,38 @@ func (ec *executionContext) childFields_WorkspaceEdge(ctx context.Context, field
 		return ec.fieldContext_WorkspaceEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WorkspaceEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "fileType":
+		return ec.fieldContext_WorkspaceFile_fileType(ctx, field)
+	case "name":
+		return ec.fieldContext_WorkspaceFile_name(ctx, field)
+	case "sizeBytes":
+		return ec.fieldContext_WorkspaceFile_sizeBytes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFile", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFileEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_WorkspaceFileEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_WorkspaceFileEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFilesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "pageInfo":
+		return ec.fieldContext_WorkspaceFilesConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_WorkspaceFilesConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFilesConnection", field.Name)
 }
 
 func (ec *executionContext) childFields_WorkspacesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
