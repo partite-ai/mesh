@@ -257,7 +257,7 @@ func (r *installedParticleResolver) AgentUsageCount(ctx context.Context, obj *co
 // no binding — a normal state for particles whose manifest doesn't
 // grant the KV capability.
 func (r *installedParticleResolver) KvWorkspace(ctx context.Context, obj *configuration.InstalledParticle) (*configuration.Workspace, error) {
-	if !obj.KvWorkspaceID.IsSet() {
+	if !obj.KvWorkspaceID.HasValue() {
 		return nil, nil
 	}
 	return log.Check(

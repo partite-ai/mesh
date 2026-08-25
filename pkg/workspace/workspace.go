@@ -87,9 +87,7 @@ func (d *Workspace) namespace(access AccessContext) (string, error) {
 func (d *Workspace) validateAccess(access AccessContext) error {
 	switch d.Scope {
 	case configuration.WorkspaceScopeGlobal:
-		if access.ConversationID != "" {
-			return errors.New("workspace: global scope rejects ConversationID")
-		}
+		// no requirements
 	case configuration.WorkspaceScopeConversation:
 		if access.ConversationID == "" {
 			return errors.New("workspace: conversation scope requires ConversationID")
