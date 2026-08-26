@@ -215,7 +215,7 @@ func TestBackendDeclinesFallsBack(t *testing.T) {
 // never repeat, since the token is the only credential on the URL.
 func TestTokensAreUnguessable(t *testing.T) {
 	ctx := context.Background()
-	store := download.NewMemGrantStore()
+	store := download.NewMemGrantStore(nil, nil)
 
 	seen := make(map[string]struct{}, 512)
 	for range 512 {
@@ -293,10 +293,10 @@ func newHarness(t *testing.T, backend filestore.Backend) *harness {
 		backend,
 	)
 
-	grants := &countingStore{inner: download.NewMemGrantStore()}
+	grants := &countingStore{inner: download.NewMemGrantStore(txDB, reg)}
 
 	mux := http.NewServeMux()
-	mux.Handle(fsdownload.NewHandler(download.NewResolver(grants, reg, txDB)))
+	mux.Handle(fsdownload.NewHandler(grants))
 
 	return &harness{
 		txDB:    txDB,
@@ -405,8 +405,8 @@ func (s *countingStore) Issue(ctx context.Context, g download.Grant, ttl time.Du
 	return s.inner.Issue(ctx, g, ttl)
 }
 
-func (s *countingStore) Lookup(ctx context.Context, token string) (download.Grant, bool) {
-	return s.inner.Lookup(ctx, token)
+func (s *countingStore) Redeem(ctx context.Context, token string) (fs.File, bool) {
+	return s.inner.Redeem(ctx, token)
 }
 
 func (s *countingStore) Len() int {

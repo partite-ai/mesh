@@ -1,14 +1,14 @@
-@intent_name = user_request
-@message = {"user_request": "hello"}
-@mesh_id = cmsh_11AqAbp2Wz9Nd7UvRXaannSn
-@apiKeyId = EXRZAKP94KQRDS98
-@apiKeySecret = Tr3MNYuRS1QR2IiLlyT86r5//QQ2ZSn1dBzTlK5lTLg
+@intent_name = request
+@message = {"user_request": "do the work"}
+@mesh_id = cmsh_11SA9rD9o5p49tnJN3KR6UYT
+@apiKeyId = E5C0VF4R208ZQ3AD
+@apiKeySecret = mJjoSIkDWXBkINqqTJph5USHLNV0M1AdaaYrjwou1bQ
 
 
 // @name createConversation
 POST http://localhost:8080/conversations/new/intents/{{intent_name}}?mesh_id={{mesh_id}}
 Content-Type: application/json
-//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
 
 {{message}}
 
@@ -19,7 +19,7 @@ Content-Type: application/json
 
 // @name getResponse
 GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/events
-//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
 
 ###
 // @name getTask

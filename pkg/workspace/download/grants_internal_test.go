@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+// newTestStore builds a store with no way to open files. These tests
+// only exercise issuing and expiry, which never reach the workspace.
+func newTestStore() *MemGrantStore {
+	return NewMemGrantStore(nil, nil)
+}
+
 // held reports what the store is actually keeping, across both the map
 // and the ordered list — a grant left in either one is a grant that
 // wasn't reclaimed.
@@ -25,7 +31,7 @@ func (s *MemGrantStore) held(t *testing.T) int {
 // operation that grows it also drains it.
 func TestExpiredGrantsReclaimedOnIssue(t *testing.T) {
 	ctx := context.Background()
-	store := NewMemGrantStore()
+	store := newTestStore()
 
 	shortLived := make([]string, 0, 16)
 	for range 16 {
@@ -54,11 +60,11 @@ func TestExpiredGrantsReclaimedOnIssue(t *testing.T) {
 		t.Fatalf("%d grants held, want 2 — the 16 expired ones should be gone", n)
 	}
 	for _, token := range shortLived {
-		if _, ok := store.Lookup(ctx, token); ok {
+		if _, ok := store.lookup(token); ok {
 			t.Fatal("an expired token still resolves")
 		}
 	}
-	if _, ok := store.Lookup(ctx, longLived); !ok {
+	if _, ok := store.lookup(longLived); !ok {
 		t.Fatal("the live token was swept along with the expired ones")
 	}
 }
@@ -68,7 +74,7 @@ func TestExpiredGrantsReclaimedOnIssue(t *testing.T) {
 // in the map, and honoring it would make the TTL advisory.
 func TestExpiryHoldsBeforeAnySweep(t *testing.T) {
 	ctx := context.Background()
-	store := NewMemGrantStore()
+	store := newTestStore()
 
 	token, _, err := store.Issue(ctx, Grant{Path: "notes.txt"}, time.Millisecond)
 	if err != nil {
@@ -79,7 +85,7 @@ func TestExpiryHoldsBeforeAnySweep(t *testing.T) {
 	if n := store.held(t); n != 1 {
 		t.Fatalf("%d grants held, want the expired one still present", n)
 	}
-	if _, ok := store.Lookup(ctx, token); ok {
+	if _, ok := store.lookup(token); ok {
 		t.Fatal("an expired token resolved because nothing had swept it yet")
 	}
 }
@@ -90,7 +96,7 @@ func TestExpiryHoldsBeforeAnySweep(t *testing.T) {
 // one issued after it.
 func TestOutOfOrderTTLsExpireIndependently(t *testing.T) {
 	ctx := context.Background()
-	store := NewMemGrantStore()
+	store := newTestStore()
 
 	long, _, err := store.Issue(ctx, Grant{Path: "keep.txt"}, time.Hour)
 	if err != nil {
@@ -116,10 +122,10 @@ func TestOutOfOrderTTLsExpireIndependently(t *testing.T) {
 		t.Fatalf("Issue: %v", err)
 	}
 
-	if _, ok := store.Lookup(ctx, short); ok {
+	if _, ok := store.lookup(short); ok {
 		t.Fatal("the short-lived grant survived because a longer one preceded it")
 	}
-	if _, ok := store.Lookup(ctx, long); !ok {
+	if _, ok := store.lookup(long); !ok {
 		t.Fatal("the long-lived grant was swept")
 	}
 	if n := store.held(t); n != 2 {

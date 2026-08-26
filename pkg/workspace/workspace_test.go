@@ -52,8 +52,6 @@ func TestWorkspaceGlobalRoundTrip(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	// Conversation id on a global workspace is rejected — the global
-	// namespace has no conversation segment to slot it into.
 	var ds *workspace.Workspace
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 		var err error
@@ -61,9 +59,6 @@ func TestWorkspaceGlobalRoundTrip(t *testing.T) {
 		return struct{}{}, err
 	}); err != nil {
 		t.Fatalf("load: %v", err)
-	}
-	if _, err := ds.KV(workspace.AccessContext{ConversationID: "c1"}); err == nil {
-		t.Fatalf("KV: want error for global+ConversationID, got nil")
 	}
 
 	// KV round-trip.

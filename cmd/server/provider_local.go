@@ -120,7 +120,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		oauthExchangeStore,
 	)
 
-	downloadGrants := download.NewMemGrantStore()
+	downloadGrants := download.NewMemGrantStore(p.db, p.workspaceRegistry)
 
 	resolver := graph.NewResolver(
 		p.db,
@@ -204,7 +204,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	// Deliberately outside RequireScopeMiddleware: the download token in
 	// the URL is the whole credential, because the process redeeming it
 	// holds no API key of its own.
-	mux.Handle(fsdownload.NewHandler(download.NewResolver(downloadGrants, p.workspaceRegistry, p.db)))
+	mux.Handle(fsdownload.NewHandler(downloadGrants))
 }
 
 func (p *localConfigProvider) Close() {

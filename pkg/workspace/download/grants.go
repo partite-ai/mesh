@@ -4,12 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"io/fs"
 	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	fsdownload "github.com/partite-ai/mesh/pkg/filestore/download"
+	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
 // tokenBytes is the entropy behind a fallback download token. 32 bytes
@@ -38,23 +43,63 @@ type Grant struct {
 	Path string `json:"path"`
 }
 
-// GrantStore is where issued grants live between the GraphQL call that
-// mints a link and the HTTP request that redeems it. Implementations
-// must mint tokens an attacker cannot guess and must stop honoring a
-// grant once its TTL has elapsed.
+// GrantStore issues download grants and redeems them back into open
+// workspace files. Implementations must mint tokens an attacker cannot
+// guess and must stop honoring a grant once its TTL has elapsed.
 //
-// It stores grants; it does not open files. Resolver is what turns a
-// looked-up grant into the fs.File the download handler streams.
+// Redeeming is part of the store rather than a layer above it because
+// what a token has to be resolved under varies with where the grants
+// live: a cloud store records the organization a link was issued for and
+// re-establishes it, since the request that redeems a link authenticates
+// as nobody. Implementations do that, then hand the grant to OpenGrant.
 //
-// Lookup is deliberately not single-use: a download process may retry a
-// dropped transfer or issue several ranged requests against one URL.
-// Expiry, not a use count, is what bounds a link.
+// Redemption is deliberately not single-use: a download process may
+// retry a dropped transfer or issue several ranged requests against one
+// URL. Expiry, not a use count, is what bounds a link.
 type GrantStore interface {
+	// Issue records grant and returns the token that redeems it.
 	Issue(ctx context.Context, grant Grant, ttl time.Duration) (token string, expiresAt time.Time, err error)
-	Lookup(ctx context.Context, token string) (Grant, bool)
+
+	// GrantStore contributes Redeem, which the download handler calls
+	// with nothing but the token from the URL.
+	fsdownload.GrantStore
+}
+
+// OpenGrant opens the workspace file grant names. Store implementations
+// call it from Redeem once they've resolved a token and put the context
+// in whatever state the lookup needs.
+//
+// It reports false rather than an error because the download handler
+// renders every failure the same way — as a 404 — so the detail is
+// logged here instead.
+func OpenGrant(ctx context.Context, db *tx.DB, registry *workspace.Registry, grant Grant) (fs.File, bool) {
+	// The row lookup needs a transaction; streaming does not, and
+	// holding a pool connection for the length of a transfer would be a
+	// good way to exhaust the pool. So the transaction covers opening
+	// the file and nothing more — the fs.File outlives it.
+	f, err := tx.DoTx(ctx, db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (fs.File, error) {
+		wsp, err := registry.Load(ctx, grant.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+
+		wsFS, err := wsp.FS(ctx, workspace.AccessContext{ConversationID: grant.ConversationID})
+		if err != nil {
+			return nil, err
+		}
+
+		return wsFS.Open(grant.Path)
+	})
+	if err != nil {
+		log.Error(ctx, "workspace file download: failed to open file", "workspaceID", grant.WorkspaceID, "error", err)
+		return nil, false
+	}
+
+	return f, true
 }
 
 // MemGrantStore is an in-memory GrantStore, suitable for single-node
+
 // deployments where the same process issues the link and serves the
 // bytes. A deployment that fronts several mesh processes with a load
 // balancer needs a shared store, since a token issued by one process is
@@ -65,6 +110,9 @@ type GrantStore interface {
 // is the only moment reclaiming buys anything, and a store nobody is
 // issuing against isn't accumulating garbage to collect.
 type MemGrantStore struct {
+	db       *tx.DB
+	registry *workspace.Registry
+
 	mu     sync.Mutex
 	grants map[string]grantState
 
@@ -81,8 +129,12 @@ type grantState struct {
 	deadline time.Time
 }
 
-func NewMemGrantStore() *MemGrantStore {
-	return &MemGrantStore{grants: make(map[string]grantState)}
+func NewMemGrantStore(db *tx.DB, registry *workspace.Registry) *MemGrantStore {
+	return &MemGrantStore{
+		db:       db,
+		registry: registry,
+		grants:   make(map[string]grantState),
+	}
 }
 
 func (s *MemGrantStore) Issue(ctx context.Context, grant Grant, ttl time.Duration) (string, time.Time, error) {
@@ -112,7 +164,17 @@ func (s *MemGrantStore) Issue(ctx context.Context, grant Grant, ttl time.Duratio
 	return token, expiresAt, nil
 }
 
-func (s *MemGrantStore) Lookup(ctx context.Context, token string) (Grant, bool) {
+func (s *MemGrantStore) Redeem(ctx context.Context, token string) (fs.File, bool) {
+	grant, ok := s.lookup(token)
+	if !ok {
+		return nil, false
+	}
+	return OpenGrant(ctx, s.db, s.registry, grant)
+}
+
+// lookup returns the live grant token names, if there is one. It is
+// separate from Redeem so the lock is released before any file IO.
+func (s *MemGrantStore) lookup(token string) (Grant, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
