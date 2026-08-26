@@ -1279,6 +1279,21 @@ type Query {
     after: String
   ): WorkspaceFilesConnection!
 
+  """
+  Mint a short-lived URL that downloads one workspace file.
+
+  The URL authorizes itself: no cookie, header, or session from the
+  GraphQL client carries over to it, so it can be handed straight to a
+  separate download process. That makes it a bearer credential — treat
+  it as a secret, and expect it to stop working at `expiresAt`.
+  """
+  workspaceFileDownload(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    name: String!
+  ): WorkspaceFileDownload!
+
   workspaceKeyNames(
     workspaceID: WorkspaceID!
     conversationID: String
@@ -2185,6 +2200,21 @@ type WorkspaceFileEdge {
 type WorkspaceFile {
   fileType: WorkspaceFileType!
   name: String!
+  sizeBytes: Int
+}
+
+"""
+A time-limited, unguessable URL for downloading one workspace file, plus
+what a client needs to present it.
+"""
+type WorkspaceFileDownload {
+  "Fetch this to get the file's bytes. It carries its own authorization, so anyone holding it can download the file until it expires."
+  url: String!
+  "When the URL stops being redeemable. A transfer already underway runs to completion."
+  expiresAt: Time!
+  "The name to save the file under."
+  fileName: String!
+  "Size of the file, when the filestore reports one."
   sizeBytes: Int
 }
 

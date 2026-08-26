@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/mesh/pkg/workspace/download"
 )
 
 type Resolver struct {
@@ -62,6 +63,7 @@ type Resolver struct {
 	taskDefinitionQueries                configuration.TaskDefinitionQueries
 	taskAgentAssociationQueries          configuration.TaskAgentAssociationQueries
 	workspaceRegistry                    *workspace.Registry
+	workspaceDownloads                   *download.Issuer
 }
 
 func NewResolver(
@@ -74,6 +76,7 @@ func NewResolver(
 	mcpRoundTripper http.RoundTripper,
 	particleService *particle.Service,
 	workspaceRegistry *workspace.Registry,
+	workspaceDownloads *download.Issuer,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -167,5 +170,6 @@ func NewResolver(
 		taskDefinitionQueries:                taskDefinitionQueries,
 		taskAgentAssociationQueries:          taskAgentAssociationQueries,
 		workspaceRegistry:                    workspaceRegistry,
+		workspaceDownloads:                   workspaceDownloads,
 	}
 }

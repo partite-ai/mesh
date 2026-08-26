@@ -68,6 +68,7 @@ type config struct {
 	MaxToolFailures         int           `env:"MAX_TOOL_FAILURES" default:"10"`
 	MaxToolFailuresPerTool  int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
 	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
+	DownloadLinkTTL         time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
 }
 
 func main() {
@@ -329,6 +330,7 @@ func run(ctx context.Context) error {
 			db:                txDB,
 			particleService:   particleService,
 			workspaceRegistry: workspaceReg,
+			downloadLinkTTL:   conf.DownloadLinkTTL,
 		}
 	} else {
 		baseURL, err := url.Parse(conf.CloudBaseUrl)

@@ -1087,6 +1087,19 @@ type WorkspaceFile struct {
 	SizeBytes *int              `json:"sizeBytes,omitempty"`
 }
 
+// A time-limited, unguessable URL for downloading one workspace file, plus
+// what a client needs to present it.
+type WorkspaceFileDownload struct {
+	// Fetch this to get the file's bytes. It carries its own authorization, so anyone holding it can download the file until it expires.
+	URL string `json:"url"`
+	// When the URL stops being redeemable. A transfer already underway runs to completion.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// The name to save the file under.
+	FileName string `json:"fileName"`
+	// Size of the file, when the filestore reports one.
+	SizeBytes *int `json:"sizeBytes,omitempty"`
+}
+
 type WorkspaceFileEdge struct {
 	Node   *WorkspaceFile `json:"node"`
 	Cursor string         `json:"cursor"`

@@ -4003,7 +4003,7 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 		}, nil
 	}
 
-	f, err := log.Check(oa.OpenAt(name, os.O_WRONLY|os.O_CREATE, 0o666)).LogError(ctx, "failed to create file", "fileName", name)
+	f, err := log.Check(oa.OpenAt(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)).LogError(ctx, "failed to create file", "fileName", name)
 	if err != nil {
 		return nil, err
 	}
@@ -4924,6 +4924,53 @@ func (r *queryResolver) WorkspaceFiles(ctx context.Context, workspaceID common.E
 			HasNextPage: hasNextPage,
 		},
 		Edges: results,
+	}, nil
+}
+
+// WorkspaceFileDownload is the resolver for the workspaceFileDownload field.
+func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.WorkspaceFileDownload, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	link, err := log.Check(
+		r.workspaceDownloads.Issue(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
+	).LogError(ctx, "failed to issue workspace file download link")
+	if err != nil {
+		return nil, err
+	}
+
+	var sizeIntP *int
+	if link.SizeBytes != nil {
+		sizeInt := int(*link.SizeBytes)
+		sizeIntP = &sizeInt
+	}
+
+	return &model.WorkspaceFileDownload{
+		URL:       link.URL,
+		ExpiresAt: link.ExpiresAt,
+		FileName:  link.FileName,
+		SizeBytes: sizeIntP,
 	}, nil
 }
 

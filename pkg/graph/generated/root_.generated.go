@@ -822,6 +822,7 @@ type ComplexityRoot struct {
 		WebhookDestination            func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
 		WebhookDestinations           func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
 		Workspace                     func(childComplexity int, id common.EntityID[configuration.Workspace]) int
+		WorkspaceFileDownload         func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		WorkspaceFiles                func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) int
 		WorkspaceKeyNames             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) int
 		WorkspaceKeyValue             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) int
@@ -1037,6 +1038,13 @@ type ComplexityRoot struct {
 		FileType  func(childComplexity int) int
 		Name      func(childComplexity int) int
 		SizeBytes func(childComplexity int) int
+	}
+
+	WorkspaceFileDownload struct {
+		ExpiresAt func(childComplexity int) int
+		FileName  func(childComplexity int) int
+		SizeBytes func(childComplexity int) int
+		URL       func(childComplexity int) int
 	}
 
 	WorkspaceFileEdge struct {
@@ -4990,6 +4998,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Workspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace])), true
 
+	case "Query.workspaceFileDownload":
+		if e.ComplexityRoot.Query.WorkspaceFileDownload == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceFileDownload_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceFileDownload(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
+
 	case "Query.workspaceFiles":
 		if e.ComplexityRoot.Query.WorkspaceFiles == nil {
 			break
@@ -5905,6 +5925,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkspaceFile.SizeBytes(childComplexity), true
+
+	case "WorkspaceFileDownload.expiresAt":
+		if e.ComplexityRoot.WorkspaceFileDownload.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.ExpiresAt(childComplexity), true
+
+	case "WorkspaceFileDownload.fileName":
+		if e.ComplexityRoot.WorkspaceFileDownload.FileName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.FileName(childComplexity), true
+
+	case "WorkspaceFileDownload.sizeBytes":
+		if e.ComplexityRoot.WorkspaceFileDownload.SizeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.SizeBytes(childComplexity), true
+
+	case "WorkspaceFileDownload.url":
+		if e.ComplexityRoot.WorkspaceFileDownload.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.URL(childComplexity), true
 
 	case "WorkspaceFileEdge.cursor":
 		if e.ComplexityRoot.WorkspaceFileEdge.Cursor == nil {
@@ -7382,6 +7430,21 @@ type Query {
     after: String
   ): WorkspaceFilesConnection!
 
+  """
+  Mint a short-lived URL that downloads one workspace file.
+
+  The URL authorizes itself: no cookie, header, or session from the
+  GraphQL client carries over to it, so it can be handed straight to a
+  separate download process. That makes it a bearer credential — treat
+  it as a secret, and expect it to stop working at ` + "`" + `expiresAt` + "`" + `.
+  """
+  workspaceFileDownload(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    name: String!
+  ): WorkspaceFileDownload!
+
   workspaceKeyNames(
     workspaceID: WorkspaceID!
     conversationID: String
@@ -8288,6 +8351,21 @@ type WorkspaceFileEdge {
 type WorkspaceFile {
   fileType: WorkspaceFileType!
   name: String!
+  sizeBytes: Int
+}
+
+"""
+A time-limited, unguessable URL for downloading one workspace file, plus
+what a client needs to present it.
+"""
+type WorkspaceFileDownload {
+  "Fetch this to get the file's bytes. It carries its own authorization, so anyone holding it can download the file until it expires."
+  url: String!
+  "When the URL stops being redeemable. A transfer already underway runs to completion."
+  expiresAt: Time!
+  "The name to save the file under."
+  fileName: String!
+  "Size of the file, when the filestore reports one."
   sizeBytes: Int
 }
 
@@ -10306,6 +10384,20 @@ func (ec *executionContext) childFields_WorkspaceFile(ctx context.Context, field
 		return ec.fieldContext_WorkspaceFile_sizeBytes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFile", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFileDownload(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "url":
+		return ec.fieldContext_WorkspaceFileDownload_url(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_WorkspaceFileDownload_expiresAt(ctx, field)
+	case "fileName":
+		return ec.fieldContext_WorkspaceFileDownload_fileName(ctx, field)
+	case "sizeBytes":
+		return ec.fieldContext_WorkspaceFileDownload_sizeBytes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileDownload", field.Name)
 }
 
 func (ec *executionContext) childFields_WorkspaceFileEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
