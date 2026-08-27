@@ -3973,17 +3973,7 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 		return nil, fmt.Errorf("invalid file name")
 	}
 
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return nil, err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
-	if err != nil {
-		return nil, err
-	}
-
-	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	wsFS, err := r.workspaceFS(ctx, id, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -4046,17 +4036,7 @@ func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.
 		return nil, fmt.Errorf("invalid file name")
 	}
 
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return nil, err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
-	if err != nil {
-		return nil, err
-	}
-
-	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	wsFS, err := r.workspaceFS(ctx, id, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -4099,17 +4079,7 @@ func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.En
 		return nil, err
 	}
 
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return nil, err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
-	if err != nil {
-		return nil, err
-	}
-
-	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	wsFS, err := r.workspaceFS(ctx, id, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -4127,6 +4097,40 @@ func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.En
 	err = rmer.RemoveAt(name)
 	if err != nil {
 		log.Error(ctx, "cannot remove file", "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// SetWorkspaceKeyValue is the resolver for the setWorkspaceKeyValue field.
+func (r *mutationResolver) SetWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) (*model.OperationResult, error) {
+	kv, err := r.workspaceKV(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := kv.Set(ctx, key, value); err != nil {
+		log.Error(ctx, "failed to set key", "key", key, "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// DeleteWorkspaceKeyValue is the resolver for the deleteWorkspaceKeyValue field.
+func (r *mutationResolver) DeleteWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string) (*model.OperationResult, error) {
+	kv, err := r.workspaceKV(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := kv.Delete(ctx, key); err != nil {
+		log.Error(ctx, "failed to delete key", "key", key, "error", err)
 		return nil, err
 	}
 
@@ -4855,17 +4859,7 @@ func (r *queryResolver) WorkspaceFiles(ctx context.Context, workspaceID common.E
 		return nil, err
 	}
 
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return nil, err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
-	if err != nil {
-		return nil, err
-	}
-
-	wsFS, err := log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
+	wsFS, err := r.workspaceFS(ctx, workspaceID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -4943,12 +4937,7 @@ func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID c
 		return nil, fmt.Errorf("invalid file name")
 	}
 
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return nil, err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
+	wsp, ac, err := r.loadWorkspace(ctx, workspaceID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -4976,17 +4965,7 @@ func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID c
 
 // WorkspaceKeyNames is the resolver for the workspaceKeyNames field.
 func (r *queryResolver) WorkspaceKeyNames(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) ([]string, error) {
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return nil, err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
-	if err != nil {
-		return nil, err
-	}
-
-	kv, err := log.Check(wsp.KV(ac)).LogError(ctx, "failed to get workspace key value store")
+	kv, err := r.workspaceKV(ctx, workspaceID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -4996,17 +4975,7 @@ func (r *queryResolver) WorkspaceKeyNames(ctx context.Context, workspaceID commo
 
 // WorkspaceKeyValue is the resolver for the workspaceKeyValue field.
 func (r *queryResolver) WorkspaceKeyValue(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) (string, error) {
-	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, workspaceID)).LogError(ctx, "failed to get workspace")
-	if err != nil {
-		return "", err
-	}
-
-	ac, err := workspaceAccessContext(wsp, conversationID)
-	if err != nil {
-		return "", err
-	}
-
-	kv, err := log.Check(wsp.KV(ac)).LogError(ctx, "failed to get workspace key value store")
+	kv, err := r.workspaceKV(ctx, workspaceID, conversationID)
 	if err != nil {
 		return "", err
 	}

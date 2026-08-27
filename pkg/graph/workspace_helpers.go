@@ -1,14 +1,18 @@
 package graph
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"path"
 	"strings"
 
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/workspace"
+	kvpkg "github.com/partite-ai/particles/kv"
 )
 
 // workspaceScopeFromModel translates the GraphQL enum to the storage
@@ -29,11 +33,11 @@ func workspaceAccessContext(wsp *workspace.Workspace, conversationID *string) (w
 	switch wsp.Scope {
 	case configuration.WorkspaceScopeGlobal:
 		if conversationID != nil {
-			return workspace.AccessContext{}, fmt.Errorf("conversation id must not be supplied when uploading to a globally scoped workspace")
+			return workspace.AccessContext{}, fmt.Errorf("conversation id must not be supplied when using a globally scoped workspace")
 		}
 	case configuration.WorkspaceScopeConversation:
 		if conversationID == nil {
-			return workspace.AccessContext{}, fmt.Errorf("conversation id must be supplied when uploading to a conversation scoped workspace")
+			return workspace.AccessContext{}, fmt.Errorf("conversation id must be supplied when using a conversation scoped workspace")
 		}
 
 		return workspace.AccessContext{
@@ -56,4 +60,43 @@ func normalizeWorkspacePath(p string) (string, error) {
 	}
 
 	return p, nil
+}
+
+// loadWorkspace resolves the workspace along with the access context implied
+// by conversationID. Callers that only need the KV store or the filesystem
+// should use workspaceKV or workspaceFS instead.
+func (r *Resolver) loadWorkspace(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string) (*workspace.Workspace, workspace.AccessContext, error) {
+	wsp, err := log.Check(r.workspaceRegistry.Load(ctx, id)).LogError(ctx, "failed to get workspace")
+	if err != nil {
+		return nil, workspace.AccessContext{}, err
+	}
+
+	ac, err := workspaceAccessContext(wsp, conversationID)
+	if err != nil {
+		return nil, workspace.AccessContext{}, err
+	}
+
+	return wsp, ac, nil
+}
+
+// workspaceKV resolves the workspace's KV store for the access context
+// implied by conversationID.
+func (r *Resolver) workspaceKV(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string) (kvpkg.Store, error) {
+	wsp, ac, err := r.loadWorkspace(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return log.Check(wsp.KV(ac)).LogError(ctx, "failed to get workspace key value store")
+}
+
+// workspaceFS resolves the workspace's filesystem for the access context
+// implied by conversationID.
+func (r *Resolver) workspaceFS(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string) (fs.FS, error) {
+	wsp, ac, err := r.loadWorkspace(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return log.Check(wsp.FS(ctx, ac)).LogError(ctx, "failed to get workspace filesystem")
 }

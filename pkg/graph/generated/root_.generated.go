@@ -623,6 +623,7 @@ type ComplexityRoot struct {
 		DeleteTraces               func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
 		DeleteWebhookDestinations  func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
 		DeleteWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		DeleteWorkspaceKeyValue    func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
 		DeleteWorkspaces           func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		InitiateOAuthExchange      func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
 		LabelAgentVersion          func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
@@ -634,6 +635,7 @@ type ComplexityRoot struct {
 		RemoveMeshLink             func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
 		RemoveMeshLinkByStableID   func(childComplexity int, stableID configuration.LinkStableID) int
 		RenameWorkspace            func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
+		SetWorkspaceKeyValue       func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
 		UpdateAPIKey               func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
 		UpdateAgent                func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
 		UpdateInput                func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
@@ -3711,6 +3713,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteWorkspaceFile(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
 
+	case "Mutation.deleteWorkspaceKeyValue":
+		if e.ComplexityRoot.Mutation.DeleteWorkspaceKeyValue == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteWorkspaceKeyValue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteWorkspaceKeyValue(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string)), true
+
 	case "Mutation.deleteWorkspaces":
 		if e.ComplexityRoot.Mutation.DeleteWorkspaces == nil {
 			break
@@ -3842,6 +3856,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RenameWorkspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["name"].(string)), true
+
+	case "Mutation.setWorkspaceKeyValue":
+		if e.ComplexityRoot.Mutation.SetWorkspaceKeyValue == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setWorkspaceKeyValue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetWorkspaceKeyValue(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string), args["value"].(string)), true
 
 	case "Mutation.updateApiKey":
 		if e.ComplexityRoot.Mutation.UpdateAPIKey == nil {
@@ -8199,6 +8225,27 @@ type Mutation {
     conversationID: String
     folder: String!
     name: String!
+  ): OperationResult!
+
+  """
+  Create or replace the value stored under ` + "`" + `key` + "`" + ` in the workspace's KV
+  namespace.
+  """
+  setWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+    value: String!
+  ): OperationResult!
+
+  """
+  Remove ` + "`" + `key` + "`" + ` from the workspace's KV namespace. Succeeds whether or not
+  the key is present.
+  """
+  deleteWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
   ): OperationResult!
 }
 

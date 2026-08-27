@@ -2049,6 +2049,27 @@ type Mutation {
     folder: String!
     name: String!
   ): OperationResult!
+
+  """
+  Create or replace the value stored under `key` in the workspace's KV
+  namespace.
+  """
+  setWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+    value: String!
+  ): OperationResult!
+
+  """
+  Remove `key` from the workspace's KV namespace. Succeeds whether or not
+  the key is present.
+  """
+  deleteWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): OperationResult!
 }
 
 type ParticleArtifact
