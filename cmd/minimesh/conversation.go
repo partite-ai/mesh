@@ -61,7 +61,7 @@ func (c *memConversation) Memory(requestID conversation.RequestID, nodeID string
 	}
 }
 
-func (c *memConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value) (conversation.RequestID, error) {
+func (c *memConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, _ ...conversation.RequestOption) (conversation.RequestID, error) {
 	id := len(c.requests) + 1
 	rid := conversation.RequestID(fmt.Sprintf("%s-%d", c.id, id))
 	c.requests[rid] = make(chan conversation.RequestOutput, 10)

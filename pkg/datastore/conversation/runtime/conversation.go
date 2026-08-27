@@ -51,8 +51,8 @@ func (c *Conversation) GetRequests(ctx context.Context) ([]*convdb.ConversationR
 	return c.conversationStore.GetConversationRequests(ctx, c.InternalID)
 }
 
-func (c *Conversation) AddRequest(ctx context.Context, inputName string, value serializable.Value) (conversation.RequestID, error) {
-	req, err := c.conversationStore.AddRequest(ctx, c.InternalID, value)
+func (c *Conversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, opts ...conversation.RequestOption) (conversation.RequestID, error) {
+	req, err := c.conversationStore.AddRequest(ctx, c.InternalID, value, conversation.ApplyRequestOptions(opts...).Tags)
 	if err != nil {
 		return "", err
 	}
@@ -224,12 +224,33 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 	}
 }
 
-func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID, meshVersionID mesh.VersionID) (*Conversation, error) {
-	c, err := cs.conversationQueries.CreateConversation(ctx, &convdb.ConversationCreateParams{
+// ConversationOption sets optional fields on a new conversation.
+type ConversationOption func(*convdb.ConversationCreateParams)
+
+// WithExternalID sets the client-supplied external ID of a new conversation.
+func WithExternalID(externalID string) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.ExternalID = optional.Of(externalID)
+	}
+}
+
+// WithTags sets the tags of a new conversation.
+func WithTags(tags []*common.Tag) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.Tags = tags
+	}
+}
+
+func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID, meshVersionID mesh.VersionID, opts ...ConversationOption) (*Conversation, error) {
+	params := &convdb.ConversationCreateParams{
 		MeshID:        string(meshID),
 		MeshVersionID: string(meshVersionID),
-	})
+	}
+	for _, opt := range opts {
+		opt(params)
+	}
 
+	c, err := cs.conversationQueries.CreateConversation(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +280,18 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 		memoryValueQueries: cs.memoryValueQueries,
 		conversationStore:  cs,
 	}, nil
+}
+
+func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID string) (*convdb.Conversation, error) {
+	return cs.conversationQueries.GetConversationByExternalID(ctx, externalID)
+}
+
+func (cs *ConversationStore) GetConversationRow(ctx context.Context, id string) (*convdb.Conversation, error) {
+	convoID, err := common.ParseID[convdb.Conversation](id)
+	if err != nil {
+		return nil, err
+	}
+	return cs.conversationQueries.GetConversation(ctx, convoID)
 }
 
 func (cs *ConversationStore) GetConversationRequests(ctx context.Context, conversationID convdb.ConversationID) ([]*convdb.ConversationRequest, error) {
@@ -442,11 +475,12 @@ func (cs *ConversationStore) GetRequestOutput(ctx context.Context, conversationI
 	}, nil
 }
 
-func (cs *ConversationStore) AddRequest(ctx context.Context, conversationID convdb.ConversationID, request serializable.Value) (*convdb.ConversationRequest, error) {
+func (cs *ConversationStore) AddRequest(ctx context.Context, conversationID convdb.ConversationID, request serializable.Value, tags []*common.Tag) (*convdb.ConversationRequest, error) {
 	return cs.conversationRequestQueries.CreateConversationRequest(ctx, &convdb.ConversationRequestCreateParams{
 		ConversationID: conversationID,
 		Request:        request,
 		Status:         convdb.ConversationRequestStatusActive,
+		Tags:           tags,
 	})
 }
 

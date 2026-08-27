@@ -47,7 +47,7 @@ func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx cont
 	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
-	sqlText__ += "conversation_request(conversation_id, request, status, created_at, updated_at) "
+	sqlText__ += "conversation_request(conversation_id, request, status, tags, created_at, updated_at) "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(params.ConversationID))
@@ -57,6 +57,9 @@ func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx cont
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("status", params.Status)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
 	sqlText__ += " "
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
@@ -77,6 +80,8 @@ func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx cont
 	})
 
 	cvt__2 := converters.SerializableValueScanner(&result__.Request)
+
+	cvt__4 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -107,6 +112,9 @@ func (q *generatedConversationRequestQueries) CreateConversationRequest(ctx cont
 
 				case "status":
 					targets__[i__] = &result__.Status
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -190,6 +198,8 @@ func (q *generatedConversationRequestQueries) FindConversationRequestsByConversa
 
 		cvt__2 := converters.SerializableValueScanner(&result__.Request)
 
+		cvt__4 := converters.JSONScanner(&result__.Tags)
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -204,6 +214,9 @@ func (q *generatedConversationRequestQueries) FindConversationRequestsByConversa
 
 			case "status":
 				targets__[i__] = &result__.Status
+
+			case "tags":
+				targets__[i__] = cvt__4
 
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
@@ -271,6 +284,8 @@ func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context
 
 	cvt__2 := converters.SerializableValueScanner(&result__.Request)
 
+	cvt__4 := converters.JSONScanner(&result__.Tags)
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -300,6 +315,9 @@ func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context
 
 				case "status":
 					targets__[i__] = &result__.Status
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -399,6 +417,8 @@ func (q *generatedConversationRequestQueries) getConversationRequest(ctx context
 
 	cvt__2 := converters.SerializableValueScanner(&result__.Request)
 
+	cvt__4 := converters.JSONScanner(&result__.Tags)
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -428,6 +448,9 @@ func (q *generatedConversationRequestQueries) getConversationRequest(ctx context
 
 				case "status":
 					targets__[i__] = &result__.Status
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

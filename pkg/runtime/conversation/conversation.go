@@ -17,7 +17,7 @@ type RequestID string
 type Conversation interface {
 	ID() string
 	Memory(requestID RequestID, nodeID string) memory.Store
-	AddRequest(ctx context.Context, inputName string, input serializable.Value) (RequestID, error)
+	AddRequest(ctx context.Context, inputName string, input serializable.Value, opts ...RequestOption) (RequestID, error)
 	UpdateRequest(ctx context.Context, requestID RequestID, updater RequestUpdater) error
 	GetRequestOutputs(ctx context.Context, requestID RequestID, opts ...GetRequestOutputsOption) iter.Seq2[RequestOutput, error]
 	GetRequestOutput(ctx context.Context, requestID RequestID, outputID RequestOutputID) (RequestOutput, error)
@@ -35,6 +35,31 @@ type Conversation interface {
 	GetRequestAttachment(ctx context.Context, requestID RequestID, attachmentID string) (serializable.Value, error)
 	UpdateRequestAttachment(ctx context.Context, requestID RequestID, attachmentID string, updater AttachmentUpdater) error
 }
+
+// RequestOptions holds the optional attributes of a new request.
+type RequestOptions struct {
+	Tags []*common.Tag
+}
+
+// RequestOption sets an optional attribute of a new request.
+type RequestOption func(*RequestOptions)
+
+// WithRequestTags sets the tags of a new request.
+func WithRequestTags(tags []*common.Tag) RequestOption {
+	return func(o *RequestOptions) {
+		o.Tags = tags
+	}
+}
+
+// ApplyRequestOptions returns the attributes set by opts.
+func ApplyRequestOptions(opts ...RequestOption) *RequestOptions {
+	o := &RequestOptions{}
+	for _, opt := range opts {
+		opt(o)
+	}
+	return o
+}
+
 type Request interface {
 	ID() RequestID
 	AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error

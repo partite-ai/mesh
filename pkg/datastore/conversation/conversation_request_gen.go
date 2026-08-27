@@ -2,6 +2,7 @@
 package conversation
 
 import (
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -10,6 +11,7 @@ type ConversationRequestCreateParams struct {
 	ConversationID ConversationID `modelg:"immutable"`
 	Request        serializable.Value
 	Status         ConversationRequestStatus
+	Tags           []*common.Tag `modelg:"immutable,converter:json"`
 }
 
 type ConversationRequestUpdateParams struct {
@@ -32,6 +34,8 @@ func init() {
 		"request", "Request",
 
 		"status", "Status",
+
+		"tags", "Tags",
 
 		"updated_at", "Updated At",
 	)

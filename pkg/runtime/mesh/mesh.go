@@ -23,7 +23,7 @@ type Mesh struct {
 	eventHooks []eventhooks.EventHook
 }
 
-func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inputName string, value serializable.VMap) (conversation.RequestID, error) {
+func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inputName string, value serializable.VMap, opts ...conversation.RequestOption) (conversation.RequestID, error) {
 	il, ok := m.inputLinks[inputName]
 	if !ok {
 		return "", errors.Enhanced(
@@ -44,7 +44,7 @@ func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inp
 		}
 	}
 
-	requestID, err := convo.AddRequest(ctx, inputName, value)
+	requestID, err := convo.AddRequest(ctx, inputName, value, opts...)
 	if err != nil {
 		return "", err
 	}
