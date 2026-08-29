@@ -14,35 +14,6 @@ tags:
   - name: Assets
     description: Operations related to managing assets within an existing conversation.
 paths:
-  /conversations:
-    get:
-      tags:
-        - Conversation
-      summary: Find a conversation by external ID.
-      description: >
-        Returns the conversation that was created with the given `external_id`, as a list of zero
-        or one elements. Listing all conversations is not yet supported; `external_id` is required.
-      operationId: findConversations
-      parameters:
-        - name: external_id
-          in: query
-          description: The external ID supplied when the conversation was created.
-          required: true
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 255
-      responses:
-        "200":
-          description: Successful operation. The list is empty when no conversation matches.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FindConversationsResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "500":
-          $ref: "#/components/responses/InternalServerError"
   /conversations/new:
     post:
       tags:
@@ -567,6 +538,36 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /conversations/lookup/external-id/{external_id}:
+    get:
+      tags:
+        - Conversation
+      summary: Get a conversation by external ID.
+      description: >
+        Returns the conversation that was created with the given `external_id`.
+      operationId: getConversationByExternalID
+      parameters:
+        - name: external_id
+          in: path
+          description: The external ID supplied when the conversation was created.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 security:
   - apikey:
       - mesh:converse
@@ -591,7 +592,7 @@ components:
       in: header
       description: >
         Optional client-chosen external ID for the new conversation: the raw header value, 1 to
-        255 bytes. Immutable and unique (per organization). Use `GET /conversations?external_id=`
+        255 bytes. Immutable and unique (per organization). Use `GET /conversations/lookup/external-id/{external_id}`
         to find the conversation again.
       required: false
       schema:
@@ -700,15 +701,6 @@ components:
           type: string
           format: date-time
       required: [conversation_id, mesh_id, mesh_version_id, tags, created_at, updated_at]
-    FindConversationsResponse:
-      description: Result of a conversation lookup.
-      type: object
-      properties:
-        conversations:
-          type: array
-          items:
-            $ref: "#/components/schemas/Conversation"
-      required: [conversations]
     ListIntentsResponse:
       description: Response returned when listing intents for a mesh version.
       type: object

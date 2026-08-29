@@ -36,23 +36,31 @@ type MeshProvider interface {
 type ConversationAPI struct {
 	db           *tx.DB
 	meshProvider MeshProvider
+	convoQueries convdb.ConversationQueries
 	convoStore   *runtime.ConversationStore
 	assetStore   asset.AssetStore
 	router       http.Handler
 }
 
-func NewConversationAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore, assetStore asset.AssetStore) *ConversationAPI {
+func NewConversationAPI(
+	db *tx.DB,
+	meshProvider MeshProvider,
+	convoStore *runtime.ConversationStore,
+	assetStore asset.AssetStore,
+	convoQueries convdb.ConversationQueries,
+) *ConversationAPI {
 	mux := http.NewServeMux()
 	a := &ConversationAPI{
 		db:           db,
 		meshProvider: meshProvider,
 		convoStore:   convoStore,
 		assetStore:   assetStore,
+		convoQueries: convoQueries,
 		router:       mux,
 	}
 
-	mux.Handle("GET /conversations", a.txHandler(a.handleFindConversations, true))
 	mux.Handle("GET /conversations/{conversation_id}", a.txHandler(a.handleGetConversation, true))
+	mux.Handle("GET /conversations/lookup/external-id/{external_id}", a.txHandler(a.handleGetConversationByExternalID, true))
 	mux.Handle("POST /conversations/new", a.txHandler(a.handleNewConversationNoRequest, false))
 	mux.Handle("GET /conversations/new/intents", a.txHandler(a.handleGetNewConversationIntents, true))
 	mux.Handle("POST /conversations/new/intents/{intent_name}", a.txHandler(a.handleNewConversationWithRequest, false))
@@ -74,31 +82,6 @@ func NewConversationAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtim
 
 func (a *ConversationAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.router.ServeHTTP(w, r)
-}
-
-func externalIDParam(r *http.Request) (optional.Optional[string], response) {
-	values, present := r.URL.Query()["external_id"]
-	if !present {
-		return optional.Uninitialized[string](), nil
-	}
-	if len(values) != 1 {
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be specified exactly once"}
-	}
-
-	externalID := values[0]
-	if externalID == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "empty external_id")
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must not be empty"}
-	}
-	if len(externalID) > 255 {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "external_id too long", slog.Int("bytes", len(externalID)))
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be at most 255 bytes"}
-	}
-	if !utf8.ValidString(externalID) {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "external_id is not valid UTF-8")
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be valid UTF-8"}
-	}
-	return optional.Of(externalID), nil
 }
 
 func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly bool) http.HandlerFunc {
@@ -161,7 +144,7 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	convOpts, respErr := conversationOptionsFromHeaders(r)
+	convOpts, respErr := ConversationOptionsFromHeaders(r)
 	if respErr != nil {
 		return respErr
 	}
@@ -250,11 +233,11 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	convOpts, respErr := conversationOptionsFromHeaders(r)
+	convOpts, respErr := ConversationOptionsFromHeaders(r)
 	if respErr != nil {
 		return respErr
 	}
-	reqOpts, respErr := requestOptionsFromHeaders(r)
+	reqOpts, respErr := RequestOptionsFromHeaders(r)
 	if respErr != nil {
 		return respErr
 	}
@@ -362,39 +345,31 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 	}
 }
 
-// handleFindConversations handles looking up a conversation by external_id.
-func (a *ConversationAPI) handleFindConversations(r *http.Request) response {
+// handleGetConversationByExternalID handles looking up a conversation by external_id.
+func (a *ConversationAPI) handleGetConversationByExternalID(r *http.Request) response {
 	externalID, respErr := externalIDParam(r)
 	if respErr != nil {
 		return respErr
 	}
-	if !externalID.HasValue() {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "missing external_id")
-		return &parameterErrorResponse{"external_id", "external_id is required; listing conversations is not yet supported"}
-	}
-
-	conversations := make([]map[string]any, 0, 1)
-	c, err := a.convoStore.GetByExternalID(r.Context(), externalID.Value())
-	switch {
-	case err == nil:
-		conversations = append(conversations, conversationJSON(c))
-	case errors.Is(err, sql.ErrNoRows):
-		// No match: 200 with an empty list.
-	default:
-		log.LogAttrs(r.Context(), slog.LevelError, "error finding conversation", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error finding conversation"),
+	c, err := a.convoQueries.GetConversationByExternalID(r.Context(), externalID.Value())
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			log.LogAttrs(r.Context(), slog.LevelInfo, "conversation not found")
+			return notFoundResponse{"conversation not found"}
 		}
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting conversation", slog.Any("error", err))
+		return errorResponse{err}
 	}
-
-	return &jsonResponse{data: map[string]any{
-		"conversations": conversations,
-	}}
+	return &jsonResponse{data: conversationJSON(c)}
 }
 
 // handleGetConversation returns a conversation by ID.
 func (a *ConversationAPI) handleGetConversation(r *http.Request) response {
-	c, err := a.convoStore.GetConversationRow(r.Context(), r.PathValue("conversation_id"))
+	convoID, err := common.ParseID[convdb.Conversation](r.PathValue("conversation_id"))
+	if err != nil {
+		return errorResponse{err: errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation)}
+	}
+	c, err := a.convoQueries.GetConversation(r.Context(), convoID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			log.LogAttrs(r.Context(), slog.LevelInfo, "conversation not found")
@@ -509,7 +484,7 @@ func (a *ConversationAPI) handleNewConversationRequest(r *http.Request) response
 		return resp
 	}
 
-	reqOpts, resp := requestOptionsFromHeaders(r)
+	reqOpts, resp := RequestOptionsFromHeaders(r)
 	if resp != nil {
 		return resp
 	}
@@ -1157,43 +1132,6 @@ func (a *ConversationAPI) resolveConversation(r *http.Request) (*runtime.Convers
 	return convo, nil
 }
 
-// conversationOptionsFromHeaders reads the conversation creation headers (external ID and conversation tags).
-func conversationOptionsFromHeaders(r *http.Request) ([]runtime.ConversationOption, response) {
-	var opts []runtime.ConversationOption
-
-	externalID, herr := ExternalIDHeader(r.Header)
-	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
-	}
-	if externalID.HasValue() {
-		opts = append(opts, runtime.WithExternalID(externalID.Value()))
-	}
-
-	tags, herr := ConversationTagsHeader(r.Header)
-	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
-	}
-	if len(tags) > 0 {
-		opts = append(opts, runtime.WithTags(tags))
-	}
-	return opts, nil
-}
-
-// requestOptionsFromHeaders reads the request creation header (request tags).
-func requestOptionsFromHeaders(r *http.Request) ([]conversation.RequestOption, response) {
-	tags, herr := RequestTagsHeader(r.Header)
-	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
-	}
-	if len(tags) == 0 {
-		return nil, nil
-	}
-	return []conversation.RequestOption{conversation.WithRequestTags(tags)}, nil
-}
-
 func conversationJSON(c *convdb.Conversation) map[string]any {
 	m := map[string]any{
 		"conversation_id": c.ID.ExternalRepresentation(),
@@ -1214,4 +1152,21 @@ func tagsJSON(tags []*common.Tag) []*common.Tag {
 		return []*common.Tag{}
 	}
 	return tags
+}
+
+func externalIDParam(r *http.Request) (optional.Optional[string], response) {
+	externalID := r.PathValue("external_id")
+	if externalID == "" {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "empty external_id")
+		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must not be empty"}
+	}
+	if len(externalID) > 255 {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "external_id too long", slog.Int("bytes", len(externalID)))
+		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be at most 255 bytes"}
+	}
+	if !utf8.ValidString(externalID) {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "external_id is not valid UTF-8")
+		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be valid UTF-8"}
+	}
+	return optional.Of(externalID), nil
 }

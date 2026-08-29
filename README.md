@@ -340,10 +340,10 @@ The Inference API is a REST API used by clients to initiate Conversations and su
 
 - Initiate a new conversation - `POST /conversations/new`  
   To initiate a new Conversation, POST a request to this endpoint with information about the first request in the conversation. The endpoint will return information about the created Conversation and Request. Optional `Partite-Conversation-External-Id` (raw string) and `Partite-Conversation-Tags` (JSON array of `{"name","value"}` objects) headers set an immutable client-chosen external ID and tags on the new conversation; `Partite-Request-Tags` sets tags on the first request.
-- Find a conversation by external ID - `GET /conversations?external_id={external_id}`  
-  When a conversation is created with an external ID, this endpoint finds it again. Returns a list of zero or one conversations.
 - Get a conversation - `GET /conversations/{conversation_id}`
   Returns the conversation.
+- Get a conversation by external ID - `GET /conversations/lookup/external-id/{external_id}`
+  Returns the conversation by external ID.
 - Add a new Request to an existing Conversation - `POST /conversations/{conversation_id}/intents/{intent_name}`  
   To add a new Request to an existing Conversation, POST a request to this endpoint with information about the request. An optional `Partite-Request-Tags` header sets tags on the new request.
 - Cancel a Request - `POST /conversations/{conversation_id}/requests/{request_id}/cancel`  

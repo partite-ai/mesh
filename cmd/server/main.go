@@ -450,7 +450,7 @@ func run(ctx context.Context) error {
 	mcpQueueProvider.RegisterMcpQueueAPIs(mux, scopeChecker, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
-	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore)
+	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, conversation.NewConversationQueries(txDB))
 	webhookDestResolver := configProvider.WebhookDestinationResolver()
 
 	webhookAPI := rest.NewWebhooksAPI(

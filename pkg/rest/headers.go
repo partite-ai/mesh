@@ -3,10 +3,14 @@ package rest
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"unicode/utf8"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/optional"
 )
 
@@ -38,9 +42,46 @@ func (e *headerError) Error() string {
 	return e.Header + ": " + e.Message
 }
 
-// ExternalIDHeader reads the Partite-Conversation-External-Id header: its raw
+// ConversationOptionsFromHeaders reads the conversation creation headers (external ID and conversation tags).
+func ConversationOptionsFromHeaders(r *http.Request) ([]runtime.ConversationOption, response) {
+	var opts []runtime.ConversationOption
+
+	externalID, herr := externalIDHeader(r.Header)
+	if herr != nil {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
+		return nil, &parameterErrorResponse{herr.Header, herr.Message}
+	}
+	if externalID.HasValue() {
+		opts = append(opts, runtime.WithExternalID(externalID.Value()))
+	}
+
+	tags, herr := tagsHeader(r.Header, headerConversationTags)
+	if herr != nil {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
+		return nil, &parameterErrorResponse{herr.Header, herr.Message}
+	}
+	if len(tags) > 0 {
+		opts = append(opts, runtime.WithTags(tags))
+	}
+	return opts, nil
+}
+
+// RequestOptionsFromHeaders reads the request creation header (request tags).
+func RequestOptionsFromHeaders(r *http.Request) ([]conversation.RequestOption, response) {
+	tags, herr := tagsHeader(r.Header, headerRequestTags)
+	if herr != nil {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
+		return nil, &parameterErrorResponse{herr.Header, herr.Message}
+	}
+	if len(tags) == 0 {
+		return nil, nil
+	}
+	return []conversation.RequestOption{conversation.WithRequestTags(tags)}, nil
+}
+
+// externalIDHeader reads the Partite-Conversation-External-Id header: its raw
 // value is the external ID. It returns no value when the header is absent.
-func ExternalIDHeader(h http.Header) (optional.Optional[string], *headerError) {
+func externalIDHeader(h http.Header) (optional.Optional[string], *headerError) {
 	none := optional.Uninitialized[string]()
 	values := h.Values(headerConversationExternalID)
 	if len(values) == 0 {
@@ -59,17 +100,8 @@ func ExternalIDHeader(h http.Header) (optional.Optional[string], *headerError) {
 	return optional.Of(externalID), nil
 }
 
-func ConversationTagsHeader(h http.Header) ([]*common.Tag, *headerError) {
-	return tagsHeader(h, headerConversationTags)
-}
-
-func RequestTagsHeader(h http.Header) ([]*common.Tag, *headerError) {
-	return tagsHeader(h, headerRequestTags)
-}
-
-// tagsHeader reads a tags header: a JSON array of {"name", "value"} objects
-// with unique names. It returns nil when the header is absent and the tags in
-// header order otherwise.
+// tagsHeader reads a tags header: a JSON array of {"name", "value"} objects. It returns nil when
+// the header is absent and the tags in header order otherwise.
 func tagsHeader(h http.Header, name string) ([]*common.Tag, *headerError) {
 	values := h.Values(name)
 	if len(values) == 0 {
@@ -89,7 +121,6 @@ func tagsHeader(h http.Header, name string) ([]*common.Tag, *headerError) {
 	if len(tags) > maxTagsPerSet {
 		return nil, &headerError{name, fmt.Sprintf("must have at most %d tags", maxTagsPerSet)}
 	}
-	seen := make(map[string]bool, len(tags))
 	for i, tag := range tags {
 		if tag == nil {
 			return nil, &headerError{name, fmt.Sprintf("element %d must be an object", i)}
@@ -100,10 +131,6 @@ func tagsHeader(h http.Header, name string) ([]*common.Tag, *headerError) {
 		if len(tag.Value) > maxTagValueBytes {
 			return nil, &headerError{name, fmt.Sprintf("tag %q must have a value of at most %d bytes", tag.Name, maxTagValueBytes)}
 		}
-		if seen[tag.Name] {
-			return nil, &headerError{name, fmt.Sprintf("tag %q is specified more than once", tag.Name)}
-		}
-		seen[tag.Name] = true
 	}
 	return tags, nil
 }

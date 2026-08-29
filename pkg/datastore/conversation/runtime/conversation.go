@@ -282,18 +282,6 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 	}, nil
 }
 
-func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID string) (*convdb.Conversation, error) {
-	return cs.conversationQueries.GetConversationByExternalID(ctx, externalID)
-}
-
-func (cs *ConversationStore) GetConversationRow(ctx context.Context, id string) (*convdb.Conversation, error) {
-	convoID, err := common.ParseID[convdb.Conversation](id)
-	if err != nil {
-		return nil, err
-	}
-	return cs.conversationQueries.GetConversation(ctx, convoID)
-}
-
 func (cs *ConversationStore) GetConversationRequests(ctx context.Context, conversationID convdb.ConversationID) ([]*convdb.ConversationRequest, error) {
 	return cs.conversationRequestQueries.FindConversationRequestsByConversationID(ctx, conversationID)
 }

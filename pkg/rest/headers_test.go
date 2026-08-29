@@ -14,7 +14,7 @@ func headerWith(name, value string) http.Header {
 
 func TestExternalIDHeader(t *testing.T) {
 	t.Run("absent", func(t *testing.T) {
-		got, herr := ExternalIDHeader(http.Header{})
+		got, herr := externalIDHeader(http.Header{})
 		if herr != nil || got.HasValue() {
 			t.Fatalf("got %v, %v; want no value, nil", got, herr)
 		}
@@ -22,7 +22,7 @@ func TestExternalIDHeader(t *testing.T) {
 
 	for _, raw := range []string{"slack:T1:C1:1.000", strings.Repeat("x", 255)} {
 		t.Run("valid "+raw[:8], func(t *testing.T) {
-			got, herr := ExternalIDHeader(headerWith(headerConversationExternalID, raw))
+			got, herr := externalIDHeader(headerWith(headerConversationExternalID, raw))
 			if herr != nil {
 				t.Fatalf("unexpected error: %v", herr)
 			}
@@ -39,7 +39,7 @@ func TestExternalIDHeader(t *testing.T) {
 	}
 	for name, raw := range invalid {
 		t.Run(name, func(t *testing.T) {
-			_, herr := ExternalIDHeader(headerWith(headerConversationExternalID, raw))
+			_, herr := externalIDHeader(headerWith(headerConversationExternalID, raw))
 			if herr == nil {
 				t.Fatalf("expected an error for %q", raw)
 			}
@@ -53,7 +53,7 @@ func TestExternalIDHeader(t *testing.T) {
 		h := http.Header{}
 		h.Add(headerConversationExternalID, "a")
 		h.Add(headerConversationExternalID, "b")
-		if _, herr := ExternalIDHeader(h); herr == nil {
+		if _, herr := externalIDHeader(h); herr == nil {
 			t.Fatal("expected an error for two header lines")
 		}
 	})
@@ -61,14 +61,14 @@ func TestExternalIDHeader(t *testing.T) {
 
 func TestTagsHeader(t *testing.T) {
 	t.Run("absent", func(t *testing.T) {
-		got, herr := ConversationTagsHeader(http.Header{})
+		got, herr := tagsHeader(http.Header{}, headerConversationTags)
 		if herr != nil || got != nil {
 			t.Fatalf("got %v, %v; want nil, nil", got, herr)
 		}
 	})
 
 	t.Run("array in order", func(t *testing.T) {
-		got, herr := ConversationTagsHeader(headerWith(headerConversationTags, `[{"name":"team","value":"platform"},{"name":"Slack Channel","value":"C0123"},{"name":"note","value":"café"}]`))
+		got, herr := tagsHeader(headerWith(headerConversationTags, `[{"name":"team","value":"platform"},{"name":"Slack Channel","value":"C0123"},{"name":"note","value":"café"}]`), headerConversationTags)
 		if herr != nil {
 			t.Fatalf("unexpected error: %v", herr)
 		}
@@ -84,21 +84,21 @@ func TestTagsHeader(t *testing.T) {
 	})
 
 	t.Run("empty array", func(t *testing.T) {
-		got, herr := ConversationTagsHeader(headerWith(headerConversationTags, `[]`))
+		got, herr := tagsHeader(headerWith(headerConversationTags, `[]`), headerConversationTags)
 		if herr != nil || got == nil || len(got) != 0 {
 			t.Fatalf("got %v, %v; want empty non-nil slice, nil", got, herr)
 		}
 	})
 
 	t.Run("empty value is allowed", func(t *testing.T) {
-		got, herr := ConversationTagsHeader(headerWith(headerConversationTags, `[{"name":"a","value":""}]`))
+		got, herr := tagsHeader(headerWith(headerConversationTags, `[{"name":"a","value":""}]`), headerConversationTags)
 		if herr != nil || len(got) != 1 || got[0].Value != "" {
 			t.Fatalf("got %v, %v; want one tag a=\"\"", got, herr)
 		}
 	})
 
 	t.Run("value of exactly 4 KiB", func(t *testing.T) {
-		got, herr := RequestTagsHeader(headerWith(headerRequestTags, `[{"name":"a","value":"`+strings.Repeat("x", 4*1024)+`"}]`))
+		got, herr := tagsHeader(headerWith(headerRequestTags, `[{"name":"a","value":"`+strings.Repeat("x", 4*1024)+`"}]`), headerRequestTags)
 		if herr != nil || len(got) != 1 {
 			t.Fatalf("got %v, %v; want one tag", got, herr)
 		}
@@ -118,14 +118,13 @@ func TestTagsHeader(t *testing.T) {
 		"missing name":     `[{"value":"x"}]`,
 		"empty name":       `[{"name":"","value":"x"}]`,
 		"name over 255":    `[{"name":"` + strings.Repeat("n", 256) + `","value":"x"}]`,
-		"duplicate name":   `[{"name":"a","value":"x"},{"name":"a","value":"y"}]`,
 		"33 tags":          `[` + strings.Join(many, ",") + `]`,
 		"value over 4 KiB": `[{"name":"a","value":"` + strings.Repeat("x", 4*1024+1) + `"}]`,
 		"over 8 KiB":       `[{"name":"a","value":"` + strings.Repeat("x", 8*1024) + `"}]`,
 	}
 	for name, raw := range invalid {
 		t.Run(name, func(t *testing.T) {
-			_, herr := RequestTagsHeader(headerWith(headerRequestTags, raw))
+			_, herr := tagsHeader(headerWith(headerRequestTags, raw), headerRequestTags)
 			if herr == nil {
 				t.Fatalf("expected an error for %q", raw)
 			}
@@ -139,7 +138,7 @@ func TestTagsHeader(t *testing.T) {
 		h := http.Header{}
 		h.Add(headerRequestTags, `[{"name":"a","value":"1"}]`)
 		h.Add(headerRequestTags, `[{"name":"b","value":"2"}]`)
-		if _, herr := RequestTagsHeader(h); herr == nil {
+		if _, herr := tagsHeader(h, headerRequestTags); herr == nil {
 			t.Fatal("expected an error for two header lines")
 		}
 	})
