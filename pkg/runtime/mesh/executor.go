@@ -97,10 +97,10 @@ func (e *ActionExecutor) doExecuteCallToolAction(ctx context.Context, convo conv
 		// If the tool call failed, we always want to expose the failure to the LLM so it can decide
 		// what to do with it. If the error is has been wrapped in a user message, we can provide that
 		// to the LLM, otherwise, for security we want to wrap it into an opaque "Internal error" message.
-		if err, ok := errors.AsT[errors.ErrorWithMessage](err); ok {
+		if errWithMsg, ok := errors.AsT[errors.ErrorWithMessage](err); ok {
 			replier.Reply(&externaltool.CallResponse{
 				Output: []any{
-					serializable.VString(err.ErrorMessage()),
+					serializable.VString(errWithMsg.ErrorMessage()),
 				},
 				IsError: true,
 			})
@@ -113,7 +113,6 @@ func (e *ActionExecutor) doExecuteCallToolAction(ctx context.Context, convo conv
 				IsError: true,
 			})
 		}
-		return nil
 	}
 
 	if replier.shouldContinue {

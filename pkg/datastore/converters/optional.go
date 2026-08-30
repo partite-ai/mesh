@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 
-	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -56,14 +56,21 @@ func (w *optionalValuer[T]) Value() (driver.Value, error) {
 	return w.createValuer(w.wrapped.Value()).Value()
 }
 
-func (w *optionalValuer[T]) SQLText(mode string) string {
+func OptionalTexter[T any](wrapped optional.Optional[T], createTexter func(T) modelg.SQLTexter) modelg.SQLTexter {
+	return &optionalTexter[T]{
+		wrapped:      wrapped,
+		createTexter: createTexter,
+	}
+}
+
+type optionalTexter[T any] struct {
+	wrapped      optional.Optional[T]
+	createTexter func(T) modelg.SQLTexter
+}
+
+func (w *optionalTexter[T]) SQLText(ctx *modelg.SQLTexterContext) (string, error) {
 	if !w.wrapped.IsSet() || w.wrapped.IsNil() {
-		return ""
+		return "", nil
 	}
-
-	if txtexter, ok := any(w.wrapped.Value()).(common.SQLTexter); ok {
-		return txtexter.SQLText(mode)
-	}
-
-	return ""
+	return w.createTexter(w.wrapped.Value()).SQLText(ctx)
 }

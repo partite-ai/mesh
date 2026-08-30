@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type MeshQueries struct {
 	*generatedMeshQueries
@@ -38,6 +40,14 @@ var _ meshQueries = (*generatedMeshQueries)(nil)
 func (q *generatedMeshQueries) DeleteMesh(ctx context.Context, meshID MeshID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM mesh "
 	sqlText__ += "WHERE "
@@ -46,6 +56,9 @@ func (q *generatedMeshQueries) DeleteMesh(ctx context.Context, meshID MeshID) er
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -54,18 +67,26 @@ func (q *generatedMeshQueries) DeleteMesh(ctx context.Context, meshID MeshID) er
 func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Mesh, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "mesh "
@@ -81,10 +102,10 @@ func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.O
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -107,10 +128,10 @@ func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.O
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -119,6 +140,10 @@ func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.O
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[Mesh, string]
 
@@ -208,6 +233,14 @@ func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.O
 func (q *generatedMeshQueries) FindAllMeshesCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM mesh "
 	if query.IsSet() {
@@ -224,6 +257,10 @@ func (q *generatedMeshQueries) FindAllMeshesCount(ctx context.Context, query opt
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -256,6 +293,14 @@ func (q *generatedMeshQueries) FindAllMeshesCount(ctx context.Context, query opt
 func (q *generatedMeshQueries) FindMeshForVersion(ctx context.Context, meshVersionID MeshVersionID) (*Mesh, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT m.* FROM mesh m JOIN mesh_version mv ON m.id = mv.mesh_id WHERE mv.id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
@@ -263,6 +308,10 @@ func (q *generatedMeshQueries) FindMeshForVersion(ctx context.Context, meshVersi
 	sqlText__ += "; "
 
 	var result__ Mesh
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -340,11 +389,23 @@ func (q *generatedMeshQueries) FindMeshForVersion(ctx context.Context, meshVersi
 func (q *generatedMeshQueries) FindVersionLabels(ctx context.Context, meshID MeshID) ([]string, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT DISTINCT label FROM mesh_version WHERE mesh_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
 	sqlText__ += " "
 	sqlText__ += "AND label IS NOT NULL; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []string
 
@@ -378,6 +439,14 @@ func (q *generatedMeshQueries) FindVersionLabels(ctx context.Context, meshID Mes
 func (q *generatedMeshQueries) GetMesh(ctx context.Context, id MeshID) (*Mesh, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM mesh WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -385,6 +454,10 @@ func (q *generatedMeshQueries) GetMesh(ctx context.Context, id MeshID) (*Mesh, e
 	sqlText__ += "; "
 
 	var result__ Mesh
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -462,6 +535,14 @@ func (q *generatedMeshQueries) GetMesh(ctx context.Context, id MeshID) (*Mesh, e
 func (q *generatedMeshQueries) UpdateMesh(ctx context.Context, id MeshID, params *MeshUpdateParams) (*Mesh, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mesh SET "
 	sqlText__ += "updated_at = NOW() "
@@ -491,6 +572,10 @@ func (q *generatedMeshQueries) UpdateMesh(ctx context.Context, id MeshID, params
 	sqlText__ += "RETURNING *; "
 
 	var result__ Mesh
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -568,6 +653,14 @@ func (q *generatedMeshQueries) UpdateMesh(ctx context.Context, id MeshID, params
 func (q *generatedMeshQueries) createInitialMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "mesh_version (mesh_id, model_set_id, ordinal, is_draft, created_at, updated_at) "
@@ -580,6 +673,9 @@ func (q *generatedMeshQueries) createInitialMeshVersion(ctx context.Context, mes
 	sqlText__ += " "
 	sqlText__ += ", 1, true, NOW(), NOW()); "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -588,6 +684,14 @@ func (q *generatedMeshQueries) createInitialMeshVersion(ctx context.Context, mes
 func (q *generatedMeshQueries) createMesh(ctx context.Context, params *MeshCreateParams) (*Mesh, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mesh ( "
 	sqlText__ += "name, "
@@ -612,6 +716,10 @@ func (q *generatedMeshQueries) createMesh(ctx context.Context, params *MeshCreat
 	sqlText__ += ") RETURNING *; "
 
 	var result__ Mesh
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

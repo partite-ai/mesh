@@ -4,7 +4,7 @@ package configuration
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ParticleAgentAssociationQueries struct {
 	*generatedParticleAgentAssociationQueries
@@ -36,12 +37,19 @@ var _ particleAgentAssociationQueries = (*generatedParticleAgentAssociationQueri
 func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociation(ctx context.Context, params *ParticleAgentAssociationCreateParams) (*ParticleAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO particle_agent_association ( "
 	sqlText__ += "agent_version_id, "
 	sqlText__ += "installed_particle_id, "
 	sqlText__ += "tool_filter, "
-	sqlText__ += "kv_scope, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
@@ -54,14 +62,15 @@ func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociatio
 	sqlText__ += vars__.CreatePlaceholder("tool_filter", converters.JSONValuer(params.ToolFilter))
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("kvscope", params.KVScope)
-	sqlText__ += " "
-	sqlText__ += ", "
 	sqlText__ += "NOW(), "
 	sqlText__ += "NOW() "
 	sqlText__ += ") RETURNING id, created_at, updated_at; "
 
 	var result__ ParticleAgentAssociation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -109,9 +118,6 @@ func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociatio
 				case "tool_filter":
 					targets__[i__] = cvt__3
 
-				case "kv_scope":
-					targets__[i__] = &result__.KVScope
-
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
@@ -146,12 +152,23 @@ func (q *generatedParticleAgentAssociationQueries) CreateParticleAgentAssociatio
 func (q *generatedParticleAgentAssociationQueries) DeleteParticleAgentAssociation(ctx context.Context, id ParticleAgentAssociationID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_agent_association WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -160,6 +177,14 @@ func (q *generatedParticleAgentAssociationQueries) DeleteParticleAgentAssociatio
 func (q *generatedParticleAgentAssociationQueries) DeleteParticleAgentAssociationsByInstalledParticle(ctx context.Context, installedParticleID InstalledParticleID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_agent_association "
 	sqlText__ += "WHERE installed_particle_id = "
@@ -167,6 +192,9 @@ func (q *generatedParticleAgentAssociationQueries) DeleteParticleAgentAssociatio
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -175,15 +203,27 @@ func (q *generatedParticleAgentAssociationQueries) DeleteParticleAgentAssociatio
 func (q *generatedParticleAgentAssociationQueries) FindParticleAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*ParticleAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, agent_version_id, installed_particle_id, "
-	sqlText__ += "tool_filter, kv_scope, "
+	sqlText__ += "tool_filter, "
 	sqlText__ += "created_at, updated_at "
 	sqlText__ += "FROM particle_agent_association "
 	sqlText__ += "WHERE agent_version_id = "
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*ParticleAgentAssociation
 
@@ -234,9 +274,6 @@ func (q *generatedParticleAgentAssociationQueries) FindParticleAgentAssociations
 			case "tool_filter":
 				targets__[i__] = cvt__3
 
-			case "kv_scope":
-				targets__[i__] = &result__.KVScope
-
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
 
@@ -271,9 +308,17 @@ func (q *generatedParticleAgentAssociationQueries) FindParticleAgentAssociations
 func (q *generatedParticleAgentAssociationQueries) GetParticleAgentAssociation(ctx context.Context, id ParticleAgentAssociationID) (*ParticleAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, agent_version_id, installed_particle_id, "
-	sqlText__ += "tool_filter, kv_scope, "
+	sqlText__ += "tool_filter, "
 	sqlText__ += "created_at, updated_at "
 	sqlText__ += "FROM particle_agent_association "
 	sqlText__ += "WHERE id = "
@@ -282,6 +327,10 @@ func (q *generatedParticleAgentAssociationQueries) GetParticleAgentAssociation(c
 	sqlText__ += "; "
 
 	var result__ ParticleAgentAssociation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -328,9 +377,6 @@ func (q *generatedParticleAgentAssociationQueries) GetParticleAgentAssociation(c
 
 				case "tool_filter":
 					targets__[i__] = cvt__3
-
-				case "kv_scope":
-					targets__[i__] = &result__.KVScope
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -366,6 +412,14 @@ func (q *generatedParticleAgentAssociationQueries) GetParticleAgentAssociation(c
 func (q *generatedParticleAgentAssociationQueries) UpdateParticleAgentAssociation(ctx context.Context, id ParticleAgentAssociationID, params *ParticleAgentAssociationUpdateParams) (*ParticleAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE particle_agent_association "
 	sqlText__ += "SET updated_at = NOW() "
@@ -374,19 +428,16 @@ func (q *generatedParticleAgentAssociationQueries) UpdateParticleAgentAssociatio
 		sqlText__ += vars__.CreatePlaceholder("tool_filter", converters.JSONValuer(params.ToolFilter))
 		sqlText__ += " "
 	}
-	if params.KVScope.IsSet() {
-		sqlText__ += ", kv_scope = "
-		sqlText__ += vars__.CreatePlaceholder("kvscope", converters.OptionalValuer(params.KVScope, func(src__ ParticleKVScope) driver.Valuer {
-			return basicValuer{src: src__}
-		}))
-		sqlText__ += " "
-	}
 	sqlText__ += "WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "RETURNING *; "
 
 	var result__ ParticleAgentAssociation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -433,9 +484,6 @@ func (q *generatedParticleAgentAssociationQueries) UpdateParticleAgentAssociatio
 
 				case "tool_filter":
 					targets__[i__] = cvt__3
-
-				case "kv_scope":
-					targets__[i__] = &result__.KVScope
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

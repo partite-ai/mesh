@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type MemorySlotQueries struct {
 	*generatedMemorySlotQueries
@@ -36,6 +38,14 @@ var _ memorySlotQueries = (*generatedMemorySlotQueries)(nil)
 func (q *generatedMemorySlotQueries) GetMemorySlotsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*MemorySlot, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -46,6 +56,10 @@ func (q *generatedMemorySlotQueries) GetMemorySlotsForAgentVersion(ctx context.C
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*MemorySlot
 
@@ -146,6 +160,14 @@ func (q *generatedMemorySlotQueries) GetMemorySlotsForAgentVersion(ctx context.C
 func (q *generatedMemorySlotQueries) copyLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO agent_version ( "
 	sqlText__ += "agent_id, "
@@ -178,6 +200,10 @@ func (q *generatedMemorySlotQueries) copyLatestAgentVersion(ctx context.Context,
 	sqlText__ += "RETURNING *; "
 
 	var result__ AgentVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -308,6 +334,14 @@ func (q *generatedMemorySlotQueries) copyLatestAgentVersion(ctx context.Context,
 func (q *generatedMemorySlotQueries) createMemorySlotForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, params *MemorySlotCreateParams) (*MemorySlot, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO memory_slot ( "
 	sqlText__ += "agent_version_id, "
@@ -350,6 +384,10 @@ func (q *generatedMemorySlotQueries) createMemorySlotForAgentVersion(ctx context
 	sqlText__ += ") RETURNING *; "
 
 	var result__ MemorySlot
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -447,6 +485,14 @@ func (q *generatedMemorySlotQueries) createMemorySlotForAgentVersion(ctx context
 func (q *generatedMemorySlotQueries) deleteMemorySlotForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, name string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM memory_slot "
 	sqlText__ += "WHERE agent_version_id = "
@@ -457,6 +503,9 @@ func (q *generatedMemorySlotQueries) deleteMemorySlotForAgentVersion(ctx context
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -465,6 +514,14 @@ func (q *generatedMemorySlotQueries) deleteMemorySlotForAgentVersion(ctx context
 func (q *generatedMemorySlotQueries) updateMemorySlot(ctx context.Context, id MemorySlotID, params *MemorySlotCreateParams) (*MemorySlot, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE memory_slot "
 	sqlText__ += "SET "
@@ -504,6 +561,10 @@ func (q *generatedMemorySlotQueries) updateMemorySlot(ctx context.Context, id Me
 	sqlText__ += "RETURNING *; "
 
 	var result__ MemorySlot
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

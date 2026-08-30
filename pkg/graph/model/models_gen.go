@@ -117,6 +117,15 @@ type CreateInstalledParticleInput struct {
 	// the manifest declares as required. Each entry's credentialName must be
 	// unique and must match a credential declared in the manifest.
 	Credentials graphql.Omittable[[]*ParticleCredentialInput] `json:"credentials,omitempty"`
+	// Workspace holding this install's KV state. Required when the
+	// manifest grants the KV capability; rejected (error) when it doesn't.
+	KvWorkspaceID graphql.Omittable[*common.EntityID[configuration.Workspace]] `json:"kvWorkspaceID,omitempty"`
+	// Mount bindings: each entry maps a manifest mount name to a Workspace
+	// whose fs.FS view is exposed at that mount. Mount names must match
+	// keys in the artifact's manifest Capabilities.Filesystem.Mounts; an
+	// unknown name is rejected. The same Workspace may appear under
+	// several mount names.
+	Mounts []*NewInstalledParticleMount `json:"mounts"`
 }
 
 type DeleteResult struct {
@@ -442,6 +451,11 @@ type NewInputResponse struct {
 	MessageType *serializable.TMap `json:"messageType"`
 }
 
+type NewInstalledParticleMount struct {
+	MountName   string                                   `json:"mountName"`
+	WorkspaceID common.EntityID[configuration.Workspace] `json:"workspaceID"`
+}
+
 type NewLink struct {
 	Name               string                                                          `json:"name"`
 	Description        string                                                          `json:"description"`
@@ -554,9 +568,6 @@ type NewParticleAgentAssociation struct {
 	ToolNames graphql.Omittable[[]string] `json:"toolNames,omitempty"`
 	// A regex matched against tool names. Required when filterType is PATTERN.
 	ToolNamePattern graphql.Omittable[*string] `json:"toolNamePattern,omitempty"`
-	// KV scope under which this particle's persistent state is keyed when
-	// invoked through this agent association.
-	KvScope ParticleKVScope `json:"kvScope"`
 }
 
 type NewRoute struct {
@@ -596,6 +607,11 @@ type NewWebhookDestination struct {
 	Handler          graphql.Omittable[*WebhookHandlerCreateInput] `json:"handler,omitempty"`
 }
 
+type NewWorkspace struct {
+	Name  string         `json:"name"`
+	Scope WorkspaceScope `json:"scope"`
+}
+
 type OAuth2ClientCredentialsParticleCredentialInput struct {
 	ClientID     string `json:"clientID"`
 	ClientSecret string `json:"clientSecret"`
@@ -608,6 +624,11 @@ type OAuth2ClientCredentialsParticleCredentialInput struct {
 type OAuthExchangeInitiateResult struct {
 	ID          string `json:"id"`
 	RedirectURL string `json:"redirectUrl"`
+}
+
+type OperationResult struct {
+	Success bool    `json:"success"`
+	Message *string `json:"message,omitempty"`
 }
 
 type PageInfo struct {
@@ -636,7 +657,14 @@ type ParticleArtifactCredential struct {
 }
 
 type ParticleCapabilities struct {
-	HTTP *ParticleHTTPCapability `json:"http,omitempty"`
+	HTTP       *ParticleHTTPCapability       `json:"http,omitempty"`
+	Filesystem *ParticleFilesystemCapability `json:"filesystem,omitempty"`
+	// KV capability declared in the manifest. Null when the manifest
+	// omits the kv block (treated identically to `enabled: false` by the
+	// runtime). When `enabled: true`, the install must be bound to a KV
+	// Workspace (see `kvWorkspaceID` on the install inputs); when
+	// disabled or absent, binding one is rejected.
+	Kv *ParticleKVCapability `json:"kv,omitempty"`
 }
 
 type ParticleCapabilityDiff struct {
@@ -673,8 +701,35 @@ type ParticleCredentialMethod struct {
 	SigningKey *ParticleSigningKeyMethodDetails `json:"signingKey,omitempty"`
 }
 
+// Filesystem capability block from the particle manifest. Currently
+// exposes the declared mount slots so the UI can prompt the operator to
+// bind each one to a Workspace via the install's `mounts` input.
+type ParticleFilesystemCapability struct {
+	// Mount slots declared by the particle. Each entry's `name` is the key
+	// an install binds to a Workspace via Mounts in
+	// CreateInstalledParticleInput / UpdateInstalledParticleInput.
+	Mounts []*ParticleFilesystemMount `json:"mounts"`
+}
+
+type ParticleFilesystemMount struct {
+	// Identifier used in install mount bindings to bind this slot to a Workspace.
+	Name string `json:"name"`
+	// Human-facing description from the manifest.
+	Description string `json:"description"`
+	// Absolute path inside the particle sandbox where the mount appears.
+	Path string `json:"path"`
+	// Whether the particle can write to this mount or only read from it.
+	Access ParticleFilesystemMountAccess `json:"access"`
+	// When true, the install can't run unless this mount is bound to a Workspace.
+	Required bool `json:"required"`
+}
+
 type ParticleHTTPCapability struct {
 	AllowedHosts []string `json:"allowedHosts"`
+}
+
+type ParticleKVCapability struct {
+	Enabled bool `json:"enabled"`
 }
 
 type ParticleOAuth2MethodDetails struct {
@@ -718,6 +773,20 @@ type ParticleReplacementRequirements struct {
 	// is gone or whose shape changed in the new manifest, plus credentials the
 	// new manifest marks as required that aren't already configured.
 	CredentialsToReconfigure []string `json:"credentialsToReconfigure"`
+	// Mount slots in the new artifact's manifest that the install doesn't
+	// already have a binding for. The user must supply a Workspace for each
+	// via the `mounts` input on updateInstalledParticle before the swap can
+	// succeed (any required mount that's still unbound at the end of the
+	// call is rejected). Existing bindings whose mount_name also appears in
+	// the new manifest carry over unchanged when `mounts` is omitted.
+	MountsToBind []*ParticleFilesystemMount `json:"mountsToBind"`
+	// True when the new manifest grants the KV capability and the install
+	// doesn't yet have a KV workspace binding. The user must supply
+	// `kvWorkspaceID` on updateInstalledParticle when this is true;
+	// otherwise the swap is rejected. If the new manifest stops granting
+	// KV, the install's existing binding (if any) is dropped automatically
+	// by the swap — no user input needed.
+	KvWorkspaceBindingNeeded bool `json:"kvWorkspaceBindingNeeded"`
 }
 
 type ParticleSigningKeyMethodDetails struct {
@@ -873,6 +942,19 @@ type UpdateInstalledParticleInput struct {
 	// by the end of the call — either preserved from the prior install or
 	// supplied here.
 	Credentials graphql.Omittable[[]*ParticleCredentialInput] `json:"credentials,omitempty"`
+	// When set, repoints this install's KV state to the given workspace.
+	// Pre-existing KV rows under the previous workspace are not migrated;
+	// the install starts seeing the new workspace's state immediately.
+	// Omitting the field leaves the existing binding in place. If the
+	// active (or new, when artifactID is set) manifest doesn't grant KV,
+	// supplying a value is rejected; if the new manifest stops granting
+	// KV, any existing binding is dropped automatically.
+	KvWorkspaceID graphql.Omittable[*common.EntityID[configuration.Workspace]] `json:"kvWorkspaceID,omitempty"`
+	// When set, replaces the mount bindings wholesale (replace-all rather
+	// than merge). Mount names must match the active artifact's manifest.
+	// Omitting the field leaves existing mount bindings in place; pass an
+	// empty list to clear all mounts.
+	Mounts graphql.Omittable[[]*NewInstalledParticleMount] `json:"mounts,omitempty"`
 }
 
 type UpdateLink struct {
@@ -994,6 +1076,46 @@ type WebhookHandlerUpdateInput struct {
 	Type   graphql.Omittable[*string]         `json:"type,omitempty"`
 	Code   graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
 	Config graphql.Omittable[any]             `json:"config,omitempty"`
+}
+
+type WorkspaceEdge struct {
+	Node   *configuration.Workspace `json:"node"`
+	Cursor string                   `json:"cursor"`
+}
+
+type WorkspaceFile struct {
+	FileType  WorkspaceFileType `json:"fileType"`
+	Name      string            `json:"name"`
+	SizeBytes *int              `json:"sizeBytes,omitempty"`
+}
+
+// A time-limited, unguessable URL for downloading one workspace file, plus
+// what a client needs to present it.
+type WorkspaceFileDownload struct {
+	// Fetch this to get the file's bytes. It carries its own authorization, so anyone holding it can download the file until it expires.
+	URL string `json:"url"`
+	// When the URL stops being redeemable. A transfer already underway runs to completion.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// The name to save the file under.
+	FileName string `json:"fileName"`
+	// Size of the file, when the filestore reports one.
+	SizeBytes *int `json:"sizeBytes,omitempty"`
+}
+
+type WorkspaceFileEdge struct {
+	Node   *WorkspaceFile `json:"node"`
+	Cursor string         `json:"cursor"`
+}
+
+type WorkspaceFilesConnection struct {
+	PageInfo *PageInfo            `json:"pageInfo"`
+	Edges    []*WorkspaceFileEdge `json:"edges"`
+}
+
+type WorkspacesConnection struct {
+	TotalCount int              `json:"totalCount"`
+	PageInfo   *PageInfo        `json:"pageInfo"`
+	Edges      []*WorkspaceEdge `json:"edges"`
 }
 
 type AgentOrderBy string
@@ -1901,52 +2023,48 @@ func (e ParticleCredentialMethodType) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Namespace under which a particle's KV state is keyed when invoked through a
-// specific agent association. GLOBAL means the state is shared across every
-// conversation an agent participates in. CONVERSATION isolates state per
-// conversation, so each conversation sees a fresh slate.
-type ParticleKVScope string
+type ParticleFilesystemMountAccess string
 
 const (
-	ParticleKVScopeGlobal       ParticleKVScope = "GLOBAL"
-	ParticleKVScopeConversation ParticleKVScope = "CONVERSATION"
+	ParticleFilesystemMountAccessReadonly  ParticleFilesystemMountAccess = "READONLY"
+	ParticleFilesystemMountAccessReadwrite ParticleFilesystemMountAccess = "READWRITE"
 )
 
-var AllParticleKVScope = []ParticleKVScope{
-	ParticleKVScopeGlobal,
-	ParticleKVScopeConversation,
+var AllParticleFilesystemMountAccess = []ParticleFilesystemMountAccess{
+	ParticleFilesystemMountAccessReadonly,
+	ParticleFilesystemMountAccessReadwrite,
 }
 
-func (e ParticleKVScope) IsValid() bool {
+func (e ParticleFilesystemMountAccess) IsValid() bool {
 	switch e {
-	case ParticleKVScopeGlobal, ParticleKVScopeConversation:
+	case ParticleFilesystemMountAccessReadonly, ParticleFilesystemMountAccessReadwrite:
 		return true
 	}
 	return false
 }
 
-func (e ParticleKVScope) String() string {
+func (e ParticleFilesystemMountAccess) String() string {
 	return string(e)
 }
 
-func (e *ParticleKVScope) UnmarshalGQL(v any) error {
+func (e *ParticleFilesystemMountAccess) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = ParticleKVScope(str)
+	*e = ParticleFilesystemMountAccess(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid ParticleKVScope", str)
+		return fmt.Errorf("%s is not a valid ParticleFilesystemMountAccess", str)
 	}
 	return nil
 }
 
-func (e ParticleKVScope) MarshalGQL(w io.Writer) {
+func (e ParticleFilesystemMountAccess) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *ParticleKVScope) UnmarshalJSON(b []byte) error {
+func (e *ParticleFilesystemMountAccess) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1954,7 +2072,7 @@ func (e *ParticleKVScope) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e ParticleKVScope) MarshalJSON() ([]byte, error) {
+func (e ParticleFilesystemMountAccess) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -2633,6 +2751,175 @@ func (e *WebhookDestinationOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e WebhookDestinationOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkspaceFileType string
+
+const (
+	WorkspaceFileTypeFolder WorkspaceFileType = "FOLDER"
+	WorkspaceFileTypeFile   WorkspaceFileType = "FILE"
+)
+
+var AllWorkspaceFileType = []WorkspaceFileType{
+	WorkspaceFileTypeFolder,
+	WorkspaceFileTypeFile,
+}
+
+func (e WorkspaceFileType) IsValid() bool {
+	switch e {
+	case WorkspaceFileTypeFolder, WorkspaceFileTypeFile:
+		return true
+	}
+	return false
+}
+
+func (e WorkspaceFileType) String() string {
+	return string(e)
+}
+
+func (e *WorkspaceFileType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkspaceFileType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkspaceFileType", str)
+	}
+	return nil
+}
+
+func (e WorkspaceFileType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkspaceFileType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkspaceFileType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkspaceOrderBy string
+
+const (
+	WorkspaceOrderByName      WorkspaceOrderBy = "NAME"
+	WorkspaceOrderByCreatedAt WorkspaceOrderBy = "CREATED_AT"
+)
+
+var AllWorkspaceOrderBy = []WorkspaceOrderBy{
+	WorkspaceOrderByName,
+	WorkspaceOrderByCreatedAt,
+}
+
+func (e WorkspaceOrderBy) IsValid() bool {
+	switch e {
+	case WorkspaceOrderByName, WorkspaceOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e WorkspaceOrderBy) String() string {
+	return string(e)
+}
+
+func (e *WorkspaceOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkspaceOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkspaceOrderBy", str)
+	}
+	return nil
+}
+
+func (e WorkspaceOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkspaceOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkspaceOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Lifetime and visibility of a Workspace. GLOBAL state is shared across every
+// agent and conversation that wires to the workspace. CONVERSATION partitions
+// state per conversation — the workspace row is one template; each
+// conversation that uses it sees an isolated KV namespace and fs subtree.
+type WorkspaceScope string
+
+const (
+	WorkspaceScopeGlobal       WorkspaceScope = "GLOBAL"
+	WorkspaceScopeConversation WorkspaceScope = "CONVERSATION"
+)
+
+var AllWorkspaceScope = []WorkspaceScope{
+	WorkspaceScopeGlobal,
+	WorkspaceScopeConversation,
+}
+
+func (e WorkspaceScope) IsValid() bool {
+	switch e {
+	case WorkspaceScopeGlobal, WorkspaceScopeConversation:
+		return true
+	}
+	return false
+}
+
+func (e WorkspaceScope) String() string {
+	return string(e)
+}
+
+func (e *WorkspaceScope) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkspaceScope(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkspaceScope", str)
+	}
+	return nil
+}
+
+func (e WorkspaceScope) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkspaceScope) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkspaceScope) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

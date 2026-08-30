@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -15,6 +16,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type McpQueueRequestQueries struct {
 	*generatedMcpQueueRequestQueries
@@ -37,6 +39,14 @@ var _ mcpQueueRequestQueries = (*generatedMcpQueueRequestQueries)(nil)
 func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Context, params *McpQueueRequestCreateParams) (*McpQueueRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_queue_request ( "
 	sqlText__ += "request_type, "
@@ -73,6 +83,10 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 	sqlText__ += ") RETURNING *; "
 
 	var result__ McpQueueRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -173,6 +187,14 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Context) (*GetQueueResponseResult, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH selected_request AS ( "
 	sqlText__ += "SELECT id FROM mcp_queue_request "
@@ -188,6 +210,10 @@ func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Conte
 	sqlText__ += "mcp_queue_request.response_correlation_key; "
 
 	var result__ GetQueueResponseResult
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -247,6 +273,14 @@ func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Conte
 func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueRequestForConnection(ctx context.Context, connectionID string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH selected_request AS ( "
 	sqlText__ += "SELECT id FROM mcp_queue_request "
@@ -269,6 +303,10 @@ func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueRequestForConnection(ct
 	sqlText__ += "mcp_queue_request.message; "
 
 	var result__ DeliverMcpQueueRequestForConnectionResult
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -326,6 +364,14 @@ func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueRequestForConnection(ct
 func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueResponseForConnectionRequestID(ctx context.Context, params *DeliverMcpQueueResponseParams) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mcp_queue_request "
 	sqlText__ += "SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END, "
@@ -342,6 +388,9 @@ func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueResponseForConnectionRe
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -350,6 +399,14 @@ func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueResponseForConnectionRe
 func (q *generatedMcpQueueRequestQueries) GetIDForConnectionRequest(ctx context.Context, connectionID string, requestID string) (McpQueueRequestID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id "
 	sqlText__ += "FROM mcp_queue_request "
@@ -362,6 +419,10 @@ func (q *generatedMcpQueueRequestQueries) GetIDForConnectionRequest(ctx context.
 	sqlText__ += "; "
 
 	var result__ McpQueueRequestID
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -398,6 +459,14 @@ func (q *generatedMcpQueueRequestQueries) GetIDForConnectionRequest(ctx context.
 func (q *generatedMcpQueueRequestQueries) GetQueueRequestResponse(ctx context.Context, connectionID string, requestID string) (*GetQueueResponseResult, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "response, "
@@ -412,6 +481,10 @@ func (q *generatedMcpQueueRequestQueries) GetQueueRequestResponse(ctx context.Co
 	sqlText__ += "AND status = 2; "
 
 	var result__ GetQueueResponseResult
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -471,6 +544,14 @@ func (q *generatedMcpQueueRequestQueries) GetQueueRequestResponse(ctx context.Co
 func (q *generatedMcpQueueRequestQueries) UpdateMcpQueueRequestRedeliverAt(ctx context.Context, connectionID string, requestID string, redeliverAt time.Time) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mcp_queue_request "
 	sqlText__ += "SET redeliver_at = "
@@ -486,6 +567,9 @@ func (q *generatedMcpQueueRequestQueries) UpdateMcpQueueRequestRedeliverAt(ctx c
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

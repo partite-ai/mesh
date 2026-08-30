@@ -227,7 +227,7 @@ An Agent is a configuration of instructions, context and tools necessary to buil
 | Input Message Type          | Each Agent defines a JSON Schema for the type of message that should be used to invoke the Agent.<br><br>This can be as simple as a single string field that contains a freeform request, or a complex structured object. Defining input messages that clearly define the data required for the Agent to successfully operate can greatly improve the accuracy of the Agent when used within a Mesh, so this is a key configuration. |
 | Memory Slots                | A structured variable the Agent can use to retain information across requests within the conversation or across Agents within the same request (i.e. multiple Agents can share a single memory).                                                                                                                                                                                                                                     |
 | MCP Connection Associations | Selects the MCP Connections that can be invoked by this Agent.<br><br>For each MCP Connection, all tools, a specific subset of tools, or all tools matching a regular expression may be selected for use by the Agent.                                                                                                                                                                                                               |
-| User Interaction Flags      | By default, Agents can only communicate with their peers within a Mesh.<br><br>Optionally, Agents can be allowed to send messages to the user, ask questions to the user, send thinking to the user and remember conversation history.                                                                                                                                                                                               |
+| User Interaction Flags      | By default, Agents can only communicate with their peers within a Mesh.<br><br>Optionally, Agents can be allowed to send messages to the user, send thinking to the user and remember conversation history. User-facing tasks (including asking questions) are configured by associating Task Definitions with the Agent.                       |
 
 Agents are versioned to allow for easy tracking of changes and controlled rollout of changes. Any change to an Agent produces a new Agent Version.
 
@@ -364,7 +364,7 @@ Typical flow:
 
 Event types during processing:
 
-- `task` - a Task event indicates that the Agent wishes the user to perform a task. Currently only a single type of task is supported: `ask_question` in which the Agent expects a free form text response to a question it sends to the user.
+- `task` - a Task event indicates that the Agent wishes the user to perform a task. The event's data carries the `task_type` (the name of the Task Definition, e.g. the built-in `ask_question`, `pick_one`, `multi_select` or `confirmation`, or an author-defined definition), the `input` the Agent supplied, and an `output_schema` — the JSON Schema the object submitted via the complete-task endpoint must conform to.
 - `task_response` - a copy of a response submitted using the complete task endpoint. This is included as an event to allow clients to easily understand whether a Task has been responded to or still requires a response.
 - `message` - a progress message from the Agent that should be shown to the user
 - `thinking` - thoughts from the Agent that should be shown to the user or logged as appropriate

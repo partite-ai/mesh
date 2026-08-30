@@ -4,6 +4,7 @@ package configuration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type McpConnectionAgentAssociationQueries struct {
 	*generatedMcpConnectionAgentAssociationQueries
@@ -35,6 +37,14 @@ var _ mcpConnectionAgentAssociationQueries = (*generatedMcpConnectionAgentAssoci
 func (q *generatedMcpConnectionAgentAssociationQueries) FindMcpConnectionAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*McpConnectionAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -45,6 +55,10 @@ func (q *generatedMcpConnectionAgentAssociationQueries) FindMcpConnectionAgentAs
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*McpConnectionAgentAssociation
 
@@ -126,6 +140,14 @@ func (q *generatedMcpConnectionAgentAssociationQueries) FindMcpConnectionAgentAs
 func (q *generatedMcpConnectionAgentAssociationQueries) SetMcpConnectionAgentAssociationToolFilter(ctx context.Context, id McpConnectionAgentAssociationID, params *SetMcpConnectionToolFilterInput) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mcp_connection_agent_association "
 	sqlText__ += "SET tool_filter = "
@@ -136,6 +158,9 @@ func (q *generatedMcpConnectionAgentAssociationQueries) SetMcpConnectionAgentAss
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -144,6 +169,14 @@ func (q *generatedMcpConnectionAgentAssociationQueries) SetMcpConnectionAgentAss
 func (q *generatedMcpConnectionAgentAssociationQueries) copyLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO agent_version ( "
 	sqlText__ += "agent_id, "
@@ -176,6 +209,10 @@ func (q *generatedMcpConnectionAgentAssociationQueries) copyLatestAgentVersion(c
 	sqlText__ += "RETURNING *; "
 
 	var result__ AgentVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -306,6 +343,14 @@ func (q *generatedMcpConnectionAgentAssociationQueries) copyLatestAgentVersion(c
 func (q *generatedMcpConnectionAgentAssociationQueries) createMcpConnectionAgentAssociationForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, params *mcpConnectionAgentAssociationCreateParams) (*McpConnectionAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO mcp_connection_agent_association ( "
 	sqlText__ += "agent_version_id, "
@@ -327,6 +372,10 @@ func (q *generatedMcpConnectionAgentAssociationQueries) createMcpConnectionAgent
 	sqlText__ += ") RETURNING agent_version_id, mcp_connection_id, created_at; "
 
 	var result__ McpConnectionAgentAssociation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -405,6 +454,14 @@ func (q *generatedMcpConnectionAgentAssociationQueries) createMcpConnectionAgent
 func (q *generatedMcpConnectionAgentAssociationQueries) deleteMcpConnectionAgentAssociationForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, mcpConnectionID McpConnectionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM mcp_connection_agent_association "
 	sqlText__ += "WHERE agent_version_id = "
@@ -415,6 +472,9 @@ func (q *generatedMcpConnectionAgentAssociationQueries) deleteMcpConnectionAgent
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 

@@ -305,12 +305,15 @@ paths:
           schema:
             type: string
       requestBody:
-        description: Information about the task results
+        description: |-
+          The result of executing the task. Must be an object conforming to the `output_schema` carried on the task event being completed. For example, the built-in `ask_question` task expects `{"answer": "..."}`. If the body does not conform to the schema, the server responds with a 400-level parameter error on `requestBody` and the task remains open, so the client may correct the body and retry.
         required: true
         content:
           application/json:
             schema:
-              description: The result of executing the task. The expected format of this value depends on the type of task being executed.
+              description: An object conforming to the task's `output_schema`.
+              type: object
+              additionalProperties: true
       responses:
         "202":
           description: Successful operation
@@ -576,20 +579,27 @@ components:
         task_id:
           type: string
         data:
-          description: Details about the task the user must perform to continue processing the request
-          type: object
-          required:
-            - input
-            - task_type
-          properties:
-            input:
-              description: Any information necessary to perform the task. Varies according to `task_type`. For the `ask_question` task type (the only currently supported type), will consist of an object with a single `question` property containing the question the model desires the answer for. In the future, custom task definitions will be allowed, and the object structure will conform to the schema defined in the task type.
-              type: object
-              additionalProperties: true
-            task_type:
-              description: Currently will be "ask_question", additional task types will be defined in the future.
-              type: string
+          $ref: "#/components/schemas/TaskData"
       required: [task_id, data]
+    TaskData:
+      description: Details about the task the user must perform to continue processing the request
+      type: object
+      required:
+        - input
+        - task_type
+        - output_schema
+      properties:
+        input:
+          description: Any information necessary to perform the task. Conforms to the input schema of the task definition named by `task_type`. For example, for the built-in `ask_question` task this is an object with a single `question` string property.
+          type: object
+          additionalProperties: true
+        task_type:
+          description: The name of the task definition that produced this task. Built-in definitions are `ask_question`, `pick_one`, `multi_select` and `confirmation`; authors may define additional task definitions with their own names.
+          type: string
+        output_schema:
+          description: A JSON Schema describing the object that must be submitted to complete this task. The schema is captured on the task when it is created, so it remains authoritative for this task even if the task definition is later modified or deleted.
+          type: object
+          additionalProperties: true
     SSEEvent:
       oneOf:
         - $ref: "#/components/schemas/ErrorEvent"
@@ -684,16 +694,7 @@ components:
         type:
           const: task
         data:
-          type: object
-          required: [input, task_type]
-          properties:
-            input:
-              description: Any information necessary to perform the task. Varies according to `task_type`. For the `ask_question` task type (the only currently supported type), will consist of an object with a single `question` property containing the question the model desires the answer for. In the future, custom task definitions will be allowed, and the object structure will conform to the schema defined in the task type.
-              type: object
-              additionalProperties: true
-            task_type:
-              description: Currently will be "ask_question", additional task types will be defined in the future.
-              type: string
+          $ref: "#/components/schemas/TaskData"
     TaskResponseEventDetails:
       description: Details about a task the user completed
       type: object
@@ -705,7 +706,10 @@ components:
         type:
           const: task_response
         data:
-          description: The response to the task. Varies according to the type of task being responded to. For the `ask_question` task type (the only currently supported type), will consist of a string containing the answer to the question asked.
+          description: |-
+            The response submitted to complete the task. An object conforming to the `output_schema` of the task event referenced by `in_reply_to` (e.g. `{"answer": "..."}` for the built-in `ask_question` task).
+          type: object
+          additionalProperties: true
         in_reply_to:
           description: The ID of the task event this is a response to.
           type: string

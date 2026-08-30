@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
@@ -18,6 +19,7 @@ import (
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	fsdownload "github.com/partite-ai/mesh/pkg/filestore/download"
 	"github.com/partite-ai/mesh/pkg/graph"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/mcp"
@@ -26,6 +28,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/mesh/pkg/workspace/download"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 )
@@ -64,6 +68,8 @@ type localConfigProvider struct {
 	db                 *tx.DB
 	oauthExchangeStore *oauth.MemExchangeStore
 	particleService    *particle.Service
+	workspaceRegistry  *workspace.Registry
+	downloadLinkTTL    time.Duration
 }
 
 func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore {
@@ -114,6 +120,8 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		oauthExchangeStore,
 	)
 
+	downloadGrants := download.NewMemGrantStore(p.db, p.workspaceRegistry)
+
 	resolver := graph.NewResolver(
 		p.db,
 		mcpConnectionStore,
@@ -123,6 +131,8 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		mcpGateway,
 		nil,
 		p.particleService,
+		p.workspaceRegistry,
+		download.NewIssuer(downloadGrants, p.downloadLinkTTL),
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{
@@ -190,6 +200,11 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	mux.Handle("/oauth/callback", oauth.NewCallbackHandler(oauthExchangeStore, p.db))
+
+	// Deliberately outside RequireScopeMiddleware: the download token in
+	// the URL is the whole credential, because the process redeeming it
+	// holds no API key of its own.
+	mux.Handle(fsdownload.NewHandler(downloadGrants))
 }
 
 func (p *localConfigProvider) Close() {

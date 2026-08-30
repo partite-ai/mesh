@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -15,6 +16,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type InputResponseQueries struct {
 	*generatedInputResponseQueries
@@ -37,6 +39,14 @@ var _ inputResponseQueries = (*generatedInputResponseQueries)(nil)
 func (q *generatedInputResponseQueries) CreateInputResponse(ctx context.Context, meshID MeshID, inputName string, params *InputResponseCreateParams) (*InputResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO input_response ( "
 	sqlText__ += "input_id, "
@@ -67,6 +77,10 @@ func (q *generatedInputResponseQueries) CreateInputResponse(ctx context.Context,
 	sqlText__ += ") RETURNING *; "
 
 	var result__ InputResponse
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -147,6 +161,14 @@ func (q *generatedInputResponseQueries) CreateInputResponse(ctx context.Context,
 func (q *generatedInputResponseQueries) CreateInputResponseForInput(ctx context.Context, inputID InputID, params *InputResponseCreateParams) (*InputResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO input_response ( "
 	sqlText__ += "input_id, "
@@ -173,6 +195,10 @@ func (q *generatedInputResponseQueries) CreateInputResponseForInput(ctx context.
 	sqlText__ += ") RETURNING *; "
 
 	var result__ InputResponse
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -253,6 +279,14 @@ func (q *generatedInputResponseQueries) CreateInputResponseForInput(ctx context.
 func (q *generatedInputResponseQueries) DeleteInputResponse(ctx context.Context, meshID MeshID, inputName string, inputResponseName string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM input_response "
 	sqlText__ += "WHERE input_id = (SELECT id FROM input WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = "
@@ -267,6 +301,9 @@ func (q *generatedInputResponseQueries) DeleteInputResponse(ctx context.Context,
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -275,6 +312,14 @@ func (q *generatedInputResponseQueries) DeleteInputResponse(ctx context.Context,
 func (q *generatedInputResponseQueries) DeleteInputResponsesForInput(ctx context.Context, inputID InputID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM input_response "
 	sqlText__ += "WHERE input_id = "
@@ -282,6 +327,9 @@ func (q *generatedInputResponseQueries) DeleteInputResponsesForInput(ctx context
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -290,11 +338,23 @@ func (q *generatedInputResponseQueries) DeleteInputResponsesForInput(ctx context
 func (q *generatedInputResponseQueries) FindResponsesForInput(ctx context.Context, inputID InputID) ([]*InputResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM input_response WHERE input_id = "
 	sqlText__ += vars__.CreatePlaceholder("input_id", converters.EntityIDValuer(inputID))
 	sqlText__ += " "
 	sqlText__ += "ORDER BY id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*InputResponse
 
@@ -378,6 +438,14 @@ func (q *generatedInputResponseQueries) FindResponsesForInput(ctx context.Contex
 func (q *generatedInputResponseQueries) UpdateInputResponse(ctx context.Context, meshID MeshID, inputName string, inputResponseName string, params *InputResponseUpdateParams) (*InputResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE input_response SET "
 	sqlText__ += "updated_at = NOW() "
@@ -416,6 +484,10 @@ func (q *generatedInputResponseQueries) UpdateInputResponse(ctx context.Context,
 	sqlText__ += "RETURNING *; "
 
 	var result__ InputResponse
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

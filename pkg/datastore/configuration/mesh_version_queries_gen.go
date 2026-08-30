@@ -5,17 +5,20 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
-	"strings"
 )
 
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type MeshVersionQueries struct {
 	*generatedMeshVersionQueries
@@ -38,9 +41,17 @@ var _ meshVersionQueries = (*generatedMeshVersionQueries)(nil)
 func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[MeshVersion, int], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT *, lead(id) OVER (ORDER BY __cursor "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last FROM ( "
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
@@ -52,44 +63,18 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, m
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
 	sqlText__ += " "
 	sqlText__ += ") mv "
-	func() {
-		needPrefix__ := false
-		wroteHead__ := false
-		beforeWrite__ := func() {
-			if !wroteHead__ {
-				wroteHead__ = true
-				sqlText__ += "WHERE "
-			}
-		}
-		if page.Cursor.IsSet() {
-			beforeWrite__()
-			needPrefix__ = true
-			sqlText__ += "__cursor "
-			sqlText__ += page.Order.SQLText("compare") + " "
-			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
-				return basicValuer{src: src__}
-			}))
-			sqlText__ += " "
-		}
-		if query.IsSet() {
-			beforeWrite__()
-			if needPrefix__ {
-				sqlText__ += "AND "
-			}
-			needPrefix__ = true
-			sqlText__ += "id IN ( "
-			sqlText__ += "SELECT rowid FROM mesh_version_search(partite_search_query( "
-			sqlText__ += vars__.CreatePlaceholder("query", converters.OptionalValuer(query, func(src__ string) driver.Valuer {
-				return basicValuer{src: src__}
-			}))
-			sqlText__ += " "
-			sqlText__ += ") ) "
-			sqlText__ += ") "
-		}
-	}()
+	if page.Cursor.IsSet() {
+		sqlText__ += "WHERE "
+		sqlText__ += "__cursor "
+		sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
+		sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+	}
 	sqlText__ += "ORDER BY "
 	sqlText__ += "__cursor "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -98,6 +83,10 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, m
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[MeshVersion, int]
 
@@ -199,6 +188,14 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, m
 func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Context, meshID MeshID, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "COUNT(*) "
@@ -222,6 +219,10 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Conte
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -254,6 +255,14 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Conte
 func (q *generatedMeshVersionQueries) GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM mesh_version WHERE mesh_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
@@ -261,6 +270,10 @@ func (q *generatedMeshVersionQueries) GetDraftMeshVersion(ctx context.Context, m
 	sqlText__ += "AND is_draft = true; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -350,6 +363,14 @@ func (q *generatedMeshVersionQueries) GetDraftMeshVersion(ctx context.Context, m
 func (q *generatedMeshVersionQueries) GetMeshVersion(ctx context.Context, id MeshVersionID) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM mesh_version WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -357,6 +378,10 @@ func (q *generatedMeshVersionQueries) GetMeshVersion(ctx context.Context, id Mes
 	sqlText__ += "; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -446,6 +471,14 @@ func (q *generatedMeshVersionQueries) GetMeshVersion(ctx context.Context, id Mes
 func (q *generatedMeshVersionQueries) GetMeshVersionByLabel(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM mesh_version WHERE mesh_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
@@ -456,6 +489,10 @@ func (q *generatedMeshVersionQueries) GetMeshVersionByLabel(ctx context.Context,
 	sqlText__ += "; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -545,6 +582,14 @@ func (q *generatedMeshVersionQueries) GetMeshVersionByLabel(ctx context.Context,
 func (q *generatedMeshVersionQueries) GetMeshVersionByOrdinal(ctx context.Context, meshID MeshID, ordinal int) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM mesh_version WHERE mesh_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
@@ -555,6 +600,10 @@ func (q *generatedMeshVersionQueries) GetMeshVersionByOrdinal(ctx context.Contex
 	sqlText__ += "; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -692,6 +741,14 @@ func (q *generatedMeshVersionQueries) IsMeshVersion(ctx context.Context, meshID 
 func (q *generatedMeshVersionQueries) UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mesh_version "
 	sqlText__ += "SET "
@@ -708,6 +765,10 @@ func (q *generatedMeshVersionQueries) UpdateModelSet(ctx context.Context, meshVe
 	sqlText__ += "RETURNING *; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -797,6 +858,14 @@ func (q *generatedMeshVersionQueries) UpdateModelSet(ctx context.Context, meshVe
 func (q *generatedMeshVersionQueries) copyInput(ctx context.Context, sourceInputID InputID, targetMeshVersionID MeshVersionID) (*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "input (mesh_version_id, agent_version_id, name, created_at, updated_at) "
@@ -817,6 +886,10 @@ func (q *generatedMeshVersionQueries) copyInput(ctx context.Context, sourceInput
 	sqlText__ += "RETURNING *; "
 
 	var result__ Input
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -896,6 +969,14 @@ func (q *generatedMeshVersionQueries) copyInput(ctx context.Context, sourceInput
 func (q *generatedMeshVersionQueries) copyInputResponses(ctx context.Context, sourceInputID InputID, targetInputID InputID) ([]*InputResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "input_response (input_id, name, description, message_type, created_at, updated_at) "
@@ -915,6 +996,10 @@ func (q *generatedMeshVersionQueries) copyInputResponses(ctx context.Context, so
 	sqlText__ += vars__.CreatePlaceholder("source_input_id", converters.EntityIDValuer(sourceInputID))
 	sqlText__ += " "
 	sqlText__ += "RETURNING *; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*InputResponse
 
@@ -998,6 +1083,14 @@ func (q *generatedMeshVersionQueries) copyInputResponses(ctx context.Context, so
 func (q *generatedMeshVersionQueries) copyLink(ctx context.Context, sourceLinkID LinkID, targetMeshVersionID MeshVersionID) (*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "link (stable_id, mesh_version_id, from_agent_version_id, to_agent_version_id, name, description, transfers_control, updated_at, created_at) "
@@ -1022,6 +1115,10 @@ func (q *generatedMeshVersionQueries) copyLink(ctx context.Context, sourceLinkID
 	sqlText__ += "RETURNING *; "
 
 	var result__ Link
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -1121,6 +1218,14 @@ func (q *generatedMeshVersionQueries) copyLink(ctx context.Context, sourceLinkID
 func (q *generatedMeshVersionQueries) copyLinkResponses(ctx context.Context, sourceLinkID LinkID, targetLinkID LinkID) ([]*LinkResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "link_response (link_id, name, description, message_type, created_at, updated_at) "
@@ -1138,6 +1243,10 @@ func (q *generatedMeshVersionQueries) copyLinkResponses(ctx context.Context, sou
 	sqlText__ += vars__.CreatePlaceholder("source_link_id", converters.EntityIDValuer(sourceLinkID))
 	sqlText__ += " "
 	sqlText__ += "RETURNING *; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*LinkResponse
 
@@ -1221,6 +1330,14 @@ func (q *generatedMeshVersionQueries) copyLinkResponses(ctx context.Context, sou
 func (q *generatedMeshVersionQueries) createMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID, isDraft bool) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "mesh_version (mesh_id, model_set_id, ordinal, is_draft, created_at, updated_at) "
@@ -1241,6 +1358,10 @@ func (q *generatedMeshVersionQueries) createMeshVersion(ctx context.Context, mes
 	sqlText__ += "RETURNING *; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -1330,6 +1451,14 @@ func (q *generatedMeshVersionQueries) createMeshVersion(ctx context.Context, mes
 func (q *generatedMeshVersionQueries) deleteMeshVersion(ctx context.Context, meshVersionID MeshVersionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM "
 	sqlText__ += "mesh_version "
@@ -1339,6 +1468,9 @@ func (q *generatedMeshVersionQueries) deleteMeshVersion(ctx context.Context, mes
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -1347,6 +1479,14 @@ func (q *generatedMeshVersionQueries) deleteMeshVersion(ctx context.Context, mes
 func (q *generatedMeshVersionQueries) findMeshInputs(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -1357,6 +1497,10 @@ func (q *generatedMeshVersionQueries) findMeshInputs(ctx context.Context, meshVe
 	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*Input
 
@@ -1439,6 +1583,14 @@ func (q *generatedMeshVersionQueries) findMeshInputs(ctx context.Context, meshVe
 func (q *generatedMeshVersionQueries) findMeshLinks(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -1448,6 +1600,10 @@ func (q *generatedMeshVersionQueries) findMeshLinks(ctx context.Context, meshVer
 	sqlText__ += "mesh_version_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
 	sqlText__ += " "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*Link
 
@@ -1550,6 +1706,14 @@ func (q *generatedMeshVersionQueries) findMeshLinks(ctx context.Context, meshVer
 func (q *generatedMeshVersionQueries) labelMeshVersion(ctx context.Context, meshVersionID MeshVersionID, label string) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE mesh_version "
 	sqlText__ += "SET "
@@ -1565,6 +1729,10 @@ func (q *generatedMeshVersionQueries) labelMeshVersion(ctx context.Context, mesh
 	sqlText__ += "RETURNING *; "
 
 	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type CheckpointActionQueries struct {
 	*generatedCheckpointActionQueries
@@ -36,6 +38,14 @@ var _ checkpointActionQueries = (*generatedCheckpointActionQueries)(nil)
 func (q *generatedCheckpointActionQueries) CreateCheckpointAction(ctx context.Context, params *CheckpointActionCreateParams) (*CheckpointAction, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "checkpoint_action(checkpoint_id, action_id, status, action_type, target, input, results, is_error, created_at, updated_at) "
@@ -68,6 +78,10 @@ func (q *generatedCheckpointActionQueries) CreateCheckpointAction(ctx context.Co
 	sqlText__ += "RETURNING *; "
 
 	var result__ CheckpointAction
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -164,6 +178,14 @@ func (q *generatedCheckpointActionQueries) CreateCheckpointAction(ctx context.Co
 func (q *generatedCheckpointActionQueries) FindCheckpointActionsByCheckpoint(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointAction, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -174,6 +196,10 @@ func (q *generatedCheckpointActionQueries) FindCheckpointActionsByCheckpoint(ctx
 	sqlText__ += vars__.CreatePlaceholder("checkpoint_id", converters.EntityIDValuer(checkpointID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*CheckpointAction
 
@@ -273,6 +299,14 @@ func (q *generatedCheckpointActionQueries) FindCheckpointActionsByCheckpoint(ctx
 func (q *generatedCheckpointActionQueries) completeCheckpointAction(ctx context.Context, checkpointID CheckpointID, actionID string, results serializable.VList, isError bool) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE "
 	sqlText__ += "checkpoint_action "
@@ -296,6 +330,9 @@ func (q *generatedCheckpointActionQueries) completeCheckpointAction(ctx context.
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -304,6 +341,14 @@ func (q *generatedCheckpointActionQueries) completeCheckpointAction(ctx context.
 func (q *generatedCheckpointActionQueries) getPendingCount(ctx context.Context, checkpointID CheckpointID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM checkpoint_action WHERE checkpoint_id = "
 	sqlText__ += vars__.CreatePlaceholder("checkpoint_id", converters.EntityIDValuer(checkpointID))
@@ -311,6 +356,10 @@ func (q *generatedCheckpointActionQueries) getPendingCount(ctx context.Context, 
 	sqlText__ += "AND status = 'pending' ; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

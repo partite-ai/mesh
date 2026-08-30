@@ -377,7 +377,6 @@ func remoteParticleAssociations(infos []*remotestore.ParticleAgentAssociationInf
 		out = append(out, &particle.Association{
 			InstalledParticleID: particle.ID(info.InstalledParticleID),
 			ToolFilter:          filter,
-			KVScope:             info.KVScope,
 		})
 	}
 	return out

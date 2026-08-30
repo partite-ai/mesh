@@ -1,0 +1,140 @@
+// Package workspace is the runtime layer for the Workspace configuration
+// entity. A Workspace pairs a row-keyed KV (always backed by the configuration
+// DB's workspace_kv table) with an fs.FS view (whatever Backend was injected
+// at Registry construction — typically a disk-backed filestore). Particles
+// reach workspaces via Registry.Load; the executor builds one KV+mount map
+// per dispatch.
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strconv"
+
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	"github.com/partite-ai/mesh/pkg/filestore"
+	kvpkg "github.com/partite-ai/particles/kv"
+)
+
+// AccessContext supplies the per-call information needed to resolve a
+// conversation-scoped Workspace. ConversationID is required when the
+// Workspace's Scope is WorkspaceScopeConversation and rejected
+// (returns an error) for globally-scoped workspaces.
+type AccessContext struct {
+	ConversationID string
+}
+
+// Workspace is one configuration.Mambank row hydrated with the
+// process-wide hooks it needs to serve KV and FS access: a
+// filestore.Backend (injected at Registry construction) and a
+// WorkspaceKVQueries (always the database implementation).
+//
+// Construct via Registry.Load — direct construction would skip the row
+// lookup that defines name/scope and would require manually wiring the
+// injected dependencies.
+type Workspace struct {
+	configuration.Workspace
+
+	fsBackend filestore.Backend
+	kvq       conversation.WorkspaceKVQueries
+}
+
+// KV returns a kv.Store namespaced for this workspace + access context.
+// Errors if the scope rejects the access context.
+func (d *Workspace) KV(access AccessContext) (kvpkg.Store, error) {
+	ns, err := d.namespace(access)
+	if err != nil {
+		return nil, err
+	}
+	return &workspaceKVStore{q: d.kvq, namespace: ns}, nil
+}
+
+// FS opens the on-disk root for this workspace + access context via the
+// injected filestore.Backend.
+func (d *Workspace) FS(ctx context.Context, access AccessContext) (fs.FS, error) {
+	if err := d.validateAccess(access); err != nil {
+		return nil, err
+	}
+	return d.fsBackend.Open(ctx, filestore.Description{
+		// The on-disk path is keyed by id, not name, so a rename never
+		// has to move files. The filestore's escapePathSegment handles
+		// the segment safely even though a numeric id needs no escaping.
+		Name:           strconv.FormatInt(int64(d.ID), 10),
+		Scope:          d.filestoreScope(),
+		ConversationID: access.ConversationID,
+	})
+}
+
+// namespace returns the KV namespace prefix for this workspace + access.
+// Global: "ws-g/{id}". Conversation: "ws-c/{conv}/{id}".
+func (d *Workspace) namespace(access AccessContext) (string, error) {
+	if err := d.validateAccess(access); err != nil {
+		return "", err
+	}
+	switch d.Scope {
+	case configuration.WorkspaceScopeGlobal:
+		return fmt.Sprintf("ws-g/%d", d.ID), nil
+	case configuration.WorkspaceScopeConversation:
+		return fmt.Sprintf("ws-c/%s/%d", access.ConversationID, d.ID), nil
+	default:
+		return "", fmt.Errorf("workspace: unknown scope %d", d.Scope)
+	}
+}
+
+func (d *Workspace) validateAccess(access AccessContext) error {
+	switch d.Scope {
+	case configuration.WorkspaceScopeGlobal:
+		// no requirements
+	case configuration.WorkspaceScopeConversation:
+		if access.ConversationID == "" {
+			return errors.New("workspace: conversation scope requires ConversationID")
+		}
+	default:
+		return fmt.Errorf("workspace: unknown scope %d", d.Scope)
+	}
+	return nil
+}
+
+func (d *Workspace) filestoreScope() filestore.Scope {
+	switch d.Scope {
+	case configuration.WorkspaceScopeGlobal:
+		return filestore.ScopeGlobal
+	case configuration.WorkspaceScopeConversation:
+		return filestore.ScopeConversation
+	default:
+		// Caller already passed through validateAccess; an unknown
+		// scope can't reach here.
+		return 0
+	}
+}
+
+// PendingDeleteTargets returns the prefixes/descriptions the cleanup
+// worker needs to purge KV rows and fs subtrees for a deleted workspace.
+// The returned values are independent of the live row — they're keyed by
+// id+scope, which the worker snapshots into workspace_pending_delete at
+// deletion time.
+func PendingDeleteTargets(id configuration.WorkspaceID, scope configuration.WorkspaceScope) (kvNamespacePrefix string, fsDescription filestore.Description, err error) {
+	switch scope {
+	case configuration.WorkspaceScopeGlobal:
+		return fmt.Sprintf("ws-g/%d", id),
+			filestore.Description{
+				Name:  strconv.FormatInt(int64(id), 10),
+				Scope: filestore.ScopeGlobal,
+			}, nil
+	case configuration.WorkspaceScopeConversation:
+		// Conversation-scoped namespaces are "ds-c/{conv}/{id}";
+		// the LIKE prefix "ds-c/" alone is too broad. The worker uses
+		// "ds-c/%/{id}" via SQL LIKE; here we return the suffix needed
+		// to build that, and the fs side iterates conversations/*/{id}.
+		return fmt.Sprintf("ds-c/%%/%d", id),
+			filestore.Description{
+				Name:  strconv.FormatInt(int64(id), 10),
+				Scope: filestore.ScopeConversation,
+			}, nil
+	default:
+		return "", filestore.Description{}, fmt.Errorf("workspace: unknown scope %d", scope)
+	}
+}

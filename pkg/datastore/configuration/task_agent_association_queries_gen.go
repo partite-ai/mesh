@@ -4,6 +4,7 @@ package configuration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TaskAgentAssociationQueries struct {
 	*generatedTaskAgentAssociationQueries
@@ -35,6 +37,14 @@ var _ taskAgentAssociationQueries = (*generatedTaskAgentAssociationQueries)(nil)
 func (q *generatedTaskAgentAssociationQueries) CreateTaskAgentAssociation(ctx context.Context, params *TaskAgentAssociationCreateParams) (*TaskAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO task_agent_association ( "
 	sqlText__ += "agent_version_id, "
@@ -53,6 +63,10 @@ func (q *generatedTaskAgentAssociationQueries) CreateTaskAgentAssociation(ctx co
 	sqlText__ += ") RETURNING id, created_at, updated_at; "
 
 	var result__ TaskAgentAssociation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -129,12 +143,23 @@ func (q *generatedTaskAgentAssociationQueries) CreateTaskAgentAssociation(ctx co
 func (q *generatedTaskAgentAssociationQueries) DeleteTaskAgentAssociation(ctx context.Context, id TaskAgentAssociationID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM task_agent_association WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -143,6 +168,14 @@ func (q *generatedTaskAgentAssociationQueries) DeleteTaskAgentAssociation(ctx co
 func (q *generatedTaskAgentAssociationQueries) DeleteTaskAgentAssociationsByTaskDefinition(ctx context.Context, taskDefinitionID TaskDefinitionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM task_agent_association "
 	sqlText__ += "WHERE task_definition_id = "
@@ -150,6 +183,9 @@ func (q *generatedTaskAgentAssociationQueries) DeleteTaskAgentAssociationsByTask
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -158,6 +194,14 @@ func (q *generatedTaskAgentAssociationQueries) DeleteTaskAgentAssociationsByTask
 func (q *generatedTaskAgentAssociationQueries) FindTaskAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*TaskAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, agent_version_id, task_definition_id, created_at, updated_at "
 	sqlText__ += "FROM task_agent_association "
@@ -165,6 +209,10 @@ func (q *generatedTaskAgentAssociationQueries) FindTaskAgentAssociationsForAgent
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*TaskAgentAssociation
 
@@ -244,6 +292,14 @@ func (q *generatedTaskAgentAssociationQueries) FindTaskAgentAssociationsForAgent
 func (q *generatedTaskAgentAssociationQueries) GetTaskAgentAssociation(ctx context.Context, id TaskAgentAssociationID) (*TaskAgentAssociation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, agent_version_id, task_definition_id, created_at, updated_at "
 	sqlText__ += "FROM task_agent_association "
@@ -253,6 +309,10 @@ func (q *generatedTaskAgentAssociationQueries) GetTaskAgentAssociation(ctx conte
 	sqlText__ += "; "
 
 	var result__ TaskAgentAssociation
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

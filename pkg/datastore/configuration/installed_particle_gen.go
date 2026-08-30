@@ -9,12 +9,14 @@ type InstalledParticleCreateParams struct {
 	Name                     string
 	ActiveArtifactID         ParticleArtifactID
 	AcceptedCapabilitiesJSON []byte
+	KvWorkspaceID            optional.Optional[WorkspaceID] `db:"kv_workspace_id"`
 }
 
 type InstalledParticleUpdateParams struct {
 	Name                     optional.Optional[string]
 	ActiveArtifactID         optional.Optional[ParticleArtifactID]
 	AcceptedCapabilitiesJSON optional.Optional[[]byte]
+	KvWorkspaceID            optional.Optional[WorkspaceID] `db:"kv_workspace_id"`
 }
 
 func init() {
@@ -30,6 +32,8 @@ func init() {
 		"created_at", "Created At",
 
 		"id", "Id",
+
+		"kv_workspace_id", "Kv Workspace Id",
 
 		"name", "Name",
 

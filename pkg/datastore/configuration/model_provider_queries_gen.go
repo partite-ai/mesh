@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ModelProviderQueries struct {
 	*generatedModelProviderQueries
@@ -38,6 +40,14 @@ var _ modelProviderQueries = (*generatedModelProviderQueries)(nil)
 func (q *generatedModelProviderQueries) CreateModelProvider(ctx context.Context, params *ModelProviderCreateParams) (*ModelProvider, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO model_provider ( "
 	sqlText__ += "name, "
@@ -70,6 +80,10 @@ func (q *generatedModelProviderQueries) CreateModelProvider(ctx context.Context,
 	sqlText__ += ") RETURNING *; "
 
 	var result__ ModelProvider
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -155,6 +169,14 @@ func (q *generatedModelProviderQueries) CreateModelProvider(ctx context.Context,
 func (q *generatedModelProviderQueries) DeleteModelProvider(ctx context.Context, id ModelProviderID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM model_provider "
 	sqlText__ += "WHERE id = "
@@ -162,6 +184,9 @@ func (q *generatedModelProviderQueries) DeleteModelProvider(ctx context.Context,
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -170,18 +195,26 @@ func (q *generatedModelProviderQueries) DeleteModelProvider(ctx context.Context,
 func (q *generatedModelProviderQueries) FindAllModelProviders(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[ModelProvider, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "model_provider "
@@ -197,10 +230,10 @@ func (q *generatedModelProviderQueries) FindAllModelProviders(ctx context.Contex
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -223,10 +256,10 @@ func (q *generatedModelProviderQueries) FindAllModelProviders(ctx context.Contex
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -235,6 +268,10 @@ func (q *generatedModelProviderQueries) FindAllModelProviders(ctx context.Contex
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[ModelProvider, string]
 
@@ -332,6 +369,14 @@ func (q *generatedModelProviderQueries) FindAllModelProviders(ctx context.Contex
 func (q *generatedModelProviderQueries) FindAllModelProvidersCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM model_provider "
 	if query.IsSet() {
@@ -348,6 +393,10 @@ func (q *generatedModelProviderQueries) FindAllModelProvidersCount(ctx context.C
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -380,6 +429,14 @@ func (q *generatedModelProviderQueries) FindAllModelProvidersCount(ctx context.C
 func (q *generatedModelProviderQueries) GetModelProvider(ctx context.Context, id ModelProviderID) (*ModelProvider, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -390,6 +447,10 @@ func (q *generatedModelProviderQueries) GetModelProvider(ctx context.Context, id
 	sqlText__ += "; "
 
 	var result__ ModelProvider
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -475,6 +536,14 @@ func (q *generatedModelProviderQueries) GetModelProvider(ctx context.Context, id
 func (q *generatedModelProviderQueries) UpdateModelProvider(ctx context.Context, id ModelProviderID, params *ModelProviderUpdateParams) (*ModelProvider, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE model_provider "
 	sqlText__ += "SET "
@@ -509,6 +578,10 @@ func (q *generatedModelProviderQueries) UpdateModelProvider(ctx context.Context,
 	sqlText__ += "RETURNING *; "
 
 	var result__ ModelProvider
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

@@ -117,6 +117,11 @@ scalar ModelSetID
 scalar TraceID
   @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceID")
   @jsonSchema(schema: { type: "string" })
+scalar WorkspaceID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WorkspaceID"
+  )
+  @jsonSchema(schema: { type: "string" })
 scalar TraceRequestID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceRequestID"
@@ -1099,7 +1104,6 @@ type RouteEdge {
   cursor: String!
 }
 
-
 type TaskDefinitionConnection {
   totalCount: Int!
   pageInfo: PageInfo!
@@ -1242,7 +1246,9 @@ type Query {
   active artifact. NOT_IMPLEMENTED means the particle didn't declare one.
   UNHEALTHY with a non-empty message is set when the handler errored.
   """
-  pingInstalledParticle(installedParticleID: InstalledParticleID!): ParticlePingResult!
+  pingInstalledParticle(
+    installedParticleID: InstalledParticleID!
+  ): ParticlePingResult!
 
   particleArtifact(id: ParticleArtifactID!): ParticleArtifact
 
@@ -1258,6 +1264,51 @@ type Query {
   ): TaskDefinitionConnection!
   taskDefinition(id: TaskDefinitionID!): TaskDefinition
   taskDefinitionByName(name: String!): TaskDefinition
+
+  workspaces(
+    first: Int! = 10
+    after: String
+    order_by: WorkspaceOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): WorkspacesConnection!
+  workspace(id: WorkspaceID!): Workspace
+
+  workspaceFiles(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    fileType: WorkspaceFileType
+    first: Int! = 1000
+    after: String
+  ): WorkspaceFilesConnection!
+
+  """
+  Mint a short-lived URL that downloads one workspace file.
+
+  The URL authorizes itself: no cookie, header, or session from the
+  GraphQL client carries over to it, so it can be handed straight to a
+  separate download process. That makes it a bearer credential — treat
+  it as a secret, and expect it to stop working at `expiresAt`.
+  """
+  workspaceFileDownload(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    name: String!
+  ): WorkspaceFileDownload!
+
+  workspaceKeyNames(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    prefix: String! = ""
+  ): [String!]!
+
+  workspaceKeyValue(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): String!
 }
 
 input NewMesh {
@@ -1438,12 +1489,11 @@ input NewParticleAgentAssociation {
   A regex matched against tool names. Required when filterType is PATTERN.
   """
   toolNamePattern: String
+}
 
-  """
-  KV scope under which this particle's persistent state is keyed when
-  invoked through this agent association.
-  """
-  kvScope: ParticleKVScope!
+input NewInstalledParticleMount {
+  mountName: String!
+  workspaceID: WorkspaceID!
 }
 
 input UpdateLink {
@@ -1578,6 +1628,11 @@ type DeleteResult {
 
 type DeleteResults {
   ids: [ID!]!
+}
+
+type OperationResult {
+  success: Boolean!
+  message: String
 }
 
 type CreateApiKeyResult {
@@ -1761,10 +1816,7 @@ input UpdateRoute {
 type Mutation {
   createRoute(input: NewRoute!): Route!
 
-  updateRoute(
-    routeID: RouteID!
-    input: UpdateRoute!
-  ): Route!
+  updateRoute(routeID: RouteID!, input: UpdateRoute!): Route!
 
   deleteRoutes(routeIDs: [RouteID!]!): DeleteResults!
 
@@ -1975,6 +2027,53 @@ type Mutation {
   agent — remove the associations first.
   """
   deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
+
+  createWorkspace(input: NewWorkspace!): Workspace!
+  renameWorkspace(id: WorkspaceID!, name: String!): Workspace!
+  deleteWorkspaces(workspaceIDs: [WorkspaceID!]!): DeleteResults!
+
+  uploadWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+    bytes: Upload!
+  ): OperationResult!
+
+  createWorkspaceFolder(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
+
+  deleteWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
+
+  """
+  Create or replace the value stored under `key` in the workspace's KV
+  namespace.
+  """
+  setWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+    value: String!
+  ): OperationResult!
+
+  """
+  Remove `key` from the workspace's KV namespace. Succeeds whether or not
+  the key is present.
+  """
+  deleteWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): OperationResult!
 }
 
 type ParticleArtifact
@@ -2030,19 +2129,21 @@ type InstalledParticle
 
   agentUsageCount: Int!
 
+  """
+  Workspace backing this install's KV state.
+  Null when the manifest doesn't grant the KV capability; in that
+  case the install has no KV binding (and writing one is rejected).
+  """
+  kvWorkspace: Workspace
+
+  """
+  Mount bindings: each entry maps a manifest mount name to the
+  Workspace whose fs.FS is exposed at that mount.
+  """
+  mounts: [InstalledParticleMount!]!
+
   createdAt: Time!
   updatedAt: Time!
-}
-
-"""
-Namespace under which a particle's KV state is keyed when invoked through a
-specific agent association. GLOBAL means the state is shared across every
-conversation an agent participates in. CONVERSATION isolates state per
-conversation, so each conversation sees a fresh slate.
-"""
-enum ParticleKVScope {
-  GLOBAL
-  CONVERSATION
 }
 
 type ParticleAgentAssociation
@@ -2053,7 +2154,93 @@ type ParticleAgentAssociation
   filterType: ToolFilterType!
   toolNames: [String!]
   toolNamePattern: String
-  kvScope: ParticleKVScope!
+}
+
+type InstalledParticleMount
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InstalledParticleMount"
+  ) {
+  mountName: String!
+  workspace: Workspace!
+}
+
+"""
+Lifetime and visibility of a Workspace. GLOBAL state is shared across every
+agent and conversation that wires to the workspace. CONVERSATION partitions
+state per conversation — the workspace row is one template; each
+conversation that uses it sees an isolated KV namespace and fs subtree.
+"""
+enum WorkspaceScope {
+  GLOBAL
+  CONVERSATION
+}
+
+type Workspace
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Workspace"
+  ) {
+  id: WorkspaceID!
+  name: String!
+  scope: WorkspaceScope!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+input NewWorkspace {
+  name: String!
+  scope: WorkspaceScope!
+}
+
+enum WorkspaceOrderBy {
+  NAME
+  CREATED_AT
+}
+
+type WorkspacesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [WorkspaceEdge!]!
+}
+
+type WorkspaceEdge {
+  node: Workspace!
+  cursor: String!
+}
+
+enum WorkspaceFileType {
+  FOLDER
+  FILE
+}
+
+type WorkspaceFilesConnection {
+  pageInfo: PageInfo!
+  edges: [WorkspaceFileEdge!]!
+}
+
+type WorkspaceFileEdge {
+  node: WorkspaceFile!
+  cursor: String!
+}
+
+type WorkspaceFile {
+  fileType: WorkspaceFileType!
+  name: String!
+  sizeBytes: Int
+}
+
+"""
+A time-limited, unguessable URL for downloading one workspace file, plus
+what a client needs to present it.
+"""
+type WorkspaceFileDownload {
+  "Fetch this to get the file's bytes. It carries its own authorization, so anyone holding it can download the file until it expires."
+  url: String!
+  "When the URL stops being redeemable. A transfer already underway runs to completion."
+  expiresAt: Time!
+  "The name to save the file under."
+  fileName: String!
+  "Size of the file, when the filestore reports one."
+  sizeBytes: Int
 }
 
 """
@@ -2098,6 +2285,26 @@ type ParticleReplacementRequirements {
   new manifest marks as required that aren't already configured.
   """
   credentialsToReconfigure: [String!]!
+
+  """
+  Mount slots in the new artifact's manifest that the install doesn't
+  already have a binding for. The user must supply a Workspace for each
+  via the `mounts` input on updateInstalledParticle before the swap can
+  succeed (any required mount that's still unbound at the end of the
+  call is rejected). Existing bindings whose mount_name also appears in
+  the new manifest carry over unchanged when `mounts` is omitted.
+  """
+  mountsToBind: [ParticleFilesystemMount!]!
+
+  """
+  True when the new manifest grants the KV capability and the install
+  doesn't yet have a KV workspace binding. The user must supply
+  `kvWorkspaceID` on updateInstalledParticle when this is true;
+  otherwise the swap is rejected. If the new manifest stops granting
+  KV, the install's existing binding (if any) is dropped automatically
+  by the swap — no user input needed.
+  """
+  kvWorkspaceBindingNeeded: Boolean!
 }
 
 type ParticleCapabilityDiff {
@@ -2128,10 +2335,56 @@ enum ParticlePingStatus {
 
 type ParticleCapabilities {
   http: ParticleHttpCapability
+  filesystem: ParticleFilesystemCapability
+
+  """
+  KV capability declared in the manifest. Null when the manifest
+  omits the kv block (treated identically to `enabled: false` by the
+  runtime). When `enabled: true`, the install must be bound to a KV
+  Workspace (see `kvWorkspaceID` on the install inputs); when
+  disabled or absent, binding one is rejected.
+  """
+  kv: ParticleKVCapability
 }
 
 type ParticleHttpCapability {
   allowedHosts: [String!]!
+}
+
+type ParticleKVCapability {
+  enabled: Boolean!
+}
+
+"""
+Filesystem capability block from the particle manifest. Currently
+exposes the declared mount slots so the UI can prompt the operator to
+bind each one to a Workspace via the install's `mounts` input.
+"""
+type ParticleFilesystemCapability {
+  """
+  Mount slots declared by the particle. Each entry's `name` is the key
+  an install binds to a Workspace via Mounts in
+  CreateInstalledParticleInput / UpdateInstalledParticleInput.
+  """
+  mounts: [ParticleFilesystemMount!]!
+}
+
+type ParticleFilesystemMount {
+  "Identifier used in install mount bindings to bind this slot to a Workspace."
+  name: String!
+  "Human-facing description from the manifest."
+  description: String!
+  "Absolute path inside the particle sandbox where the mount appears."
+  path: String!
+  "Whether the particle can write to this mount or only read from it."
+  access: ParticleFilesystemMountAccess!
+  "When true, the install can't run unless this mount is bound to a Workspace."
+  required: Boolean!
+}
+
+enum ParticleFilesystemMountAccess {
+  READONLY
+  READWRITE
 }
 
 type ParticleCredentialMethod {
@@ -2203,6 +2456,21 @@ input CreateInstalledParticleInput {
   unique and must match a credential declared in the manifest.
   """
   credentials: [ParticleCredentialInput!]
+
+  """
+  Workspace holding this install's KV state. Required when the
+  manifest grants the KV capability; rejected (error) when it doesn't.
+  """
+  kvWorkspaceID: WorkspaceID
+
+  """
+  Mount bindings: each entry maps a manifest mount name to a Workspace
+  whose fs.FS view is exposed at that mount. Mount names must match
+  keys in the artifact's manifest Capabilities.Filesystem.Mounts; an
+  unknown name is rejected. The same Workspace may appear under
+  several mount names.
+  """
+  mounts: [NewInstalledParticleMount!]!
 }
 
 input NewTaskDefinition {
@@ -2244,6 +2512,25 @@ input UpdateInstalledParticleInput {
   supplied here.
   """
   credentials: [ParticleCredentialInput!]
+
+  """
+  When set, repoints this install's KV state to the given workspace.
+  Pre-existing KV rows under the previous workspace are not migrated;
+  the install starts seeing the new workspace's state immediately.
+  Omitting the field leaves the existing binding in place. If the
+  active (or new, when artifactID is set) manifest doesn't grant KV,
+  supplying a value is rejected; if the new manifest stops granting
+  KV, any existing binding is dropped automatically.
+  """
+  kvWorkspaceID: WorkspaceID
+
+  """
+  When set, replaces the mount bindings wholesale (replace-all rather
+  than merge). Mount names must match the active artifact's manifest.
+  Omitting the field leaves existing mount bindings in place; pass an
+  empty list to clear all mounts.
+  """
+  mounts: [NewInstalledParticleMount!]
 }
 
 input ParticleCredentialInput {

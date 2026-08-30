@@ -10,6 +10,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/mesh/pkg/workspace/download"
 )
 
 type Resolver struct {
@@ -47,18 +49,21 @@ type Resolver struct {
 	gateway                              *mcp.Gateway
 	mcpRoundTripper                      http.RoundTripper
 	oauthClient                          *mcp.OAuthClient
-
-	installedParticleQueries        configuration.InstalledParticleQueries
-	particleArtifactQueries         configuration.ParticleArtifactQueries
-	particleCredentialQueries       configuration.ParticleCredentialQueries
-	particleCredentialSecretQueries configuration.ParticleCredentialSecretQueries
-	particleAgentAssociationQueries configuration.ParticleAgentAssociationQueries
-	particleService                 *particle.Service
-	oauthExchangeStore              oauth.ExchangeStore
-	oauthCallbackURL                string
-
-	taskDefinitionQueries       configuration.TaskDefinitionQueries
-	taskAgentAssociationQueries configuration.TaskAgentAssociationQueries
+	installedParticleQueries             configuration.InstalledParticleQueries
+	particleArtifactQueries              configuration.ParticleArtifactQueries
+	particleCredentialQueries            configuration.ParticleCredentialQueries
+	particleCredentialSecretQueries      configuration.ParticleCredentialSecretQueries
+	particleAgentAssociationQueries      configuration.ParticleAgentAssociationQueries
+	workspaceQueries                     configuration.WorkspaceQueries
+	installedParticleMountQueries        configuration.InstalledParticleMountQueries
+	workspacePendingDeleteQueries        configuration.WorkspacePendingDeleteQueries
+	particleService                      *particle.Service
+	oauthExchangeStore                   oauth.ExchangeStore
+	oauthCallbackURL                     string
+	taskDefinitionQueries                configuration.TaskDefinitionQueries
+	taskAgentAssociationQueries          configuration.TaskAgentAssociationQueries
+	workspaceRegistry                    *workspace.Registry
+	workspaceDownloads                   *download.Issuer
 }
 
 func NewResolver(
@@ -70,6 +75,8 @@ func NewResolver(
 	gateway *mcp.Gateway,
 	mcpRoundTripper http.RoundTripper,
 	particleService *particle.Service,
+	workspaceRegistry *workspace.Registry,
+	workspaceDownloads *download.Issuer,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -107,6 +114,9 @@ func NewResolver(
 	particleCredentialQueries := configuration.NewParticleCredentialQueries(db)
 	particleCredentialSecretQueries := configuration.NewParticleCredentialSecretQueries(db)
 	particleAgentAssociationQueries := configuration.NewParticleAgentAssociationQueries(db)
+	workspaceQueries := configuration.NewWorkspaceQueries(db)
+	installedParticleMountQueries := configuration.NewInstalledParticleMountQueries(db)
+	workspacePendingDeleteQueries := configuration.NewWorkspacePendingDeleteQueries(db)
 
 	taskDefinitionQueries := configuration.NewTaskDefinitionQueries(db)
 	taskAgentAssociationQueries := configuration.NewTaskAgentAssociationQueries(db)
@@ -146,17 +156,20 @@ func NewResolver(
 		db:                                   db,
 		mcpRoundTripper:                      mcpRoundTripper,
 		routeQueries:                         routeQueries,
-
-		installedParticleQueries:        installedParticleQueries,
-		particleArtifactQueries:         particleArtifactQueries,
-		particleCredentialQueries:       particleCredentialQueries,
-		particleCredentialSecretQueries: particleCredentialSecretQueries,
-		particleAgentAssociationQueries: particleAgentAssociationQueries,
-		particleService:                 particleService,
-		oauthExchangeStore:              oauthExchangeStore,
-		oauthCallbackURL:                oauthCallbackURL,
-
-		taskDefinitionQueries:       taskDefinitionQueries,
-		taskAgentAssociationQueries: taskAgentAssociationQueries,
+		installedParticleQueries:             installedParticleQueries,
+		particleArtifactQueries:              particleArtifactQueries,
+		particleCredentialQueries:            particleCredentialQueries,
+		particleCredentialSecretQueries:      particleCredentialSecretQueries,
+		particleAgentAssociationQueries:      particleAgentAssociationQueries,
+		workspaceQueries:                     workspaceQueries,
+		installedParticleMountQueries:        installedParticleMountQueries,
+		workspacePendingDeleteQueries:        workspacePendingDeleteQueries,
+		particleService:                      particleService,
+		oauthExchangeStore:                   oauthExchangeStore,
+		oauthCallbackURL:                     oauthCallbackURL,
+		taskDefinitionQueries:                taskDefinitionQueries,
+		taskAgentAssociationQueries:          taskAgentAssociationQueries,
+		workspaceRegistry:                    workspaceRegistry,
+		workspaceDownloads:                   workspaceDownloads,
 	}
 }

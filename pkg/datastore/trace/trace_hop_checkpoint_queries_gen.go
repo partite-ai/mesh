@@ -4,6 +4,7 @@ package trace
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -14,6 +15,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TraceHopCheckpointQueries struct {
 	*generatedTraceHopCheckpointQueries
@@ -36,6 +38,14 @@ var _ traceHopCheckpointQueries = (*generatedTraceHopCheckpointQueries)(nil)
 func (q *generatedTraceHopCheckpointQueries) CreateTraceHopCheckpoint(ctx context.Context, hopID TraceHopID, checkpointID checkpoint.ID) (*TraceHopCheckpoint, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO trace_hop_checkpoint ( "
 	sqlText__ += "hop_id, "
@@ -53,6 +63,10 @@ func (q *generatedTraceHopCheckpointQueries) CreateTraceHopCheckpoint(ctx contex
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceHopCheckpoint
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -122,6 +136,14 @@ func (q *generatedTraceHopCheckpointQueries) CreateTraceHopCheckpoint(ctx contex
 func (q *generatedTraceHopCheckpointQueries) FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*TraceHopCheckpoint, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -134,6 +156,10 @@ func (q *generatedTraceHopCheckpointQueries) FindHopByCheckpoint(ctx context.Con
 	sqlText__ += "; "
 
 	var result__ TraceHopCheckpoint
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

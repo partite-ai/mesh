@@ -17,6 +17,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -31,6 +33,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -247,6 +250,33 @@ func (r *installedParticleResolver) AgentUsageCount(ctx context.Context, obj *co
 	return log.Check(
 		r.installedParticleQueries.GetInstalledParticleAgentCount(ctx, obj.ID),
 	).LogError(ctx, "failed to get agent usage count")
+}
+
+// KvWorkspace is the resolver for the kvWorkspace field. Returns nil
+// (the GraphQL schema marks the field nullable) when the install has
+// no binding — a normal state for particles whose manifest doesn't
+// grant the KV capability.
+func (r *installedParticleResolver) KvWorkspace(ctx context.Context, obj *configuration.InstalledParticle) (*configuration.Workspace, error) {
+	if !obj.KvWorkspaceID.HasValue() {
+		return nil, nil
+	}
+	return log.Check(
+		r.workspaceQueries.GetWorkspace(ctx, obj.KvWorkspaceID.Value()),
+	).LogError(ctx, "failed to get kv workspace for installed particle")
+}
+
+// Mounts is the resolver for the mounts field.
+func (r *installedParticleResolver) Mounts(ctx context.Context, obj *configuration.InstalledParticle) ([]*configuration.InstalledParticleMount, error) {
+	return log.Check(
+		r.installedParticleMountQueries.FindInstalledParticleMountsForInstall(ctx, obj.ID),
+	).LogError(ctx, "failed to find installed particle mounts")
+}
+
+// Workspace is the resolver for the workspace field.
+func (r *installedParticleMountResolver) Workspace(ctx context.Context, obj *configuration.InstalledParticleMount) (*configuration.Workspace, error) {
+	return log.Check(
+		r.workspaceQueries.GetWorkspace(ctx, obj.WorkspaceID),
+	).LogError(ctx, "failed to get workspace for installed particle mount")
 }
 
 // MeshVersion is the resolver for the meshVersion field.
@@ -791,7 +821,6 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 					AgentVersionID:      version.ID,
 					InstalledParticleID: particleAssoc.InstalledParticleID,
 					ToolFilter:          toolFilter,
-					KVScope:             translateParticleKVScope(particleAssoc.KvScope),
 				},
 			)
 			if err != nil {
@@ -990,12 +1019,10 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 			if err != nil {
 				return nil, err
 			}
-			kvScope := translateParticleKVScope(particleAssoc.KvScope)
 
 			if existing, ok := currentParticles[particleAssoc.InstalledParticleID]; ok {
 				_, err := r.particleAgentAssociationQueries.UpdateParticleAgentAssociation(ctx, existing.ID, &configuration.ParticleAgentAssociationUpdateParams{
 					ToolFilter: optional.Of(toolFilter),
-					KVScope:    optional.Of(kvScope),
 				})
 				if err != nil {
 					log.Error(ctx, "failed to update particle association", "agent", agentID, "installedParticle", particleAssoc.InstalledParticleID, "error", err)
@@ -1006,7 +1033,6 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 					AgentVersionID:      agentVersion.ID,
 					InstalledParticleID: particleAssoc.InstalledParticleID,
 					ToolFilter:          toolFilter,
-					KVScope:             kvScope,
 				})
 				if err != nil {
 					log.Error(ctx, "failed to associate particle with agent", "agent", agentID, "installedParticle", particleAssoc.InstalledParticleID, "error", err)
@@ -1310,20 +1336,11 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 			filterType = model.ToolFilterTypeNone
 		}
 
-		var kvScope model.ParticleKVScope
-		switch oldP.KVScope {
-		case configuration.ParticleKVScopeConversation:
-			kvScope = model.ParticleKVScopeConversation
-		default:
-			kvScope = model.ParticleKVScopeGlobal
-		}
-
 		newParticles = append(newParticles, &model.NewParticleAgentAssociation{
 			InstalledParticleID: oldP.InstalledParticleID,
 			FilterType:          filterType,
 			ToolNames:           graphql.OmittableOf(toolList),
 			ToolNamePattern:     graphql.OmittableOf(toolPattern),
-			KvScope:             kvScope,
 		})
 	}
 
@@ -1980,12 +1997,6 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 				}
 			} else {
 				modelAssoc.FilterType = model.ToolFilterTypeNone
-			}
-			switch assoc.KVScope {
-			case configuration.ParticleKVScopeConversation:
-				modelAssoc.KvScope = model.ParticleKVScopeConversation
-			default:
-				modelAssoc.KvScope = model.ParticleKVScopeGlobal
 			}
 			modelParticleAssocs = append(modelParticleAssocs, &modelAssoc)
 		}
@@ -3534,6 +3545,40 @@ func (r *mutationResolver) CreateInstalledParticle(ctx context.Context, input mo
 		return nil, fmt.Errorf("createInstalledParticle: required credentials missing: %s", strings.Join(missing, ", "))
 	}
 
+	// Validate mount-binding names against the manifest before opening
+	// the tx so we don't have to roll back on a typed-user error. Also
+	// require every required mount the manifest declares to be bound
+	// (mirrors the credentials required-check above).
+	if err := validateMountBindings(&manifest, input.Mounts); err != nil {
+		return nil, fmt.Errorf("createInstalledParticle: %w", err)
+	}
+	boundMountNames := make(map[string]struct{}, len(input.Mounts))
+	for _, m := range input.Mounts {
+		if m != nil {
+			boundMountNames[m.MountName] = struct{}{}
+		}
+	}
+	if missing := missingRequiredParticleMounts(manifest, boundMountNames); len(missing) > 0 {
+		return nil, fmt.Errorf("createInstalledParticle: required mounts missing: %s", strings.Join(missing, ", "))
+	}
+
+	// KV-binding gating: when the manifest grants KV the input must
+	// supply kvWorkspaceID, and when it doesn't, the input must omit
+	// it. The runtime treats `nil` and `enabled: false` identically,
+	// so both collapse into "no binding may be written". Convert the
+	// gqlgen Omittable-of-pointer at the boundary so the rest of the
+	// resolver speaks optional.Optional like the rest of the codebase.
+	kvWorkspaceID := OptOfOmittable(input.KvWorkspaceID)
+	if manifest.Capabilities.KVGranted() {
+		if !kvWorkspaceID.IsSet() {
+			return nil, fmt.Errorf("createInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability)")
+		}
+	} else {
+		if kvWorkspaceID.IsSet() {
+			return nil, fmt.Errorf("createInstalledParticle: kvWorkspaceID is not allowed (manifest does not grant the KV capability)")
+		}
+	}
+
 	capsJSON, err := canonicalParticleCapabilitiesJSON(manifest)
 	if err != nil {
 		return nil, err
@@ -3547,9 +3592,13 @@ func (r *mutationResolver) CreateInstalledParticle(ctx context.Context, input mo
 			Name:                     input.Name,
 			ActiveArtifactID:         artifact.ID,
 			AcceptedCapabilitiesJSON: capsJSON,
+			KvWorkspaceID:            kvWorkspaceID,
 		})
 		if err != nil {
 			return result{}, fmt.Errorf("create install: %w", err)
+		}
+		if err := r.writeInstalledParticleMounts(ctx, ip.ID, input.Mounts); err != nil {
+			return result{}, fmt.Errorf("write mounts: %w", err)
 		}
 		credStore := r.particleService.CredFactory().Scoped(particle.ID(ip.ID.ExternalRepresentation()))
 		for _, c := range parsedCreds {
@@ -3637,9 +3686,70 @@ func (r *mutationResolver) UpdateInstalledParticle(ctx context.Context, input mo
 	}
 	rowChanged := newName != nil || newArtifactID != nil
 
-	if !rowChanged && len(parsedCreds) == 0 {
+	newKvWorkspaceID := OptOfOmittable(input.KvWorkspaceID)
+	mountsChanged := input.Mounts.IsSet()
+	var newMounts []*model.NewInstalledParticleMount
+	if mountsChanged {
+		newMounts = input.Mounts.Value()
+		if err := validateMountBindings(&targetManifest, newMounts); err != nil {
+			return nil, fmt.Errorf("updateInstalledParticle: %w", err)
+		}
+	}
+
+	// Required-mount check applies whenever the post-update bindings or
+	// the active manifest changes. Compute the set of mount names that
+	// will be bound after this call: the freshly supplied list when
+	// `mounts` is set, else the existing rows (carried over). Compare
+	// against the new manifest's required mounts.
+	if newArtifactID != nil || mountsChanged {
+		var boundNames map[string]struct{}
+		if mountsChanged {
+			boundNames = make(map[string]struct{}, len(newMounts))
+			for _, m := range newMounts {
+				if m != nil {
+					boundNames[m.MountName] = struct{}{}
+				}
+			}
+		} else {
+			existing, err := r.installedParticleMountQueries.FindInstalledParticleMountsForInstall(ctx, install.ID)
+			if err != nil {
+				return nil, fmt.Errorf("read existing mounts: %w", err)
+			}
+			boundNames = make(map[string]struct{}, len(existing))
+			for _, b := range existing {
+				boundNames[b.MountName] = struct{}{}
+			}
+		}
+		if missing := missingRequiredParticleMounts(targetManifest, boundNames); len(missing) > 0 {
+			return nil, fmt.Errorf("updateInstalledParticle: required mounts missing: %s (call replacementRequirements first)", strings.Join(missing, ", "))
+		}
+	}
+
+	// KV-binding gating mirrors create: target manifest gates whether a
+	// binding may exist. dropKV is set when an artifact swap removes
+	// the KV capability — the update params clear the install's
+	// kv_workspace_id column in the same tx.
+	manifestGrantsKV := targetManifest.Capabilities.KVGranted()
+	if newKvWorkspaceID.IsSet() && !manifestGrantsKV {
+		return nil, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is not allowed (manifest does not grant the KV capability)")
+	}
+	if manifestGrantsKV && !newKvWorkspaceID.IsSet() && !install.KvWorkspaceID.IsSet() {
+		return nil, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability and the install has no binding) — call replacementRequirements first")
+	}
+	dropKV := !manifestGrantsKV && install.KvWorkspaceID.IsSet()
+
+	switch {
+	case newKvWorkspaceID.IsSet():
+		params.KvWorkspaceID = newKvWorkspaceID
+	case dropKV:
+		params.KvWorkspaceID = optional.Nil[configuration.WorkspaceID]()
+	}
+	kvChanged := newKvWorkspaceID.IsSet() || dropKV
+
+	if !rowChanged && !kvChanged && len(parsedCreds) == 0 && !mountsChanged {
 		return install, nil
 	}
+	rowChanged = rowChanged || kvChanged
 
 	type result struct {
 		p *configuration.InstalledParticle
@@ -3652,6 +3762,11 @@ func (r *mutationResolver) UpdateInstalledParticle(ctx context.Context, input mo
 				return result{}, fmt.Errorf("update install: %w", err)
 			}
 			out = updated
+		}
+		if mountsChanged {
+			if err := r.writeInstalledParticleMounts(ctx, install.ID, newMounts); err != nil {
+				return result{}, err
+			}
 		}
 		credStore := r.particleService.CredFactory().Scoped(particle.ID(install.ID.ExternalRepresentation()))
 		for _, c := range parsedCreds {
@@ -3814,6 +3929,243 @@ func (r *mutationResolver) DeleteTaskDefinitions(ctx context.Context, taskDefini
 	return &model.DeleteResults{Ids: results}, nil
 }
 
+// CreateWorkspace is the resolver for the createWorkspace field.
+func (r *mutationResolver) CreateWorkspace(ctx context.Context, input model.NewWorkspace) (*configuration.Workspace, error) {
+	scope, err := workspaceScopeFromModel(input.Scope)
+	if err != nil {
+		return nil, err
+	}
+	return log.Check(
+		r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{
+			Name:  input.Name,
+			Scope: scope,
+		}),
+	).LogError(ctx, "failed to create workspace")
+}
+
+// RenameWorkspace is the resolver for the renameWorkspace field.
+func (r *mutationResolver) RenameWorkspace(ctx context.Context, id common.EntityID[configuration.Workspace], name string) (*configuration.Workspace, error) {
+	return log.Check(
+		r.workspaceQueries.UpdateWorkspace(ctx, id, &configuration.WorkspaceUpdateParams{
+			Name: optional.Of(name),
+		}),
+	).LogError(ctx, "failed to rename workspace")
+}
+
+// DeleteWorkspaces is the resolver for the deleteWorkspaces field. For
+// each id, in one tx (the resolver runs inside the request's tx, like
+// other bulk-delete mutations): snapshot the scope, enqueue a
+// pending-delete row, drop the workspace row. FK RESTRICT on the kv +
+// mount binding tables makes the mutation error fast on the first id
+// still wired to a particle association — earlier ids in the slice
+// stay deleted and their pending-delete rows stay queued. Missing ids
+// (already gone) are no-ops and don't appear in the result.
+func (r *mutationResolver) DeleteWorkspaces(ctx context.Context, workspaceIDs []common.EntityID[configuration.Workspace]) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(workspaceIDs))
+	for _, id := range workspaceIDs {
+		ds, err := r.workspaceQueries.GetWorkspace(ctx, id)
+		if err != nil {
+			log.Error(ctx, "failed to get workspace for delete", "id", id, "error", err)
+			return nil, err
+		}
+		if ds == nil {
+			continue
+		}
+		if err := r.workspacePendingDeleteQueries.EnqueueWorkspacePendingDelete(ctx, ds.ID, ds.Scope); err != nil {
+			log.Error(ctx, "failed to enqueue workspace pending delete", "id", id, "error", err)
+			return nil, err
+		}
+		if err := r.workspaceQueries.DeleteWorkspace(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete workspace", "id", id, "error", err)
+			return nil, err
+		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// UploadWorkspaceFile is the resolver for the uploadWorkspaceFile field.
+func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) (*model.OperationResult, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsFS, err := r.workspaceFS(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
+	if err != nil {
+		return nil, err
+	}
+
+	oa, ok := dir.(filestore.OpenAter)
+	if !ok {
+		log.Error(ctx, "filesystem does not support file creation")
+		msg := "filesystem does not support file creation"
+		return &model.OperationResult{
+			Success: false,
+			Message: &msg,
+		}, nil
+	}
+
+	f, err := log.Check(oa.OpenAt(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)).LogError(ctx, "failed to create file", "fileName", name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	w, ok := f.(io.Writer)
+	if !ok {
+		log.Error(ctx, "file is not writeable")
+		msg := "filesystem does not support file creation"
+		return &model.OperationResult{
+			Success: false,
+			Message: &msg,
+		}, nil
+	}
+
+	_, err = io.Copy(w, bytes.File)
+	if err != nil {
+		log.Error(ctx, "failed to copy file content", "err", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// CreateWorkspaceFolder is the resolver for the createWorkspaceFolder field.
+func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsFS, err := r.workspaceFS(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
+	if err != nil {
+		return nil, err
+	}
+
+	md, ok := dir.(filestore.MkdirAter)
+	if !ok {
+		log.Error(ctx, "filesystem does not support directory creation")
+		msg := "filesystem does not support directory creation"
+		return &model.OperationResult{
+			Success: false,
+			Message: &msg,
+		}, nil
+	}
+
+	err = md.MkdirAt(name, 0o777)
+	if err != nil {
+		log.Error(ctx, "failed to create directory", "fileName", name, "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// DeleteWorkspaceFile is the resolver for the deleteWorkspaceFile field.
+func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	wsFS, err := r.workspaceFS(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
+	if err != nil {
+		return nil, err
+	}
+
+	rmer, ok := dir.(filestore.RemoveAter)
+	if !ok {
+		log.Error(ctx, "directory does not support deletion")
+	}
+
+	err = rmer.RemoveAt(name)
+	if err != nil {
+		log.Error(ctx, "cannot remove file", "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// SetWorkspaceKeyValue is the resolver for the setWorkspaceKeyValue field.
+func (r *mutationResolver) SetWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) (*model.OperationResult, error) {
+	kv, err := r.workspaceKV(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := kv.Set(ctx, key, value); err != nil {
+		log.Error(ctx, "failed to set key", "key", key, "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
+// DeleteWorkspaceKeyValue is the resolver for the deleteWorkspaceKeyValue field.
+func (r *mutationResolver) DeleteWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string) (*model.OperationResult, error) {
+	kv, err := r.workspaceKV(ctx, id, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := kv.Delete(ctx, key); err != nil {
+		log.Error(ctx, "failed to delete key", "key", key, "error", err)
+		return nil, err
+	}
+
+	return &model.OperationResult{
+		Success: true,
+	}, nil
+}
+
 // InstalledParticle is the resolver for the installedParticle field.
 func (r *particleAgentAssociationResolver) InstalledParticle(ctx context.Context, obj *configuration.ParticleAgentAssociation) (*configuration.InstalledParticle, error) {
 	return log.Check(
@@ -3852,16 +4204,6 @@ func (r *particleAgentAssociationResolver) ToolNamePattern(ctx context.Context, 
 		return nil, nil
 	}
 	return &obj.ToolFilter.ToolPattern, nil
-}
-
-// KvScope is the resolver for the kvScope field.
-func (r *particleAgentAssociationResolver) KvScope(ctx context.Context, obj *configuration.ParticleAgentAssociation) (model.ParticleKVScope, error) {
-	switch obj.KVScope {
-	case configuration.ParticleKVScopeConversation:
-		return model.ParticleKVScopeConversation, nil
-	default:
-		return model.ParticleKVScopeGlobal, nil
-	}
 }
 
 // Description is the resolver for the description field.
@@ -4508,6 +4850,176 @@ func (r *queryResolver) TaskDefinitionByName(ctx context.Context, name string) (
 	return log.Check(td, err).LogError(ctx, "failed to get task definition by name")
 }
 
+// Workspaces is the resolver for the workspaces field.
+func (r *queryResolver) Workspaces(ctx context.Context, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) (*model.WorkspacesConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil && *query != "" {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&workspacePaginatedQueryAdapter{
+			q:       r.workspaceQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query workspaces")
+	return (*model.WorkspacesConnection)(conn), err
+}
+
+// Workspace is the resolver for the workspace field.
+func (r *queryResolver) Workspace(ctx context.Context, id common.EntityID[configuration.Workspace]) (*configuration.Workspace, error) {
+	return r.workspaceQueries.GetWorkspace(ctx, id)
+}
+
+// WorkspaceFiles is the resolver for the workspaceFiles field.
+func (r *queryResolver) WorkspaceFiles(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) (*model.WorkspaceFilesConnection, error) {
+	if first > 1000 || first < 1 {
+		return nil, fmt.Errorf("first must be in the range [1, 1000]")
+	}
+
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	wsFS, err := r.workspaceFS(ctx, workspaceID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open directory")
+	if err != nil {
+		return nil, err
+	}
+
+	afterStr := ""
+	if after != nil {
+		afterStr = *after
+	}
+
+	hasNextPage := false
+	results := make([]*model.WorkspaceFileEdge, 0, first)
+	for entry, err := range filestore.IterateDirFrom(f, afterStr) {
+		if err != nil {
+			return nil, err
+		}
+
+		if len(results) == first {
+			hasNextPage = true
+			break
+		}
+
+		afterStr = entry.Name()
+
+		ft := model.WorkspaceFileTypeFile
+		if entry.IsDir() {
+			ft = model.WorkspaceFileTypeFolder
+		}
+		if fileType != nil && *fileType != ft {
+			continue
+		}
+
+		var sizeIntP *int
+		if info, err := entry.Info(); err == nil {
+			sizeInt := int(info.Size())
+			sizeIntP = &sizeInt
+		}
+
+		results = append(results, &model.WorkspaceFileEdge{
+			Cursor: entry.Name(),
+			Node: &model.WorkspaceFile{
+				FileType:  ft,
+				Name:      entry.Name(),
+				SizeBytes: sizeIntP,
+			},
+		})
+	}
+
+	return &model.WorkspaceFilesConnection{
+		PageInfo: &model.PageInfo{
+			EndCursor:   &afterStr,
+			HasNextPage: hasNextPage,
+		},
+		Edges: results,
+	}, nil
+}
+
+// WorkspaceFileDownload is the resolver for the workspaceFileDownload field.
+func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.WorkspaceFileDownload, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsp, ac, err := r.loadWorkspace(ctx, workspaceID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	link, err := log.Check(
+		r.workspaceDownloads.Issue(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
+	).LogError(ctx, "failed to issue workspace file download link")
+	if err != nil {
+		return nil, err
+	}
+
+	var sizeIntP *int
+	if link.SizeBytes != nil {
+		sizeInt := int(*link.SizeBytes)
+		sizeIntP = &sizeInt
+	}
+
+	return &model.WorkspaceFileDownload{
+		URL:       link.URL,
+		ExpiresAt: link.ExpiresAt,
+		FileName:  link.FileName,
+		SizeBytes: sizeIntP,
+	}, nil
+}
+
+// WorkspaceKeyNames is the resolver for the workspaceKeyNames field.
+func (r *queryResolver) WorkspaceKeyNames(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) ([]string, error) {
+	kv, err := r.workspaceKV(ctx, workspaceID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return log.Check(kv.List(ctx, prefix)).LogError(ctx, "failed to list keys")
+}
+
+// WorkspaceKeyValue is the resolver for the workspaceKeyValue field.
+func (r *queryResolver) WorkspaceKeyValue(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) (string, error) {
+	kv, err := r.workspaceKV(ctx, workspaceID, conversationID)
+	if err != nil {
+		return "", err
+	}
+
+	value, found, err := kv.Get(ctx, key)
+	if err != nil {
+		log.Error(ctx, "failed to get key", "key", key)
+		return "", err
+	}
+
+	if !found {
+		return "", fmt.Errorf("key not found")
+	}
+
+	return value, nil
+}
+
 // Segments is the resolver for the segments field.
 func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error) {
 	segments := make([]*model.RouteSegment, 0, len(obj.Segments))
@@ -4558,13 +5070,6 @@ func (r *taskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *confi
 	return log.Check(
 		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
 	).LogError(ctx, "failed to get task definition agent count")
-}
-
-// Mesh is the resolver for the mesh field.
-func (r *routeResolver) Mesh(ctx context.Context, obj *configuration.Route) (*configuration.Mesh, error) {
-	return log.Check(
-		r.meshQueries.GetMesh(ctx, obj.MeshID),
-	).LogError(ctx, "failed to get latest agent version")
 }
 
 // MeshSnapshot is the resolver for the meshSnapshot field.
@@ -4998,6 +5503,18 @@ func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.
 	return obj.Config, nil
 }
 
+// Scope is the resolver for the scope field.
+func (r *workspaceResolver) Scope(ctx context.Context, obj *configuration.Workspace) (model.WorkspaceScope, error) {
+	switch obj.Scope {
+	case configuration.WorkspaceScopeGlobal:
+		return model.WorkspaceScopeGlobal, nil
+	case configuration.WorkspaceScopeConversation:
+		return model.WorkspaceScopeConversation, nil
+	default:
+		return "", fmt.Errorf("unknown workspace scope %d", obj.Scope)
+	}
+}
+
 // Agent returns generated.AgentResolver implementation.
 func (r *Resolver) Agent() generated.AgentResolver { return &agentResolver{r} }
 
@@ -5026,6 +5543,11 @@ func (r *Resolver) InputResponseSnapshot() generated.InputResponseSnapshotResolv
 // InstalledParticle returns generated.InstalledParticleResolver implementation.
 func (r *Resolver) InstalledParticle() generated.InstalledParticleResolver {
 	return &installedParticleResolver{r}
+}
+
+// InstalledParticleMount returns generated.InstalledParticleMountResolver implementation.
+func (r *Resolver) InstalledParticleMount() generated.InstalledParticleMountResolver {
+	return &installedParticleMountResolver{r}
 }
 
 // Link returns generated.LinkResolver implementation.
@@ -5127,6 +5649,9 @@ func (r *Resolver) WebhookHandler() generated.WebhookHandlerResolver {
 	return &webhookHandlerResolver{r}
 }
 
+// Workspace returns generated.WorkspaceResolver implementation.
+func (r *Resolver) Workspace() generated.WorkspaceResolver { return &workspaceResolver{r} }
+
 type agentResolver struct{ *Resolver }
 type agentSnapshotResolver struct{ *Resolver }
 type agentVersionResolver struct{ *Resolver }
@@ -5135,6 +5660,7 @@ type artifactOperationResolver struct{ *Resolver }
 type inputResolver struct{ *Resolver }
 type inputResponseSnapshotResolver struct{ *Resolver }
 type installedParticleResolver struct{ *Resolver }
+type installedParticleMountResolver struct{ *Resolver }
 type linkResolver struct{ *Resolver }
 type linkResponseSnapshotResolver struct{ *Resolver }
 type mcpConnectionResolver struct{ *Resolver }
@@ -5162,3 +5688,4 @@ type traceModelResolver struct{ *Resolver }
 type traceRequestResolver struct{ *Resolver }
 type webhookDestinationResolver struct{ *Resolver }
 type webhookHandlerResolver struct{ *Resolver }
+type workspaceResolver struct{ *Resolver }

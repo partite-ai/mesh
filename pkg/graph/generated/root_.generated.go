@@ -33,6 +33,7 @@ type ResolverRoot interface {
 	Input() InputResolver
 	InputResponseSnapshot() InputResponseSnapshotResolver
 	InstalledParticle() InstalledParticleResolver
+	InstalledParticleMount() InstalledParticleMountResolver
 	Link() LinkResolver
 	LinkResponseSnapshot() LinkResponseSnapshotResolver
 	McpConnection() McpConnectionResolver
@@ -60,6 +61,7 @@ type ResolverRoot interface {
 	TraceRequest() TraceRequestResolver
 	WebhookDestination() WebhookDestinationResolver
 	WebhookHandler() WebhookHandlerResolver
+	Workspace() WorkspaceResolver
 }
 
 type DirectiveRoot struct {
@@ -260,6 +262,8 @@ type ComplexityRoot struct {
 		CreatedAt               func(childComplexity int) int
 		CredentialsConfigured   func(childComplexity int) int
 		ID                      func(childComplexity int) int
+		KvWorkspace             func(childComplexity int) int
+		Mounts                  func(childComplexity int) int
 		Name                    func(childComplexity int) int
 		ReplacementRequirements func(childComplexity int, artifactID common.EntityID[configuration.ParticleArtifact]) int
 		UpdatedAt               func(childComplexity int) int
@@ -274,6 +278,11 @@ type ComplexityRoot struct {
 	InstalledParticleEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	InstalledParticleMount struct {
+		MountName func(childComplexity int) int
+		Workspace func(childComplexity int) int
 	}
 
 	Link struct {
@@ -597,6 +606,8 @@ type ComplexityRoot struct {
 		CreateRoute                func(childComplexity int, input model.NewRoute) int
 		CreateTaskDefinition       func(childComplexity int, input model.NewTaskDefinition) int
 		CreateWebhookDestination   func(childComplexity int, input model.NewWebhookDestination) int
+		CreateWorkspace            func(childComplexity int, input model.NewWorkspace) int
+		CreateWorkspaceFolder      func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		DeleteAPIKeys              func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
 		DeleteAgentVerions         func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
 		DeleteAgents               func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
@@ -611,6 +622,9 @@ type ComplexityRoot struct {
 		DeleteTaskDefinitions      func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
 		DeleteTraces               func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
 		DeleteWebhookDestinations  func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
+		DeleteWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		DeleteWorkspaceKeyValue    func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
+		DeleteWorkspaces           func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		InitiateOAuthExchange      func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
 		LabelAgentVersion          func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion           func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
@@ -620,6 +634,8 @@ type ComplexityRoot struct {
 		RemoveMeshInput            func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string) int
 		RemoveMeshLink             func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
 		RemoveMeshLinkByStableID   func(childComplexity int, stableID configuration.LinkStableID) int
+		RenameWorkspace            func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
+		SetWorkspaceKeyValue       func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
 		UpdateAPIKey               func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
 		UpdateAgent                func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
 		UpdateInput                func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
@@ -639,11 +655,17 @@ type ComplexityRoot struct {
 		UpdateTaskDefinition       func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
 		UpdateWebhookDestination   func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
 		UploadParticleArtifact     func(childComplexity int, bytes graphql.Upload) int
+		UploadWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
 	}
 
 	OAuthExchangeInitiateResult struct {
 		ID          func(childComplexity int) int
 		RedirectURL func(childComplexity int) int
+	}
+
+	OperationResult struct {
+		Message func(childComplexity int) int
+		Success func(childComplexity int) int
 	}
 
 	PageInfo struct {
@@ -656,7 +678,6 @@ type ComplexityRoot struct {
 	ParticleAgentAssociation struct {
 		FilterType        func(childComplexity int) int
 		InstalledParticle func(childComplexity int) int
-		KvScope           func(childComplexity int) int
 		ToolNamePattern   func(childComplexity int) int
 		ToolNames         func(childComplexity int) int
 	}
@@ -686,7 +707,9 @@ type ComplexityRoot struct {
 	}
 
 	ParticleCapabilities struct {
-		HTTP func(childComplexity int) int
+		Filesystem func(childComplexity int) int
+		HTTP       func(childComplexity int) int
+		Kv         func(childComplexity int) int
 	}
 
 	ParticleCapabilityDiff struct {
@@ -702,8 +725,24 @@ type ComplexityRoot struct {
 		Type           func(childComplexity int) int
 	}
 
+	ParticleFilesystemCapability struct {
+		Mounts func(childComplexity int) int
+	}
+
+	ParticleFilesystemMount struct {
+		Access      func(childComplexity int) int
+		Description func(childComplexity int) int
+		Name        func(childComplexity int) int
+		Path        func(childComplexity int) int
+		Required    func(childComplexity int) int
+	}
+
 	ParticleHttpCapability struct {
 		AllowedHosts func(childComplexity int) int
+	}
+
+	ParticleKVCapability struct {
+		Enabled func(childComplexity int) int
 	}
 
 	ParticleOAuth2MethodDetails struct {
@@ -734,6 +773,8 @@ type ComplexityRoot struct {
 	ParticleReplacementRequirements struct {
 		CapabilityChanges        func(childComplexity int) int
 		CredentialsToReconfigure func(childComplexity int) int
+		KvWorkspaceBindingNeeded func(childComplexity int) int
+		MountsToBind             func(childComplexity int) int
 	}
 
 	ParticleSigningKeyMethodDetails struct {
@@ -782,6 +823,12 @@ type ComplexityRoot struct {
 		Traces                        func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) int
 		WebhookDestination            func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
 		WebhookDestinations           func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
+		Workspace                     func(childComplexity int, id common.EntityID[configuration.Workspace]) int
+		WorkspaceFileDownload         func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		WorkspaceFiles                func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) int
+		WorkspaceKeyNames             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) int
+		WorkspaceKeyValue             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) int
+		Workspaces                    func(childComplexity int, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) int
 	}
 
 	Route struct {
@@ -977,6 +1024,48 @@ type ComplexityRoot struct {
 	WebhookHandler struct {
 		Config func(childComplexity int) int
 		Type   func(childComplexity int) int
+	}
+
+	Workspace struct {
+		CreatedAt func(childComplexity int) int
+		ID        func(childComplexity int) int
+		Name      func(childComplexity int) int
+		Scope     func(childComplexity int) int
+		UpdatedAt func(childComplexity int) int
+	}
+
+	WorkspaceEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	WorkspaceFile struct {
+		FileType  func(childComplexity int) int
+		Name      func(childComplexity int) int
+		SizeBytes func(childComplexity int) int
+	}
+
+	WorkspaceFileDownload struct {
+		ExpiresAt func(childComplexity int) int
+		FileName  func(childComplexity int) int
+		SizeBytes func(childComplexity int) int
+		URL       func(childComplexity int) int
+	}
+
+	WorkspaceFileEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	WorkspaceFilesConnection struct {
+		Edges    func(childComplexity int) int
+		PageInfo func(childComplexity int) int
+	}
+
+	WorkspacesConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
 	}
 }
 
@@ -1839,6 +1928,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.InstalledParticle.ID(childComplexity), true
 
+	case "InstalledParticle.kvWorkspace":
+		if e.ComplexityRoot.InstalledParticle.KvWorkspace == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticle.KvWorkspace(childComplexity), true
+
+	case "InstalledParticle.mounts":
+		if e.ComplexityRoot.InstalledParticle.Mounts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticle.Mounts(childComplexity), true
+
 	case "InstalledParticle.name":
 		if e.ComplexityRoot.InstalledParticle.Name == nil {
 			break
@@ -1899,6 +2002,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.InstalledParticleEdge.Node(childComplexity), true
+
+	case "InstalledParticleMount.mountName":
+		if e.ComplexityRoot.InstalledParticleMount.MountName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticleMount.MountName(childComplexity), true
+
+	case "InstalledParticleMount.workspace":
+		if e.ComplexityRoot.InstalledParticleMount.Workspace == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticleMount.Workspace(childComplexity), true
 
 	case "Link.createdAt":
 		if e.ComplexityRoot.Link.CreatedAt == nil {
@@ -3395,6 +3512,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateWebhookDestination(childComplexity, args["input"].(model.NewWebhookDestination)), true
 
+	case "Mutation.createWorkspace":
+		if e.ComplexityRoot.Mutation.CreateWorkspace == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createWorkspace_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateWorkspace(childComplexity, args["input"].(model.NewWorkspace)), true
+
+	case "Mutation.createWorkspaceFolder":
+		if e.ComplexityRoot.Mutation.CreateWorkspaceFolder == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createWorkspaceFolder_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateWorkspaceFolder(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
+
 	case "Mutation.deleteApiKeys":
 		if e.ComplexityRoot.Mutation.DeleteAPIKeys == nil {
 			break
@@ -3563,6 +3704,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteWebhookDestinations(childComplexity, args["webhookDestinationIDs"].([]common.EntityID[configuration.WebhookDestination])), true
 
+	case "Mutation.deleteWorkspaceFile":
+		if e.ComplexityRoot.Mutation.DeleteWorkspaceFile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteWorkspaceFile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteWorkspaceFile(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
+
+	case "Mutation.deleteWorkspaceKeyValue":
+		if e.ComplexityRoot.Mutation.DeleteWorkspaceKeyValue == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteWorkspaceKeyValue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteWorkspaceKeyValue(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string)), true
+
+	case "Mutation.deleteWorkspaces":
+		if e.ComplexityRoot.Mutation.DeleteWorkspaces == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteWorkspaces_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteWorkspaces(childComplexity, args["workspaceIDs"].([]common.EntityID[configuration.Workspace])), true
+
 	case "Mutation.initiateOAuthExchange":
 		if e.ComplexityRoot.Mutation.InitiateOAuthExchange == nil {
 			break
@@ -3670,6 +3847,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RemoveMeshLinkByStableID(childComplexity, args["stableID"].(configuration.LinkStableID)), true
+
+	case "Mutation.renameWorkspace":
+		if e.ComplexityRoot.Mutation.RenameWorkspace == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_renameWorkspace_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RenameWorkspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["name"].(string)), true
+
+	case "Mutation.setWorkspaceKeyValue":
+		if e.ComplexityRoot.Mutation.SetWorkspaceKeyValue == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setWorkspaceKeyValue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetWorkspaceKeyValue(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string), args["value"].(string)), true
 
 	case "Mutation.updateApiKey":
 		if e.ComplexityRoot.Mutation.UpdateAPIKey == nil {
@@ -3899,6 +4100,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UploadParticleArtifact(childComplexity, args["bytes"].(graphql.Upload)), true
 
+	case "Mutation.uploadWorkspaceFile":
+		if e.ComplexityRoot.Mutation.UploadWorkspaceFile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_uploadWorkspaceFile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UploadWorkspaceFile(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string), args["bytes"].(graphql.Upload)), true
+
 	case "OAuthExchangeInitiateResult.id":
 		if e.ComplexityRoot.OAuthExchangeInitiateResult.ID == nil {
 			break
@@ -3912,6 +4125,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.OAuthExchangeInitiateResult.RedirectURL(childComplexity), true
+
+	case "OperationResult.message":
+		if e.ComplexityRoot.OperationResult.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OperationResult.Message(childComplexity), true
+
+	case "OperationResult.success":
+		if e.ComplexityRoot.OperationResult.Success == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OperationResult.Success(childComplexity), true
 
 	case "PageInfo.endCursor":
 		if e.ComplexityRoot.PageInfo.EndCursor == nil {
@@ -3954,13 +4181,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ParticleAgentAssociation.InstalledParticle(childComplexity), true
-
-	case "ParticleAgentAssociation.kvScope":
-		if e.ComplexityRoot.ParticleAgentAssociation.KvScope == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ParticleAgentAssociation.KvScope(childComplexity), true
 
 	case "ParticleAgentAssociation.toolNamePattern":
 		if e.ComplexityRoot.ParticleAgentAssociation.ToolNamePattern == nil {
@@ -4081,12 +4301,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ParticleArtifactCredential.Required(childComplexity), true
 
+	case "ParticleCapabilities.filesystem":
+		if e.ComplexityRoot.ParticleCapabilities.Filesystem == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleCapabilities.Filesystem(childComplexity), true
+
 	case "ParticleCapabilities.http":
 		if e.ComplexityRoot.ParticleCapabilities.HTTP == nil {
 			break
 		}
 
 		return e.ComplexityRoot.ParticleCapabilities.HTTP(childComplexity), true
+
+	case "ParticleCapabilities.kv":
+		if e.ComplexityRoot.ParticleCapabilities.Kv == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleCapabilities.Kv(childComplexity), true
 
 	case "ParticleCapabilityDiff.addedHttpHosts":
 		if e.ComplexityRoot.ParticleCapabilityDiff.AddedHTTPHosts == nil {
@@ -4137,12 +4371,61 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ParticleCredentialMethod.Type(childComplexity), true
 
+	case "ParticleFilesystemCapability.mounts":
+		if e.ComplexityRoot.ParticleFilesystemCapability.Mounts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleFilesystemCapability.Mounts(childComplexity), true
+
+	case "ParticleFilesystemMount.access":
+		if e.ComplexityRoot.ParticleFilesystemMount.Access == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleFilesystemMount.Access(childComplexity), true
+
+	case "ParticleFilesystemMount.description":
+		if e.ComplexityRoot.ParticleFilesystemMount.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleFilesystemMount.Description(childComplexity), true
+
+	case "ParticleFilesystemMount.name":
+		if e.ComplexityRoot.ParticleFilesystemMount.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleFilesystemMount.Name(childComplexity), true
+
+	case "ParticleFilesystemMount.path":
+		if e.ComplexityRoot.ParticleFilesystemMount.Path == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleFilesystemMount.Path(childComplexity), true
+
+	case "ParticleFilesystemMount.required":
+		if e.ComplexityRoot.ParticleFilesystemMount.Required == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleFilesystemMount.Required(childComplexity), true
+
 	case "ParticleHttpCapability.allowedHosts":
 		if e.ComplexityRoot.ParticleHttpCapability.AllowedHosts == nil {
 			break
 		}
 
 		return e.ComplexityRoot.ParticleHttpCapability.AllowedHosts(childComplexity), true
+
+	case "ParticleKVCapability.enabled":
+		if e.ComplexityRoot.ParticleKVCapability.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleKVCapability.Enabled(childComplexity), true
 
 	case "ParticleOAuth2MethodDetails.authorizationUrl":
 		if e.ComplexityRoot.ParticleOAuth2MethodDetails.AuthorizationURL == nil {
@@ -4269,6 +4552,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ParticleReplacementRequirements.CredentialsToReconfigure(childComplexity), true
+
+	case "ParticleReplacementRequirements.kvWorkspaceBindingNeeded":
+		if e.ComplexityRoot.ParticleReplacementRequirements.KvWorkspaceBindingNeeded == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleReplacementRequirements.KvWorkspaceBindingNeeded(childComplexity), true
+
+	case "ParticleReplacementRequirements.mountsToBind":
+		if e.ComplexityRoot.ParticleReplacementRequirements.MountsToBind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleReplacementRequirements.MountsToBind(childComplexity), true
 
 	case "ParticleSigningKeyMethodDetails.algorithm":
 		if e.ComplexityRoot.ParticleSigningKeyMethodDetails.Algorithm == nil {
@@ -4717,6 +5014,78 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.WebhookDestinations(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.WebhookDestinationOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
+	case "Query.workspace":
+		if e.ComplexityRoot.Query.Workspace == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspace_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Workspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace])), true
+
+	case "Query.workspaceFileDownload":
+		if e.ComplexityRoot.Query.WorkspaceFileDownload == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceFileDownload_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceFileDownload(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
+
+	case "Query.workspaceFiles":
+		if e.ComplexityRoot.Query.WorkspaceFiles == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceFiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceFiles(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["fileType"].(*model.WorkspaceFileType), args["first"].(int), args["after"].(*string)), true
+
+	case "Query.workspaceKeyNames":
+		if e.ComplexityRoot.Query.WorkspaceKeyNames == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceKeyNames_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceKeyNames(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["prefix"].(string)), true
+
+	case "Query.workspaceKeyValue":
+		if e.ComplexityRoot.Query.WorkspaceKeyValue == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceKeyValue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceKeyValue(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string)), true
+
+	case "Query.workspaces":
+		if e.ComplexityRoot.Query.Workspaces == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaces_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Workspaces(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.WorkspaceOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
 	case "Route.createdAt":
 		if e.ComplexityRoot.Route.CreatedAt == nil {
@@ -5537,6 +5906,153 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.WebhookHandler.Type(childComplexity), true
 
+	case "Workspace.createdAt":
+		if e.ComplexityRoot.Workspace.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Workspace.CreatedAt(childComplexity), true
+
+	case "Workspace.id":
+		if e.ComplexityRoot.Workspace.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Workspace.ID(childComplexity), true
+
+	case "Workspace.name":
+		if e.ComplexityRoot.Workspace.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Workspace.Name(childComplexity), true
+
+	case "Workspace.scope":
+		if e.ComplexityRoot.Workspace.Scope == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Workspace.Scope(childComplexity), true
+
+	case "Workspace.updatedAt":
+		if e.ComplexityRoot.Workspace.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Workspace.UpdatedAt(childComplexity), true
+
+	case "WorkspaceEdge.cursor":
+		if e.ComplexityRoot.WorkspaceEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceEdge.Cursor(childComplexity), true
+
+	case "WorkspaceEdge.node":
+		if e.ComplexityRoot.WorkspaceEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceEdge.Node(childComplexity), true
+
+	case "WorkspaceFile.fileType":
+		if e.ComplexityRoot.WorkspaceFile.FileType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFile.FileType(childComplexity), true
+
+	case "WorkspaceFile.name":
+		if e.ComplexityRoot.WorkspaceFile.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFile.Name(childComplexity), true
+
+	case "WorkspaceFile.sizeBytes":
+		if e.ComplexityRoot.WorkspaceFile.SizeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFile.SizeBytes(childComplexity), true
+
+	case "WorkspaceFileDownload.expiresAt":
+		if e.ComplexityRoot.WorkspaceFileDownload.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.ExpiresAt(childComplexity), true
+
+	case "WorkspaceFileDownload.fileName":
+		if e.ComplexityRoot.WorkspaceFileDownload.FileName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.FileName(childComplexity), true
+
+	case "WorkspaceFileDownload.sizeBytes":
+		if e.ComplexityRoot.WorkspaceFileDownload.SizeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.SizeBytes(childComplexity), true
+
+	case "WorkspaceFileDownload.url":
+		if e.ComplexityRoot.WorkspaceFileDownload.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileDownload.URL(childComplexity), true
+
+	case "WorkspaceFileEdge.cursor":
+		if e.ComplexityRoot.WorkspaceFileEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileEdge.Cursor(childComplexity), true
+
+	case "WorkspaceFileEdge.node":
+		if e.ComplexityRoot.WorkspaceFileEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileEdge.Node(childComplexity), true
+
+	case "WorkspaceFilesConnection.edges":
+		if e.ComplexityRoot.WorkspaceFilesConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFilesConnection.Edges(childComplexity), true
+
+	case "WorkspaceFilesConnection.pageInfo":
+		if e.ComplexityRoot.WorkspaceFilesConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFilesConnection.PageInfo(childComplexity), true
+
+	case "WorkspacesConnection.edges":
+		if e.ComplexityRoot.WorkspacesConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspacesConnection.Edges(childComplexity), true
+
+	case "WorkspacesConnection.pageInfo":
+		if e.ComplexityRoot.WorkspacesConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspacesConnection.PageInfo(childComplexity), true
+
+	case "WorkspacesConnection.totalCount":
+		if e.ComplexityRoot.WorkspacesConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspacesConnection.TotalCount(childComplexity), true
+
 	}
 	return 0, false
 }
@@ -5569,6 +6085,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewAgent,
 		ec.unmarshalInputNewInput,
 		ec.unmarshalInputNewInputResponse,
+		ec.unmarshalInputNewInstalledParticleMount,
 		ec.unmarshalInputNewLink,
 		ec.unmarshalInputNewLinkResponse,
 		ec.unmarshalInputNewMcpConnection,
@@ -5585,6 +6102,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewTaskAgentAssociation,
 		ec.unmarshalInputNewTaskDefinition,
 		ec.unmarshalInputNewWebhookDestination,
+		ec.unmarshalInputNewWorkspace,
 		ec.unmarshalInputOAuth2ClientCredentialsParticleCredentialInput,
 		ec.unmarshalInputParticleCredentialInput,
 		ec.unmarshalInputRawParticleCredentialInput,
@@ -5799,6 +6317,11 @@ scalar ModelSetID
   @jsonSchema(schema: { type: "string" })
 scalar TraceID
   @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceID")
+  @jsonSchema(schema: { type: "string" })
+scalar WorkspaceID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WorkspaceID"
+  )
   @jsonSchema(schema: { type: "string" })
 scalar TraceRequestID
   @goModel(
@@ -6782,7 +7305,6 @@ type RouteEdge {
   cursor: String!
 }
 
-
 type TaskDefinitionConnection {
   totalCount: Int!
   pageInfo: PageInfo!
@@ -6925,7 +7447,9 @@ type Query {
   active artifact. NOT_IMPLEMENTED means the particle didn't declare one.
   UNHEALTHY with a non-empty message is set when the handler errored.
   """
-  pingInstalledParticle(installedParticleID: InstalledParticleID!): ParticlePingResult!
+  pingInstalledParticle(
+    installedParticleID: InstalledParticleID!
+  ): ParticlePingResult!
 
   particleArtifact(id: ParticleArtifactID!): ParticleArtifact
 
@@ -6940,13 +7464,52 @@ type Query {
     query: String
   ): TaskDefinitionConnection!
   taskDefinition(id: TaskDefinitionID!): TaskDefinition
-  """
-  Look up an author-defined TaskDefinition by its exact name. Returns null if
-  no definition with that name exists. Useful for resolving the seeded
-  built-in definitions (ask_question, pick_one, multi_select, confirmation),
-  whose IDs vary per environment.
-  """
   taskDefinitionByName(name: String!): TaskDefinition
+
+  workspaces(
+    first: Int! = 10
+    after: String
+    order_by: WorkspaceOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): WorkspacesConnection!
+  workspace(id: WorkspaceID!): Workspace
+
+  workspaceFiles(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    fileType: WorkspaceFileType
+    first: Int! = 1000
+    after: String
+  ): WorkspaceFilesConnection!
+
+  """
+  Mint a short-lived URL that downloads one workspace file.
+
+  The URL authorizes itself: no cookie, header, or session from the
+  GraphQL client carries over to it, so it can be handed straight to a
+  separate download process. That makes it a bearer credential — treat
+  it as a secret, and expect it to stop working at ` + "`" + `expiresAt` + "`" + `.
+  """
+  workspaceFileDownload(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    name: String!
+  ): WorkspaceFileDownload!
+
+  workspaceKeyNames(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    prefix: String! = ""
+  ): [String!]!
+
+  workspaceKeyValue(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): String!
 }
 
 input NewMesh {
@@ -7127,12 +7690,11 @@ input NewParticleAgentAssociation {
   A regex matched against tool names. Required when filterType is PATTERN.
   """
   toolNamePattern: String
+}
 
-  """
-  KV scope under which this particle's persistent state is keyed when
-  invoked through this agent association.
-  """
-  kvScope: ParticleKVScope!
+input NewInstalledParticleMount {
+  mountName: String!
+  workspaceID: WorkspaceID!
 }
 
 input UpdateLink {
@@ -7267,6 +7829,11 @@ type DeleteResult {
 
 type DeleteResults {
   ids: [ID!]!
+}
+
+type OperationResult {
+  success: Boolean!
+  message: String
 }
 
 type CreateApiKeyResult {
@@ -7450,10 +8017,7 @@ input UpdateRoute {
 type Mutation {
   createRoute(input: NewRoute!): Route!
 
-  updateRoute(
-    routeID: RouteID!
-    input: UpdateRoute!
-  ): Route!
+  updateRoute(routeID: RouteID!, input: UpdateRoute!): Route!
 
   deleteRoutes(routeIDs: [RouteID!]!): DeleteResults!
 
@@ -7664,6 +8228,53 @@ type Mutation {
   agent — remove the associations first.
   """
   deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
+
+  createWorkspace(input: NewWorkspace!): Workspace!
+  renameWorkspace(id: WorkspaceID!, name: String!): Workspace!
+  deleteWorkspaces(workspaceIDs: [WorkspaceID!]!): DeleteResults!
+
+  uploadWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+    bytes: Upload!
+  ): OperationResult!
+
+  createWorkspaceFolder(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
+
+  deleteWorkspaceFile(
+    id: WorkspaceID!
+    conversationID: String
+    folder: String!
+    name: String!
+  ): OperationResult!
+
+  """
+  Create or replace the value stored under ` + "`" + `key` + "`" + ` in the workspace's KV
+  namespace.
+  """
+  setWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+    value: String!
+  ): OperationResult!
+
+  """
+  Remove ` + "`" + `key` + "`" + ` from the workspace's KV namespace. Succeeds whether or not
+  the key is present.
+  """
+  deleteWorkspaceKeyValue(
+    id: WorkspaceID!
+    conversationID: String
+    key: String!
+  ): OperationResult!
 }
 
 type ParticleArtifact
@@ -7719,19 +8330,21 @@ type InstalledParticle
 
   agentUsageCount: Int!
 
+  """
+  Workspace backing this install's KV state.
+  Null when the manifest doesn't grant the KV capability; in that
+  case the install has no KV binding (and writing one is rejected).
+  """
+  kvWorkspace: Workspace
+
+  """
+  Mount bindings: each entry maps a manifest mount name to the
+  Workspace whose fs.FS is exposed at that mount.
+  """
+  mounts: [InstalledParticleMount!]!
+
   createdAt: Time!
   updatedAt: Time!
-}
-
-"""
-Namespace under which a particle's KV state is keyed when invoked through a
-specific agent association. GLOBAL means the state is shared across every
-conversation an agent participates in. CONVERSATION isolates state per
-conversation, so each conversation sees a fresh slate.
-"""
-enum ParticleKVScope {
-  GLOBAL
-  CONVERSATION
 }
 
 type ParticleAgentAssociation
@@ -7742,7 +8355,93 @@ type ParticleAgentAssociation
   filterType: ToolFilterType!
   toolNames: [String!]
   toolNamePattern: String
-  kvScope: ParticleKVScope!
+}
+
+type InstalledParticleMount
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InstalledParticleMount"
+  ) {
+  mountName: String!
+  workspace: Workspace!
+}
+
+"""
+Lifetime and visibility of a Workspace. GLOBAL state is shared across every
+agent and conversation that wires to the workspace. CONVERSATION partitions
+state per conversation — the workspace row is one template; each
+conversation that uses it sees an isolated KV namespace and fs subtree.
+"""
+enum WorkspaceScope {
+  GLOBAL
+  CONVERSATION
+}
+
+type Workspace
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Workspace"
+  ) {
+  id: WorkspaceID!
+  name: String!
+  scope: WorkspaceScope!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+input NewWorkspace {
+  name: String!
+  scope: WorkspaceScope!
+}
+
+enum WorkspaceOrderBy {
+  NAME
+  CREATED_AT
+}
+
+type WorkspacesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [WorkspaceEdge!]!
+}
+
+type WorkspaceEdge {
+  node: Workspace!
+  cursor: String!
+}
+
+enum WorkspaceFileType {
+  FOLDER
+  FILE
+}
+
+type WorkspaceFilesConnection {
+  pageInfo: PageInfo!
+  edges: [WorkspaceFileEdge!]!
+}
+
+type WorkspaceFileEdge {
+  node: WorkspaceFile!
+  cursor: String!
+}
+
+type WorkspaceFile {
+  fileType: WorkspaceFileType!
+  name: String!
+  sizeBytes: Int
+}
+
+"""
+A time-limited, unguessable URL for downloading one workspace file, plus
+what a client needs to present it.
+"""
+type WorkspaceFileDownload {
+  "Fetch this to get the file's bytes. It carries its own authorization, so anyone holding it can download the file until it expires."
+  url: String!
+  "When the URL stops being redeemable. A transfer already underway runs to completion."
+  expiresAt: Time!
+  "The name to save the file under."
+  fileName: String!
+  "Size of the file, when the filestore reports one."
+  sizeBytes: Int
 }
 
 """
@@ -7787,6 +8486,26 @@ type ParticleReplacementRequirements {
   new manifest marks as required that aren't already configured.
   """
   credentialsToReconfigure: [String!]!
+
+  """
+  Mount slots in the new artifact's manifest that the install doesn't
+  already have a binding for. The user must supply a Workspace for each
+  via the ` + "`" + `mounts` + "`" + ` input on updateInstalledParticle before the swap can
+  succeed (any required mount that's still unbound at the end of the
+  call is rejected). Existing bindings whose mount_name also appears in
+  the new manifest carry over unchanged when ` + "`" + `mounts` + "`" + ` is omitted.
+  """
+  mountsToBind: [ParticleFilesystemMount!]!
+
+  """
+  True when the new manifest grants the KV capability and the install
+  doesn't yet have a KV workspace binding. The user must supply
+  ` + "`" + `kvWorkspaceID` + "`" + ` on updateInstalledParticle when this is true;
+  otherwise the swap is rejected. If the new manifest stops granting
+  KV, the install's existing binding (if any) is dropped automatically
+  by the swap — no user input needed.
+  """
+  kvWorkspaceBindingNeeded: Boolean!
 }
 
 type ParticleCapabilityDiff {
@@ -7817,10 +8536,56 @@ enum ParticlePingStatus {
 
 type ParticleCapabilities {
   http: ParticleHttpCapability
+  filesystem: ParticleFilesystemCapability
+
+  """
+  KV capability declared in the manifest. Null when the manifest
+  omits the kv block (treated identically to ` + "`" + `enabled: false` + "`" + ` by the
+  runtime). When ` + "`" + `enabled: true` + "`" + `, the install must be bound to a KV
+  Workspace (see ` + "`" + `kvWorkspaceID` + "`" + ` on the install inputs); when
+  disabled or absent, binding one is rejected.
+  """
+  kv: ParticleKVCapability
 }
 
 type ParticleHttpCapability {
   allowedHosts: [String!]!
+}
+
+type ParticleKVCapability {
+  enabled: Boolean!
+}
+
+"""
+Filesystem capability block from the particle manifest. Currently
+exposes the declared mount slots so the UI can prompt the operator to
+bind each one to a Workspace via the install's ` + "`" + `mounts` + "`" + ` input.
+"""
+type ParticleFilesystemCapability {
+  """
+  Mount slots declared by the particle. Each entry's ` + "`" + `name` + "`" + ` is the key
+  an install binds to a Workspace via Mounts in
+  CreateInstalledParticleInput / UpdateInstalledParticleInput.
+  """
+  mounts: [ParticleFilesystemMount!]!
+}
+
+type ParticleFilesystemMount {
+  "Identifier used in install mount bindings to bind this slot to a Workspace."
+  name: String!
+  "Human-facing description from the manifest."
+  description: String!
+  "Absolute path inside the particle sandbox where the mount appears."
+  path: String!
+  "Whether the particle can write to this mount or only read from it."
+  access: ParticleFilesystemMountAccess!
+  "When true, the install can't run unless this mount is bound to a Workspace."
+  required: Boolean!
+}
+
+enum ParticleFilesystemMountAccess {
+  READONLY
+  READWRITE
 }
 
 type ParticleCredentialMethod {
@@ -7892,6 +8657,21 @@ input CreateInstalledParticleInput {
   unique and must match a credential declared in the manifest.
   """
   credentials: [ParticleCredentialInput!]
+
+  """
+  Workspace holding this install's KV state. Required when the
+  manifest grants the KV capability; rejected (error) when it doesn't.
+  """
+  kvWorkspaceID: WorkspaceID
+
+  """
+  Mount bindings: each entry maps a manifest mount name to a Workspace
+  whose fs.FS view is exposed at that mount. Mount names must match
+  keys in the artifact's manifest Capabilities.Filesystem.Mounts; an
+  unknown name is rejected. The same Workspace may appear under
+  several mount names.
+  """
+  mounts: [NewInstalledParticleMount!]!
 }
 
 input NewTaskDefinition {
@@ -7933,6 +8713,25 @@ input UpdateInstalledParticleInput {
   supplied here.
   """
   credentials: [ParticleCredentialInput!]
+
+  """
+  When set, repoints this install's KV state to the given workspace.
+  Pre-existing KV rows under the previous workspace are not migrated;
+  the install starts seeing the new workspace's state immediately.
+  Omitting the field leaves the existing binding in place. If the
+  active (or new, when artifactID is set) manifest doesn't grant KV,
+  supplying a value is rejected; if the new manifest stops granting
+  KV, any existing binding is dropped automatically.
+  """
+  kvWorkspaceID: WorkspaceID
+
+  """
+  When set, replaces the mount bindings wholesale (replace-all rather
+  than merge). Mount names must match the active artifact's manifest.
+  Omitting the field leaves existing mount bindings in place; pass an
+  empty list to clear all mounts.
+  """
+  mounts: [NewInstalledParticleMount!]
 }
 
 input ParticleCredentialInput {
@@ -8434,6 +9233,10 @@ func (ec *executionContext) childFields_InstalledParticle(ctx context.Context, f
 		return ec.fieldContext_InstalledParticle_replacementRequirements(ctx, field)
 	case "agentUsageCount":
 		return ec.fieldContext_InstalledParticle_agentUsageCount(ctx, field)
+	case "kvWorkspace":
+		return ec.fieldContext_InstalledParticle_kvWorkspace(ctx, field)
+	case "mounts":
+		return ec.fieldContext_InstalledParticle_mounts(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_InstalledParticle_createdAt(ctx, field)
 	case "updatedAt":
@@ -8462,6 +9265,16 @@ func (ec *executionContext) childFields_InstalledParticleEdge(ctx context.Contex
 		return ec.fieldContext_InstalledParticleEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type InstalledParticleEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_InstalledParticleMount(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "mountName":
+		return ec.fieldContext_InstalledParticleMount_mountName(ctx, field)
+	case "workspace":
+		return ec.fieldContext_InstalledParticleMount_workspace(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstalledParticleMount", field.Name)
 }
 
 func (ec *executionContext) childFields_Link(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -8978,6 +9791,16 @@ func (ec *executionContext) childFields_OAuthExchangeInitiateResult(ctx context.
 	return nil, fmt.Errorf("no field named %q was found under type OAuthExchangeInitiateResult", field.Name)
 }
 
+func (ec *executionContext) childFields_OperationResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "success":
+		return ec.fieldContext_OperationResult_success(ctx, field)
+	case "message":
+		return ec.fieldContext_OperationResult_message(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type OperationResult", field.Name)
+}
+
 func (ec *executionContext) childFields_PageInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "hasPreviousPage":
@@ -9002,8 +9825,6 @@ func (ec *executionContext) childFields_ParticleAgentAssociation(ctx context.Con
 		return ec.fieldContext_ParticleAgentAssociation_toolNames(ctx, field)
 	case "toolNamePattern":
 		return ec.fieldContext_ParticleAgentAssociation_toolNamePattern(ctx, field)
-	case "kvScope":
-		return ec.fieldContext_ParticleAgentAssociation_kvScope(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ParticleAgentAssociation", field.Name)
 }
@@ -9060,6 +9881,10 @@ func (ec *executionContext) childFields_ParticleCapabilities(ctx context.Context
 	switch field.Name {
 	case "http":
 		return ec.fieldContext_ParticleCapabilities_http(ctx, field)
+	case "filesystem":
+		return ec.fieldContext_ParticleCapabilities_filesystem(ctx, field)
+	case "kv":
+		return ec.fieldContext_ParticleCapabilities_kv(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ParticleCapabilities", field.Name)
 }
@@ -9090,12 +9915,44 @@ func (ec *executionContext) childFields_ParticleCredentialMethod(ctx context.Con
 	return nil, fmt.Errorf("no field named %q was found under type ParticleCredentialMethod", field.Name)
 }
 
+func (ec *executionContext) childFields_ParticleFilesystemCapability(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "mounts":
+		return ec.fieldContext_ParticleFilesystemCapability_mounts(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ParticleFilesystemCapability", field.Name)
+}
+
+func (ec *executionContext) childFields_ParticleFilesystemMount(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_ParticleFilesystemMount_name(ctx, field)
+	case "description":
+		return ec.fieldContext_ParticleFilesystemMount_description(ctx, field)
+	case "path":
+		return ec.fieldContext_ParticleFilesystemMount_path(ctx, field)
+	case "access":
+		return ec.fieldContext_ParticleFilesystemMount_access(ctx, field)
+	case "required":
+		return ec.fieldContext_ParticleFilesystemMount_required(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ParticleFilesystemMount", field.Name)
+}
+
 func (ec *executionContext) childFields_ParticleHttpCapability(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "allowedHosts":
 		return ec.fieldContext_ParticleHttpCapability_allowedHosts(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ParticleHttpCapability", field.Name)
+}
+
+func (ec *executionContext) childFields_ParticleKVCapability(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "enabled":
+		return ec.fieldContext_ParticleKVCapability_enabled(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ParticleKVCapability", field.Name)
 }
 
 func (ec *executionContext) childFields_ParticleOAuth2MethodDetails(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -9154,6 +10011,10 @@ func (ec *executionContext) childFields_ParticleReplacementRequirements(ctx cont
 		return ec.fieldContext_ParticleReplacementRequirements_capabilityChanges(ctx, field)
 	case "credentialsToReconfigure":
 		return ec.fieldContext_ParticleReplacementRequirements_credentialsToReconfigure(ctx, field)
+	case "mountsToBind":
+		return ec.fieldContext_ParticleReplacementRequirements_mountsToBind(ctx, field)
+	case "kvWorkspaceBindingNeeded":
+		return ec.fieldContext_ParticleReplacementRequirements_kvWorkspaceBindingNeeded(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ParticleReplacementRequirements", field.Name)
 }
@@ -9566,6 +10427,90 @@ func (ec *executionContext) childFields_WebhookHandler(ctx context.Context, fiel
 		return ec.fieldContext_WebhookHandler_config(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WebhookHandler", field.Name)
+}
+
+func (ec *executionContext) childFields_Workspace(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_Workspace_id(ctx, field)
+	case "name":
+		return ec.fieldContext_Workspace_name(ctx, field)
+	case "scope":
+		return ec.fieldContext_Workspace_scope(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_Workspace_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_Workspace_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Workspace", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_WorkspaceEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_WorkspaceEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "fileType":
+		return ec.fieldContext_WorkspaceFile_fileType(ctx, field)
+	case "name":
+		return ec.fieldContext_WorkspaceFile_name(ctx, field)
+	case "sizeBytes":
+		return ec.fieldContext_WorkspaceFile_sizeBytes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFile", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFileDownload(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "url":
+		return ec.fieldContext_WorkspaceFileDownload_url(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_WorkspaceFileDownload_expiresAt(ctx, field)
+	case "fileName":
+		return ec.fieldContext_WorkspaceFileDownload_fileName(ctx, field)
+	case "sizeBytes":
+		return ec.fieldContext_WorkspaceFileDownload_sizeBytes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileDownload", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFileEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_WorkspaceFileEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_WorkspaceFileEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFilesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "pageInfo":
+		return ec.fieldContext_WorkspaceFilesConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_WorkspaceFilesConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFilesConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspacesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_WorkspacesConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_WorkspacesConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_WorkspacesConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspacesConnection", field.Name)
 }
 
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

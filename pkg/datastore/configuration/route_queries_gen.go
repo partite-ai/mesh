@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type RouteQueries struct {
 	*generatedRouteQueries
@@ -38,6 +40,14 @@ var _ routeQueries = (*generatedRouteQueries)(nil)
 func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateParams) (*Route, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO route ( "
 	sqlText__ += "name, "
@@ -70,6 +80,10 @@ func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateP
 	sqlText__ += ") RETURNING *; "
 
 	var result__ Route
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -157,6 +171,14 @@ func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateP
 func (q *generatedRouteQueries) Delete(ctx context.Context, id RouteID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM "
 	sqlText__ += "route "
@@ -166,6 +188,9 @@ func (q *generatedRouteQueries) Delete(ctx context.Context, id RouteID) error {
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -174,6 +199,14 @@ func (q *generatedRouteQueries) Delete(ctx context.Context, id RouteID) error {
 func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Optional[MeshID], params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Route, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "select "
 	sqlText__ += "* "
@@ -201,10 +234,10 @@ func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Opt
 		sqlText__ += ") "
 	}
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if params.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(params.Limit, func(src__ int) driver.Valuer {
@@ -213,6 +246,10 @@ func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Opt
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[Route, string]
 
@@ -312,6 +349,14 @@ func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Opt
 func (q *generatedRouteQueries) FindAllCount(ctx context.Context, meshID optional.Optional[MeshID], query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "COUNT(*) "
@@ -341,6 +386,10 @@ func (q *generatedRouteQueries) FindAllCount(ctx context.Context, meshID optiona
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -373,6 +422,14 @@ func (q *generatedRouteQueries) FindAllCount(ctx context.Context, meshID optiona
 func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "* "
@@ -385,6 +442,10 @@ func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, er
 	sqlText__ += "; "
 
 	var result__ Route
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -472,6 +533,14 @@ func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, er
 func (q *generatedRouteQueries) Update(ctx context.Context, id RouteID, params *RouteUpdateParams) (*Route, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE route "
 	sqlText__ += "SET "
@@ -513,6 +582,10 @@ func (q *generatedRouteQueries) Update(ctx context.Context, id RouteID, params *
 	sqlText__ += "RETURNING *; "
 
 	var result__ Route
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

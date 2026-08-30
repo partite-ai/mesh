@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ModelProfileQueries struct {
 	*generatedModelProfileQueries
@@ -38,6 +40,14 @@ var _ modelProfileQueries = (*generatedModelProfileQueries)(nil)
 func (q *generatedModelProfileQueries) CreateModelProfile(ctx context.Context, params *ModelProfileCreateParams) (*ModelProfile, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH provider AS MATERIALIZED ( "
 	sqlText__ += "SELECT "
@@ -85,6 +95,10 @@ func (q *generatedModelProfileQueries) CreateModelProfile(ctx context.Context, p
 	sqlText__ += "; "
 
 	var result__ ModelProfile
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -185,6 +199,14 @@ func (q *generatedModelProfileQueries) CreateModelProfile(ctx context.Context, p
 func (q *generatedModelProfileQueries) DeleteModelProfile(ctx context.Context, id ModelProfileID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM model_profile "
 	sqlText__ += "WHERE id = "
@@ -192,6 +214,9 @@ func (q *generatedModelProfileQueries) DeleteModelProfile(ctx context.Context, i
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -200,6 +225,14 @@ func (q *generatedModelProfileQueries) DeleteModelProfile(ctx context.Context, i
 func (q *generatedModelProfileQueries) FindAllModelProfileSummaries(ctx context.Context, params *common.OrderByPageSearchParameters[string, ModelProfileSortColumn]) (common.PagedRowSet[ModelProfileSummary, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "mp.id AS id, "
@@ -207,15 +240,15 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummaries(ctx context.
 	sqlText__ += "mp.description AS description, "
 	sqlText__ += "m.provider_type AS provider_type, "
 	sqlText__ += "m.name AS provider_name, "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ ModelProfileSortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ ModelProfileSortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(mp.id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ ModelProfileSortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ ModelProfileSortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "model_profile mp "
@@ -232,10 +265,10 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummaries(ctx context.
 		if params.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ ModelProfileSortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += params.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ ModelProfileSortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(params.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -258,10 +291,10 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummaries(ctx context.
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ ModelProfileSortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ ModelProfileSortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if params.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(params.Limit, func(src__ int) driver.Valuer {
@@ -270,6 +303,10 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummaries(ctx context.
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[ModelProfileSummary, string]
 
@@ -354,6 +391,14 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummaries(ctx context.
 func (q *generatedModelProfileQueries) FindAllModelProfileSummariesCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM model_profile "
 	if query.IsSet() {
@@ -370,6 +415,10 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummariesCount(ctx con
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -402,6 +451,14 @@ func (q *generatedModelProfileQueries) FindAllModelProfileSummariesCount(ctx con
 func (q *generatedModelProfileQueries) GetModelProfile(ctx context.Context, id ModelProfileID) (*ModelProfile, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "mp.*, "
@@ -416,6 +473,10 @@ func (q *generatedModelProfileQueries) GetModelProfile(ctx context.Context, id M
 	sqlText__ += "; "
 
 	var result__ ModelProfile
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -516,6 +577,14 @@ func (q *generatedModelProfileQueries) GetModelProfile(ctx context.Context, id M
 func (q *generatedModelProfileQueries) GetModelProfileByProviderAndName(ctx context.Context, providerID ModelProviderID, name string) (*ModelProfile, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "mp.*, "
@@ -533,6 +602,10 @@ func (q *generatedModelProfileQueries) GetModelProfileByProviderAndName(ctx cont
 	sqlText__ += "; "
 
 	var result__ ModelProfile
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -633,6 +706,14 @@ func (q *generatedModelProfileQueries) GetModelProfileByProviderAndName(ctx cont
 func (q *generatedModelProfileQueries) GetModelProfilesByProvider(ctx context.Context, providerID ModelProviderID) ([]*ModelProfile, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "mp.*, "
@@ -645,6 +726,10 @@ func (q *generatedModelProfileQueries) GetModelProfilesByProvider(ctx context.Co
 	sqlText__ += vars__.CreatePlaceholder("provider_id", converters.EntityIDValuer(providerID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*ModelProfile
 
@@ -748,6 +833,14 @@ func (q *generatedModelProfileQueries) GetModelProfilesByProvider(ctx context.Co
 func (q *generatedModelProfileQueries) UpdateModelProfile(ctx context.Context, id ModelProfileID, params *ModelProfileUpdateParams) (*ModelProfile, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "WITH provider AS MATERIALIZED ( "
 	sqlText__ += "SELECT "
@@ -798,6 +891,10 @@ func (q *generatedModelProfileQueries) UpdateModelProfile(ctx context.Context, i
 	sqlText__ += "; "
 
 	var result__ ModelProfile
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

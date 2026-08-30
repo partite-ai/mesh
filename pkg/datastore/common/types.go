@@ -32,10 +32,6 @@ func (o Order) SQLText(mode string) string {
 	}
 }
 
-type SQLTexter interface {
-	SQLText(mode string) string
-}
-
 type PagedRow[T, C any] struct {
 	Row    T    `modelg:"flatten"`
 	Cursor C    `db:"__cursor"`
@@ -88,14 +84,14 @@ type OrderByDefaultPageParameters[T any] struct {
 	Order  Order
 }
 
-type OrderByPageParameters[T any, O SQLTexter] struct {
+type OrderByPageParameters[T any, O any] struct {
 	Cursor  optional.Optional[T]
 	Limit   optional.Optional[int]
 	Order   Order
 	OrderBy optional.Optional[O]
 }
 
-type OrderByPageSearchParameters[T any, O SQLTexter] struct {
+type OrderByPageSearchParameters[T any, O any] struct {
 	Cursor  optional.Optional[T]
 	Limit   optional.Optional[int]
 	Order   Order

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -16,6 +17,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type WebhookDestinationQueries struct {
 	*generatedWebhookDestinationQueries
@@ -38,6 +40,14 @@ var _ webhookDestinationQueries = (*generatedWebhookDestinationQueries)(nil)
 func (q *generatedWebhookDestinationQueries) DeleteWebhookDestination(ctx context.Context, id WebhookDestinationID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM "
 	sqlText__ += "webhook_destination "
@@ -47,6 +57,9 @@ func (q *generatedWebhookDestinationQueries) DeleteWebhookDestination(ctx contex
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -55,18 +68,26 @@ func (q *generatedWebhookDestinationQueries) DeleteWebhookDestination(ctx contex
 func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinations(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[WebhookDestination, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "*, "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "webhook_destination "
@@ -82,10 +103,10 @@ func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinations(ctx cont
 		if params.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += params.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(params.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -108,10 +129,10 @@ func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinations(ctx cont
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(params.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += params.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if params.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(params.Limit, func(src__ int) driver.Valuer {
@@ -120,6 +141,10 @@ func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinations(ctx cont
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[WebhookDestination, string]
 
@@ -233,6 +258,14 @@ func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinations(ctx cont
 func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinationsCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM webhook_destination "
 	if query.IsSet() {
@@ -249,6 +282,10 @@ func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinationsCount(ctx
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -281,6 +318,14 @@ func (q *generatedWebhookDestinationQueries) FindAllWebhookDestinationsCount(ctx
 func (q *generatedWebhookDestinationQueries) GetWebhookDestination(ctx context.Context, id WebhookDestinationID) (*WebhookDestination, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM "
 	sqlText__ += "webhook_destination "
@@ -291,6 +336,10 @@ func (q *generatedWebhookDestinationQueries) GetWebhookDestination(ctx context.C
 	sqlText__ += "; "
 
 	var result__ WebhookDestination
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -392,6 +441,14 @@ func (q *generatedWebhookDestinationQueries) GetWebhookDestination(ctx context.C
 func (q *generatedWebhookDestinationQueries) GetWebhookDestinationByExternalID(ctx context.Context, externalID string) (*WebhookDestination, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM "
 	sqlText__ += "webhook_destination "
@@ -402,6 +459,10 @@ func (q *generatedWebhookDestinationQueries) GetWebhookDestinationByExternalID(c
 	sqlText__ += "; "
 
 	var result__ WebhookDestination
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -503,6 +564,14 @@ func (q *generatedWebhookDestinationQueries) GetWebhookDestinationByExternalID(c
 func (q *generatedWebhookDestinationQueries) UpdateWebhookDestination(ctx context.Context, id WebhookDestinationID, params *WebhookDestinationUpdateParams) (*WebhookDestination, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE webhook_destination SET "
 	sqlText__ += "updated_at = NOW() "
@@ -555,6 +624,10 @@ func (q *generatedWebhookDestinationQueries) UpdateWebhookDestination(ctx contex
 	sqlText__ += "RETURNING *; "
 
 	var result__ WebhookDestination
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -656,6 +729,14 @@ func (q *generatedWebhookDestinationQueries) UpdateWebhookDestination(ctx contex
 func (q *generatedWebhookDestinationQueries) createWebhookDestination(ctx context.Context, params *webhookDestinationInternalCreateParams) (*WebhookDestination, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "webhook_destination ( "
@@ -701,6 +782,10 @@ func (q *generatedWebhookDestinationQueries) createWebhookDestination(ctx contex
 	sqlText__ += ") RETURNING *; "
 
 	var result__ WebhookDestination
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

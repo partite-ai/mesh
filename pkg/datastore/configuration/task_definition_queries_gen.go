@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -17,6 +18,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type TaskDefinitionQueries struct {
 	*generatedTaskDefinitionQueries
@@ -39,6 +41,14 @@ var _ taskDefinitionQueries = (*generatedTaskDefinitionQueries)(nil)
 func (q *generatedTaskDefinitionQueries) CreateTaskDefinition(ctx context.Context, params *TaskDefinitionCreateParams) (*TaskDefinition, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO task_definition ( "
 	sqlText__ += "name, "
@@ -65,6 +75,10 @@ func (q *generatedTaskDefinitionQueries) CreateTaskDefinition(ctx context.Contex
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TaskDefinition
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -143,12 +157,23 @@ func (q *generatedTaskDefinitionQueries) CreateTaskDefinition(ctx context.Contex
 func (q *generatedTaskDefinitionQueries) DeleteTaskDefinition(ctx context.Context, id TaskDefinitionID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM task_definition WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -157,6 +182,14 @@ func (q *generatedTaskDefinitionQueries) DeleteTaskDefinition(ctx context.Contex
 func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitions(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[TaskDefinition, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "id, "
@@ -166,15 +199,15 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitions(ctx context.Cont
 	sqlText__ += "output_message_type, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at, "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "AS __cursor, "
 	sqlText__ += "lead(id) OVER (ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "task_definition "
@@ -190,10 +223,10 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitions(ctx context.Cont
 		if page.Cursor.IsSet() {
 			beforeWrite__()
 			needPrefix__ = true
-			sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-				return basicValuer{src: src__}
-			}).SQLText("") + " "
-			sqlText__ += page.Order.SQLText("compare") + " "
+			sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+				return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
 			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ string) driver.Valuer {
 				return basicValuer{src: src__}
 			}))
@@ -214,10 +247,10 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitions(ctx context.Cont
 		}
 	}()
 	sqlText__ += "ORDER BY "
-	sqlText__ += converters.OptionalValuer(page.OrderBy, func(src__ SortColumn) driver.Valuer {
-		return basicValuer{src: src__}
-	}).SQLText("") + " "
-	sqlText__ += page.Order.SQLText("") + " "
+	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	if page.Limit.IsSet() {
 		sqlText__ += "LIMIT "
 		sqlText__ += vars__.CreatePlaceholder("limit", converters.OptionalValuer(page.Limit, func(src__ int) driver.Valuer {
@@ -226,6 +259,10 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitions(ctx context.Cont
 		sqlText__ += " "
 	}
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*common.PagedRow[TaskDefinition, string]
 
@@ -316,6 +353,14 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitions(ctx context.Cont
 func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitionsCount(ctx context.Context, query optional.Optional[string]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(*) FROM task_definition "
 	if query.IsSet() {
@@ -330,6 +375,10 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitionsCount(ctx context
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -362,6 +411,14 @@ func (q *generatedTaskDefinitionQueries) FindAllTaskDefinitionsCount(ctx context
 func (q *generatedTaskDefinitionQueries) FindTaskDefinitionsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*TaskDefinition, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "task_definition.id, "
@@ -377,6 +434,10 @@ func (q *generatedTaskDefinitionQueries) FindTaskDefinitionsForAgentVersion(ctx 
 	sqlText__ += vars__.CreatePlaceholder("agent_version_id", converters.EntityIDValuer(agentVersionID))
 	sqlText__ += " "
 	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*TaskDefinition
 
@@ -458,6 +519,14 @@ func (q *generatedTaskDefinitionQueries) FindTaskDefinitionsForAgentVersion(ctx 
 func (q *generatedTaskDefinitionQueries) GetTaskDefinition(ctx context.Context, id TaskDefinitionID) (*TaskDefinition, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, name, description, input_message_type, output_message_type, created_at, updated_at "
 	sqlText__ += "FROM task_definition "
@@ -467,6 +536,10 @@ func (q *generatedTaskDefinitionQueries) GetTaskDefinition(ctx context.Context, 
 	sqlText__ += "; "
 
 	var result__ TaskDefinition
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -545,6 +618,14 @@ func (q *generatedTaskDefinitionQueries) GetTaskDefinition(ctx context.Context, 
 func (q *generatedTaskDefinitionQueries) GetTaskDefinitionAgentCount(ctx context.Context, taskDefinitionID TaskDefinitionID) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT COUNT(DISTINCT agent.id) "
 	sqlText__ += "FROM task_agent_association "
@@ -556,6 +637,10 @@ func (q *generatedTaskDefinitionQueries) GetTaskDefinitionAgentCount(ctx context
 	sqlText__ += "; "
 
 	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -588,6 +673,14 @@ func (q *generatedTaskDefinitionQueries) GetTaskDefinitionAgentCount(ctx context
 func (q *generatedTaskDefinitionQueries) GetTaskDefinitionByName(ctx context.Context, name string) (*TaskDefinition, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, name, description, input_message_type, output_message_type, created_at, updated_at "
 	sqlText__ += "FROM task_definition "
@@ -597,6 +690,10 @@ func (q *generatedTaskDefinitionQueries) GetTaskDefinitionByName(ctx context.Con
 	sqlText__ += "; "
 
 	var result__ TaskDefinition
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -675,6 +772,14 @@ func (q *generatedTaskDefinitionQueries) GetTaskDefinitionByName(ctx context.Con
 func (q *generatedTaskDefinitionQueries) UpdateTaskDefinition(ctx context.Context, id TaskDefinitionID, params *TaskDefinitionUpdateParams) (*TaskDefinition, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "UPDATE task_definition "
 	sqlText__ += "SET updated_at = NOW() "
@@ -712,6 +817,10 @@ func (q *generatedTaskDefinitionQueries) UpdateTaskDefinition(ctx context.Contex
 	sqlText__ += "RETURNING *; "
 
 	var result__ TaskDefinition
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

@@ -4,6 +4,7 @@ package configuration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
@@ -13,6 +14,7 @@ import (
 // sometimes required, sometimes not, avoid a compile error
 var _ = strings.Contains
 var _ = fmt.Errorf
+var _ = errors.Join
 
 type ParticleCredentialQueries struct {
 	*generatedParticleCredentialQueries
@@ -35,6 +37,14 @@ var _ particleCredentialQueries = (*generatedParticleCredentialQueries)(nil)
 func (q *generatedParticleCredentialQueries) DeleteAllParticleCredentials(ctx context.Context, installedParticleID InstalledParticleID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_credential "
 	sqlText__ += "WHERE installed_particle_id = "
@@ -42,6 +52,9 @@ func (q *generatedParticleCredentialQueries) DeleteAllParticleCredentials(ctx co
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -50,6 +63,14 @@ func (q *generatedParticleCredentialQueries) DeleteAllParticleCredentials(ctx co
 func (q *generatedParticleCredentialQueries) DeleteParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "DELETE FROM particle_credential "
 	sqlText__ += "WHERE installed_particle_id = "
@@ -60,6 +81,9 @@ func (q *generatedParticleCredentialQueries) DeleteParticleCredential(ctx contex
 	sqlText__ += " "
 	sqlText__ += "; "
 
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
 
@@ -68,6 +92,14 @@ func (q *generatedParticleCredentialQueries) DeleteParticleCredential(ctx contex
 func (q *generatedParticleCredentialQueries) FindParticleCredentials(ctx context.Context, installedParticleID InstalledParticleID) ([]*ParticleCredential, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, installed_particle_id, name, method_name, metadata_json, created_at, updated_at "
 	sqlText__ += "FROM particle_credential "
@@ -75,6 +107,10 @@ func (q *generatedParticleCredentialQueries) FindParticleCredentials(ctx context
 	sqlText__ += vars__.CreatePlaceholder("installed_particle_id", converters.EntityIDValuer(installedParticleID))
 	sqlText__ += " "
 	sqlText__ += "ORDER BY name; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
 
 	var allRows__ []*ParticleCredential
 
@@ -156,6 +192,14 @@ func (q *generatedParticleCredentialQueries) FindParticleCredentials(ctx context
 func (q *generatedParticleCredentialQueries) GetParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string) (*ParticleCredential, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, installed_particle_id, name, method_name, metadata_json, created_at, updated_at "
 	sqlText__ += "FROM particle_credential "
@@ -168,6 +212,10 @@ func (q *generatedParticleCredentialQueries) GetParticleCredential(ctx context.C
 	sqlText__ += "; "
 
 	var result__ ParticleCredential
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -246,6 +294,14 @@ func (q *generatedParticleCredentialQueries) GetParticleCredential(ctx context.C
 func (q *generatedParticleCredentialQueries) GetParticleCredentialByID(ctx context.Context, id ParticleCredentialID) (*ParticleCredential, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT id, installed_particle_id, name, method_name, metadata_json, created_at, updated_at "
 	sqlText__ += "FROM particle_credential "
@@ -255,6 +311,10 @@ func (q *generatedParticleCredentialQueries) GetParticleCredentialByID(ctx conte
 	sqlText__ += "; "
 
 	var result__ ParticleCredential
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -333,6 +393,14 @@ func (q *generatedParticleCredentialQueries) GetParticleCredentialByID(ctx conte
 func (q *generatedParticleCredentialQueries) UpsertParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string, methodName string, metadataJSON []byte) (*ParticleCredential, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "INSERT INTO particle_credential ( "
 	sqlText__ += "installed_particle_id, "
@@ -369,6 +437,10 @@ func (q *generatedParticleCredentialQueries) UpsertParticleCredential(ctx contex
 	sqlText__ += "RETURNING id, installed_particle_id, name, method_name, metadata_json, created_at, updated_at; "
 
 	var result__ ParticleCredential
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

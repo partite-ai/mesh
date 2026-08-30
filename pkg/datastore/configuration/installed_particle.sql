@@ -3,23 +3,25 @@ INSERT INTO installed_particle (
     name,
     active_artifact_id,
     accepted_capabilities_json,
+    kv_workspace_id,
     created_at,
     updated_at
 ) VALUES (
     :name,
     :active_artifact_id,
     :accepted_capabilities_json,
+    :kv_workspace_id,
     NOW(),
     NOW()
-) RETURNING id, created_at, updated_at;
+) RETURNING id, name, active_artifact_id, accepted_capabilities_json, kv_workspace_id, created_at, updated_at;
 
 -- name: GetInstalledParticle
-SELECT id, name, active_artifact_id, accepted_capabilities_json, created_at, updated_at
+SELECT id, name, active_artifact_id, accepted_capabilities_json, kv_workspace_id, created_at, updated_at
 FROM installed_particle
 WHERE id = :id;
 
 -- name: GetInstalledParticleByName
-SELECT id, name, active_artifact_id, accepted_capabilities_json, created_at, updated_at
+SELECT id, name, active_artifact_id, accepted_capabilities_json, kv_workspace_id, created_at, updated_at
 FROM installed_particle
 WHERE name = :name;
 
@@ -29,6 +31,7 @@ SELECT
     name,
     active_artifact_id,
     accepted_capabilities_json,
+    kv_workspace_id,
     created_at,
     updated_at,
     :order_by! AS __cursor,
@@ -72,6 +75,10 @@ SET updated_at = NOW()
 
     --when :accepted_capabilities_json.IsSet
     , accepted_capabilities_json = :accepted_capabilities_json
+    --endwhen
+
+    --when :kv_workspace_id.IsSet
+    , kv_workspace_id = :kv_workspace_id
     --endwhen
 WHERE id = :id
 RETURNING *;
