@@ -7,12 +7,11 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"strings"
-
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
+	"strings"
 )
 
 // sometimes required, sometimes not, avoid a compile error
@@ -63,15 +62,41 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersions(ctx context.Context, m
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
 	sqlText__ += " "
 	sqlText__ += ") mv "
-	if page.Cursor.IsSet() {
-		sqlText__ += "WHERE "
-		sqlText__ += "__cursor "
-		sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
-		sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
-			return basicValuer{src: src__}
-		}))
-		sqlText__ += " "
-	}
+	func() {
+		needPrefix__ := false
+		wroteHead__ := false
+		beforeWrite__ := func() {
+			if !wroteHead__ {
+				wroteHead__ = true
+				sqlText__ += "WHERE "
+			}
+		}
+		if page.Cursor.IsSet() {
+			beforeWrite__()
+			needPrefix__ = true
+			sqlText__ += "__cursor "
+			sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
+			sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(page.Cursor, func(src__ int) driver.Valuer {
+				return basicValuer{src: src__}
+			}))
+			sqlText__ += " "
+		}
+		if query.IsSet() {
+			beforeWrite__()
+			if needPrefix__ {
+				sqlText__ += "AND "
+			}
+			needPrefix__ = true
+			sqlText__ += "id IN ( "
+			sqlText__ += "SELECT rowid FROM mesh_version_search(partite_search_query( "
+			sqlText__ += vars__.CreatePlaceholder("query", converters.OptionalValuer(query, func(src__ string) driver.Valuer {
+				return basicValuer{src: src__}
+			}))
+			sqlText__ += " "
+			sqlText__ += ") ) "
+			sqlText__ += ") "
+		}
+	}()
 	sqlText__ += "ORDER BY "
 	sqlText__ += "__cursor "
 	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
@@ -693,6 +718,14 @@ func (q *generatedMeshVersionQueries) GetMeshVersionByOrdinal(ctx context.Contex
 func (q *generatedMeshVersionQueries) IsMeshVersion(ctx context.Context, meshID MeshID, meshVersionID MeshVersionID) (bool, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "select exists ( "
 	sqlText__ += "select "
@@ -709,6 +742,10 @@ func (q *generatedMeshVersionQueries) IsMeshVersion(ctx context.Context, meshID 
 	sqlText__ += "); "
 
 	var result__ bool
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

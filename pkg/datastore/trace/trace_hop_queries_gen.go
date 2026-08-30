@@ -487,6 +487,14 @@ func (q *generatedTraceHopQueries) FindByTraceRequestID(ctx context.Context, tra
 func (q *generatedTraceHopQueries) FindInputHopID(ctx context.Context, traceRequestID TraceRequestID) (*string, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
 
 	sqlText__ += "SELECT "
 	sqlText__ += "link_id "
@@ -507,6 +515,10 @@ func (q *generatedTraceHopQueries) FindInputHopID(ctx context.Context, traceRequ
 	sqlText__ += "); "
 
 	var result__ string
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 

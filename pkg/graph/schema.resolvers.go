@@ -5058,6 +5058,11 @@ func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) 
 	return segments, nil
 }
 
+// Mesh is the resolver for the mesh field.
+func (r *routeResolver) Mesh(ctx context.Context, obj *configuration.Route) (*configuration.Mesh, error) {
+	panic(fmt.Errorf("not implemented: Mesh - mesh"))
+}
+
 // TaskDefinition is the resolver for the taskDefinition field on TaskAgentAssociation.
 func (r *taskAgentAssociationResolver) TaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error) {
 	return log.Check(
