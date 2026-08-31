@@ -453,7 +453,7 @@ func (r *memorySlotResolver) MemoryScope(ctx context.Context, obj *configuration
 }
 
 // Versions is the resolver for the versions field.
-func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order) (*model.MeshVersionsConnection, error) {
+func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order, query *string) (*model.MeshVersionsConnection, error) {
 	var cursor *int
 	if after != nil {
 		ordinal, err := log.Check(strconv.Atoi(*after)).LogError(ctx, "failed to parse cursor", "cursor", *after)
@@ -462,12 +462,19 @@ func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, fi
 		}
 		cursor = &ordinal
 	}
+
+	queryOpt := optional.Uninitialized[string]()
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+
 	conn, err := log.Check(OrderByDefaultPaginatedQuery(
 		ctx,
 		&meshVersionPaginatedQueryAdapter{
 			meshID: obj.ID,
 			q:      r.meshVersionQueries,
 			order:  order,
+			query:  queryOpt,
 		},
 		first,
 		cursor,
@@ -664,6 +671,26 @@ func (r *mutationResolver) CreateRoute(ctx context.Context, input model.NewRoute
 	segments, err := routeSegmentsFromInput(input.Segments)
 	if err != nil {
 		return nil, err
+	}
+
+	sum := 0
+	for _, segment := range segments {
+		sum += segment.Weight
+
+		if segment.MeshVersionID.HasValue() {
+			isValid, err := r.meshVersionQueries.IsMeshVersion(ctx, input.MeshID, segment.MeshVersionID.Value())
+			if err != nil {
+				return nil, err
+			}
+
+			if !isValid {
+				return nil, fmt.Errorf("mesh_version (%v) invalid for mesh_id %v", input.MeshID, segment.MeshVersionID.Value())
+			}
+		}
+	}
+
+	if sum != 100 {
+		return nil, fmt.Errorf("the total of all route segments must equal 100")
 	}
 
 	return log.Check(r.routeQueries.Create(ctx, &configuration.RouteCreateParams{
@@ -4996,15 +5023,46 @@ func (r *queryResolver) WorkspaceKeyValue(ctx context.Context, workspaceID commo
 // Segments is the resolver for the segments field.
 func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error) {
 	segments := make([]*model.RouteSegment, 0, len(obj.Segments))
+
 	for _, segment := range obj.Segments {
-		meshVersionID := segment.MeshVersionID
+		var meshVersionID *common.EntityID[configuration.MeshVersion]
+		var ordinal *int
+		var label *string
+
+		if value := segment.MeshVersionID.Value(); segment.MeshVersionID.HasValue() {
+			meshVersionID = &value
+
+			meshV, err := r.meshVersionQueries.GetMeshVersion(ctx, *meshVersionID)
+			if err != nil {
+				return nil, err
+			}
+
+			ordinal = &meshV.Ordinal
+
+			if meshV.Label.HasValue() {
+				v := meshV.Label.Value()
+				label = &v
+			}
+		}
+
 		weight := segment.Weight
+
 		segments = append(segments, &model.RouteSegment{
-			MeshVersionID: &meshVersionID,
-			Weight:        &weight,
+			MeshVersionID: meshVersionID,
+			Weight:        weight,
+			Ordinal:       ordinal,
+			Label:         label,
 		})
 	}
+
 	return segments, nil
+}
+
+// Mesh is the resolver for the mesh field.
+func (r *routeResolver) Mesh(ctx context.Context, obj *configuration.Route) (*configuration.Mesh, error) {
+	return log.Check(
+		r.meshQueries.GetMesh(ctx, obj.MeshID),
+	).LogError(ctx, "failed to get mesh")
 }
 
 // TaskDefinition is the resolver for the taskDefinition field on TaskAgentAssociation.

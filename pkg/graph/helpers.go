@@ -43,19 +43,19 @@ func OptOfOmittablePtr[T any](value graphql.Omittable[*T]) optional.Optional[*T]
 func routeSegmentsFromInput(input []*model.NewRouteSegment) ([]configuration.RouteSegment, error) {
 	segments := make([]configuration.RouteSegment, 0, len(input))
 	for i, segment := range input {
+		versionID := optional.Nil[configuration.MeshVersionID]()
+
 		if segment == nil {
 			return nil, fmt.Errorf("route segment %d is nil", i)
 		}
-		if !segment.MeshVersionID.IsSet() || segment.MeshVersionID.Value() == nil {
-			return nil, fmt.Errorf("route segment %d missing meshVersionID", i)
-		}
-		if !segment.Weight.IsSet() || segment.Weight.Value() == nil {
-			return nil, fmt.Errorf("route segment %d missing weight", i)
+
+		if versionIDIn := segment.MeshVersionID.Value(); versionIDIn != nil {
+			versionID = optional.Of(*versionIDIn)
 		}
 
 		segments = append(segments, configuration.RouteSegment{
-			MeshVersionID: *segment.MeshVersionID.Value(),
-			Weight:        *segment.Weight.Value(),
+			MeshVersionID: versionID,
+			Weight:        segment.Weight,
 		})
 	}
 	return segments, nil

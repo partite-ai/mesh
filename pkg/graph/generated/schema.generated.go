@@ -101,7 +101,7 @@ type MemorySlotResolver interface {
 	MemoryScope(ctx context.Context, obj *configuration.MemorySlot) (model.MemoryScope, error)
 }
 type MeshResolver interface {
-	Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order) (*model.MeshVersionsConnection, error)
+	Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order, query *string) (*model.MeshVersionsConnection, error)
 	DraftVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error)
 	Labels(ctx context.Context, obj *configuration.Mesh) ([]string, error)
 }
@@ -265,6 +265,8 @@ type QueryResolver interface {
 }
 type RouteResolver interface {
 	Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error)
+
+	Mesh(ctx context.Context, obj *configuration.Route) (*configuration.Mesh, error)
 }
 type TaskAgentAssociationResolver interface {
 	TaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error)
@@ -421,6 +423,14 @@ func (ec *executionContext) field_Mesh_versions_args(ctx context.Context, rawArg
 		return nil, err
 	}
 	args["order"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg3
 	return args, nil
 }
 
@@ -8246,7 +8256,7 @@ func (ec *executionContext) _Mesh_versions(ctx context.Context, field graphql.Co
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mesh().Versions(ctx, obj, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order"].(model.Order))
+			return ec.Resolvers.Mesh().Versions(ctx, obj, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order"].(model.Order), fc.Args["query"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.MeshVersionsConnection) graphql.Marshaler {
@@ -17803,6 +17813,38 @@ func (ec *executionContext) fieldContext_Route_meshID(_ context.Context, field g
 	return graphql.NewScalarFieldContext("Route", field, false, false, errors.New("field of type MeshID does not have child fields"))
 }
 
+func (ec *executionContext) _Route_mesh(ctx context.Context, field graphql.CollectedField, obj *configuration.Route) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Route_mesh(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Route().Mesh(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Mesh) graphql.Marshaler {
+			return ec.marshalNMesh2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMesh(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Route_mesh(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Route",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Mesh(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Route_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.Route) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17939,6 +17981,29 @@ func (ec *executionContext) _RouteSegment_weight(ctx context.Context, field grap
 			return obj.Weight, nil
 		},
 		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RouteSegment_weight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RouteSegment", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _RouteSegment_ordinal(ctx context.Context, field graphql.CollectedField, obj *model.RouteSegment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RouteSegment_ordinal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Ordinal, nil
+		},
+		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
 			return ec.marshalOInt2ᚖint(ctx, selections, v)
 		},
@@ -17946,8 +18011,31 @@ func (ec *executionContext) _RouteSegment_weight(ctx context.Context, field grap
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_RouteSegment_weight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_RouteSegment_ordinal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RouteSegment", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _RouteSegment_label(ctx context.Context, field graphql.CollectedField, obj *model.RouteSegment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RouteSegment_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_RouteSegment_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RouteSegment", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _RoutesConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.RoutesConnection) (ret graphql.Marshaler) {
@@ -23022,11 +23110,11 @@ func (ec *executionContext) unmarshalInputNewRouteSegment(ctx context.Context, o
 			it.MeshVersionID = graphql.OmittableOf(data)
 		case "weight":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("weight"))
-			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			data, err := ec.unmarshalNInt2int(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Weight = graphql.OmittableOf(data)
+			it.Weight = data
 		}
 	}
 	return it, nil
@@ -32853,6 +32941,42 @@ func (ec *executionContext) _Route(ctx context.Context, sel ast.SelectionSet, ob
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "mesh":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Route_mesh(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "createdAt":
 			out.Values[i] = ec._Route_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -32945,6 +33069,13 @@ func (ec *executionContext) _RouteSegment(ctx context.Context, sel ast.Selection
 			out.Values[i] = ec._RouteSegment_meshVersionID(ctx, field, obj)
 		case "weight":
 			out.Values[i] = ec._RouteSegment_weight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ordinal":
+			out.Values[i] = ec._RouteSegment_ordinal(ctx, field, obj)
+		case "label":
+			out.Values[i] = ec._RouteSegment_label(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

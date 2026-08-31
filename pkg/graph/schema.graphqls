@@ -520,6 +520,7 @@ type Mesh
     first: Int! = 10
     after: String
     order: Order! = DESC
+    query: String
   ): MeshVersionsConnection!
   draftVersion: MeshVersion!
   labels: [String!]!
@@ -1071,8 +1072,10 @@ type InstalledParticleEdge {
 }
 
 type RouteSegment {
-  meshVersionID: MeshVersionID
-  weight: Int
+	meshVersionID: MeshVersionID
+	weight:         Int!
+  ordinal:        Int
+  label:          String
 }
 
 type Route
@@ -1085,6 +1088,7 @@ type Route
   enabled: Boolean!
   segments: [RouteSegment!]!
   meshID: MeshID!
+  mesh: Mesh!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -1790,8 +1794,8 @@ input NewMeshAgent {
 }
 
 input NewRouteSegment {
-  meshVersionID: MeshVersionID
-  weight: Int
+	meshVersionID: MeshVersionID
+	weight:        Int!
 }
 
 input NewRoute {

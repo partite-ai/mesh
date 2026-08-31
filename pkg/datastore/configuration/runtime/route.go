@@ -21,18 +21,14 @@ func NewRouteProvider(db modelg.DB) *RouteProvider {
 	return &RouteProvider{meshVersionQueries: meshVersionQueries, routeQueries: routeQueries}
 }
 
-func (rp *RouteProvider) GetRouteVersion(ctx context.Context, meshID configuration.MeshID, routeID configuration.RouteID) (*configuration.MeshVersion, error) {
+func (rp *RouteProvider) GetRouteVersion(ctx context.Context, routeID configuration.RouteID) (*configuration.MeshVersion, error) {
 	route, err := rp.routeQueries.Get(ctx, routeID)
 	if err != nil {
 		return nil, err
 	}
 
-	if route.MeshID != meshID {
-		return nil, fmt.Errorf("invalid route (%d) for mesh (%d)", routeID, meshID)
-	}
-
 	if !route.Enabled {
-		return rp.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+		return rp.meshVersionQueries.GetDraftMeshVersion(ctx, route.MeshID)
 	} else {
 		total := 0
 
@@ -54,13 +50,16 @@ func (rp *RouteProvider) GetRouteVersion(ctx context.Context, meshID configurati
 			cumulative += segment.Weight
 
 			if chance <= cumulative {
-				mv, err := rp.meshVersionQueries.GetMeshVersion(ctx, segment.MeshVersionID)
+				if segment.MeshVersionID.HasValue() {
+					mv, err := rp.meshVersionQueries.GetMeshVersion(ctx, segment.MeshVersionID.Value())
+					if err != nil {
+						return nil, err
+					}
 
-				if err != nil {
-					return nil, err
+					return mv, nil
+				} else {
+					return rp.meshVersionQueries.GetDraftMeshVersion(ctx, route.MeshID)
 				}
-
-				return mv, nil
 			}
 		}
 	}

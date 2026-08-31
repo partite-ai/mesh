@@ -102,6 +102,7 @@ type traceHopQueries interface {
 	FindByID(ctx context.Context, id TraceHopID) (*TraceHop, error)
 	FindByParentID(ctx context.Context, parentID TraceHopID) ([]*TraceHop, error)
 	FindRootHopByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) (*TraceHop, error)
+	FindInputHopID(ctx context.Context, traceRequestID TraceRequestID) (*string, error)
 }
 
 // TraceUser represents a "user" message in a trace hop

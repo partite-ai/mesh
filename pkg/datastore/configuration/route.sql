@@ -4,7 +4,7 @@ SELECT
 FROM
     route
 WHERE
-    id = $id;
+    id = :id;
 
 -- name: Create 
 INSERT INTO route (
