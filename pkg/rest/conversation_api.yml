@@ -40,6 +40,8 @@ paths:
           required: false
           schema:
             type: string
+        - $ref: "#/components/parameters/ConversationExternalIdHeader"
+        - $ref: "#/components/parameters/ConversationTagsHeader"
       responses:
         "200":
           description: Successful operation
@@ -51,6 +53,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /conversations/new/intents:
@@ -124,6 +128,9 @@ paths:
           required: true
           schema:
             type: string
+        - $ref: "#/components/parameters/ConversationExternalIdHeader"
+        - $ref: "#/components/parameters/ConversationTagsHeader"
+        - $ref: "#/components/parameters/RequestTagsHeader"
       requestBody:
         $ref: "#/components/requestBodies/CreateRequestWithAttachments"
       responses:
@@ -133,6 +140,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateRequestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /conversations/{conversation_id}:
+    get:
+      tags:
+        - Conversation
+      summary: Get a conversation.
+      description: Returns the conversation.
+      operationId: getConversation
+      parameters:
+        - name: conversation_id
+          in: path
+          description: The ID of an existing conversation
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -186,6 +222,7 @@ paths:
           required: true
           schema:
             type: string
+        - $ref: "#/components/parameters/RequestTagsHeader"
       requestBody:
         $ref: "#/components/requestBodies/CreateRequestWithAttachments"
       responses:
@@ -237,11 +274,16 @@ paths:
                         status:
                           type: string
                           enum: [active, cancelled, complete]
+                        tags:
+                          description: The tags supplied when the request was created.
+                          type: array
+                          items:
+                            $ref: "#/components/schemas/Tag"
                         events:
                           type: array
                           items:
                             $ref: "#/components/schemas/MessageEventData"
-                      required: [request_id, input_message, status, events]
+                      required: [request_id, input_message, status, tags, events]
                 required: [requests]
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -496,6 +538,36 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /conversations/lookup/external-id/{external_id}:
+    get:
+      tags:
+        - Conversation
+      summary: Get a conversation by external ID.
+      description: >
+        Returns the conversation that was created with the given `external_id`.
+      operationId: getConversationByExternalID
+      parameters:
+        - name: external_id
+          in: path
+          description: The external ID supplied when the conversation was created.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 security:
   - apikey:
       - mesh:converse
@@ -514,6 +586,37 @@ components:
           schema:
             $ref: "#/components/schemas/CreateRequestWithAttachmentsRequest"
       required: true
+  parameters:
+    ConversationExternalIdHeader:
+      name: Partite-Conversation-External-Id
+      in: header
+      description: >
+        Optional client-chosen external ID for the new conversation: the raw header value, 1 to
+        255 bytes. Immutable and unique (per organization). Use `GET /conversations/lookup/external-id/{external_id}`
+        to find the conversation again.
+      required: false
+      schema:
+        type: string
+    ConversationTagsHeader:
+      name: Partite-Conversation-Tags
+      in: header
+      description: >
+        Optional tags for the new conversation, as a JSON array of `{"name", "value"}` objects
+        (the same shape the API returns). Names must be unique, 1 to 255 bytes; values at most
+        4 KiB; at most 32 tags; the header at most 8 KiB. Escape non-ASCII as `\uXXXX`. Tags are
+        immutable.
+      required: false
+      schema:
+        type: string
+    RequestTagsHeader:
+      name: Partite-Request-Tags
+      in: header
+      description: >
+        Optional tags for the new request, as a JSON array of `{"name", "value"}` objects. Same
+        form and limits as `Partite-Conversation-Tags`. Tags are immutable.
+      required: false
+      schema:
+        type: string
   responses:
     BadRequest:
       description: The request was invalid or cannot be otherwise served.
@@ -529,6 +632,12 @@ components:
             $ref: "#/components/schemas/GenericErrorResponse"
     InternalServerError:
       description: An unexpected error occurred on the server.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GenericErrorResponse"
+    Conflict:
+      description: A resource with the same unique identifier already exists.
       content:
         application/json:
           schema:
@@ -558,6 +667,40 @@ components:
         intents:
           $ref: "#/components/schemas/IntentsList"
       required: [conversation_id, intents]
+    Tag:
+      description: A name/value tag.
+      type: object
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+      required: [name, value]
+    Conversation:
+      description: A conversation and its client-facing attributes.
+      type: object
+      properties:
+        conversation_id:
+          type: string
+        external_id:
+          description: The client-supplied external ID, if one was set at creation.
+          type: string
+        mesh_id:
+          type: string
+        mesh_version_id:
+          type: string
+        tags:
+          description: The tags supplied when the conversation was created. Empty when none were.
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [conversation_id, mesh_id, mesh_version_id, tags, created_at, updated_at]
     ListIntentsResponse:
       description: Response returned when listing intents for a mesh version.
       type: object

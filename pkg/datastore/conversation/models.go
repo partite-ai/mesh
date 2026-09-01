@@ -43,15 +43,18 @@ func init() {
 }
 
 type Conversation struct {
-	ID            ConversationID `modelg:"pk,computed"`
-	MeshID        string         `modelg:"immutable"`
-	MeshVersionID string         `modelg:"immutable"`
-	CreatedAt     time.Time      `modelg:"computed"`
-	UpdatedAt     time.Time      `modelg:"computed"`
+	ID            ConversationID            `modelg:"pk,computed"`
+	MeshID        string                    `modelg:"immutable"`
+	MeshVersionID string                    `modelg:"immutable"`
+	ExternalID    optional.Optional[string] `modelg:"immutable"`
+	Tags          []*common.Tag             `modelg:"immutable,converter:json"`
+	CreatedAt     time.Time                 `modelg:"computed"`
+	UpdatedAt     time.Time                 `modelg:"computed"`
 }
 
 type conversationQueries interface {
 	GetConversation(ctx context.Context, id ConversationID) (*Conversation, error)
+	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
 }
 
 type ConversationRequestStatus int
@@ -67,8 +70,9 @@ type ConversationRequest struct {
 	ConversationID ConversationID        `modelg:"immutable"`
 	Request        serializable.Value
 	Status         ConversationRequestStatus
-	CreatedAt      time.Time `modelg:"computed"`
-	UpdatedAt      time.Time `modelg:"computed"`
+	Tags           []*common.Tag `modelg:"immutable,converter:json"`
+	CreatedAt      time.Time     `modelg:"computed"`
+	UpdatedAt      time.Time     `modelg:"computed"`
 }
 
 type conversationRequestQueries interface {

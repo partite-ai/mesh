@@ -167,7 +167,7 @@ func (m *mockConversation) Memory(requestID conversation.RequestID, nodeID strin
 	return nil
 }
 
-func (m *mockConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value) (conversation.RequestID, error) {
+func (m *mockConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, _ ...conversation.RequestOption) (conversation.RequestID, error) {
 	id := newID[conversation.RequestID]()
 	m.chs[id] = make(chan conversation.RequestOutput, 10)
 	return id, nil
