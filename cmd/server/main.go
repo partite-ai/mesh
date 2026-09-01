@@ -451,6 +451,7 @@ func run(ctx context.Context) error {
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
 	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, conversation.NewConversationQueries(txDB))
+	notificationChannelAPI := rest.NewNotificationChannelAPI(txDB, txp.ChangeNotifier())
 	webhookDestResolver := configProvider.WebhookDestinationResolver()
 
 	webhookAPI := rest.NewWebhooksAPI(
@@ -463,6 +464,11 @@ func run(ctx context.Context) error {
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		runtimeAPI,
+	))
+	mux.Handle("/notification-channels/", authz.RequireScopeMiddleware(
+		authz.ScopeMeshConverse,
+		scopeChecker,
+		notificationChannelAPI,
 	))
 	mux.Handle("/webhooks/", webhookAPI)
 

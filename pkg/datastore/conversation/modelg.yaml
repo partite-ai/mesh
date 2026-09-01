@@ -19,6 +19,12 @@ models:
   - name: WorkspaceKV
     skip_create_parameters: true
     skip_update_parameters: true
+  - name: NotificationChannel
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: NotificationChannelQueue
+    skip_create_parameters: true
+    skip_update_parameters: true
 converters:
   - name: json
     database: sqlite

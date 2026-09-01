@@ -7,10 +7,11 @@ import (
 )
 
 type ConversationCreateParams struct {
-	MeshID        string                    `modelg:"immutable"`
-	MeshVersionID string                    `modelg:"immutable"`
-	ExternalID    optional.Optional[string] `modelg:"immutable"`
-	Tags          []*common.Tag             `modelg:"immutable,converter:json"`
+	MeshID                string                                   `modelg:"immutable"`
+	MeshVersionID         string                                   `modelg:"immutable"`
+	ExternalID            optional.Optional[string]                `modelg:"immutable"`
+	Tags                  []*common.Tag                            `modelg:"immutable,converter:json"`
+	NotificationChannelID optional.Optional[NotificationChannelID] `modelg:"immutable"`
 }
 
 func init() {
@@ -28,6 +29,8 @@ func init() {
 		"mesh_id", "Mesh Id",
 
 		"mesh_version_id", "Mesh Version Id",
+
+		"notification_channel_id", "Notification Channel Id",
 
 		"tags", "Tags",
 

@@ -34,12 +34,13 @@ type MeshProvider interface {
 }
 
 type ConversationAPI struct {
-	db           *tx.DB
-	meshProvider MeshProvider
-	convoQueries convdb.ConversationQueries
-	convoStore   *runtime.ConversationStore
-	assetStore   asset.AssetStore
-	router       http.Handler
+	db             *tx.DB
+	meshProvider   MeshProvider
+	convoQueries   convdb.ConversationQueries
+	channelQueries convdb.NotificationChannelQueries
+	convoStore     *runtime.ConversationStore
+	assetStore     asset.AssetStore
+	router         http.Handler
 }
 
 func NewConversationAPI(
@@ -51,12 +52,13 @@ func NewConversationAPI(
 ) *ConversationAPI {
 	mux := http.NewServeMux()
 	a := &ConversationAPI{
-		db:           db,
-		meshProvider: meshProvider,
-		convoStore:   convoStore,
-		assetStore:   assetStore,
-		convoQueries: convoQueries,
-		router:       mux,
+		db:             db,
+		meshProvider:   meshProvider,
+		convoStore:     convoStore,
+		assetStore:     assetStore,
+		convoQueries:   convoQueries,
+		channelQueries: convdb.NewNotificationChannelQueries(db),
+		router:         mux,
 	}
 
 	mux.Handle("GET /conversations/{conversation_id}", a.txHandler(a.handleGetConversation, true))
@@ -170,7 +172,7 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	convOpts, respErr := ConversationOptionsFromHeaders(r)
+	convOpts, respErr := ConversationOptionsFromHeaders(r, a.channelQueries)
 	if respErr != nil {
 		return respErr
 	}
@@ -259,7 +261,7 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	convOpts, respErr := ConversationOptionsFromHeaders(r)
+	convOpts, respErr := ConversationOptionsFromHeaders(r, a.channelQueries)
 	if respErr != nil {
 		return respErr
 	}
@@ -653,17 +655,7 @@ func (a *ConversationAPI) handleGetConversationRequests(r *http.Request) respons
 				}
 			}
 
-			evt := map[string]any{
-				"id":   output.ID.ExternalRepresentation(),
-				"type": output.OutputType,
-				"data": serializable.JsonMarshaller{Value: output.Data},
-			}
-
-			if output.InReplyTo.HasValue() {
-				evt["in_reply_to"] = output.InReplyTo.Value().ExternalRepresentation()
-			}
-
-			events = append(events, evt)
+			events = append(events, requestOutputJSON(output))
 		}
 		translatedRequests = append(translatedRequests, map[string]any{
 			"request_id":    req.ID.ExternalRepresentation(),
@@ -933,17 +925,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 				return
 			}
 
-			m := map[string]any{
-				"id":   output.ID.ExternalRepresentation(),
-				"type": output.OutputType,
-				"data": serializable.JsonMarshaller{Value: output.Data},
-			}
-
-			if output.InReplyTo.HasValue() {
-				m["in_reply_to"] = output.InReplyTo.Value().ExternalRepresentation()
-			}
-
-			if err := ew.WriteEvent(output.ID.ExternalRepresentation(), "message", m); err != nil {
+			if err := ew.WriteEvent(output.ID.ExternalRepresentation(), "message", requestOutputJSON(output)); err != nil {
 				// Debug because this is likely a client disconnect.
 				log.LogAttrs(r.Context(), slog.LevelDebug, "error writing event", slog.Any("error", err))
 				return
@@ -951,6 +933,20 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 			rc.Flush()
 		}
 	})
+}
+
+// requestOutputJSON serializes one request output. The per-request events
+// endpoint and the notification channel endpoint both use this shape.
+func requestOutputJSON(output conversation.RequestOutput) map[string]any {
+	m := map[string]any{
+		"id":   output.ID.ExternalRepresentation(),
+		"type": output.OutputType,
+		"data": serializable.JsonMarshaller{Value: output.Data},
+	}
+	if output.InReplyTo.HasValue() {
+		m["in_reply_to"] = output.InReplyTo.Value().ExternalRepresentation()
+	}
+	return m
 }
 
 func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime.Conversation) response {

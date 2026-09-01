@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -8,7 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
+	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/optional"
@@ -23,14 +26,17 @@ const (
 	headerConversationTags = "Partite-Conversation-Tags"
 	// headerRequestTags is the tags of a new request.
 	headerRequestTags = "Partite-Request-Tags"
+	// headerNotificationChannel is the notification channel of a new conversation.
+	headerNotificationChannel = "Partite-Notification-Channel"
 )
 
 const (
-	maxHeaderBytes     = 8 * 1024
-	maxExternalIDBytes = 255
-	maxTagNameBytes    = 255
-	maxTagValueBytes   = 4 * 1024
-	maxTagsPerSet      = 32
+	maxHeaderBytes              = 8 * 1024
+	maxExternalIDBytes          = 255
+	maxNotificationChannelBytes = 255
+	maxTagNameBytes             = 255
+	maxTagValueBytes            = 4 * 1024
+	maxTagsPerSet               = 32
 )
 
 type headerError struct {
@@ -42,8 +48,9 @@ func (e *headerError) Error() string {
 	return e.Header + ": " + e.Message
 }
 
-// ConversationOptionsFromHeaders reads the conversation creation headers (external ID and conversation tags).
-func ConversationOptionsFromHeaders(r *http.Request) ([]runtime.ConversationOption, response) {
+// ConversationOptionsFromHeaders reads the conversation creation headers (external ID, conversation tags, and notification channel).
+// It resolves the notification channel header to the internal channel id.
+func ConversationOptionsFromHeaders(r *http.Request, channelQueries convdb.NotificationChannelQueries) ([]runtime.ConversationOption, response) {
 	var opts []runtime.ConversationOption
 
 	externalID, herr := externalIDHeader(r.Header)
@@ -63,6 +70,25 @@ func ConversationOptionsFromHeaders(r *http.Request) ([]runtime.ConversationOpti
 	if len(tags) > 0 {
 		opts = append(opts, runtime.WithTags(tags))
 	}
+
+	channelID, herr := notificationChannelHeader(r.Header)
+	if herr != nil {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
+		return nil, &parameterErrorResponse{herr.Header, herr.Message}
+	}
+	if channelID.HasValue() {
+		ch, err := channelQueries.GetNotificationChannelByExternalID(r.Context(), channelID.Value())
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				log.LogAttrs(r.Context(), slog.LevelInfo, "notification channel not found", slog.String("notification_channel_id", channelID.Value()))
+				return nil, &parameterErrorResponse{headerNotificationChannel, "notification channel not found"}
+			}
+			log.LogAttrs(r.Context(), slog.LevelError, "error reading notification channel", slog.Any("error", err))
+			return nil, &errorResponse{err: errors.Enhanced(err).WithUserMessage("error reading notification channel")}
+		}
+		opts = append(opts, runtime.WithNotificationChannel(ch.ID))
+	}
+
 	return opts, nil
 }
 
@@ -98,6 +124,27 @@ func externalIDHeader(h http.Header) (optional.Optional[string], *headerError) {
 		return none, &headerError{headerConversationExternalID, "must be valid UTF-8"}
 	}
 	return optional.Of(externalID), nil
+}
+
+// notificationChannelHeader reads the Partite-Notification-Channel header: its
+// raw value is the channel id. It returns no value when the header is absent.
+func notificationChannelHeader(h http.Header) (optional.Optional[string], *headerError) {
+	none := optional.Uninitialized[string]()
+	values := h.Values(headerNotificationChannel)
+	if len(values) == 0 {
+		return none, nil
+	}
+	if len(values) > 1 {
+		return none, &headerError{headerNotificationChannel, "must be specified once"}
+	}
+	channelID := values[0]
+	if len(channelID) == 0 || len(channelID) > maxNotificationChannelBytes {
+		return none, &headerError{headerNotificationChannel, fmt.Sprintf("must be 1 to %d bytes", maxNotificationChannelBytes)}
+	}
+	if !utf8.ValidString(channelID) {
+		return none, &headerError{headerNotificationChannel, "must be valid UTF-8"}
+	}
+	return optional.Of(channelID), nil
 }
 
 // tagsHeader reads a tags header: a JSON array of {"name", "value"} objects. It returns nil when

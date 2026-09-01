@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -27,6 +28,16 @@ type CheckpointActionID = common.EntityID[CheckpointAction]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
 
+// NotificationChannelID is internal only. The type is never registered with
+// RegisterIDType, so ExternalRepresentation panics — a deliberate tripwire
+// against serializing it.
+type NotificationChannelID = common.EntityID[NotificationChannel]
+
+// NotificationChannelOutputID is the external id of an output on a
+// notification channel. The encoded value is the channel offset: ordered
+// and unique per channel, not a row id.
+type NotificationChannelOutputID = common.EntityID[NotificationChannelOutput]
+
 func init() {
 	common.RegisterIDType[Conversation]("rcnv")
 	common.RegisterIDType[ConversationRequest]("rreq")
@@ -40,16 +51,18 @@ func init() {
 	common.RegisterIDType[CheckpointAction]("rcpa")
 	common.RegisterIDType[ConversationTask]("rtsk")
 	common.RegisterIDType[Asset]("rast")
+	common.RegisterIDType[NotificationChannelOutput]("rnco")
 }
 
 type Conversation struct {
-	ID            ConversationID            `modelg:"pk,computed"`
-	MeshID        string                    `modelg:"immutable"`
-	MeshVersionID string                    `modelg:"immutable"`
-	ExternalID    optional.Optional[string] `modelg:"immutable"`
-	Tags          []*common.Tag             `modelg:"immutable,converter:json"`
-	CreatedAt     time.Time                 `modelg:"computed"`
-	UpdatedAt     time.Time                 `modelg:"computed"`
+	ID                    ConversationID                           `modelg:"pk,computed"`
+	MeshID                string                                   `modelg:"immutable"`
+	MeshVersionID         string                                   `modelg:"immutable"`
+	ExternalID            optional.Optional[string]                `modelg:"immutable"`
+	Tags                  []*common.Tag                            `modelg:"immutable,converter:json"`
+	NotificationChannelID optional.Optional[NotificationChannelID] `modelg:"immutable"`
+	CreatedAt             time.Time                                `modelg:"computed"`
+	UpdatedAt             time.Time                                `modelg:"computed"`
 }
 
 type conversationQueries interface {
@@ -283,4 +296,38 @@ type workspaceKvQueries interface {
 	Delete(ctx context.Context, namespace string, key string) error
 	ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
 	DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error
+}
+
+type NotificationChannel struct {
+	ID         NotificationChannelID `modelg:"pk,computed"`
+	ExternalID string                `modelg:"immutable"`
+	LastOffset int64
+}
+
+type notificationChannelQueries interface {
+	CreateNotificationChannelIfAbsent(ctx context.Context, externalID string) (sql.Result, error)
+	GetNotificationChannelByExternalID(ctx context.Context, externalID string) (*NotificationChannel, error)
+	IncrementNotificationChannelLastOffset(ctx context.Context, id NotificationChannelID) (int64, error)
+}
+
+type NotificationChannelQueue struct {
+	NotificationChannelID     NotificationChannelID
+	NotificationChannelOffset int64
+	RequestOutputID           ConversationRequestOutputID
+}
+
+type NotificationChannelOutput struct {
+	NotificationChannelOffset int64
+	OutputID                  ConversationRequestOutputID
+	ItemType                  conversation.RequestOutputType
+	Data                      serializable.Value
+	InReplyTo                 optional.Optional[ConversationRequestOutputID]
+	ConversationID            ConversationID
+	ConversationExternalID    optional.Optional[string]
+	RequestID                 ConversationRequestID
+}
+
+type notificationChannelQueueQueries interface {
+	CreateNotificationChannelQueueEntry(ctx context.Context, notificationChannelID NotificationChannelID, notificationChannelOffset int64, requestOutputID ConversationRequestOutputID) error
+	FindNotificationChannelOutputs(ctx context.Context, notificationChannelID NotificationChannelID, afterOffset int64, limit int) ([]*NotificationChannelOutput, error)
 }

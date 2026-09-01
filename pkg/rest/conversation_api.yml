@@ -13,6 +13,8 @@ tags:
     description: Operations related to managing requests within an existing conversation.
   - name: Assets
     description: Operations related to managing assets within an existing conversation.
+  - name: Notification Channels
+    description: Operations for following many conversations through one resumable stream.
 paths:
   /conversations/new:
     post:
@@ -42,6 +44,7 @@ paths:
             type: string
         - $ref: "#/components/parameters/ConversationExternalIdHeader"
         - $ref: "#/components/parameters/ConversationTagsHeader"
+        - $ref: "#/components/parameters/NotificationChannelHeader"
       responses:
         "200":
           description: Successful operation
@@ -131,6 +134,7 @@ paths:
         - $ref: "#/components/parameters/ConversationExternalIdHeader"
         - $ref: "#/components/parameters/ConversationTagsHeader"
         - $ref: "#/components/parameters/RequestTagsHeader"
+        - $ref: "#/components/parameters/NotificationChannelHeader"
       requestBody:
         $ref: "#/components/requestBodies/CreateRequestWithAttachments"
       responses:
@@ -568,6 +572,109 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /notification-channels/{notification_channel_id}/events:
+    get:
+      tags:
+        - Notification Channels
+      summary: Gets the events of a notification channel.
+      description: >
+        Reads the event queue of a notification channel. Every request output of
+        every conversation created with this channel appears here, across
+        conversations, in a single resumable sequence. The request Content-Type
+        selects the mode: `text/event-stream` (default) streams as SSE,
+        `application/x-ndjson` or `application/jsonl` streams as JSON lines, and
+        `application/json` returns one page and closes. A channel that has not
+        been created returns 404. A created channel with no events reads as
+        empty; streams wait for the first event.
+      operationId: getNotificationChannelEvents
+      parameters:
+        - name: notification_channel_id
+          in: path
+          description: The notification channel id supplied at conversation creation.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+        - name: Last-Event-ID
+          in: header
+          description: >
+            An event id (`rnco_…`) from a previous event on this channel.
+            If provided, reading starts after that event. Event ids are
+            ordered and unique per channel, not globally; an id is only
+            meaningful for the channel it came from.
+          required: false
+          schema:
+            type: string
+          x-fern-parameter-name: lastEventId
+        - name: limit
+          in: query
+          description: >
+            Maximum number of events to return. `application/json` mode only;
+            default 100, maximum 1000.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        "200":
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationChannelEventList"
+            application/jsonl:
+              schema:
+                $ref: "#/components/schemas/NotificationChannelEvent"
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/NotificationChannelEvent"
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/NotificationChannelSSEEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: The channel has not been created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /notification-channels/{notification_channel_id}:
+    put:
+      tags:
+        - Notification Channels
+      summary: Create a notification channel (idempotent).
+      operationId: createNotificationChannel
+      parameters:
+        - name: notification_channel_id
+          in: path
+          description: The client-supplied id of the channel to create.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        "200":
+          description: The channel already existed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationChannelCreated"
+        "201":
+          description: The channel was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationChannelCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 security:
   - apikey:
       - mesh:converse
@@ -614,6 +721,18 @@ components:
       description: >
         Optional tags for the new request, as a JSON array of `{"name", "value"}` objects. Same
         form and limits as `Partite-Conversation-Tags`. Tags are immutable.
+      required: false
+      schema:
+        type: string
+    NotificationChannelHeader:
+      name: Partite-Notification-Channel
+      in: header
+      description: >
+        Optional notification channel for the new conversation: the raw header
+        value, 1 to 255 bytes. Every request output the conversation writes is
+        also appended to this channel, readable via
+        `GET /notification-channels/{notification_channel_id}/events`. The
+        channel is created implicitly on first use and cannot be changed later.
       required: false
       schema:
         type: string
@@ -927,6 +1046,78 @@ components:
         data:
           description: A description of the cancellation.
           type: string
+
+    NotificationChannelCreated:
+      description: The created (or pre-existing) notification channel.
+      type: object
+      required: [id]
+      properties:
+        id:
+          description: The client-supplied channel id.
+          type: string
+    NotificationChannelEvent:
+      description: >
+        One event delivered on a notification channel: the request output,
+        exactly as the per-request events endpoint delivers it, wrapped in
+        the event id and routing ids.
+      type: object
+      required: [id, conversation_id, request_id, output]
+      properties:
+        id:
+          description: >
+            The event's opaque id (`rnco_…`). Send it as `Last-Event-ID` to
+            resume this channel after this event. Ids are ordered and unique
+            per channel, not globally.
+          type: string
+        conversation_id:
+          description: The conversation that produced the event.
+          type: string
+        conversation_external_id:
+          description: The conversation's client-chosen external ID, when one was set.
+          type: string
+        request_id:
+          description: The request that produced the event.
+          type: string
+        output:
+          $ref: "#/components/schemas/MessageEventData"
+    NotificationChannelEventList:
+      description: One page of notification channel events.
+      type: object
+      required: [events, next]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationChannelEvent"
+        next:
+          description: >
+            The event id to resume from: the last event's id, or, when
+            `events` is empty, the position the request read from. Send it
+            as `Last-Event-ID`.
+          type: string
+    NotificationChannelSSEEvent:
+      oneOf:
+        - $ref: "#/components/schemas/ErrorEvent"
+        - $ref: "#/components/schemas/NotificationChannelMessageEvent"
+      discriminator:
+        propertyName: event
+        mapping:
+          error: "#/components/schemas/ErrorEvent"
+          message: "#/components/schemas/NotificationChannelMessageEvent"
+    NotificationChannelMessageEvent:
+      description: A server-sent event containing one notification channel event.
+      type: object
+      required: [id, event, data]
+      properties:
+        id:
+          description: >
+            The event's id (`rnco_…`), also sent as the SSE `id:`
+            line; use it as `Last-Event-ID` to resume.
+          type: string
+        event:
+          const: message
+        data:
+          $ref: "#/components/schemas/NotificationChannelEvent"
 
     AttachmentInfo:
       description: Information about an uploaded attachment
