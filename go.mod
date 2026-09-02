@@ -17,7 +17,7 @@ require (
 	github.com/google/cel-go v0.29.0
 	github.com/iancoleman/strcase v0.3.0
 	github.com/openai/openai-go v1.12.0
-	github.com/partite-ai/modelg v0.0.0-20260821221318-579794ee6c56
+	github.com/partite-ai/modelg v0.0.0-20260901223113-5e8b7e60db45
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf
 	github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c

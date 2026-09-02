@@ -19,6 +19,7 @@ import (
 var _ = strings.Contains
 var _ = fmt.Errorf
 var _ = errors.Join
+var _ = sql.Drivers
 
 type ConversationRequestOutputQueries struct {
 	*generatedConversationRequestOutputQueries
