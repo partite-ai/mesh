@@ -281,7 +281,7 @@ func (q *generatedConversationRequestOutputQueries) FindConversationRequestOutpu
 
 }
 
-func (q *generatedConversationRequestOutputQueries) FindConversationRequestOutputsForRequestID(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID) ([]*ConversationRequestOutput, error) {
+func (q *generatedConversationRequestOutputQueries) FindConversationRequestOutputsForRequestID(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, afterID ConversationRequestOutputID) ([]*ConversationRequestOutput, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -297,6 +297,9 @@ func (q *generatedConversationRequestOutputQueries) FindConversationRequestOutpu
 	sqlText__ += "FROM conversation_request_output "
 	sqlText__ += "WHERE request_id = "
 	sqlText__ += vars__.CreatePlaceholder("request_id", converters.EntityIDValuer(requestID))
+	sqlText__ += " "
+	sqlText__ += "AND id > "
+	sqlText__ += vars__.CreatePlaceholder("after_id", converters.EntityIDValuer(afterID))
 	sqlText__ += " "
 	sqlText__ += "ORDER BY id ASC; "
 

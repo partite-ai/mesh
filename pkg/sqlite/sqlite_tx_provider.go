@@ -96,15 +96,18 @@ type sqliteTx struct {
 }
 
 func (t *sqliteTx) Commit(ctx context.Context) error {
-	var notifications []*subscriptionMatch
+	var watchers []*watcher
 	if t.session != nil {
 		defer t.session.Delete()
 		sess := t.session
 		t.session = nil
 		conn, _ := modelg.Unwrap[*sqlite.Conn](t.Tx)
 
+		t.notif.mu.RLock()
+		defer t.notif.mu.RUnlock()
+
 		var err error
-		notifications, err = t.notif.prepareMatches(conn, sess)
+		watchers, err = t.notif.prepareMatches(ctx, conn, sess)
 		if err != nil {
 			return fmt.Errorf("failed to prepare notifications: %w", err)
 		}
@@ -120,10 +123,8 @@ func (t *sqliteTx) Commit(ctx context.Context) error {
 		return err
 	}
 
-	for _, match := range notifications {
-		for _, sub := range match.subs {
-			sub.notifyEvent(match.event)
-		}
+	for _, w := range watchers {
+		w.wake()
 	}
 
 	return nil

@@ -74,9 +74,9 @@ func NewConversationAPI(
 
 	mux.Handle("POST /conversations/{conversation_id}/assets", a.txHandler(a.handleAttachArtifactForm, false))
 
-	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/events", a.txHandler(a.handleGetResponseEvents, true))
-	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/response", a.txHandler(a.handleGetFinalResponse, true))
-	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/task", a.txHandler(a.handleGetTask, true))
+	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/events", a.conversationStreamHandler(a.handleGetResponseEvents))
+	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/response", a.conversationStreamHandler(a.handleGetFinalResponse))
+	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/task", a.conversationStreamHandler(a.handleGetTask))
 	return a
 }
 
@@ -113,6 +113,32 @@ func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly boo
 			}
 		}
 		resp.WriteResponse(w)
+	}
+}
+
+// conversationStreamHandler resolves the conversation in a short-lived read transaction, then runs f with
+// the conversation and no ambient transaction. Use it for handlers that stream or block for a long time.
+func (a *ConversationAPI) conversationStreamHandler(f func(*http.Request, *runtime.Conversation) response) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var resolveResp response
+		convo, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*runtime.Conversation, error) {
+			convo, resp := a.resolveConversation(r.WithContext(ctx))
+			resolveResp = resp
+			return convo, nil
+		})
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error starting transaction", slog.Any("error", err))
+			resp := &errorResponse{
+				err: errors.Enhanced(err).WithUserMessage("error starting transaction"),
+			}
+			resp.WriteResponse(w)
+			return
+		}
+		if resolveResp != nil {
+			resolveResp.WriteResponse(w)
+			return
+		}
+		f(r, convo).WriteResponse(w)
 	}
 }
 
@@ -859,12 +885,7 @@ func (a *ConversationAPI) handleAttachArtifactForm(r *http.Request) response {
 	}
 }
 
-func (a *ConversationAPI) handleGetResponseEvents(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
+func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtime.Conversation) response {
 	ct := r.Header.Get("Content-Type")
 	if ct == "" {
 		ct = "text/event-stream"
@@ -932,12 +953,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request) response {
 	})
 }
 
-func (a *ConversationAPI) handleGetFinalResponse(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
+func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime.Conversation) response {
 	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")))
 	for output, err := range respItr {
 		if err != nil {
@@ -976,12 +992,7 @@ func (a *ConversationAPI) handleGetFinalResponse(r *http.Request) response {
 	}
 }
 
-func (a *ConversationAPI) handleGetTask(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
+func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversation) response {
 	// First scan for already stored tasks, and return the last one if it exists.
 	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), conversation.GetRequestOutputsOptionNonBlocking{})
 	var lastTask conversation.RequestOutput

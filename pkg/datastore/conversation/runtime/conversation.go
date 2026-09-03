@@ -1,9 +1,7 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
-	"database/sql"
 	"fmt"
 	"iter"
 	"net/url"
@@ -286,6 +284,8 @@ func (cs *ConversationStore) GetConversationRequests(ctx context.Context, conver
 	return cs.conversationRequestQueries.FindConversationRequestsByConversationID(ctx, conversationID)
 }
 
+// GetRequestOutputs streams outputs for a request. It reads only committed state: the request lookup and
+// every output read run in their own read transactions, independent of any transaction on ctx.
 func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	return func(yield func(conversation.RequestOutput, error) bool) {
 		nonblocking := false
@@ -296,18 +296,25 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 			}
 		}
 
-		req, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeNone)
+		req, err := tx.DoTx(ctx, cs.db, &tx.Opts{ForceNewTransaction: true, ReadOnly: true},
+			func(ctx context.Context) (*convdb.ConversationRequest, error) {
+				return cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeNone)
+			})
 		if err != nil {
 			yield(conversation.RequestOutput{}, err)
 			return
 		}
-		var sub changenotifier.Subscription
+		var w changenotifier.Watcher
 		if !nonblocking {
-			sub = cs.changeNotifier.Subscribe(changenotifier.EventTypeInsert, "conversation_request_output", changenotifier.RelatedIdEq("request_id", req.ID))
-			defer sub.Close()
+			w = cs.changeNotifier.Watch(changenotifier.EventTypeInsert, "conversation_request_output", changenotifier.RelatedIdEq("request_id", req.ID))
+			defer w.Close()
 		}
 
-		outputs, err := cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID)
+		// Fetch the full history (afterID: 0)- the terminal-event check must see every output, or a resumed stream
+		// could miss that the request is already done.
+		outputs, err := tx.DoTx(ctx, cs.db, &tx.Opts{ForceNewTransaction: true, ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationRequestOutput, error) {
+			return cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, 0)
+		})
 		if err != nil {
 			yield(conversation.RequestOutput{}, err)
 			return
@@ -361,84 +368,44 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 		}
 
 		for {
-			event, err := sub.WaitForEvent(ctx)
+			if err := w.Wait(ctx); err != nil {
+				yield(conversation.RequestOutput{}, err)
+				return
+			}
+
+			outputs, err := tx.DoTx(ctx, cs.db, &tx.Opts{ForceNewTransaction: true, ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationRequestOutput, error) {
+				return cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, convdb.ConversationRequestOutputID(lastDeliveredSequence))
+			})
 			if err != nil {
 				yield(conversation.RequestOutput{}, err)
 				return
 			}
 
-			var eventID int64
-			err = event.ScanColumn("id", &eventID)
-			if err != nil {
-				yield(conversation.RequestOutput{}, err)
-				return
-			}
+			for _, output := range outputs {
+				if int64(output.ID) <= lastDeliveredSequence {
+					// Skip outputs the stream already delivered
+					continue
+				}
+				lastDeliveredSequence = int64(output.ID)
 
-			var eventData string
-			err = event.ScanColumn("data", &eventData)
-			if err != nil {
-				yield(conversation.RequestOutput{}, fmt.Errorf("failed to scan data: %w", err))
-				return
-			}
-
-			var eventType conversation.RequestOutputType
-			err = event.ScanColumn("item_type", &eventType)
-			if err != nil {
-				yield(conversation.RequestOutput{}, fmt.Errorf("failed to scan item_type: %w", err))
-				return
-			}
-
-			var resumeToken sql.NullString
-			if err := event.ScanColumn("resume_token", &resumeToken); err != nil {
-				yield(conversation.RequestOutput{}, fmt.Errorf("failed to scan resume_token: %w", err))
-				return
-			}
-
-			var inReplyTo sql.NullInt64
-			if err := event.ScanColumn("in_reply_to", &inReplyTo); err != nil {
-				yield(conversation.RequestOutput{}, fmt.Errorf("failed to scan in_reply_to: %w", err))
-				return
-			}
-
-			if eventID <= lastDeliveredSequence {
-				// Ignore events that are not newer than the last delivered sequence
-				continue
-			}
-
-			lastDeliveredSequence = eventID
-			seriData, err := serializable.ReadJSON(bytes.NewReader([]byte(eventData)))
-			if err != nil {
-				yield(conversation.RequestOutput{}, fmt.Errorf("failed to read request output data: %w", err))
-				return
-			}
-
-			var seriResumeToken serializable.Value
-			if resumeToken.Valid {
-				seriResumeToken, err = serializable.ReadJSON(bytes.NewReader([]byte(resumeToken.String)))
-				if err != nil {
-					yield(conversation.RequestOutput{}, fmt.Errorf("failed to read resume token: %w", err))
+				var inReplyTo optional.Optional[conversation.RequestOutputID]
+				if output.InReplyTo.HasValue() {
+					inReplyTo = optional.Of(conversation.RequestOutputID(output.InReplyTo.Value()))
+				}
+				if !yield(conversation.RequestOutput{
+					ID:          conversation.RequestOutputID(output.ID),
+					OutputType:  output.ItemType,
+					Data:        output.Data,
+					ResumeToken: output.ResumeToken,
+					InReplyTo:   inReplyTo,
+				}, nil) {
 					return
 				}
-			}
 
-			var inReplyToOpt optional.Optional[conversation.RequestOutputID]
-			if inReplyTo.Valid {
-				inReplyToOpt = optional.Of(conversation.RequestOutputID(inReplyTo.Int64))
-			}
-
-			if !yield(conversation.RequestOutput{
-				ID:          conversation.RequestOutputID(eventID),
-				OutputType:  eventType,
-				Data:        seriData,
-				ResumeToken: seriResumeToken,
-				InReplyTo:   inReplyToOpt,
-			}, nil) {
-				return
-			}
-
-			if eventType == conversation.RequestOutputTypeError || eventType == conversation.RequestOutputTypeResponse || eventType == conversation.RequestOutputTypeCancelled {
-				// If we received a terminal event, we can stop listening for further events
-				return
+				if output.ItemType == conversation.RequestOutputTypeError || output.ItemType == conversation.RequestOutputTypeResponse || output.ItemType == conversation.RequestOutputTypeCancelled {
+					// A terminal output ends the stream
+					return
+				}
 			}
 		}
 	}

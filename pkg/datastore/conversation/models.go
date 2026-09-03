@@ -93,7 +93,7 @@ type ConversationRequestOutput struct {
 
 type conversationRequestOutputQueries interface {
 	CreateConversationRequestOutput(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[ConversationRequestOutputID]) (*ConversationRequestOutput, error)
-	FindConversationRequestOutputsForRequestID(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID) ([]*ConversationRequestOutput, error)
+	FindConversationRequestOutputsForRequestID(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, afterID ConversationRequestOutputID) ([]*ConversationRequestOutput, error)
 	FindConversationRequestOutput(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, outputID ConversationRequestOutputID) (*ConversationRequestOutput, error)
 	FindLatestConversationRequestOutput(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID) (*ConversationRequestOutput, error)
 }
