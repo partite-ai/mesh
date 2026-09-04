@@ -106,10 +106,10 @@ func (s *McpRequestStore) TakeOutboundRequest(ctx context.Context, connectionID 
 		return redeliverAt
 	}
 
-	sub := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_queue_request", changenotifier.StringEq("connection_id", connectionID))
-	defer sub.Close()
+	w := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_queue_request", changenotifier.StringEq("connection_id", connectionID))
+	defer w.Close()
 
-	request, err := changenotifier.Poll(ctx, sub, func(ctx context.Context) (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, bool, error) {
+	request, err := changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, bool, error) {
 		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
 		if err != nil {
 			return nil, false, err
@@ -200,9 +200,9 @@ func (s *McpRequestStore) AwaitResponse(ctx context.Context, connectionID, reque
 		return nil, err
 	}
 
-	sub := s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IdEq(reqID), changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusResponseDelivered)))
-	defer sub.Close()
-	return changenotifier.Poll(ctx, sub, func(ctx context.Context) (*mcp.QueueRequest, bool, error) {
+	w := s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IdEq(reqID), changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusResponseDelivered)))
+	defer w.Close()
+	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.QueueRequest, bool, error) {
 		ctx, _, done, err := s.db.TransactionCtx(ctx, nil)
 		if err != nil {
 			return nil, false, err
@@ -240,9 +240,9 @@ func (s *McpRequestStore) AddInboundRequest(ctx context.Context, connectionID st
 }
 
 func (s *McpRequestStore) TakeInboundRequest(ctx context.Context, connectionID, sessionID string) (*mcp.QueueRequest, error) {
-	sub := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_inbound_request", changenotifier.StringEq("connection_id", connectionID), changenotifier.StringEq("session_id", sessionID))
-	defer sub.Close()
-	return changenotifier.Poll(ctx, sub, func(ctx context.Context) (*mcp.QueueRequest, bool, error) {
+	w := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_inbound_request", changenotifier.StringEq("connection_id", connectionID), changenotifier.StringEq("session_id", sessionID))
+	defer w.Close()
+	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.QueueRequest, bool, error) {
 		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
 		if err != nil {
 			return nil, false, err
@@ -265,9 +265,9 @@ func (s *McpRequestStore) TakeInboundRequest(ctx context.Context, connectionID, 
 
 func (s *McpRequestStore) TakeAsyncResponse(ctx context.Context) (*mcp.QueueRequest, serializable.Value, func(), error) {
 	var completeResponse func()
-	sub := s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusAsyncResponseReceived)))
-	defer sub.Close()
-	resp, err := changenotifier.Poll(ctx, sub, func(ctx context.Context) (*mcpqdb.GetQueueResponseResult, bool, error) {
+	w := s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusAsyncResponseReceived)))
+	defer w.Close()
+	resp, err := changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcpqdb.GetQueueResponseResult, bool, error) {
 		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
 		if err != nil {
 			return nil, false, err

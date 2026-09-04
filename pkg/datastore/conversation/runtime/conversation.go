@@ -284,22 +284,43 @@ func (cs *ConversationStore) GetConversationRequests(ctx context.Context, conver
 	return cs.conversationRequestQueries.FindConversationRequestsByConversationID(ctx, conversationID)
 }
 
-// GetRequestOutputs streams outputs for a request. It reads only committed state: the request lookup and
-// every output read run in their own read transactions, independent of any transaction on ctx.
+// LoadInNewTx makes GetRequestOutputs run each load in its own read transaction.
+func LoadInNewTx(db *tx.DB) conversation.GetRequestOutputsOption {
+	return conversation.GetRequestOutputsOptionWrapLoad(func(ctx context.Context, fn func(context.Context) error) error {
+		_, err := tx.DoTx(ctx, db, &tx.Opts{ReadOnly: true, ForceNewTransaction: true},
+			func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
+		return err
+	})
+}
+
+// GetRequestOutputs streams outputs for a request. It reads in the caller's transaction unless
+// GetRequestOutputsOptionWrapLoad says otherwise. If you're making a blocking call with a sqlite db, you most likely
+// want to use LoadInNewTx.
 func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	return func(yield func(conversation.RequestOutput, error) bool) {
 		nonblocking := false
+		var after optional.Optional[convdb.ConversationRequestOutputID]
+		var wrapLoad conversation.GetRequestOutputsOptionWrapLoad
 		for _, opt := range opts {
-			if _, ok := opt.(conversation.GetRequestOutputsOptionNonBlocking); ok {
+			switch o := opt.(type) {
+			case conversation.GetRequestOutputsOptionNonBlocking:
 				nonblocking = true
-				break
+			case conversation.GetRequestOutputsOptionAfter:
+				after = optional.Of(convdb.ConversationRequestOutputID(o.After))
+			case conversation.GetRequestOutputsOptionWrapLoad:
+				wrapLoad = o
 			}
 		}
+		if wrapLoad == nil {
+			wrapLoad = func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+		}
 
-		req, err := tx.DoTx(ctx, cs.db, &tx.Opts{ForceNewTransaction: true, ReadOnly: true},
-			func(ctx context.Context) (*convdb.ConversationRequest, error) {
-				return cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeNone)
-			})
+		var req *convdb.ConversationRequest
+		err := wrapLoad(ctx, func(ctx context.Context) error {
+			var err error
+			req, err = cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeNone)
+			return err
+		})
 		if err != nil {
 			yield(conversation.RequestOutput{}, err)
 			return
@@ -312,8 +333,11 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 
 		// Fetch the full history (afterID: 0)- the terminal-event check must see every output, or a resumed stream
 		// could miss that the request is already done.
-		outputs, err := tx.DoTx(ctx, cs.db, &tx.Opts{ForceNewTransaction: true, ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationRequestOutput, error) {
-			return cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, 0)
+		var outputs []*convdb.ConversationRequestOutput
+		err = wrapLoad(ctx, func(ctx context.Context) error {
+			var err error
+			outputs, err = cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, 0)
+			return err
 		})
 		if err != nil {
 			yield(conversation.RequestOutput{}, err)
@@ -324,14 +348,6 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 		if len(outputs) > 0 {
 			last := outputs[len(outputs)-1]
 			hasTerminalEvent = last.ItemType == conversation.RequestOutputTypeError || last.ItemType == conversation.RequestOutputTypeResponse || last.ItemType == conversation.RequestOutputTypeCancelled
-		}
-
-		var after optional.Optional[convdb.ConversationRequestOutputID]
-		for _, opt := range opts {
-			switch o := opt.(type) {
-			case conversation.GetRequestOutputsOptionAfter:
-				after = optional.Of(convdb.ConversationRequestOutputID(o.After))
-			}
 		}
 
 		lastDeliveredSequence := int64(0)
@@ -373,8 +389,11 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 				return
 			}
 
-			outputs, err := tx.DoTx(ctx, cs.db, &tx.Opts{ForceNewTransaction: true, ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationRequestOutput, error) {
-				return cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, convdb.ConversationRequestOutputID(lastDeliveredSequence))
+			var outputs []*convdb.ConversationRequestOutput
+			err := wrapLoad(ctx, func(ctx context.Context) error {
+				var err error
+				outputs, err = cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, convdb.ConversationRequestOutputID(lastDeliveredSequence))
+				return err
 			})
 			if err != nil {
 				yield(conversation.RequestOutput{}, err)

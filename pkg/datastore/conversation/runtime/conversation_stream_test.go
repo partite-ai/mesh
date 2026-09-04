@@ -63,18 +63,10 @@ func jsonValue(t *testing.T, s string) serializable.Value {
 	return v
 }
 
-// TestGetRequestOutputsSeesWritesUnderPinnedAmbientReadTx verifies that a
-// stream still observes new outputs when the caller holds one read-only
-// ambient transaction open for the stream's whole duration. SQLite pins a
-// read transaction's snapshot at its first read, so a fetch that ran on the
-// ambient transaction could never observe writes committed afterward by
-// other connections, and the stream would hang until the caller's context
-// times out. Every fetch must run in its own fresh transaction.
-func TestGetRequestOutputsSeesWritesUnderPinnedAmbientReadTx(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cs, txDB := setupStore(t)
-
+// setupRequest creates a conversation and one request, and commits the given
+// outputs to it.
+func setupRequest(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB) (*runtime.Conversation, *convdb.ConversationRequest) {
+	t.Helper()
 	conv, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*runtime.Conversation, error) {
 		return cs.NewConversation(ctx, "mesh-1", "v1")
 	})
@@ -87,185 +79,124 @@ func TestGetRequestOutputsSeesWritesUnderPinnedAmbientReadTx(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add request: %v", err)
 	}
+	return conv, req
+}
 
-	// One output exists before the stream starts. Receiving it below proves
-	// the stream is past its initial fetch and has registered its watcher,
-	// so the later write cannot race the watch registration.
+func addOutput(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB, conv *runtime.Conversation, req *convdb.ConversationRequest, typ conversation.RequestOutputType, data string) {
+	t.Helper()
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID,
-			conversation.RequestOutputTypeMessage, jsonValue(t, `"first"`), nil,
+		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID, typ, jsonValue(t, data), nil,
 			optional.Optional[convdb.ConversationRequestOutputID]{})
 	}); err != nil {
-		t.Fatalf("add output: %v", err)
+		t.Fatalf("add %s output: %v", typ, err)
+	}
+}
+
+// streamOutputs runs a blocking stream in the background and returns its
+// results in order.
+func streamOutputs(ctx context.Context, cs *runtime.ConversationStore, conv *runtime.Conversation, req *convdb.ConversationRequest, opts ...conversation.GetRequestOutputsOption) <-chan got {
+	results := make(chan got, 8)
+	go func() {
+		defer close(results)
+		for output, err := range cs.GetRequestOutputs(ctx, conv.InternalID, req.ID, opts...) {
+			results <- got{output, err}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return results
+}
+
+type got struct {
+	output conversation.RequestOutput
+	err    error
+}
+
+func assertStreamsToCompletion(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB, conv *runtime.Conversation, req *convdb.ConversationRequest, results <-chan got) {
+	t.Helper()
+	first := <-results
+	if first.err != nil || first.output.OutputType != conversation.RequestOutputTypeMessage {
+		t.Fatalf("first output: %+v", first)
 	}
 
-	// One long-lived ambient read transaction for the whole stream,
-	// never refreshed until the stream ends — simulates a caller that
-	// wraps the entire request in a transaction.
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeResponse, `"done"`)
+
+	second := <-results
+	if second.err != nil || second.output.OutputType != conversation.RequestOutputTypeResponse {
+		t.Fatalf("second output: %+v", second)
+	}
+	if second.output.ID <= first.output.ID {
+		t.Fatalf("outputs out of order: %d then %d", first.output.ID, second.output.ID)
+	}
+
+	if _, more := <-results; more {
+		t.Fatal("stream did not end after terminal output")
+	}
+}
+
+// TestGetRequestOutputsLoadInNewTxWithNoAmbientTransaction streams a request's
+// outputs to completion from a plain context. LoadInNewTx opens a read
+// transaction for every load, so the stream needs none from the caller.
+func TestGetRequestOutputsLoadInNewTxWithNoAmbientTransaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
+	results := streamOutputs(context.Background(), cs, conv, req, runtime.LoadInNewTx(txDB))
+	assertStreamsToCompletion(t, ctx, cs, txDB, conv, req, results)
+}
+
+// TestGetRequestOutputsLoadInNewTxSeesCommitsAfterPinnedAmbientTransaction
+// streams under an ambient read transaction whose snapshot predates the
+// terminal output. LoadInNewTx must open its own transactions, not reuse the
+// ambient one, or the stream never sees the later commit.
+func TestGetRequestOutputsLoadInNewTxSeesCommitsAfterPinnedAmbientTransaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
 	ambientCtx, _, done, err := txDB.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
 	if err != nil {
 		t.Fatalf("open ambient read tx: %v", err)
 	}
 	defer done()
-
-	type got struct {
-		output conversation.RequestOutput
-		err    error
-	}
-	results := make(chan got, 8)
-	go func() {
-		defer close(results)
-		for output, err := range cs.GetRequestOutputs(ambientCtx, conv.InternalID, req.ID) {
-			results <- got{output, err}
-			if err != nil {
-				return
-			}
-		}
-	}()
-
-	first := <-results
-	if first.err != nil || first.output.OutputType != conversation.RequestOutputTypeMessage {
-		t.Fatalf("first output: %+v", first)
+	// Pin the ambient snapshot before any later commit.
+	if _, err := cs.GetConversationRequests(ambientCtx, conv.InternalID); err != nil {
+		t.Fatalf("pin snapshot: %v", err)
 	}
 
-	// Committed from a separate connection while the stream waits: this
-	// write is visible to the stream only if the post-wake fetch runs in a
-	// fresh transaction, not on the pinned ambient one.
-	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID,
-			conversation.RequestOutputTypeResponse, jsonValue(t, `"done"`), nil,
-			optional.Optional[convdb.ConversationRequestOutputID]{})
-	}); err != nil {
-		t.Fatalf("add terminal output: %v", err)
-	}
-
-	second := <-results
-	if second.err != nil || second.output.OutputType != conversation.RequestOutputTypeResponse {
-		t.Fatalf("second output: %+v", second)
-	}
-	if second.output.ID <= first.output.ID {
-		t.Fatalf("outputs out of order: %d then %d", first.output.ID, second.output.ID)
-	}
-
-	if _, more := <-results; more {
-		t.Fatal("stream did not end after terminal output")
-	}
+	results := streamOutputs(ambientCtx, cs, conv, req, runtime.LoadInNewTx(txDB))
+	assertStreamsToCompletion(t, ctx, cs, txDB, conv, req, results)
 }
 
-// TestGetRequestOutputsWithNoAmbientTransaction streams a request's outputs
-// to completion using a plain context with no ambient transaction at all.
-// GetRequestOutputs must work standalone; callers are not required to
-// supply a transaction.
-func TestGetRequestOutputsWithNoAmbientTransaction(t *testing.T) {
+// TestGetRequestOutputsNonBlockingInAmbientTransaction covers the nonblocking
+// path inside a caller's read transaction: it reads in that transaction and
+// returns the committed outputs.
+func TestGetRequestOutputsNonBlockingInAmbientTransaction(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
 
-	conv, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*runtime.Conversation, error) {
-		return cs.NewConversation(ctx, "mesh-1", "v1")
-	})
-	if err != nil {
-		t.Fatalf("new conversation: %v", err)
-	}
-	req, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*convdb.ConversationRequest, error) {
-		return cs.AddRequest(ctx, conv.InternalID, jsonValue(t, `{"q":"hi"}`), nil)
-	})
-	if err != nil {
-		t.Fatalf("add request: %v", err)
-	}
-
-	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID,
-			conversation.RequestOutputTypeMessage, jsonValue(t, `"first"`), nil,
-			optional.Optional[convdb.ConversationRequestOutputID]{})
-	}); err != nil {
-		t.Fatalf("add output: %v", err)
-	}
-
-	type got struct {
-		output conversation.RequestOutput
-		err    error
-	}
-	results := make(chan got, 8)
-	go func() {
-		defer close(results)
-		// context.Background() carries no ambient transaction: the request
-		// lookup and every fetch inside GetRequestOutputs must open its own.
-		for output, err := range cs.GetRequestOutputs(context.Background(), conv.InternalID, req.ID) {
-			results <- got{output, err}
+	outputs, err := tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]conversation.RequestOutput, error) {
+		var outputs []conversation.RequestOutput
+		for output, err := range cs.GetRequestOutputs(ctx, conv.InternalID, req.ID, conversation.GetRequestOutputsOptionNonBlocking{}) {
 			if err != nil {
-				return
+				return nil, err
 			}
+			outputs = append(outputs, output)
 		}
-	}()
-
-	first := <-results
-	if first.err != nil || first.output.OutputType != conversation.RequestOutputTypeMessage {
-		t.Fatalf("first output: %+v", first)
-	}
-
-	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID,
-			conversation.RequestOutputTypeResponse, jsonValue(t, `"done"`), nil,
-			optional.Optional[convdb.ConversationRequestOutputID]{})
-	}); err != nil {
-		t.Fatalf("add terminal output: %v", err)
-	}
-
-	second := <-results
-	if second.err != nil || second.output.OutputType != conversation.RequestOutputTypeResponse {
-		t.Fatalf("second output: %+v", second)
-	}
-	if second.output.ID <= first.output.ID {
-		t.Fatalf("outputs out of order: %d then %d", first.output.ID, second.output.ID)
-	}
-
-	if _, more := <-results; more {
-		t.Fatal("stream did not end after terminal output")
-	}
-}
-
-// TestGetRequestOutputsNonBlockingWithNoAmbientTransaction covers the
-// nonblocking path with a plain context that carries no ambient
-// transaction. The nonblocking fetch must open its own read transaction
-// (like the blocking path) rather than requiring the caller's transaction,
-// and must still return the already-committed outputs.
-func TestGetRequestOutputsNonBlockingWithNoAmbientTransaction(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cs, txDB := setupStore(t)
-
-	conv, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*runtime.Conversation, error) {
-		return cs.NewConversation(ctx, "mesh-1", "v1")
+		return outputs, nil
 	})
 	if err != nil {
-		t.Fatalf("new conversation: %v", err)
+		t.Fatalf("nonblocking fetch: %v", err)
 	}
-	req, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*convdb.ConversationRequest, error) {
-		return cs.AddRequest(ctx, conv.InternalID, jsonValue(t, `{"q":"hi"}`), nil)
-	})
-	if err != nil {
-		t.Fatalf("add request: %v", err)
-	}
-
-	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID,
-			conversation.RequestOutputTypeMessage, jsonValue(t, `"first"`), nil,
-			optional.Optional[convdb.ConversationRequestOutputID]{})
-	}); err != nil {
-		t.Fatalf("add output: %v", err)
-	}
-
-	var outputs []conversation.RequestOutput
-	// context.Background() carries no ambient transaction: the nonblocking
-	// fetch must open its own, the same as the blocking path.
-	for output, err := range cs.GetRequestOutputs(context.Background(), conv.InternalID, req.ID, conversation.GetRequestOutputsOptionNonBlocking{}) {
-		if err != nil {
-			t.Fatalf("nonblocking fetch: %v", err)
-		}
-		outputs = append(outputs, output)
-	}
-
 	if len(outputs) != 1 || outputs[0].OutputType != conversation.RequestOutputTypeMessage {
 		t.Fatalf("outputs: %+v", outputs)
 	}

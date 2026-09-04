@@ -902,7 +902,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 		return unsupportedMediaTypeResponse{}
 	}
 
-	var opts []conversation.GetRequestOutputsOption
+	opts := []conversation.GetRequestOutputsOption{runtime.LoadInNewTx(a.db)}
 	lastEventID := r.Header.Get("Last-Event-ID")
 	if lastEventID != "" {
 		after, err := common.ParseID[conversation.RequestOutput](lastEventID)
@@ -954,7 +954,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 }
 
 func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime.Conversation) response {
-	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")))
+	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), runtime.LoadInNewTx(a.db))
 	for output, err := range respItr {
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
@@ -994,7 +994,7 @@ func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime
 
 func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversation) response {
 	// First scan for already stored tasks, and return the last one if it exists.
-	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), conversation.GetRequestOutputsOptionNonBlocking{})
+	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), conversation.GetRequestOutputsOptionNonBlocking{}, runtime.LoadInNewTx(a.db))
 	var lastTask conversation.RequestOutput
 	isDone := false
 	for output, err := range respItr {
@@ -1037,7 +1037,7 @@ func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversa
 	}
 
 	// No tasks exist, and the request is not done, so we need to wait for a task to be created.
-	respItr = convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")))
+	respItr = convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), runtime.LoadInNewTx(a.db))
 	for output, err := range respItr {
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
