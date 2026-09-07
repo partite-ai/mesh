@@ -39,3 +39,5 @@ mcp_queue.db-journal
 mcp_queue.db-wal
 mcp_queue.db-shm
 pkg/datastore/configuration/migrations/sqlite/99999999999999_testing.sql
+
+AGENTS.md
