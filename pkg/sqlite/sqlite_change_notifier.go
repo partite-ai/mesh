@@ -10,39 +10,39 @@ import (
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
+	"github.com/partite-ai/mesh/pkg/log"
 )
 
 type changeNotifier struct {
-	mu   sync.RWMutex
-	subs map[subscriptionKey][]*subscription
+	mu       sync.RWMutex
+	watchers map[watchKey][]*watcher
 }
 
 func newChangeNotifier() *changeNotifier {
 	return &changeNotifier{
-		subs: make(map[subscriptionKey][]*subscription),
+		watchers: make(map[watchKey][]*watcher),
 	}
 }
 
-func (cn *changeNotifier) Subscribe(eventType changenotifier.EventType, table string, filter ...changenotifier.Filter) changenotifier.Subscription {
+func (cn *changeNotifier) Watch(eventType changenotifier.EventType, table string, filter ...changenotifier.Filter) changenotifier.Watcher {
 	cn.mu.Lock()
 	defer cn.mu.Unlock()
 
-	key := subscriptionKey{eventType: eventType, table: table}
-	sub := &subscription{
+	key := watchKey{eventType: eventType, table: table}
+	w := &watcher{
 		notifier: cn,
 		key:      key,
 		filters:  filter,
-		ch:       make(chan changenotifier.Event, 100),
+		ch:       make(chan struct{}, 1),
+		done:     make(chan struct{}),
 	}
-	cn.subs[key] = append(cn.subs[key], sub)
-	return sub
+	cn.watchers[key] = append(cn.watchers[key], w)
+	return w
 }
 
-func (cn *changeNotifier) prepareMatches(conn *sqlite.Conn, sess *sqlite.Session) ([]*subscriptionMatch, error) {
-	cn.mu.RLock()
-	defer cn.mu.RUnlock()
-
-	var returnedMatches []*subscriptionMatch
+func (cn *changeNotifier) prepareMatches(ctx context.Context, conn *sqlite.Conn, sess *sqlite.Session) ([]*watcher, error) {
+	matched := make(map[*watcher]bool)
+	var matchedList []*watcher
 	tableColumnInfo := make(map[string]map[string]int)
 	var buf bytes.Buffer
 	err := sess.WriteChangeset(&buf)
@@ -81,9 +81,9 @@ func (cn *changeNotifier) prepareMatches(conn *sqlite.Conn, sess *sqlite.Session
 		}
 
 		tableName := op.TableName
-		subs := cn.subs[subscriptionKey{eventType: eventType, table: tableName}]
-		if len(subs) == 0 {
-			continue // No subscribers for this event type and table
+		ws := cn.watchers[watchKey{eventType: eventType, table: tableName}]
+		if len(ws) == 0 {
+			continue // No watchers for this event type and table
 		}
 
 		colInfo, ok := tableColumnInfo[tableName]
@@ -110,116 +110,89 @@ func (cn *changeNotifier) prepareMatches(conn *sqlite.Conn, sess *sqlite.Session
 			columnMap: colInfo,
 		}
 
-		var match subscriptionMatch
-
-		for _, sub := range subs {
-			matchAll := true
-			for _, filter := range sub.filters {
-				matches, err := filter.Matches(event)
-				if err != nil {
-					return nil, fmt.Errorf("failed to apply filter: %w", err)
-				}
-				if !matches {
-					matchAll = false
-					break
-				}
+		for _, w := range ws {
+			if matched[w] {
+				continue
 			}
-
-			if !matchAll {
-				continue // Skip this subscription if any filter does not match
+			if w.matches(ctx, event) {
+				matched[w] = true
+				matchedList = append(matchedList, w)
 			}
-
-			materializedEvent, err := event.materialize()
-			if err != nil {
-				return nil, fmt.Errorf("failed to materialize event: %w", err)
-			}
-
-			match.event = materializedEvent
-			match.subs = append(match.subs, sub)
-		}
-
-		if len(match.subs) > 0 {
-			returnedMatches = append(returnedMatches, &match)
 		}
 	}
 
-	return returnedMatches, nil
+	return matchedList, nil
 }
 
-type subscriptionMatch struct {
-	event *materializedEvent
-	subs  []*subscription
-}
-
-type subscriptionKey struct {
+type watchKey struct {
 	eventType changenotifier.EventType
 	table     string
 }
 
-type subscription struct {
-	mu       sync.Mutex
-	notifier *changeNotifier
-	key      subscriptionKey
-	filters  []changenotifier.Filter
-	ch       chan changenotifier.Event
-	dropped  bool
+type watcher struct {
+	notifier  *changeNotifier
+	key       watchKey
+	filters   []changenotifier.Filter
+	ch        chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
-func (s *subscription) notifyEvent(event changenotifier.Event) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ch == nil {
-		return
+func (w *watcher) matches(ctx context.Context, event changenotifier.Event) bool {
+	for _, filter := range w.filters {
+		ok, err := filter.Matches(event)
+		if err != nil {
+			log.Warn(ctx, "change watcher filter failed; waking watcher", "table", w.key.table, "error", err)
+			return true
+		}
+		if !ok {
+			return false
+		}
 	}
+	return true
+}
+
+func (w *watcher) wake() {
 	select {
-	case s.ch <- event:
+	case w.ch <- struct{}{}:
 	default:
-		s.dropped = true
 	}
 }
 
-func (s *subscription) Close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ch == nil {
-		return // Already closed
-	}
-	close(s.ch)
-	s.ch = nil
+func (w *watcher) Close() {
+	w.closeOnce.Do(func() {
+		close(w.done)
 
-	s.notifier.mu.Lock()
-	defer s.notifier.mu.Unlock()
-	keySubs := s.notifier.subs[s.key]
-	for i, sub := range keySubs {
-		if sub == s {
-			keySubs = append(keySubs[:i], keySubs[i+1:]...)
-			if len(keySubs) == 0 {
-				delete(s.notifier.subs, s.key)
-			} else {
-				s.notifier.subs[s.key] = keySubs
+		w.notifier.mu.Lock()
+		defer w.notifier.mu.Unlock()
+		keyWatchers := w.notifier.watchers[w.key]
+		for i, other := range keyWatchers {
+			if other == w {
+				keyWatchers = append(keyWatchers[:i], keyWatchers[i+1:]...)
+				if len(keyWatchers) == 0 {
+					delete(w.notifier.watchers, w.key)
+				} else {
+					w.notifier.watchers[w.key] = keyWatchers
+				}
+				return
 			}
-			return
 		}
-	}
+	})
 }
 
-func (s *subscription) WaitForEvent(ctx context.Context) (changenotifier.Event, error) {
-	s.mu.Lock()
-	dropped := s.dropped
-	s.mu.Unlock()
-	if dropped {
-		select {
-		case evt := <-s.ch:
-			return evt, nil
-		default:
-			return nil, fmt.Errorf("events were dropped for this subscription")
-		}
+func (w *watcher) Wait(ctx context.Context) error {
+	select {
+	case <-w.done:
+		return changenotifier.ErrWatcherClosed
+	default:
 	}
 
 	select {
-	case evt := <-s.ch:
-		return evt, nil
+	case <-w.ch:
+		return nil
+	case <-w.done:
+		return changenotifier.ErrWatcherClosed
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 }

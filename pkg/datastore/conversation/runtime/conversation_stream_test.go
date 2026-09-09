@@ -1,0 +1,203 @@
+package runtime_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"sync"
+	"testing"
+	"time"
+
+	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	conversation "github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
+	_ "modernc.org/sqlite"
+	"zombiezen.com/go/sqlite/sqlitex"
+)
+
+var registerStdlibOnce sync.Once
+
+func setupStore(t *testing.T) (*runtime.ConversationStore, *tx.DB) {
+	t.Helper()
+	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
+
+	dbURL := "file:" + t.TempDir() + "/conv.db?_pragma=foreign_keys(1)"
+	migrator, err := sql.Open("sqlite", dbURL)
+	if err != nil {
+		t.Fatalf("open migrator: %v", err)
+	}
+	if err := convmigrations.Migrate(migrator, "sqlite"); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	migrator.Close()
+
+	pool, err := sqlitex.NewPool(dbURL, sqlitex.PoolOptions{
+		PoolSize: 4,
+		PrepareConn: pkgsqlite.InitConnection(
+			pkgsqlite.ConfigureConnection,
+			pkgsqlite.RegisterCustomFunctions,
+		),
+	})
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(func() { pool.Close() })
+
+	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
+	txDB := tx.NewDB(txp)
+	return runtime.NewConversationStore(txDB, txp.ChangeNotifier()), txDB
+}
+
+func jsonValue(t *testing.T, s string) serializable.Value {
+	t.Helper()
+	v, err := serializable.ReadJSON(bytes.NewReader([]byte(s)))
+	if err != nil {
+		t.Fatalf("read json: %v", err)
+	}
+	return v
+}
+
+// setupRequest creates a conversation and one request, and commits the given
+// outputs to it.
+func setupRequest(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB) (*runtime.Conversation, *convdb.ConversationRequest) {
+	t.Helper()
+	conv, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*runtime.Conversation, error) {
+		return cs.NewConversation(ctx, "mesh-1", "v1")
+	})
+	if err != nil {
+		t.Fatalf("new conversation: %v", err)
+	}
+	req, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*convdb.ConversationRequest, error) {
+		return cs.AddRequest(ctx, conv.InternalID, jsonValue(t, `{"q":"hi"}`), nil)
+	})
+	if err != nil {
+		t.Fatalf("add request: %v", err)
+	}
+	return conv, req
+}
+
+func addOutput(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB, conv *runtime.Conversation, req *convdb.ConversationRequest, typ conversation.RequestOutputType, data string) {
+	t.Helper()
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID, typ, jsonValue(t, data), nil,
+			optional.Optional[convdb.ConversationRequestOutputID]{})
+	}); err != nil {
+		t.Fatalf("add %s output: %v", typ, err)
+	}
+}
+
+// streamOutputs runs a blocking stream in the background and returns its
+// results in order.
+func streamOutputs(ctx context.Context, cs *runtime.ConversationStore, conv *runtime.Conversation, req *convdb.ConversationRequest, opts ...conversation.GetRequestOutputsOption) <-chan got {
+	results := make(chan got, 8)
+	go func() {
+		defer close(results)
+		for output, err := range cs.GetRequestOutputs(ctx, conv.InternalID, req.ID, opts...) {
+			results <- got{output, err}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return results
+}
+
+type got struct {
+	output conversation.RequestOutput
+	err    error
+}
+
+func assertStreamsToCompletion(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB, conv *runtime.Conversation, req *convdb.ConversationRequest, results <-chan got) {
+	t.Helper()
+	first := <-results
+	if first.err != nil || first.output.OutputType != conversation.RequestOutputTypeMessage {
+		t.Fatalf("first output: %+v", first)
+	}
+
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeResponse, `"done"`)
+
+	second := <-results
+	if second.err != nil || second.output.OutputType != conversation.RequestOutputTypeResponse {
+		t.Fatalf("second output: %+v", second)
+	}
+	if second.output.ID <= first.output.ID {
+		t.Fatalf("outputs out of order: %d then %d", first.output.ID, second.output.ID)
+	}
+
+	if _, more := <-results; more {
+		t.Fatal("stream did not end after terminal output")
+	}
+}
+
+// TestGetRequestOutputsLoadInNewTxWithNoAmbientTransaction streams a request's
+// outputs to completion from a plain context. LoadInNewTx opens a read
+// transaction for every load, so the stream needs none from the caller.
+func TestGetRequestOutputsLoadInNewTxWithNoAmbientTransaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
+	results := streamOutputs(context.Background(), cs, conv, req, runtime.LoadInNewTx(txDB))
+	assertStreamsToCompletion(t, ctx, cs, txDB, conv, req, results)
+}
+
+// TestGetRequestOutputsLoadInNewTxSeesCommitsAfterPinnedAmbientTransaction
+// streams under an ambient read transaction whose snapshot predates the
+// terminal output. LoadInNewTx must open its own transactions, not reuse the
+// ambient one, or the stream never sees the later commit.
+func TestGetRequestOutputsLoadInNewTxSeesCommitsAfterPinnedAmbientTransaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
+	ambientCtx, _, done, err := txDB.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("open ambient read tx: %v", err)
+	}
+	defer done()
+	// Pin the ambient snapshot before any later commit.
+	if _, err := cs.GetConversationRequests(ambientCtx, conv.InternalID); err != nil {
+		t.Fatalf("pin snapshot: %v", err)
+	}
+
+	results := streamOutputs(ambientCtx, cs, conv, req, runtime.LoadInNewTx(txDB))
+	assertStreamsToCompletion(t, ctx, cs, txDB, conv, req, results)
+}
+
+// TestGetRequestOutputsNonBlockingInAmbientTransaction covers the nonblocking
+// path inside a caller's read transaction: it reads in that transaction and
+// returns the committed outputs.
+func TestGetRequestOutputsNonBlockingInAmbientTransaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
+	outputs, err := tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]conversation.RequestOutput, error) {
+		var outputs []conversation.RequestOutput
+		for output, err := range cs.GetRequestOutputs(ctx, conv.InternalID, req.ID, conversation.GetRequestOutputsOptionNonBlocking{}) {
+			if err != nil {
+				return nil, err
+			}
+			outputs = append(outputs, output)
+		}
+		return outputs, nil
+	})
+	if err != nil {
+		t.Fatalf("nonblocking fetch: %v", err)
+	}
+	if len(outputs) != 1 || outputs[0].OutputType != conversation.RequestOutputTypeMessage {
+		t.Fatalf("outputs: %+v", outputs)
+	}
+}

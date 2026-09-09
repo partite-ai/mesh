@@ -16,9 +16,10 @@ INSERT INTO conversation_request_output (
 ) RETURNING *;
 
 -- name: FindConversationRequestOutputsForRequestID
-SELECT * 
+SELECT *
 FROM conversation_request_output
 WHERE request_id = :request_id
+AND id > :after_id
 ORDER BY id ASC;
 
 -- name: FindConversationRequestOutput

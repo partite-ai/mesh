@@ -114,3 +114,10 @@ func (o GetRequestOutputsOptionAfter) isGetRequestOutputsOption() {}
 type GetRequestOutputsOptionNonBlocking struct{}
 
 func (o GetRequestOutputsOptionNonBlocking) isGetRequestOutputsOption() {}
+
+// GetRequestOutputsOptionWrapLoad wraps each load the stream performs. The
+// blocking stream requires it: each load must see commits that happen after
+// the stream starts, so the wrapper must run fn in a new transaction.
+type GetRequestOutputsOptionWrapLoad func(ctx context.Context, fn func(context.Context) error) error
+
+func (o GetRequestOutputsOptionWrapLoad) isGetRequestOutputsOption() {}
