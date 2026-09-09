@@ -41,6 +41,20 @@ func (r jsonResponse) WriteResponse(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(r.data)
 }
 
+type createdJSONResponse struct {
+	data any
+}
+
+func (r createdJSONResponse) CanCommit() bool {
+	return true
+}
+
+func (r createdJSONResponse) WriteResponse(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(r.data)
+}
+
 type serializableResponse struct {
 	data serializable.Value
 }

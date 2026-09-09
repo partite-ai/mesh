@@ -25,6 +25,8 @@ type Conversation struct {
 	MeshID        mesh.ID
 	MeshVersionID mesh.VersionID
 
+	NotificationChannelID optional.Optional[convdb.NotificationChannelID]
+
 	memoryValueQueries convdb.MemoryValueQueries
 	conversationStore  *ConversationStore
 }
@@ -72,10 +74,11 @@ func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation
 		return fmt.Errorf("request not active")
 	}
 	return updater(ctx, &conversationRequest{
-		id:         parsedReqID,
-		externalID: requestID,
-		convID:     c.InternalID,
-		store:      c.conversationStore,
+		id:                    parsedReqID,
+		externalID:            requestID,
+		convID:                c.InternalID,
+		notificationChannelID: c.NotificationChannelID,
+		store:                 c.conversationStore,
 	})
 }
 
@@ -147,10 +150,11 @@ func (c *Conversation) UpdateRequestAttachment(ctx context.Context, requestID co
 }
 
 type conversationRequest struct {
-	id         convdb.ConversationRequestID
-	externalID conversation.RequestID
-	convID     convdb.ConversationID
-	store      *ConversationStore
+	id                    convdb.ConversationRequestID
+	externalID            conversation.RequestID
+	convID                convdb.ConversationID
+	notificationChannelID optional.Optional[convdb.NotificationChannelID]
+	store                 *ConversationStore
 }
 
 var _ conversation.Request = (*conversationRequest)(nil)
@@ -187,7 +191,7 @@ func (r *conversationRequest) addOutput(ctx context.Context, itemType conversati
 	if inReplyTo.HasValue() {
 		parsedInReplyTo = optional.Of(convdb.ConversationRequestOutputID(inReplyTo.Value()))
 	}
-	return r.store.AddRequestOutput(ctx, r.convID, r.id, itemType, data, resumeToken, parsedInReplyTo)
+	return r.store.AddRequestOutput(ctx, r.convID, r.id, r.notificationChannelID, itemType, data, resumeToken, parsedInReplyTo)
 }
 
 type ConversationStore struct {
@@ -203,6 +207,8 @@ type ConversationStore struct {
 	assetQueries                         convdb.AssetQueries
 	conversationAttachmentQueries        convdb.ConversationAttachmentQueries
 	conversationRequestAttachmentQueries convdb.ConversationRequestAttachmentQueries
+	notificationChannelQueries           convdb.NotificationChannelQueries
+	notificationChannelQueueQueries      convdb.NotificationChannelQueueQueries
 }
 
 func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier) *ConversationStore {
@@ -219,6 +225,8 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 		assetQueries:                         convdb.NewAssetQueries(db),
 		conversationAttachmentQueries:        convdb.NewConversationAttachmentQueries(db),
 		conversationRequestAttachmentQueries: convdb.NewConversationRequestAttachmentQueries(db),
+		notificationChannelQueries:           convdb.NewNotificationChannelQueries(db),
+		notificationChannelQueueQueries:      convdb.NewNotificationChannelQueueQueries(db),
 	}
 }
 
@@ -239,6 +247,13 @@ func WithTags(tags []*common.Tag) ConversationOption {
 	}
 }
 
+// WithNotificationChannel sets the notification channel of a new conversation.
+func WithNotificationChannel(id convdb.NotificationChannelID) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.NotificationChannelID = optional.Of(id)
+	}
+}
+
 func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID, meshVersionID mesh.VersionID, opts ...ConversationOption) (*Conversation, error) {
 	params := &convdb.ConversationCreateParams{
 		MeshID:        string(meshID),
@@ -254,11 +269,12 @@ func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID
 	}
 
 	return &Conversation{
-		InternalID:         c.ID,
-		MeshID:             mesh.ID(c.MeshID),
-		MeshVersionID:      mesh.VersionID(c.MeshVersionID),
-		memoryValueQueries: cs.memoryValueQueries,
-		conversationStore:  cs,
+		InternalID:            c.ID,
+		MeshID:                mesh.ID(c.MeshID),
+		MeshVersionID:         mesh.VersionID(c.MeshVersionID),
+		NotificationChannelID: c.NotificationChannelID,
+		memoryValueQueries:    cs.memoryValueQueries,
+		conversationStore:     cs,
 	}, nil
 }
 
@@ -272,11 +288,12 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 		return nil, err
 	}
 	return &Conversation{
-		InternalID:         c.ID,
-		MeshID:             mesh.ID(c.MeshID),
-		MeshVersionID:      mesh.VersionID(c.MeshVersionID),
-		memoryValueQueries: cs.memoryValueQueries,
-		conversationStore:  cs,
+		InternalID:            c.ID,
+		MeshID:                mesh.ID(c.MeshID),
+		MeshVersionID:         mesh.VersionID(c.MeshVersionID),
+		NotificationChannelID: c.NotificationChannelID,
+		memoryValueQueries:    cs.memoryValueQueries,
+		conversationStore:     cs,
 	}, nil
 }
 
@@ -462,10 +479,16 @@ func (cs *ConversationStore) CancelRequest(ctx context.Context, conversationID c
 	return cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusCancelled)
 }
 
-func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[convdb.ConversationRequestOutputID]) error {
-	_, err := cs.conversationRequestOutputQueries.CreateConversationRequestOutput(ctx, conversationID, requestID, itemType, data, resumeToken, inReplyTo)
+func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, notificationChannelID optional.Optional[convdb.NotificationChannelID], itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[convdb.ConversationRequestOutputID]) error {
+	output, err := cs.conversationRequestOutputQueries.CreateConversationRequestOutput(ctx, conversationID, requestID, itemType, data, resumeToken, inReplyTo)
 	if err != nil {
 		return err
+	}
+
+	if notificationChannelID.HasValue() {
+		if err := cs.queueNotification(ctx, notificationChannelID.Value(), output.ID); err != nil {
+			return err
+		}
 	}
 
 	switch itemType {
@@ -485,6 +508,16 @@ func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationI
 		// No status change
 	}
 	return nil
+}
+
+// queueNotification allocates the next channel offset and inserts the queue entry, in the caller's transaction.
+// The counter update locks the counter row until the transaction ends, so writers on one channel serialize.
+func (cs *ConversationStore) queueNotification(ctx context.Context, channelID convdb.NotificationChannelID, outputID convdb.ConversationRequestOutputID) error {
+	offset, err := cs.notificationChannelQueries.IncrementNotificationChannelLastOffset(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	return cs.notificationChannelQueueQueries.CreateNotificationChannelQueueEntry(ctx, channelID, offset, outputID)
 }
 
 func (cs *ConversationStore) AddArtifact(ctx context.Context, conversationID convdb.ConversationID, rsc artifact.Artifact) (artifact.Handle, error) {
