@@ -85,7 +85,7 @@ func setupRequest(t *testing.T, ctx context.Context, cs *runtime.ConversationSto
 func addOutput(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB, conv *runtime.Conversation, req *convdb.ConversationRequest, typ conversation.RequestOutputType, data string) {
 	t.Helper()
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID, typ, jsonValue(t, data), nil,
+		return struct{}{}, cs.AddRequestOutput(ctx, conv.InternalID, req.ID, optional.Optional[convdb.NotificationChannelID]{}, typ, jsonValue(t, data), nil,
 			optional.Optional[convdb.ConversationRequestOutputID]{})
 	}); err != nil {
 		t.Fatalf("add %s output: %v", typ, err)
