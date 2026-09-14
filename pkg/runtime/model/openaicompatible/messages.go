@@ -45,7 +45,7 @@ func (m *modelResponseToolCall) GetToolCallID() string {
 	return m.id
 }
 
-func (m modelResponseToolCall) GetToolName() string {
+func (m *modelResponseToolCall) GetToolName() string {
 	return m.name
 }
 
