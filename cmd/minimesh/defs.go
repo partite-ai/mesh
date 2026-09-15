@@ -1,12 +1,9 @@
-// Code generated from JSON Schema using quicktype. DO NOT EDIT.
-// To parse and unparse this JSON data, add this code to your project and do:
-//
-//    defs, err := UnmarshalDefs(bytes)
-//    bytes, err = defs.Marshal()
-
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 func UnmarshalDefs(data []byte) (Defs, error) {
 	var r Defs
@@ -26,8 +23,8 @@ type Defs struct {
 	Inputs []Input `json:"inputs,omitempty"`
 	// The links in the mesh
 	Links []Link `json:"links,omitempty"`
-	// The MCP connections the mesh uses.
-	MCPServers map[string]MCPServer `json:"mcpServers,omitempty"`
+	// The mcp servers in the mesh
+	McpServers map[string]mcpServerWrapper `json:"mcpServers,omitempty"`
 }
 
 // An agent
@@ -40,12 +37,12 @@ type Agent struct {
 	Identity string `json:"identity"`
 	// The input message to the agent.
 	InputMessage Message `json:"inputMessage"`
-	// The mcp servers the agent uses.
-	MCPServers []string `json:"mcpServers,omitempty"`
-	// The tags for the agent.
+	// The model hint for the agent.
 	Tags map[string]string `json:"tags,omitempty"`
 	// Instructions for the task the agent should perform.
 	TaskInstructions string `json:"taskInstructions"`
+	// The mcp connections the agent uses.
+	McpServers []string `json:"mcpServers,omitempty"`
 }
 
 // The input message to the agent.
@@ -75,13 +72,14 @@ type Message struct {
 // An object type schema.
 type Type struct {
 	// The type of the property.
-	Type ObjectPropertyTypeType `json:"type"`
+	Type TypeEnum `json:"type"`
 	// The items of the array.
 	Items *Type `json:"items,omitempty"`
 	// The properties of the object.
 	Properties map[string]ObjectPropertyType `json:"properties,omitempty"`
 	// The required properties of the object.
-	Required []string `json:"required,omitempty"`
+	Required                []string                 `json:"required,omitempty"`
+	XPartiteGroundingConfig *XPartiteGroundingConfig `json:"-"`
 }
 
 // A type schema.
@@ -101,7 +99,7 @@ type Type struct {
 // An object type schema.
 type ObjectPropertyType struct {
 	// The type of the property.
-	Type ObjectPropertyTypeType `json:"type"`
+	Type TypeEnum `json:"type"`
 	// The items of the array.
 	Items *Type `json:"items,omitempty"`
 	// The properties of the object.
@@ -114,10 +112,10 @@ type ObjectPropertyType struct {
 }
 
 type XPartiteGroundingConfig struct {
-	Enabled              *bool  `json:"enabled,omitempty"`
-	MinimumCitationCount *int64 `json:"minimumCitationCount,omitempty"`
-	ValidateText         *bool  `json:"validateText,omitempty"`
-	PreserveCitations    bool
+	Enabled              bool `json:"enabled"`
+	MinimumCitationCount int  `json:"minimumCitationCount"`
+	ValidateText         bool `json:"validateText"`
+	PreserveCitations    bool `json:"preserveCitations"`
 }
 
 // An input
@@ -158,17 +156,51 @@ type Link struct {
 	ResponseName *string `json:"responseName,omitempty"`
 }
 
-// A mcp server
-type MCPServer struct {
-	// The arguments to pass to the command
+type mcpServerWrapper struct {
+	Server any
+}
+
+func (m *mcpServerWrapper) UnmarshalJSON(content []byte) error {
+	var typName struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(content, &typName); err != nil {
+		return err
+	}
+
+	switch typName.Type {
+	case "stdio":
+		var server StdioMcpServer
+		if err := json.Unmarshal(content, &server); err != nil {
+			return err
+		}
+		m.Server = &server
+	case "http":
+		var server HttpMcpServer
+		if err := json.Unmarshal(content, &server); err != nil {
+			return err
+		}
+		m.Server = &server
+	default:
+		return fmt.Errorf("unknown mcp server type: %s", typName.Type)
+	}
+	return nil
+}
+
+type StdioMcpServer struct {
+	// The command to run the MCP connection.
+	Command string `json:"command"`
+
+	// The arguments to the command.
 	Args []string `json:"args,omitempty"`
-	// The command to run to launch the MCP server
-	Command *string `json:"command,omitempty"`
-	// The environment variables to set for the command
-	Env  map[string]string `json:"env,omitempty"`
-	Type MCPServerType     `json:"type"`
-	// URL of the server.
-	URL *string `json:"url,omitempty"`
+
+	// The environment variables to set.
+	Env map[string]string `json:"env,omitempty"`
+}
+
+type HttpMcpServer struct {
+	// The URL of the MCP connection.
+	URL string `json:"url"`
 }
 
 // The complexity of the agent.
@@ -180,15 +212,15 @@ const (
 	Medium Complexity = "medium"
 )
 
-type ObjectPropertyTypeType string
+type TypeEnum string
 
 const (
-	Array   ObjectPropertyTypeType = "array"
-	Boolean ObjectPropertyTypeType = "boolean"
-	Integer ObjectPropertyTypeType = "integer"
-	Number  ObjectPropertyTypeType = "number"
-	Object  ObjectPropertyTypeType = "object"
-	String  ObjectPropertyTypeType = "string"
+	Array   TypeEnum = "array"
+	Boolean TypeEnum = "boolean"
+	Integer TypeEnum = "integer"
+	Number  TypeEnum = "number"
+	Object  TypeEnum = "object"
+	String  TypeEnum = "string"
 )
 
 type TransfersControl string
@@ -196,11 +228,4 @@ type TransfersControl string
 const (
 	No  TransfersControl = "no"
 	Yes TransfersControl = "yes"
-)
-
-type MCPServerType string
-
-const (
-	HTTP  MCPServerType = "http"
-	Stdio MCPServerType = "stdio"
 )
