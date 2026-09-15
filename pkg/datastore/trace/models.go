@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -103,6 +104,8 @@ type traceHopQueries interface {
 	FindByParentID(ctx context.Context, parentID TraceHopID) ([]*TraceHop, error)
 	FindRootHopByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) (*TraceHop, error)
 	FindInputHopID(ctx context.Context, traceRequestID TraceRequestID) (*string, error)
+	FetchRootHopsByTraceRequestIDs(ctx context.Context, traceRequestIDs modelg.InValues) ([]*TraceHop, error)
+	FetchInputHopIDsByTraceRequestIDs(ctx context.Context, traceRequestIDs modelg.InValues) ([]*TraceHopID, error)
 }
 
 // TraceUser represents a "user" message in a trace hop
