@@ -145,7 +145,7 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[
 		return "", nil, "", err
 	}
 
-	return mesh.ID(resolvedVersion.ID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+	return mesh.ID(resolvedVersion.MeshID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
 }
 
 func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh.VersionID) (*mesh.Mesh, error) {

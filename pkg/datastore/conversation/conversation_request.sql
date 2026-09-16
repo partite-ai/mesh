@@ -21,9 +21,15 @@ SELECT
     conversation.mesh_version_id AS mesh_version_id,
     date_trunc('day', conversation_request.created_at AT TIME ZONE 'UTC') AS day,
     COUNT(DISTINCT conversation_request.id) AS request_count
-FROM conversation
-JOIN conversation_request ON conversation_request.conversation_id = conversation.id
-WHERE conversation.mesh_id = :mesh_id
-  AND conversation_request.created_at >= :start
-  AND conversation_request.created_at < :end
-GROUP BY conversation.mesh_version_id, date_trunc('day', conversation_request.created_at AT TIME ZONE 'UTC');
+FROM 
+    conversation
+JOIN 
+    conversation_request ON conversation_request.conversation_id = conversation.id
+WHERE 
+    conversation.mesh_id = :mesh_id
+AND 
+    conversation_request.created_at >= :start
+AND 
+    conversation_request.created_at < :end
+GROUP BY 
+    conversation.mesh_version_id, date_trunc('day', conversation_request.created_at AT TIME ZONE 'UTC');
