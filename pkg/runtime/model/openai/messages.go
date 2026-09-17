@@ -44,30 +44,33 @@ type modelResponseToolCall struct {
 	input serializable.VMap
 }
 
-func (m modelResponseToolCall) GetToolCallID() string {
+func (m *modelResponseToolCall) GetToolCallID() string {
 	return m.id
 }
 
-func (m modelResponseToolCall) GetToolName() string {
+func (m *modelResponseToolCall) GetToolName() string {
 	return m.name
 }
 
-func (m modelResponseToolCall) GetInput() serializable.VMap {
+func (m *modelResponseToolCall) GetInput() serializable.VMap {
 	return m.input
 }
 
-func (m modelResponseToolCall) EncodeMessagePart(encoder model.MessagePartEncoder) {
+func (m *modelResponseToolCall) EncodeMessagePart(encoder model.MessagePartEncoder) {
 	encoder.EncodeModelResponsePart(m)
 }
 
-func (m modelResponseToolCall) getOpenAIPart() responses.ResponseOutputItemUnion {
-	json, _ := serializable.AppendJSON(nil, m.input)
-	return responses.ResponseOutputItemUnion{
-		Type:      "function_call",
-		CallID:    m.id,
-		Name:      m.name,
-		Arguments: string(json),
-	}
+func (m *modelResponseToolCall) getOpenAIPart() responses.ResponseOutputItemUnion {
+	args, _ := serializable.AppendJSON(nil, m.input)
+	raw, _ := json.Marshal(map[string]string{
+		"type":      "function_call",
+		"call_id":   m.id,
+		"name":      m.name,
+		"arguments": string(args),
+	})
+	var part responses.ResponseOutputItemUnion
+	_ = part.UnmarshalJSON(raw)
+	return part
 }
 
 type modelResponseToolCallSerde struct{}
@@ -157,12 +160,10 @@ type openaiPartSerde[T modelResponsePart, PT interface {
 	setOpenAIPart(part responses.ResponseOutputItemUnion)
 }] struct{}
 
+// Encode stores the raw JSON the API returned. A json.Marshal of the union would flatten every variant's fields into the stored form,
+// and ToParam replays that form to the API, which rejects the extra fields.
 func (m openaiPartSerde[T, PT]) Encode(part T) (serializable.Value, error) {
-	raw, err := json.Marshal(part.getOpenAIPart())
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal block: %w", err)
-	}
-	return serializable.VString(raw), nil
+	return serializable.VString(part.getOpenAIPart().RawJSON()), nil
 }
 
 func (m openaiPartSerde[T, PT]) Decode(seri serializable.Value) (T, error) {

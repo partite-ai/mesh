@@ -180,15 +180,15 @@ func (a *Agent) sendRequestToModel(ctx context.Context, request *Request, system
 
 	var pendingResponseParts []model.MessagePart
 	var callResultParts []model.MessagePart
+	var userParts []model.ModelResponsePart
 	hasToolCalls := false
+	toolSucceeded := false
 partsLoop:
 	for _, part := range responseParts {
 		pendingResponseParts = append(pendingResponseParts, part)
 		switch v := part.(type) {
-		case model.ModelResponsePartText:
-			request.Interactor.SendMessage(ctx, v.GetText())
-		case model.ModelResponsePartThinking:
-			request.Interactor.SendThinking(ctx, v.GetThoughts())
+		case model.ModelResponsePartText, model.ModelResponsePartThinking:
+			userParts = append(userParts, v)
 		case model.ModelResponsePartToolUse:
 			hasToolCalls = true
 			tool, ok := toolsByName[v.GetToolName()]
@@ -222,6 +222,7 @@ partsLoop:
 				continue partsLoop
 			}
 
+			toolSucceeded = true
 			switch result := result.(type) {
 			case []serializable.Value:
 				callResultParts = append(callResultParts, model.NewToolOutputPart(
@@ -233,6 +234,17 @@ partsLoop:
 				actions = append(actions, result)
 			default:
 				panic(fmt.Errorf("unexpected result type %T", result))
+			}
+		}
+	}
+
+	if toolSucceeded {
+		for _, part := range userParts {
+			switch v := part.(type) {
+			case model.ModelResponsePartText:
+				request.Interactor.SendMessage(ctx, v.GetText())
+			case model.ModelResponsePartThinking:
+				request.Interactor.SendThinking(ctx, v.GetThoughts())
 			}
 		}
 	}

@@ -83,7 +83,7 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 		responseContents = append(responseContents, responses.ResponseInputContentParamOfInputText(de.value))
 	}
 
-	if e.currentInputMessage == nil {
+	if e.currentInputMessage != nil {
 		e.currentInputMessage.Content = append(e.currentInputMessage.Content, responseContents...)
 	} else {
 		var message responses.ResponseInputItemMessageParam

@@ -143,7 +143,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, input []model.MessagePa
 			}
 			input = m
 
-			response = append(response, modelResponseToolCall{
+			response = append(response, &modelResponseToolCall{
 				id:    outputItem.CallID,
 				name:  outputItem.Name,
 				input: input,
