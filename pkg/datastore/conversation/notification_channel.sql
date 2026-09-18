@@ -6,6 +6,9 @@ ON CONFLICT DO NOTHING;
 -- name: GetNotificationChannelByExternalID
 SELECT * FROM notification_channel WHERE external_id = :external_id;
 
+-- name: GetNotificationChannel
+SELECT * FROM notification_channel WHERE id = :id;
+
 -- name: IncrementNotificationChannelLastOffset
 UPDATE notification_channel
 SET last_offset = last_offset + 1
