@@ -65,7 +65,7 @@ func modelFromRule(ctx context.Context, row *configuration.ModelSetRule) model.M
 		return anthropic.NewModel(&providerConfig, &profileConfig)
 	case configuration.ModelProviderTypeOpenAI:
 		var providerConfig openai.ModelProviderConfig
-		if err := json.Unmarshal(row.ModelProfileConfig, &providerConfig); err != nil {
+		if err := json.Unmarshal(row.ModelProviderConfig, &providerConfig); err != nil {
 			return &errorModel{
 				e: fmt.Errorf("failed to unmarshal provider config: %w", err),
 			}
@@ -94,7 +94,7 @@ func modelFromRule(ctx context.Context, row *configuration.ModelSetRule) model.M
 		return openaicompatible.NewModel(&providerConfig, &profileConfig)
 	case configuration.ModelProviderTypeGoogleGenAI:
 		var providerConfig google.ModelProviderConfig
-		if err := json.Unmarshal(row.ModelProfileConfig, &providerConfig); err != nil {
+		if err := json.Unmarshal(row.ModelProviderConfig, &providerConfig); err != nil {
 			return &errorModel{
 				e: fmt.Errorf("failed to unmarshal provider config: %w", err),
 			}

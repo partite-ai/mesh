@@ -76,7 +76,7 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 		responseContents = append(responseContents, genai.NewPartFromText(de.value))
 	}
 
-	if e.currentInputMessage == nil {
+	if e.currentInputMessage != nil {
 		e.currentInputMessage.Parts = append(e.currentInputMessage.Parts, responseContents...)
 	} else {
 		var message genai.Content

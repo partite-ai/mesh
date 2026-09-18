@@ -41,23 +41,23 @@ type modelResponseToolCall struct {
 	input serializable.VMap
 }
 
-func (m modelResponseToolCall) GetToolCallID() string {
+func (m *modelResponseToolCall) GetToolCallID() string {
 	return m.id
 }
 
-func (m modelResponseToolCall) GetToolName() string {
+func (m *modelResponseToolCall) GetToolName() string {
 	return m.name
 }
 
-func (m modelResponseToolCall) GetInput() serializable.VMap {
+func (m *modelResponseToolCall) GetInput() serializable.VMap {
 	return m.input
 }
 
-func (m modelResponseToolCall) EncodeMessagePart(encoder model.MessagePartEncoder) {
+func (m *modelResponseToolCall) EncodeMessagePart(encoder model.MessagePartEncoder) {
 	encoder.EncodeModelResponsePart(m)
 }
 
-func (m modelResponseToolCall) getGooglePart() *genai.Part {
+func (m *modelResponseToolCall) getGooglePart() *genai.Part {
 	args, _ := serializable.ToDeserializedJSON(m.input)
 	return &genai.Part{
 		FunctionCall: &genai.FunctionCall{

@@ -148,10 +148,8 @@ github.com/onsi/ginkgo v1.7.0/go.mod h1:lLunBs/Ym6LB5Z9jYTR76FiuTmxDTDusOGeTQH+W
 github.com/onsi/gomega v1.4.3/go.mod h1:ex+gbHU/CVuBBDIJjb2X0qEXbFg53c61hWP/1CpauHY=
 github.com/openai/openai-go v1.12.0 h1:NBQCnXzqOTv5wsgNC36PrFEiskGfO5wccfCWDo9S1U0=
 github.com/openai/openai-go v1.12.0/go.mod h1:g461MYGXEXBVdV5SaR/5tNzNbSfwTBBefwc+LlDCK0Y=
-github.com/partite-ai/modelg v0.0.0-20260901223113-5e8b7e60db45 h1:N81NjfZ4ezikjJIeL82SQjZFc7q2fGIvkA78tKYW4TE=
-github.com/partite-ai/modelg v0.0.0-20260901223113-5e8b7e60db45/go.mod h1:dr/ZnRg1xhzDEPs8tVtYaAGJPR5iGDgTOl6sJFEdKQw=
-github.com/partite-ai/modelg v0.0.0-20260914175119-8b93711147ac h1:qvGSx5VLaHHJidIoJt5JnX0Zd5vs2VJ89FbDCyhDboM=
-github.com/partite-ai/modelg v0.0.0-20260914175119-8b93711147ac/go.mod h1:dr/ZnRg1xhzDEPs8tVtYaAGJPR5iGDgTOl6sJFEdKQw=
+github.com/partite-ai/modelg v0.0.0-20260916180855-c64521f3afce h1:rvg0Y90wmAiTrL+5BQk1sDDDVvbkm4qvlCW8IjQ5+Lw=
+github.com/partite-ai/modelg v0.0.0-20260916180855-c64521f3afce/go.mod h1:dr/ZnRg1xhzDEPs8tVtYaAGJPR5iGDgTOl6sJFEdKQw=
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85 h1:xMahvnd9CfbBl7K2RpbwI4dhTTyELvhpoCii8jksG0c=
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85/go.mod h1:kzdzlKpoK3270uIXbyExLp+3yqanYYLXSN9FTQmbilY=
 github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf h1:aIyJzef2IsA/v5ipWWAa9tkYFm2cbf1H3kbBmxA8Xps=

@@ -23,7 +23,7 @@ UPDATE model_set_rule SET
     complexity = :complexity
     , --+when :match_tags.IsSet
     match_tags = :match_tags
-    ---endwhen
+    --endwhen
 WHERE id = :id
 RETURNING *;
 
