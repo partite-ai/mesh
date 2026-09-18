@@ -159,6 +159,178 @@ func (q *generatedTraceHopQueries) CreateTraceHop(ctx context.Context, params *T
 
 }
 
+func (q *generatedTraceHopQueries) FetchInputHopIDsByTraceRequestIDs(ctx context.Context, traceRequestIDs modelg.InValues) ([]*TraceHopID, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT "
+	sqlText__ += "input_hop.id "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_hop AS input_hop "
+	sqlText__ += "JOIN "
+	sqlText__ += "trace_hop AS root_hop ON input_hop.parent_id = root_hop.id "
+	sqlText__ += "WHERE "
+	sqlText__ += "root_hop.parent_id is null "
+	sqlText__ += "AND "
+	sqlText__ += "root_hop.trace_request_id IN ( "
+	sqlText__ += collectErr__(traceRequestIDs.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") ; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*TraceHopID
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		var result__ TraceHopID
+
+		cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		targets__ = []any{
+
+			cvt__,
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
+func (q *generatedTraceHopQueries) FetchRootHopsByTraceRequestIDs(ctx context.Context, traceRequestIDs modelg.InValues) ([]*TraceHop, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT "
+	sqlText__ += "* "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_hop "
+	sqlText__ += "WHERE "
+	sqlText__ += "trace_request_id IN ( "
+	sqlText__ += collectErr__(traceRequestIDs.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") "
+	sqlText__ += "AND "
+	sqlText__ += "parent_id IS NULL; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*TraceHop
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ TraceHop
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.OptionalScanner(&result__.ParentID, func(dst__ *TraceHopID) sql.Scanner {
+			return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+				return basicScanner{dest: dst__}
+			})
+		})
+
+		cvt__3 := converters.EntityIDScanner(&result__.TraceRequestID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "parent_id":
+				targets__[i__] = cvt__1
+
+			case "ordinal":
+				targets__[i__] = &result__.Ordinal
+
+			case "trace_request_id":
+				targets__[i__] = cvt__3
+
+			case "link_id":
+				targets__[i__] = &result__.LinkID
+
+			case "action_id":
+				targets__[i__] = &result__.ActionID
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedTraceHopQueries) FindByID(ctx context.Context, id TraceHopID) (*TraceHop, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

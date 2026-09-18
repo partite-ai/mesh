@@ -374,6 +374,7 @@ type MeshVersion struct {
 }
 
 type meshVersionQueries interface {
+	GetMeshVersion(ctx context.Context, id MeshVersionID) (*MeshVersion, error)
 	GetMeshVersionByLabel(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
 	GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error)
 	GetMeshVersionByOrdinal(ctx context.Context, meshID MeshID, ordinal int) (*MeshVersion, error)
