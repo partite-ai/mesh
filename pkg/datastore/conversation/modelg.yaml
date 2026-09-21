@@ -7,7 +7,6 @@ models:
     skip_update_parameters: true
   - name: Conversation
   - name: ConversationArtifact
-  - name: MemoryValue
   - name: ConversationTask
   - name: Asset
   - name: ConversationAttachment

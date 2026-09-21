@@ -11,9 +11,6 @@ models:
     skip_create_parameters: true
     skip_update_parameters: true
     display_name: Mesh Link
-  - name: MemorySlot
-    skip_create_parameters: true
-    skip_update_parameters: true
   - name: Mesh
     skip_create_parameters: true
   - name: MeshVersion
@@ -34,6 +31,13 @@ models:
   - name: WebhookDestination
   - name: ModelProvider
   - name: ModelProfile
+  - name: EmbeddingProfile
+  - name: MemoryStore
+  - name: MemoryStoreScope
+  - name: MemoryInteractionProfile
+  - name: MemoryInteractionProfileAgentAssociation
+    skip_update_parameters: true
+    display_name: Agent
   - name: ModelSet
   - name: ModelSetRule
   - name: WebhookHandler

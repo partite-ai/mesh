@@ -4,16 +4,18 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/agent"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -31,6 +33,8 @@ type MeshProvider struct {
 
 	particleService *particle.Service
 	particleLoader  particle.Loader
+
+	memoryService *memory.Service
 }
 
 func NewMeshProvider(
@@ -42,6 +46,7 @@ func NewMeshProvider(
 	eventHooks []eventhooks.EventHook,
 	particleService *particle.Service,
 	particleLoader particle.Loader,
+	memoryService *memory.Service,
 ) *MeshProvider {
 	rsc := &remoteStoreClient{
 		baseURL:      serverURL,
@@ -55,6 +60,7 @@ func NewMeshProvider(
 		eventHooks:               eventHooks,
 		particleService:          particleService,
 		particleLoader:           particleLoader,
+		memoryService:            memoryService,
 	}
 }
 
@@ -125,79 +131,26 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 			return b, nil
 		}
 
-		msInfos := agentVersionInfo.MemorySlots
-
-		mss := make([]*agent.MemorySlot, 0, len(msInfos))
-		for _, msInfo := range msInfos {
-			var props serializable.TProperties = make([]serializable.TProperty, 0, len(msInfos)-1)
-			for _, otherMS := range msInfos {
-				if otherMS.Name == msInfo.Name {
-					continue
-				}
-
-				st, err := serializable.TypeFromJsonSchema(bytes.NewReader(otherMS.MessageType))
-				if err != nil {
-					return nil, fmt.Errorf("error parsing memory slot type for %q: %w", otherMS.Name, err)
-				}
-
-				props = append(props, serializable.TProperty{
-					Name:        otherMS.Name,
-					Description: otherMS.Description,
-					Type:        st,
-				})
-			}
-
-			var err error
-			var canRead, canWrite binding.Binding[bool]
-
-			if msInfo.CanRead != "" {
-				canRead, err = binding.NewCELBinding[bool](msInfo.CanRead, &serializable.TMap{
-					Properties: props,
-				})
-
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				canRead = binding.Const(true)
-			}
-
-			if msInfo.CanWrite != "" {
-				canWrite, err = binding.NewCELBinding[bool](msInfo.CanWrite, &serializable.TMap{
-					Properties: props,
-				})
-
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				canWrite = binding.Const(true)
-			}
-
-			msist, err := serializable.TypeFromJsonSchema(bytes.NewReader(msInfo.MessageType))
-			if err != nil {
-				return nil, fmt.Errorf("error parsing memory slot type for %q: %w", msInfo.Name, err)
-			}
-			mss = append(mss, &agent.MemorySlot{
-				Name:          msInfo.Name,
-				Scope:         msInfo.Scope.ToMemoryScope(),
-				Description:   msInfo.Description,
-				Type:          msist,
-				AgentCanRead:  canRead,
-				AgentCanWrite: canWrite,
-			})
-		}
-
 		selectors := make([]mcp.ConnectionToolSelector, 0, len(agentVersionInfo.McpConnections))
 		for _, conn := range agentVersionInfo.McpConnections {
 			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: conn})
 		}
-		toolProvider := mesh.MultiToolProvider{
+		contextProvider := mesh.MultiContextProvider{
 			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
 		}
 
 		if len(agentVersionInfo.Particles) > 0 && m.particleLoader != nil {
-			toolProvider = append(toolProvider, particle.NewAgentToolsProvider(m.particleLoader, remoteParticleAssociations(agentVersionInfo.Particles)))
+			contextProvider = append(contextProvider, particle.NewAgentToolsProvider(m.particleLoader, remoteParticleAssociations(agentVersionInfo.Particles)))
+		}
+
+		if m.memoryService != nil && len(agentVersionInfo.MemoryProfiles) > 0 {
+			meshID, err := common.ParseID[configuration.Mesh](meshVersionInfo.MeshID)
+			if err != nil {
+				return nil, fmt.Errorf("invalid mesh id %q: %w", meshVersionInfo.MeshID, err)
+			}
+			contextProvider = append(contextProvider, m.memoryService.AgentContextProvider(
+				meshID.ExternalRepresentation(),
+				memoryProfilesOf(agentVersionInfo.MemoryProfiles)))
 		}
 
 		if len(agentVersionInfo.Tasks) > 0 {
@@ -210,13 +163,12 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 				defs = append(defs, td)
 				taskDefUnion[td.Name] = td
 			}
-			toolProvider = append(toolProvider, task.NewConfiguredToolsProvider(defs))
+			contextProvider = append(contextProvider, task.NewConfiguredToolsProvider(defs))
 		}
 
 		agent := agent.NewAgent(
 			agentVersionInfo.Identity,
 			agentVersionInfo.TaskInstructions,
-			mss,
 			agentVersionInfo.Tags,
 			agentVersionInfo.ModelComplexity.ToModelComplexity(),
 		)
@@ -230,10 +182,9 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 			return nil, fmt.Errorf("agent input message type must be a map, got %T", aimt)
 		}
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agent, toolProvider)
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agent, contextProvider)
 		b.SetSendThinkingToUser(agentVersionInfo.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(agentVersionInfo.SendMessagesToUser.Value())
-		b.SetPreserveConversationHistory(agentVersionInfo.PreserveConversationHistory.Value())
 		agentNodeBuilders[agentVersionInfo.AgentVersionID] = b
 		return b, nil
 	}
@@ -324,6 +275,9 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 	if m.particleService != nil {
 		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService)
 	}
+	if m.memoryService != nil {
+		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
+	}
 	toolHandler := externaltool.NewSchemeToolExecutor(toolExecutors)
 
 	mesh, err := builder.Build(&modelSet{meshVersionInfo.ModelSelectionRules}, toolHandler, m.actionDispatcherProvider, m.eventHooks)
@@ -356,7 +310,7 @@ func taskDefinitionFromInfo(info *remotestore.TaskDefinitionInfo) (task.TaskDefi
 
 // remoteParticleAssociations rewraps the wire DTO into the opaque-ID shape
 // the particle runtime consumes. The install id flows through as a
-// particle.ID without parsing — in cloud mode the mesh holds no key for
+// particle.ID without parsing — in cloud mode the mesh has no key for
 // decoding it.
 func remoteParticleAssociations(infos []*remotestore.ParticleAgentAssociationInfo) []*particle.Association {
 	out := make([]*particle.Association, 0, len(infos))
@@ -417,4 +371,18 @@ func (m *mcpConnectionAssociationSelector) SelectTools(tools []*mcp.ToolDefiniti
 	default:
 		return nil
 	}
+}
+
+// memoryProfilesOf turns the memory interaction profiles the cloud stated into
+// the ones a memory provider reads.
+func memoryProfilesOf(infos []*remotestore.MemoryInteractionProfileInfo) []*memory.InteractionProfile {
+	out := make([]*memory.InteractionProfile, 0, len(infos))
+	for _, info := range infos {
+		profile, err := memoryProfileOf(info)
+		if err != nil {
+			continue
+		}
+		out = append(out, profile)
+	}
+	return out
 }

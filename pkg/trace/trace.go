@@ -380,13 +380,16 @@ func addTraceMessage(ctx context.Context, role trace.TraceRole, parts serializab
 type userPartEncoder struct {
 	model.NullMessagePartEncoder
 	systemInstructions []serializable.VMap
-	prompt             serializable.Value
-	toolOutput         []serializable.VMap
-	artifacts          []serializable.VMap
-	identity           serializable.VString
-	taskInstructions   serializable.VString
-	toolDefinitions    []serializable.VMap
-	memorySlots        []serializable.VMap
+
+	// memories holds what memory put in the prompt: what a recall found, and
+	// the conversation the agent was given to read.
+	memories         []serializable.VString
+	prompt           serializable.Value
+	toolOutput       []serializable.VMap
+	artifacts        []serializable.VMap
+	identity         serializable.VString
+	taskInstructions serializable.VString
+	toolDefinitions  []serializable.VMap
 }
 
 func (e *userPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
@@ -397,7 +400,6 @@ func (e *userPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) 
 	e.identity = ""
 	e.taskInstructions = ""
 	e.toolDefinitions = nil
-	e.memorySlots = nil
 }
 
 func (e *userPartEncoder) EncodeIdentityPart(id string) {
@@ -411,17 +413,24 @@ func (e *userPartEncoder) EncodeUserPromptPart(data serializable.Value) {
 	e.prompt = data
 }
 
-func (e *userPartEncoder) EncodeMemorySlotPart(slotName string, value serializable.Value) {
-	e.memorySlots = append(e.memorySlots, serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "name",
-			Value: serializable.VString(slotName),
-		},
-		serializable.ObjectProperty{
-			Key:   "value",
-			Value: value,
-		},
-	))
+// EncodeConversationHistoryPart records the conversation the agent was given,
+// so that a trace shows the whole of what the model was given.
+func (e *userPartEncoder) EncodeConversationHistoryPart(turns []model.ConversationTurn) {
+	if len(turns) == 0 {
+		return
+	}
+	e.memories = append(e.memories, serializable.VString(
+		model.RenderConversationHistoryXML(turns)))
+}
+
+// EncodeMemoryPart records what a recall put in the prompt, so that a trace
+// shows the whole of what the model was given.
+func (e *userPartEncoder) EncodeMemoryPart(description string, records []model.MemoryRecord) {
+	if len(records) == 0 {
+		return
+	}
+	e.memories = append(e.memories, serializable.VString(
+		model.RenderMemoriesXML(description, records)))
 }
 
 func (e *userPartEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
@@ -524,6 +533,10 @@ func (e *userPartEncoder) value() serializable.Value {
 			Value: e.taskInstructions,
 		},
 		serializable.ObjectProperty{
+			Key:   "memories",
+			Value: serializable.NewList(memoryValues(e.memories)...),
+		},
+		serializable.ObjectProperty{
 			Key:   "prompt",
 			Value: e.prompt,
 		},
@@ -542,10 +555,6 @@ func (e *userPartEncoder) value() serializable.Value {
 		serializable.ObjectProperty{
 			Key:   "tool_definitions",
 			Value: serializable.NewList(e.toolDefinitions...),
-		},
-		serializable.ObjectProperty{
-			Key:   "memory_slots",
-			Value: serializable.NewList(e.memorySlots...),
 		},
 	)
 }
@@ -597,4 +606,13 @@ func (e *agentPartEncoder) value() serializable.Value {
 			Value: serializable.NewList(e.toolUse...),
 		},
 	)
+}
+
+// memoryValues reads the recalled blocks as the values of a list.
+func memoryValues(held []serializable.VString) []serializable.Value {
+	out := make([]serializable.Value, len(held))
+	for i, v := range held {
+		out[i] = v
+	}
+	return out
 }

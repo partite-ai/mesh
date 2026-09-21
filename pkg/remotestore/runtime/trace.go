@@ -54,7 +54,7 @@ func (p *TraceRemoteClient) StartTrace(ctx context.Context, conversationID strin
 	return decodeTraceInfo(&info)
 }
 
-func (p *TraceRemoteClient)GetTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
+func (p *TraceRemoteClient) GetTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
 	q := make(url.Values)
 	q.Set("conversation_id", conversationID)
 	var info remotestore.TraceInfo
@@ -68,7 +68,7 @@ func (p *TraceRemoteClient)GetTrace(ctx context.Context, conversationID string) 
 	return decodeTraceInfo(&info)
 }
 
-func (p *TraceRemoteClient)CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error) {
+func (p *TraceRemoteClient) CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error) {
 	body := remotestore.CreateTraceRequestRequest{
 		ConversationID:        conversationID,
 		ConversationRequestID: string(conversationRequestID),
@@ -83,7 +83,7 @@ func (p *TraceRemoteClient)CreateTraceRequest(ctx context.Context, conversationI
 	return decodeTraceRequestInfo(&info)
 }
 
-func (p *TraceRemoteClient)CreateRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (p *TraceRemoteClient) CreateRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID, actionID string) (*trace.TraceHop, error) {
 	body := remotestore.CreateRootHopRequest{
 		TraceRequestID: requestID.ExternalRepresentation(),
 		LinkID:         linkID,
@@ -99,7 +99,7 @@ func (p *TraceRemoteClient)CreateRootHop(ctx context.Context, requestID trace.Tr
 	return decodeTraceHopInfo(&info)
 }
 
-func (p *TraceRemoteClient)CreateTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (p *TraceRemoteClient) CreateTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (*trace.TraceHop, error) {
 	body := remotestore.CreateTraceHopRequest{
 		ParentHopID:           parentHopID.ExternalRepresentation(),
 		ConversationRequestID: string(conversationRequestID),
@@ -116,7 +116,7 @@ func (p *TraceRemoteClient)CreateTraceHop(ctx context.Context, parentHopID trace
 	return decodeTraceHopInfo(&info)
 }
 
-func (p *TraceRemoteClient)CreateTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (p *TraceRemoteClient) CreateTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
 	body := remotestore.CreateTraceHopCheckpointRequest{
 		HopID:        hopID.ExternalRepresentation(),
 		CheckpointID: string(checkpointID),
@@ -131,7 +131,7 @@ func (p *TraceRemoteClient)CreateTraceHopCheckpoint(ctx context.Context, hopID t
 	return decodeTraceHopCheckpointInfo(&info)
 }
 
-func (p *TraceRemoteClient)FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (p *TraceRemoteClient) FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
 	q := make(url.Values)
 	q.Set("checkpoint_id", string(checkpointID))
 	var info remotestore.TraceHopCheckpointInfo
@@ -145,7 +145,7 @@ func (p *TraceRemoteClient)FindHopByCheckpoint(ctx context.Context, checkpointID
 	return decodeTraceHopCheckpointInfo(&info)
 }
 
-func (p *TraceRemoteClient)CreateTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error) {
+func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error) {
 	partsJSON, err := serializable.AppendJSON(nil, parts)
 	if err != nil {
 		return nil, fmt.Errorf("remote trace: encode message parts: %w", err)
@@ -167,7 +167,7 @@ func (p *TraceRemoteClient)CreateTraceMessage(ctx context.Context, hopID trace.T
 	return decodeTraceMessageInfo(&info)
 }
 
-func (p *TraceRemoteClient)CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
+func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
 	body := remotestore.CreateModelTraceRequest{
 		TraceMessageID: traceMessageID.ExternalRepresentation(),
 		ProviderType:   remotestore.FromModelProviderType(providerType),

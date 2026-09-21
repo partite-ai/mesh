@@ -8,6 +8,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/workspace"
@@ -15,55 +16,60 @@ import (
 )
 
 type Resolver struct {
-	db                                   *tx.DB
-	agentVersionQueries                  configuration.AgentVersionQueries
-	agentQueries                         configuration.AgentQueries
-	inputQueries                         configuration.InputQueries
-	linkQueries                          configuration.LinkQueries
-	meshVersionQueries                   configuration.MeshVersionQueries
-	meshQueries                          configuration.MeshQueries
-	memorySlotQueries                    configuration.MemorySlotQueries
-	inputResponseQueries                 configuration.InputResponseQueries
-	linkResponseQueries                  configuration.LinkResponseQueries
-	mcpConnectionQueries                 configuration.McpConnectionQueries
-	mcpConnectionAgentAssociationQueries configuration.McpConnectionAgentAssociationQueries
-	apiKeyQueries                        configuration.ApiKeyQueries
-	webhookDestinationQueries            configuration.WebhookDestinationQueries
-	webhookHandlerQueries                configuration.WebhookHandlerQueries
-	modelProviderQueries                 configuration.ModelProviderQueries
-	modelProfileQueries                  configuration.ModelProfileQueries
-	modelSetQueries                      configuration.ModelSetQueries
-	modelSetRuleQueries                  configuration.ModelSetRuleQueries
-	routeQueries                         configuration.RouteQueries
-	traceQueries                         trace.TraceQueries
-	snapshotQueries                      trace.TraceSnapshotQueries
-	requestQueries                       trace.TraceRequestQueries
-	hopQueries                           trace.TraceHopQueries
-	messageQueries                       trace.TraceMessageQueries
-	modelTraceQueries                    trace.TraceModelQueries
-	conversationArtifactQueries          conversation.ConversationArtifactQueries
-	conversationQueries                  conversation.ConversationQueries
-	conversationRequestQueries           conversation.ConversationRequestQueries
-	requestOutputQueries                 conversation.ConversationRequestOutputQueries
-	mcpConnectionStore                   mcp.ConnectionStore
-	gateway                              *mcp.Gateway
-	mcpRoundTripper                      http.RoundTripper
-	oauthClient                          *mcp.OAuthClient
-	installedParticleQueries             configuration.InstalledParticleQueries
-	particleArtifactQueries              configuration.ParticleArtifactQueries
-	particleCredentialQueries            configuration.ParticleCredentialQueries
-	particleCredentialSecretQueries      configuration.ParticleCredentialSecretQueries
-	particleAgentAssociationQueries      configuration.ParticleAgentAssociationQueries
-	workspaceQueries                     configuration.WorkspaceQueries
-	installedParticleMountQueries        configuration.InstalledParticleMountQueries
-	workspacePendingDeleteQueries        configuration.WorkspacePendingDeleteQueries
-	particleService                      *particle.Service
-	oauthExchangeStore                   oauth.ExchangeStore
-	oauthCallbackURL                     string
-	taskDefinitionQueries                configuration.TaskDefinitionQueries
-	taskAgentAssociationQueries          configuration.TaskAgentAssociationQueries
-	workspaceRegistry                    *workspace.Registry
-	workspaceDownloads                   *download.Issuer
+	db                                              *tx.DB
+	agentVersionQueries                             configuration.AgentVersionQueries
+	agentQueries                                    configuration.AgentQueries
+	inputQueries                                    configuration.InputQueries
+	linkQueries                                     configuration.LinkQueries
+	meshVersionQueries                              configuration.MeshVersionQueries
+	meshQueries                                     configuration.MeshQueries
+	inputResponseQueries                            configuration.InputResponseQueries
+	linkResponseQueries                             configuration.LinkResponseQueries
+	mcpConnectionQueries                            configuration.McpConnectionQueries
+	mcpConnectionAgentAssociationQueries            configuration.McpConnectionAgentAssociationQueries
+	apiKeyQueries                                   configuration.ApiKeyQueries
+	webhookDestinationQueries                       configuration.WebhookDestinationQueries
+	webhookHandlerQueries                           configuration.WebhookHandlerQueries
+	modelProviderQueries                            configuration.ModelProviderQueries
+	modelProfileQueries                             configuration.ModelProfileQueries
+	embeddingProfileQueries                         configuration.EmbeddingProfileQueries
+	memoryStoreQueries                              configuration.MemoryStoreQueries
+	memoryStoreScopeQueries                         configuration.MemoryStoreScopeQueries
+	memoryInteractionProfileQueries                 configuration.MemoryInteractionProfileQueries
+	memoryInteractionProfileAgentAssociationQueries configuration.MemoryInteractionProfileAgentAssociationQueries
+	modelSetQueries                                 configuration.ModelSetQueries
+	modelSetRuleQueries                             configuration.ModelSetRuleQueries
+	routeQueries                                    configuration.RouteQueries
+	traceQueries                                    trace.TraceQueries
+	snapshotQueries                                 trace.TraceSnapshotQueries
+	requestQueries                                  trace.TraceRequestQueries
+	hopQueries                                      trace.TraceHopQueries
+	messageQueries                                  trace.TraceMessageQueries
+	modelTraceQueries                               trace.TraceModelQueries
+	conversationArtifactQueries                     conversation.ConversationArtifactQueries
+	conversationQueries                             conversation.ConversationQueries
+	conversationRequestQueries                      conversation.ConversationRequestQueries
+	requestOutputQueries                            conversation.ConversationRequestOutputQueries
+	mcpConnectionStore                              mcp.ConnectionStore
+	gateway                                         *mcp.Gateway
+	mcpRoundTripper                                 http.RoundTripper
+	oauthClient                                     *mcp.OAuthClient
+	installedParticleQueries                        configuration.InstalledParticleQueries
+	particleArtifactQueries                         configuration.ParticleArtifactQueries
+	particleCredentialQueries                       configuration.ParticleCredentialQueries
+	particleCredentialSecretQueries                 configuration.ParticleCredentialSecretQueries
+	particleAgentAssociationQueries                 configuration.ParticleAgentAssociationQueries
+	workspaceQueries                                configuration.WorkspaceQueries
+	installedParticleMountQueries                   configuration.InstalledParticleMountQueries
+	workspacePendingDeleteQueries                   configuration.WorkspacePendingDeleteQueries
+	particleService                                 *particle.Service
+	oauthExchangeStore                              oauth.ExchangeStore
+	oauthCallbackURL                                string
+	taskDefinitionQueries                           configuration.TaskDefinitionQueries
+	taskAgentAssociationQueries                     configuration.TaskAgentAssociationQueries
+	workspaceRegistry                               *workspace.Registry
+	workspaceDownloads                              *download.Issuer
+	memoryService                                   *memory.Service
 }
 
 func NewResolver(
@@ -77,6 +83,7 @@ func NewResolver(
 	particleService *particle.Service,
 	workspaceRegistry *workspace.Registry,
 	workspaceDownloads *download.Issuer,
+	memoryService *memory.Service,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -85,7 +92,6 @@ func NewResolver(
 	linkQueries := configuration.NewLinkQueries(db)
 	meshVersionQueries := configuration.NewMeshVersionQueries(db)
 	meshQueries := configuration.NewMeshQueries(db)
-	memorySlotQueries := configuration.NewMemorySlotQueries(db)
 	inputResponseQueries := configuration.NewInputResponseQueries(db)
 	linkResponseQueries := configuration.NewLinkResponseQueries(db)
 	mcpConnectionQueries := configuration.NewMcpConnectionQueries(db)
@@ -95,6 +101,11 @@ func NewResolver(
 	webhookHandlerQueries := configuration.NewWebhookHandlerQueries(db)
 	modelProviderQueries := configuration.NewModelProviderQueries(db)
 	modelProfileQueries := configuration.NewModelProfileQueries(db)
+	embeddingProfileQueries := configuration.NewEmbeddingProfileQueries(db)
+	memoryStoreQueries := configuration.NewMemoryStoreQueries(db)
+	memoryStoreScopeQueries := configuration.NewMemoryStoreScopeQueries(db)
+	memoryInteractionProfileQueries := configuration.NewMemoryInteractionProfileQueries(db)
+	memoryInteractionProfileAgentAssociationQueries := configuration.NewMemoryInteractionProfileAgentAssociationQueries(db)
 	modelSetQueries := configuration.NewModelSetQueries(db)
 	modelSetRuleQueries := configuration.NewModelSetRuleQueries(db)
 	routeQueries := configuration.NewRouteQueries(db)
@@ -128,7 +139,6 @@ func NewResolver(
 		linkQueries:                          linkQueries,
 		meshVersionQueries:                   meshVersionQueries,
 		meshQueries:                          meshQueries,
-		memorySlotQueries:                    memorySlotQueries,
 		inputResponseQueries:                 inputResponseQueries,
 		linkResponseQueries:                  linkResponseQueries,
 		mcpConnectionQueries:                 mcpConnectionQueries,
@@ -138,38 +148,44 @@ func NewResolver(
 		webhookHandlerQueries:                webhookHandlerQueries,
 		modelProviderQueries:                 modelProviderQueries,
 		modelProfileQueries:                  modelProfileQueries,
-		modelSetQueries:                      modelSetQueries,
-		modelSetRuleQueries:                  modelSetRuleQueries,
-		traceQueries:                         traceQueries,
-		requestQueries:                       requestQueries,
-		messageQueries:                       messageQueries,
-		hopQueries:                           hopQueries,
-		modelTraceQueries:                    modelTraceQueries,
-		snapshotQueries:                      snapshotQueries,
-		conversationArtifactQueries:          conversationArtifactQueries,
-		conversationQueries:                  conversationQueries,
-		conversationRequestQueries:           conversationRequestQueries,
-		requestOutputQueries:                 requestOutputQueries,
-		mcpConnectionStore:                   mcpConnectionStore,
-		oauthClient:                          oauthClient,
-		gateway:                              gateway,
-		db:                                   db,
-		mcpRoundTripper:                      mcpRoundTripper,
-		routeQueries:                         routeQueries,
-		installedParticleQueries:             installedParticleQueries,
-		particleArtifactQueries:              particleArtifactQueries,
-		particleCredentialQueries:            particleCredentialQueries,
-		particleCredentialSecretQueries:      particleCredentialSecretQueries,
-		particleAgentAssociationQueries:      particleAgentAssociationQueries,
-		workspaceQueries:                     workspaceQueries,
-		installedParticleMountQueries:        installedParticleMountQueries,
-		workspacePendingDeleteQueries:        workspacePendingDeleteQueries,
-		particleService:                      particleService,
-		oauthExchangeStore:                   oauthExchangeStore,
-		oauthCallbackURL:                     oauthCallbackURL,
-		taskDefinitionQueries:                taskDefinitionQueries,
-		taskAgentAssociationQueries:          taskAgentAssociationQueries,
-		workspaceRegistry:                    workspaceRegistry,
-		workspaceDownloads:                   workspaceDownloads,
+		embeddingProfileQueries:              embeddingProfileQueries,
+		memoryStoreQueries:                   memoryStoreQueries,
+		memoryStoreScopeQueries:              memoryStoreScopeQueries,
+		memoryInteractionProfileQueries:      memoryInteractionProfileQueries,
+		memoryInteractionProfileAgentAssociationQueries: memoryInteractionProfileAgentAssociationQueries,
+		modelSetQueries:                 modelSetQueries,
+		modelSetRuleQueries:             modelSetRuleQueries,
+		traceQueries:                    traceQueries,
+		requestQueries:                  requestQueries,
+		messageQueries:                  messageQueries,
+		hopQueries:                      hopQueries,
+		modelTraceQueries:               modelTraceQueries,
+		snapshotQueries:                 snapshotQueries,
+		conversationArtifactQueries:     conversationArtifactQueries,
+		conversationQueries:             conversationQueries,
+		conversationRequestQueries:      conversationRequestQueries,
+		requestOutputQueries:            requestOutputQueries,
+		mcpConnectionStore:              mcpConnectionStore,
+		oauthClient:                     oauthClient,
+		gateway:                         gateway,
+		db:                              db,
+		mcpRoundTripper:                 mcpRoundTripper,
+		routeQueries:                    routeQueries,
+		installedParticleQueries:        installedParticleQueries,
+		particleArtifactQueries:         particleArtifactQueries,
+		particleCredentialQueries:       particleCredentialQueries,
+		particleCredentialSecretQueries: particleCredentialSecretQueries,
+		particleAgentAssociationQueries: particleAgentAssociationQueries,
+		workspaceQueries:                workspaceQueries,
+		installedParticleMountQueries:   installedParticleMountQueries,
+		workspacePendingDeleteQueries:   workspacePendingDeleteQueries,
+		particleService:                 particleService,
+		oauthExchangeStore:              oauthExchangeStore,
+		oauthCallbackURL:                oauthCallbackURL,
+		taskDefinitionQueries:           taskDefinitionQueries,
+		taskAgentAssociationQueries:     taskAgentAssociationQueries,
+		workspaceRegistry:               workspaceRegistry,
+		workspaceDownloads:              workspaceDownloads,
+		memoryService:                   memoryService,
 	}
 }

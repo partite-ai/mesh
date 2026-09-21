@@ -642,3 +642,136 @@ func (a *workspacePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configura
 		Cursor: row.Cursor,
 	}
 }
+
+type embeddingProfileSummaryPaginatedQueryAdapter struct {
+	q       configuration.EmbeddingProfileQueries
+	order   model.Order
+	orderBy model.EmbeddingProfileSummaryOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *embeddingProfileSummaryPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllEmbeddingProfileSummariesCount(ctx, a.query)
+}
+
+func (a *embeddingProfileSummaryPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.EmbeddingProfileSummary, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.EmbeddingProfileSortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.EmbeddingProfileSummaryOrderByName:
+		op.OrderBy = optional.Of(configuration.EmbeddingProfileSortColumnName)
+	}
+	return a.q.FindAllEmbeddingProfileSummaries(ctx, op)
+}
+
+func (a *embeddingProfileSummaryPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *embeddingProfileSummaryPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.EmbeddingProfileSummary, string]) *model.EmbeddingProfileSummaryEdge {
+	return &model.EmbeddingProfileSummaryEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}
+
+type memoryStorePaginatedQueryAdapter struct {
+	q       configuration.MemoryStoreQueries
+	order   model.Order
+	orderBy model.MemoryStoreOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *memoryStorePaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllMemoryStoresCount(ctx, a.query)
+}
+
+func (a *memoryStorePaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.MemoryStore, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.MemoryStoreOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.MemoryStoreOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllMemoryStores(ctx, op)
+}
+
+func (a *memoryStorePaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *memoryStorePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.MemoryStore, string]) *model.MemoryStoreEdge {
+	return &model.MemoryStoreEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}
+
+type memoryInteractionProfilePaginatedQueryAdapter struct {
+	q       configuration.MemoryInteractionProfileQueries
+	order   model.Order
+	orderBy model.MemoryInteractionProfileOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *memoryInteractionProfilePaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllMemoryInteractionProfilesCount(ctx, a.query)
+}
+
+func (a *memoryInteractionProfilePaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.MemoryInteractionProfile, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.MemoryInteractionProfileOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.MemoryInteractionProfileOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllMemoryInteractionProfiles(ctx, op)
+}
+
+func (a *memoryInteractionProfilePaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *memoryInteractionProfilePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.MemoryInteractionProfile, string]) *model.MemoryInteractionProfileEdge {
+	return &model.MemoryInteractionProfileEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}

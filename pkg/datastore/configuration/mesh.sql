@@ -66,6 +66,10 @@ UPDATE mesh SET
     --when :tags.IsSet
     ,tags = :tags
     --endwhen
+
+    --when :memory_store_id.IsSet
+    ,memory_store_id = :memory_store_id
+    --endwhen
 WHERE
     id = :id
 RETURNING *;
@@ -80,3 +84,4 @@ SELECT DISTINCT label FROM mesh_version WHERE mesh_id = :mesh_id AND label IS NO
 
 -- name: FindMeshForVersion
 SELECT m.* FROM mesh m JOIN mesh_version mv ON m.id = mv.mesh_id WHERE mv.id = :mesh_version_id;
+

@@ -132,6 +132,9 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 				case "notification_channel_id":
 					targets__[i__] = cvt__5
 
+				case "last_turn_sequence":
+					targets__[i__] = &result__.LastTurnSequence
+
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
@@ -239,6 +242,9 @@ func (q *generatedConversationQueries) GetConversation(ctx context.Context, id C
 
 				case "notification_channel_id":
 					targets__[i__] = cvt__5
+
+				case "last_turn_sequence":
+					targets__[i__] = &result__.LastTurnSequence
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -348,6 +354,9 @@ func (q *generatedConversationQueries) GetConversationByExternalID(ctx context.C
 				case "notification_channel_id":
 					targets__[i__] = cvt__5
 
+				case "last_turn_sequence":
+					targets__[i__] = &result__.LastTurnSequence
+
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
@@ -376,5 +385,58 @@ func (q *generatedConversationQueries) GetConversationByExternalID(ctx context.C
 	}
 
 	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedConversationQueries) IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE conversation "
+	sqlText__ += "SET last_turn_sequence = last_turn_sequence + 1 "
+	sqlText__ += "WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "RETURNING last_turn_sequence; "
+
+	var result__ int64
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				&result__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
 
 }

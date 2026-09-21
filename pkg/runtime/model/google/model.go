@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
-	"cloud.google.com/go/auth/credentials"
 	"google.golang.org/genai"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -25,36 +25,9 @@ func NewModel(
 	provider *ModelProviderConfig,
 	profile *ModelProfileConfig,
 ) (*GoogleModel, error) {
-	var client *genai.Client
-	if provider.Gemini != nil {
-		c, err := genai.NewClient(ctx, &genai.ClientConfig{
-			Backend: genai.BackendGeminiAPI,
-			APIKey:  provider.Gemini.ApiKey,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Gemini client: %w", err)
-		}
-		client = c
-	} else if provider.Vertex != nil {
-		creds, err := credentials.DetectDefault(&credentials.DetectOptions{
-			Scopes:          []string{"https://www.googleapis.com/auth/cloud-platform"},
-			CredentialsJSON: []byte(provider.Vertex.ServiceAccountKey),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to detect credentials: %w", err)
-		}
-		c, err := genai.NewClient(ctx, &genai.ClientConfig{
-			Backend:     genai.BackendVertexAI,
-			Project:     provider.Vertex.ProjectID,
-			Location:    provider.Vertex.Location,
-			Credentials: creds,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Vertex client: %w", err)
-		}
-		client = c
-	} else {
-		return nil, fmt.Errorf("no valid Google model provider configuration found")
+	client, err := newClient(ctx, provider)
+	if err != nil {
+		return nil, err
 	}
 	return &GoogleModel{
 		client: client,
@@ -82,11 +55,11 @@ func (m *GoogleModel) CountTokens(ctx context.Context, input []model.MessagePart
 	return int(resp.TotalTokens), nil
 }
 
-func (m *GoogleModel) HandleRequest(ctx context.Context, input []model.MessagePart) ([]model.ModelResponsePart, error) {
+func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
 	trace.SetModelConfig(ctx, configuration.ModelProviderTypeGoogleGenAI, m.conf)
 
 	var encoder partEncoder
-	for _, part := range input {
+	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}
 	contents, systemContents, err := encoder.CreateRequest(ctx)
@@ -135,6 +108,20 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, input []model.MessagePa
 		},
 	}
 
+	// The Gemini API holds a model to a shape through the response schema. The
+	// answer is then one JSON document and no function call, so the request
+	// declares no tool.
+	if request.OutputSchema != nil {
+		jsonSchema, err := model.JSONSchemaMap(request.OutputSchema)
+		if err != nil {
+			return nil, err
+		}
+		config.ResponseMIMEType = "application/json"
+		config.ResponseJsonSchema = jsonSchema
+		config.Tools = nil
+		config.ToolConfig = nil
+	}
+
 	resp, err := m.client.Models.GenerateContent(ctx, m.conf.Model, contents, config)
 	if err != nil {
 		var aerr *genai.APIError
@@ -149,6 +136,15 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, input []model.MessagePa
 			}
 		}
 		return nil, err
+	}
+
+	if request.OutputSchema != nil {
+		value, err := serializable.ReadJSON(strings.NewReader(resp.Text()))
+		if err != nil {
+			return nil, fmt.Errorf("error reading structured output: %w", err)
+		}
+		trace.SetModelUsage(ctx, int64(resp.UsageMetadata.PromptTokenCount), int64(resp.UsageMetadata.CandidatesTokenCount), m.conf.Model, resp.UsageMetadata)
+		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
 
 	var response []model.ModelResponsePart

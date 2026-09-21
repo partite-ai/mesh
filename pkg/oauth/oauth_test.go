@@ -328,4 +328,3 @@ func TestOAuth_SingleCallbackPath(t *testing.T) {
 		t.Errorf("particle ClientID = %q", partClient.ClientID)
 	}
 }
-

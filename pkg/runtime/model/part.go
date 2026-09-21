@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -24,8 +26,9 @@ type MessagePartEncoder interface {
 	EncodeTaskInstructionsPart(text string)
 	EncodeSystemInstructionsPart(sectionName string, text string)
 	EncodeArtifact(artifact *Artifact)
-	EncodeMemorySlotPart(slotName string, value serializable.Value)
 	EncodeUserPromptPart(data serializable.Value)
+	EncodeMemoryPart(description string, records []MemoryRecord)
+	EncodeConversationHistoryPart(turns []ConversationTurn)
 	EncodeToolOutput(callID string, output []serializable.Value, isError bool)
 	EncodeModelResponsePart(part ModelResponsePart)
 }
@@ -34,12 +37,13 @@ type NullMessagePartEncoder struct{}
 
 func (NullMessagePartEncoder) EncodeToolDefinition(name string, description string, schema ToolSchema) {
 }
-func (NullMessagePartEncoder) EncodeIdentityPart(id string)                                   {}
-func (NullMessagePartEncoder) EncodeTaskInstructionsPart(text string)                         {}
-func (NullMessagePartEncoder) EncodeSystemInstructionsPart(sectionName string, text string)   {}
-func (NullMessagePartEncoder) EncodeArtifact(artifact *Artifact)                              {}
-func (NullMessagePartEncoder) EncodeMemorySlotPart(slotName string, value serializable.Value) {}
-func (NullMessagePartEncoder) EncodeUserPromptPart(data serializable.Value)                   {}
+func (NullMessagePartEncoder) EncodeIdentityPart(id string)                                 {}
+func (NullMessagePartEncoder) EncodeTaskInstructionsPart(text string)                       {}
+func (NullMessagePartEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {}
+func (NullMessagePartEncoder) EncodeArtifact(artifact *Artifact)                            {}
+func (NullMessagePartEncoder) EncodeUserPromptPart(data serializable.Value)                 {}
+func (NullMessagePartEncoder) EncodeMemoryPart(string, []MemoryRecord)                      {}
+func (NullMessagePartEncoder) EncodeConversationHistoryPart([]ConversationTurn)             {}
 func (NullMessagePartEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
 }
 func (NullMessagePartEncoder) EncodeModelResponsePart(part ModelResponsePart) {}
@@ -63,6 +67,32 @@ type ModelResponsePartToolUse interface {
 	GetToolCallID() string
 	GetToolName() string
 	GetInput() serializable.VMap
+}
+
+// ModelResponsePartStructured is an answer in the shape that
+// Request.OutputSchema asked for.
+type ModelResponsePartStructured interface {
+	ModelResponsePart
+	GetStructuredOutput() serializable.Value
+}
+
+// NewStructuredOutputPart returns the answer of a request that named an output
+// schema. Every provider returns the same part for such an answer, because the
+// value is already in the common form by the time it is read.
+func NewStructuredOutputPart(value serializable.Value) ModelResponsePartStructured {
+	return structuredOutputPart{value}
+}
+
+type structuredOutputPart struct {
+	value serializable.Value
+}
+
+func (s structuredOutputPart) GetStructuredOutput() serializable.Value {
+	return s.value
+}
+
+func (s structuredOutputPart) EncodeMessagePart(encoder MessagePartEncoder) {
+	encoder.EncodeModelResponsePart(s)
 }
 
 func NewUserMessagePart(data serializable.Value) MessagePart {
@@ -148,4 +178,26 @@ func (s serializableTypeSchemaAdapter) EncodeJSONSchema() map[string]any {
 		m[k] = serializable.JsonMarshaller{Value: v}
 	}
 	return m
+}
+
+// JSONSchemaMap returns the JSON schema of a tool schema as plain Go values:
+// maps, slices, strings, numbers and booleans.
+//
+// EncodeJSONSchema returns values that marshal correctly and that a caller
+// cannot read, which suits a field that a provider hands straight to its
+// service. A provider that must read the schema, such as one that takes the
+// property names on a field of their own, reads it through this.
+func JSONSchemaMap(schema ToolSchema) (map[string]any, error) {
+	if schema == nil {
+		return map[string]any{"type": "object"}, nil
+	}
+	encoded, err := json.Marshal(schema.EncodeJSONSchema())
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode JSON schema: %w", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(encoded, &out); err != nil {
+		return nil, fmt.Errorf("failed to read JSON schema: %w", err)
+	}
+	return out, nil
 }

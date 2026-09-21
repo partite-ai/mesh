@@ -17,7 +17,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -55,7 +54,7 @@ func TestMesh(t *testing.T) {
 							},
 						),
 					},
-					mockAgentToolProvider{},
+					mockAgentContextProvider{},
 				)
 
 				b.AddInput("input-1", "test", an, &ResponseDescription{
@@ -157,20 +156,23 @@ type mockConversation struct {
 	chs         map[conversation.RequestID]chan conversation.RequestOutput
 	artifacts   map[string]artifact.Handle
 	checkpoints []checkpoint.Checkpoint
+	tags        []*conversation.Tag
 }
 
 func (m *mockConversation) ID() string {
 	return "test"
 }
 
-func (m *mockConversation) Memory(requestID conversation.RequestID, nodeID string) memory.Store {
-	return nil
-}
-
 func (m *mockConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, _ ...conversation.RequestOption) (conversation.RequestID, error) {
 	id := newID[conversation.RequestID]()
 	m.chs[id] = make(chan conversation.RequestOutput, 10)
 	return id, nil
+}
+
+func (m *mockConversation) Tags() []*conversation.Tag { return m.tags }
+
+func (m *mockConversation) RequestTags(ctx context.Context, requestID conversation.RequestID) ([]*conversation.Tag, error) {
+	return nil, nil
 }
 
 func (m *mockConversation) UpdateRequest(ctx context.Context, requestID conversation.RequestID, updater conversation.RequestUpdater) error {
@@ -274,6 +276,10 @@ type mockConversationRequest struct {
 
 func (r *mockConversationRequest) ID() conversation.RequestID {
 	return r.requestID
+}
+
+func (r *mockConversationRequest) Tags() []*conversation.Tag {
+	return nil
 }
 
 func (r *mockConversationRequest) AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error {
@@ -399,9 +405,9 @@ func (m mockAgent) HandleRequest(ctx context.Context, request *agent.Request) (*
 	}, nil
 }
 
-type mockAgentToolProvider struct{}
+type mockAgentContextProvider struct{}
 
-func (mockAgentToolProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation) ([]*externaltool.Definition, error) {
+func (mockAgentContextProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, request conversation.Request) ([]*externaltool.Definition, error) {
 	return nil, nil
 }
 
@@ -412,4 +418,8 @@ func newID[T ~string]() T {
 		panic(err)
 	}
 	return T(hex.EncodeToString(buf[:]))
+}
+
+func (mockAgentContextProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
+	return nil, nil
 }

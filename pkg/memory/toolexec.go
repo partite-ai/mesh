@@ -1,0 +1,544 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/mnemonic"
+)
+
+// ToolExecutor runs an agent's memory tools, the ones that read memory and the
+// ones that handleWrite it. It is registered under [URLScheme].
+//
+// The URL names the mesh, the profile and the tool, and that tool's
+// configuration is read when the call arrives. A call may run in a different
+// process from the one that offered the tool, so nothing from its turn is kept
+// here.
+// The scheme of a tool URL says what kind of tool it is, so a call is routed
+// before anything is read.
+//
+// A query tool and a write tool are configured in a memory interaction profile,
+// so their URLs name the profile as well as the tool. An expand tool has no
+// profile: it takes the identity of a record, and the agent was given that
+// identity because some profile allowed it.
+//
+//	memory-query://{mesh_id}/{memory_interaction_profile_id}/{tool_name}
+//	memory-write://{mesh_id}/{memory_interaction_profile_id}/{tool_name}
+//	memory-expand://{mesh_id}/{tool_name}
+//
+// None of them says anything about the turn the tool was offered in. A tool is
+// identified by its URL, so one tool of one agent is always the same URL,
+// whatever the request. What it reads is narrowed when it is called.
+const (
+	QueryURLScheme  = "memory-query"
+	WriteURLScheme  = "memory-write"
+	ExpandURLScheme = "memory-expand"
+)
+
+// profileToolURL names one tool that a memory interaction profile configures.
+func profileToolURL(
+	scheme string,
+	meshID string,
+	profileID InteractionProfileID,
+	name string,
+) *url.URL {
+	return &url.URL{
+		Scheme:  scheme,
+		Host:    string(meshID),
+		Path:    "/" + string(profileID) + "/" + name,
+		RawPath: "/" + url.PathEscape(string(profileID)) + "/" + url.PathEscape(name),
+	}
+}
+
+type ToolExecutor struct {
+	service *Service
+}
+
+var _ externaltool.ToolExecutor = (*ToolExecutor)(nil)
+
+// HandleToolRequest runs the tool that a call names. The scheme of the URL says
+// which kind of tool it is.
+func (e *ToolExecutor) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
+	if req.ToolURL == nil {
+		return fmt.Errorf("memory: a tool call with no URL")
+	}
+	if req.ToolURL.Scheme == ExpandURLScheme {
+		return e.handleExpandCall(ctx, req)
+	}
+	return e.handleProfileCall(ctx, req)
+}
+
+// handleExpandCall runs a tool that reads around a record the agent already
+// holds.
+func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *externaltool.CallRequest) error {
+	meshID, name, err := parseExpandToolURL(req.ToolURL)
+	if err != nil {
+		return fmt.Errorf("memory: %w", err)
+	}
+	store, err := e.storeOfMesh(ctx, req, meshID)
+	if err != nil || store == nil {
+		return err
+	}
+	return e.runExpandTool(ctx, req, store, name, true)
+}
+
+// handleProfileCall runs a query tool or a write tool of one memory interaction
+// profile. The profile is read as it stands now, so a tool that is no longer in
+// it is refused.
+func (e *ToolExecutor) handleProfileCall(ctx context.Context, req *externaltool.CallRequest) error {
+	meshID, profileID, name, err := parseProfileToolURL(req.ToolURL)
+	if err != nil {
+		return fmt.Errorf("memory: %w", err)
+	}
+	store, err := e.storeOfMesh(ctx, req, meshID)
+	if err != nil || store == nil {
+		return err
+	}
+	profile, err := e.service.config.InteractionProfile(ctx, profileID)
+	if err != nil {
+		return fmt.Errorf("memory: read the memory interaction profile %s: %w",
+			string(profileID), err)
+	}
+	switch req.ToolURL.Scheme {
+	case WriteURLScheme:
+		tool, ok := profile.writeTool(name)
+		if !ok {
+			return renderToolReplyError(req, toolGoneMessage(name))
+		}
+		return e.handleWrite(ctx, req, store, tool)
+	case QueryURLScheme:
+		tool, ok := profile.queryTool(name)
+		if !ok {
+			return renderToolReplyError(req, toolGoneMessage(name))
+		}
+		return e.handleQuery(ctx, req, store, profile, tool)
+	}
+	return fmt.Errorf("memory: a tool call of scheme %q", req.ToolURL.Scheme)
+}
+
+// toolGoneMessage is what an agent is told about a tool its profile no longer
+// configures.
+func toolGoneMessage(name string) string {
+	return fmt.Sprintf("the memory tool %q is no longer configured", name)
+}
+
+// storeOfMesh is the memory store of the mesh a call names.
+//
+// When the mesh has none it replies to the agent and returns nil, because a
+// tool offered before that store was removed is something the agent should be
+// told about rather than an error of the mesh.
+func (e *ToolExecutor) storeOfMesh(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	meshID string,
+) (*Store, error) {
+	store, err := e.service.config.StoreForMesh(ctx, meshID)
+	if err != nil {
+		return nil, fmt.Errorf("memory: read the memory store of mesh %s: %w", meshID, err)
+	}
+	if store == nil {
+		return nil, renderToolReplyError(req, "this mesh holds no memory")
+	}
+	return store, nil
+}
+
+// handleQuery answers one query tool: it narrows what the call may read, asks
+// the engine for it, and replies with the records.
+func (e *ToolExecutor) handleQuery(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	store *Store,
+	profile *InteractionProfile,
+	tool QueryTool,
+) error {
+	// What this call may read. A selection that reads a request tag is resolved
+	// here, against the request the call came from.
+	tags, ok, err := e.tagMatchesForCall(ctx, req, tool.Selection)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return renderToolReplyError(req, fmt.Sprintf(
+			"this request carries no %s tag, and the memory the tool %q reads is kept under one",
+			tool.Selection.requestTagKeys(), tool.ToolName))
+	}
+
+	query, err := readStringArgument(req.Input, queryParameter)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+	budget, err := tool.budget(req.Input)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+	types, err := mnemonicRecordTypes(tool.RecordTypes)
+	if err != nil {
+		return fmt.Errorf("memory: the tool %q: %w", tool.ToolName, err)
+	}
+
+	found, err := e.service.engine.Recall(ctx, mnemonic.Partition(store.ID), mnemonic.RecallQuery{
+		Query:  query,
+		Types:  types,
+		Tags:   tags,
+		Budget: budget,
+		Boosts: mnemonic.DefaultBoosts(),
+		Sort:   mnemonic.SortScore,
+	})
+	if err != nil {
+		return fmt.Errorf("memory: the tool %q of store %s: %w",
+			tool.ToolName, string(store.ID), err)
+	}
+	if len(found.Records) == 0 {
+		return req.Replier.Reply(&externaltool.CallResponse{
+			Output: []any{serializable.VString("Nothing is remembered about that.")},
+		})
+	}
+
+	text := renderToolReplyRecords(found.Records, profile.AllowExpansion)
+	return req.Replier.Reply(&externaltool.CallResponse{
+		Output: []any{serializable.VString(text)},
+	})
+}
+
+// tagMatchesForCall are the tags that narrow one call, and whether the call reads
+// anything at all. A selection that reads a request tag looks up the tags of
+// the request this call came from.
+func (e *ToolExecutor) tagMatchesForCall(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	selection Selection,
+) ([]mnemonic.TagMatch, bool, error) {
+	if !selection.readsRequest() {
+		tags, ok := selection.tagMatches(nil)
+		return tags, ok, nil
+	}
+	if req.Conversation == nil {
+		return nil, false, nil
+	}
+	requestTags, err := req.Conversation.RequestTags(ctx, req.RequestID)
+	if err != nil {
+		return nil, false, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
+	}
+	tags, ok := selection.tagMatchesOf(requestTags)
+	return tags, ok, nil
+}
+
+// parseProfileToolURL reads the mesh, the profile and the tool name off the URL
+// of a tool that a profile configures.
+func parseProfileToolURL(u *url.URL) (string, InteractionProfileID, string, error) {
+	meshID, path, err := meshAndPath(u)
+	if err != nil {
+		return "", "", "", err
+	}
+	profile, name, ok := strings.Cut(path, "/")
+	if !ok || profile == "" || name == "" {
+		return "", "", "", fmt.Errorf("%q names no memory tool of a profile", u)
+	}
+	return meshID, InteractionProfileID(profile), name, nil
+}
+
+// parseExpandToolURL reads the mesh and the tool name off the URL of a tool that
+// reads around a record.
+func parseExpandToolURL(u *url.URL) (string, string, error) {
+	meshID, path, err := meshAndPath(u)
+	if err != nil {
+		return "", "", err
+	}
+	if path == "" || strings.Contains(path, "/") {
+		return "", "", fmt.Errorf("%q names no memory tool of a record", u)
+	}
+	return meshID, path, nil
+}
+
+// meshAndPath reads the mesh a tool URL names, and what follows it.
+func meshAndPath(u *url.URL) (string, string, error) {
+	host, err := url.PathUnescape(u.Host)
+	if err != nil {
+		return "", "", fmt.Errorf("%q names no mesh: %w", u.Host, err)
+	}
+	if host == "" {
+		return "", "", fmt.Errorf("%q names no mesh", u.Host)
+	}
+	return host, strings.TrimPrefix(u.Path, "/"), nil
+}
+
+// renderToolReplyError replies to a call by telling the agent what it did wrong, rather than
+// failing the turn. The agent can read it and call again.
+func renderToolReplyError(req *externaltool.CallRequest, message string) error {
+	return req.Replier.Reply(&externaltool.CallResponse{
+		Output:  []any{serializable.VString(message)},
+		IsError: true,
+	})
+}
+
+// readStringArgument reads one string argument of a call.
+func readStringArgument(args serializable.VMap, name string) (string, error) {
+	if args == nil {
+		return "", fmt.Errorf("missing %s", name)
+	}
+	value, ok := args.Get(name)
+	if !ok {
+		return "", fmt.Errorf("missing %s", name)
+	}
+	text, ok := value.(serializable.VString)
+	if !ok {
+		return "", fmt.Errorf("%s is not a string", name)
+	}
+	return string(text), nil
+}
+
+// readIntArgument reads one whole number argument of a call.
+func readIntArgument(args serializable.VMap, name string) (int, error) {
+	if args == nil {
+		return 0, fmt.Errorf("missing %s", name)
+	}
+	value, ok := args.Get(name)
+	if !ok {
+		return 0, fmt.Errorf("missing %s", name)
+	}
+	switch number := value.(type) {
+	case serializable.VInt:
+		return int(number), nil
+	case serializable.VFloat:
+		if float64(number) != float64(int(number)) {
+			return 0, fmt.Errorf("%s is not a whole number", name)
+		}
+		return int(number), nil
+	default:
+		return 0, fmt.Errorf("%s is not a number", name)
+	}
+}
+
+// runExpandTool runs one of the tools that read around what an agent was given.
+func (e *ToolExecutor) runExpandTool(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	store *Store,
+	name string,
+	withIdentity bool,
+) error {
+	partition := mnemonic.Partition(store.ID)
+	switch name {
+	case aroundQuoteTool:
+		return e.handleAroundQuote(ctx, req, partition, withIdentity)
+	case quoteOfFactTool:
+		return e.handleQuoteOfFact(ctx, req, partition, withIdentity)
+	case factsOfSummaryTool:
+		return e.handleFactsOfSummary(ctx, req, partition, withIdentity)
+	default:
+		return fmt.Errorf("memory: %q is not a memory tool", name)
+	}
+}
+
+// handleAroundQuote reads the quotes on either side of one quote.
+func (e *ToolExecutor) handleAroundQuote(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	partition mnemonic.Partition,
+	withIdentity bool,
+) error {
+	ref, err := readRecordArgument(req, quoteParameter, mnemonic.RecordChunk)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+	before, err := readIntArgument(req.Input, beforeParameter)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+	after, err := readIntArgument(req.Input, afterParameter)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+	before = min(max(before, 0), aroundLimit)
+	after = min(max(after, 0), aroundLimit)
+
+	value, err := e.service.engine.ChunksBefore(ctx, partition, mnemonic.ChunkID(ref.ID), before)
+	if err != nil {
+		return fmt.Errorf("memory: read the quotes before a quote: %w", err)
+	}
+	// They come back nearest first, and a prompt reads them in the order they
+	// were said.
+	chunks := make([]mnemonic.Chunk, 0, len(value)+after)
+	for i := len(value) - 1; i >= 0; i-- {
+		chunks = append(chunks, value[i])
+	}
+	following, err := e.service.engine.ChunksAfter(ctx, partition, mnemonic.ChunkID(ref.ID), after)
+	if err != nil {
+		return fmt.Errorf("memory: read the quotes after a quote: %w", err)
+	}
+	chunks = append(chunks, following...)
+
+	if len(chunks) == 0 {
+		return renderToolReplyText(req, "Nothing was said around that.")
+	}
+	return renderToolReplyText(req, renderToolReplyChunks(chunks, withIdentity))
+}
+
+// handleQuoteOfFact reads the quote that one fact was drawn from.
+func (e *ToolExecutor) handleQuoteOfFact(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	partition mnemonic.Partition,
+	withIdentity bool,
+) error {
+	ref, err := readRecordArgument(req, factParameter, mnemonic.RecordFact)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+
+	fact, err := e.service.engine.Fact(ctx, partition, mnemonic.FactID(ref.ID))
+	if err != nil {
+		return renderToolReplyRecordGone(req, err, "that fact")
+	}
+	if fact.Chunk == 0 {
+		return renderToolReplyText(req, "That was told to us directly, so there is nothing it was drawn from.")
+	}
+
+	value, err := e.service.engine.Chunks(ctx, partition, []mnemonic.ChunkID{fact.Chunk})
+	if err != nil {
+		return fmt.Errorf("memory: read the quote a fact came from: %w", err)
+	}
+	if len(value) == 0 {
+		return renderToolReplyText(req, "What that was drawn from is no longer kept.")
+	}
+	return renderToolReplyText(req, renderToolReplyChunks(value, withIdentity))
+}
+
+// handleFactsOfSummary reads the facts that one summary was drawn from.
+func (e *ToolExecutor) handleFactsOfSummary(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	partition mnemonic.Partition,
+	withIdentity bool,
+) error {
+	ref, err := readRecordArgument(req, summaryParameter, mnemonic.RecordObservation)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+
+	observation, err := e.service.engine.Observation(ctx, partition, mnemonic.ObservationID(ref.ID))
+	if err != nil {
+		return renderToolReplyRecordGone(req, err, "that summary")
+	}
+	if len(observation.Facts) == 0 {
+		return renderToolReplyText(req, "That summary holds no facts any more.")
+	}
+
+	var sb strings.Builder
+	for _, id := range observation.Facts {
+		fact, err := e.service.engine.Fact(ctx, partition, id)
+		if err != nil {
+			// A fact removed since the summary was written is left out rather
+			// than failing the read of the ones that remain.
+			continue
+		}
+		model.WriteMemoryXML(&sb, modelMemoryRecord(memoryOfFact(fact), withIdentity))
+	}
+	if sb.Len() == 0 {
+		return renderToolReplyText(req, "The facts of that summary are no longer kept.")
+	}
+	return renderToolReplyText(req, sb.String())
+}
+
+// readRecordArgument reads a record ID off a call, and says what
+// went wrong in words the agent can act on.
+func readRecordArgument(req *externaltool.CallRequest, name string, want mnemonic.RecordType) (mnemonic.RecordRef, error) {
+	id, err := readStringArgument(req.Input, name)
+	if err != nil {
+		return mnemonic.RecordRef{}, err
+	}
+	ref, err := parseRecordIdentity(id)
+	if err != nil {
+		return mnemonic.RecordRef{}, fmt.Errorf("%q names no record you were given", id)
+	}
+	if ref.Type != want {
+		return mnemonic.RecordRef{}, fmt.Errorf("%q names a %s, and %s takes a %s",
+			id, modelMemoryKind(ref.Type), name, modelMemoryKind(want))
+	}
+	return ref, nil
+}
+
+// renderToolReplyText replies with what a tool read.
+func renderToolReplyText(req *externaltool.CallRequest, text string) error {
+	return req.Replier.Reply(&externaltool.CallResponse{
+		Output: []any{serializable.VString(text)},
+	})
+}
+
+// renderToolReplyRecordGone is the reply to a call that named a record the memory no longer
+// holds.
+func renderToolReplyRecordGone(req *externaltool.CallRequest, err error, what string) error {
+	if errors.Is(err, mnemonic.ErrNotFound) {
+		return renderToolReplyError(req, "This memory no longer holds "+what+".")
+	}
+	return fmt.Errorf("memory: read %s: %w", what, err)
+}
+
+// handleWrite puts one claim in a mesh's memory, under the tool's tags.
+func (e *ToolExecutor) handleWrite(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	store *Store,
+	tool WriteTool,
+) error {
+	text, err := readStringArgument(req.Input, textParameter)
+	if err != nil {
+		return renderToolReplyError(req, err.Error())
+	}
+	if strings.TrimSpace(text) == "" {
+		return renderToolReplyError(req, fmt.Sprintf("%s is empty", textParameter))
+	}
+
+	tags, err := e.tagsToWrite(ctx, req, tool)
+	if err != nil {
+		return err
+	}
+
+	// The claim is kept whether or not any scope of this store consolidates it.
+	// The agent asked for it, and a recall returns it either way.
+	scopes, err := e.service.ScopesOf(ctx, store.ID)
+	if err != nil {
+		return err
+	}
+	if err := e.service.engine.WriteFact(ctx, mnemonic.Partition(store.ID), scopes.All(), mnemonic.WrittenFact{
+		Text:       text,
+		Class:      mnemonic.ClassWorld,
+		ObservedAt: time.Now().UTC(),
+		Tags:       tags,
+	}); err != nil {
+		return fmt.Errorf("memory: handleWrite into store %s: %w", string(store.ID), err)
+	}
+	return req.Replier.Reply(&externaltool.CallResponse{
+		Output: []any{serializable.VString("Remembered.")},
+	})
+}
+
+// tagsToWrite are the tags to put on what one handleWrite tool writes. It reads the
+// tags of the request where a mapping of the tool asks for them.
+//
+// The mappings apply in order, and a later one replaces every tag of a key an
+// earlier one set. A key can have several values, so a mapping that brings two
+// values for one key applies both.
+func (e *ToolExecutor) tagsToWrite(
+	ctx context.Context,
+	req *externaltool.CallRequest,
+	tool WriteTool,
+) ([]mnemonic.Tag, error) {
+	var requestTags []*conversation.Tag
+	if tool.readsRequest() && req.Conversation != nil {
+		tags, err := req.Conversation.RequestTags(ctx, req.RequestID)
+		if err != nil {
+			return nil, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
+		}
+		requestTags = tags
+	}
+	return tool.tagsFor(requestTags), nil
+}

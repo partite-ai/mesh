@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"io"
 	"io/fs"
 	"net"
@@ -39,7 +40,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
 	"github.com/partite-ai/mesh/pkg/runtime/model/google"
@@ -48,6 +48,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/mesh/pkg/webhook"
+	"github.com/partite-ai/mnemonic"
+	"github.com/partite-ai/mnemonic/page"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	prt "github.com/partite-ai/particles/runtime"
@@ -111,11 +113,6 @@ func (r *agentVersionResolver) AskQuestionsToUser(ctx context.Context, obj *conf
 	return obj.AskQuestionsToUser.Value(), nil
 }
 
-// PreserveConversationHistory is the resolver for the preserveConversationHistory field.
-func (r *agentVersionResolver) PreserveConversationHistory(ctx context.Context, obj *configuration.AgentVersion) (bool, error) {
-	return obj.PreserveConversationHistory.Value(), nil
-}
-
 // Agent is the resolver for the agent field.
 func (r *agentVersionResolver) Agent(ctx context.Context, obj *configuration.AgentVersion) (*configuration.Agent, error) {
 	return log.Check(
@@ -158,11 +155,11 @@ func (r *agentVersionResolver) Tasks(ctx context.Context, obj *configuration.Age
 	).LogError(ctx, "failed to get task associations")
 }
 
-// MemorySlots is the resolver for the memorySlots field.
-func (r *agentVersionResolver) MemorySlots(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.MemorySlot, error) {
+// MemoryInteractionProfiles is the resolver for the memoryInteractionProfiles field.
+func (r *agentVersionResolver) MemoryInteractionProfiles(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.MemoryInteractionProfile, error) {
 	return log.Check(
-		r.memorySlotQueries.GetMemorySlotsForAgentVersion(ctx, obj.ID),
-	).LogError(ctx, "failed to get memory slots")
+		r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfilesForAgentVersion(ctx, obj.ID),
+	).LogError(ctx, "failed to get the memory interaction profiles of an agent version", "agentVersionID", obj.ID)
 }
 
 // Metadata is the resolver for the Metadata field.
@@ -173,6 +170,25 @@ func (r *artifactResolver) Metadata(ctx context.Context, obj *conversation.Conve
 // InputSchema is the resolver for the InputSchema field.
 func (r *artifactOperationResolver) InputSchema(ctx context.Context, obj *conversation.ConversationArtifactOperation) (any, error) {
 	return obj.InputSchema, nil
+}
+
+// Configuration is the resolver for the configuration field.
+func (r *embeddingProfileResolver) Configuration(ctx context.Context, obj *configuration.EmbeddingProfile) (model.EmbeddingProfileConfig, error) {
+	return log.Check(
+		embeddingProfileConfigOf(obj.ProviderType, obj.ProfileConfig),
+	).LogError(ctx, "failed to read embedding profile config", "embeddingProfileID", obj.ID)
+}
+
+// Provider is the resolver for the provider field.
+func (r *embeddingProfileResolver) Provider(ctx context.Context, obj *configuration.EmbeddingProfile) (*configuration.ModelProvider, error) {
+	return log.Check(
+		r.modelProviderQueries.GetModelProvider(ctx, obj.ProviderID),
+	).LogError(ctx, "failed to get the provider of an embedding profile", "embeddingProfileID", obj.ID)
+}
+
+// ProviderType is the resolver for the providerType field.
+func (r *embeddingProfileSummaryResolver) ProviderType(ctx context.Context, obj *configuration.EmbeddingProfileSummary) (model.ModelProviderType, error) {
+	return getModelProviderType(obj.ProviderType)
 }
 
 // MeshVersion is the resolver for the meshVersion field.
@@ -438,18 +454,139 @@ func (r *mcpConnectionAgentAssociationResolver) ToolNamePattern(ctx context.Cont
 	return &obj.ToolFilter.ToolPattern, nil
 }
 
-// MemoryScope is the resolver for the memoryScope field.
-func (r *memorySlotResolver) MemoryScope(ctx context.Context, obj *configuration.MemorySlot) (model.MemoryScope, error) {
-	switch obj.Scope {
-	case memory.ScopeGlobal:
-		return model.MemoryScopeGlobal, nil
-	case memory.ScopeLocal:
-		return model.MemoryScopeLocal, nil
-	case memory.ScopeRequest:
-		return model.MemoryScopeRequest, nil
+// ConversationHistory is the resolver for the conversationHistory field.
+func (r *memoryInteractionProfileResolver) ConversationHistory(ctx context.Context, obj *configuration.MemoryInteractionProfile) (*model.MemoryConversationHistory, error) {
+	return apiMemoryConversationHistory(obj.ConversationHistory)
+}
+
+// ContextInjections is the resolver for the contextInjections field.
+func (r *memoryInteractionProfileResolver) ContextInjections(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryContextInjection, error) {
+	out := make([]*model.MemoryContextInjection, 0, len(obj.ContextInjections))
+	for _, injection := range obj.ContextInjections {
+		types, err := apiMemoryRecordTypes(injection.RecordTypes)
+		if err != nil {
+			return nil, err
+		}
+		selection, err := apiMemorySelection(injection.Selection)
+		if err != nil {
+			return nil, err
+		}
+		query, err := apiMemoryQuerySource(injection.Query)
+		if err != nil {
+			return nil, err
+		}
+		description := injection.Description
+		out = append(out, &model.MemoryContextInjection{
+			Name:        injection.Name,
+			Description: &description,
+			TokenBudget: injection.TokenBudget,
+			RecordTypes: types,
+			Selection:   selection,
+			Query:       query,
+		})
 	}
-	log.Error(ctx, "unknown memory scope", "scope", obj.Scope)
-	return model.MemoryScopeGlobal, perrors.New("unknown memory scope")
+	return out, nil
+}
+
+// QueryTools is the resolver for the queryTools field.
+func (r *memoryInteractionProfileResolver) QueryTools(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryQueryTool, error) {
+	out := make([]*model.MemoryQueryTool, 0, len(obj.QueryTools))
+	for _, tool := range obj.QueryTools {
+		types, err := apiMemoryRecordTypes(tool.RecordTypes)
+		if err != nil {
+			return nil, err
+		}
+		selection, err := apiMemorySelection(tool.Selection)
+		if err != nil {
+			return nil, err
+		}
+		levels := make([]*model.MemoryEffortLevel, 0, len(tool.EffortLevels))
+		for _, level := range tool.EffortLevels {
+			levels = append(levels, &model.MemoryEffortLevel{
+				Level:       level.Level,
+				TokenBudget: level.TokenBudget,
+			})
+		}
+		held := &model.MemoryQueryTool{
+			ToolName:     tool.ToolName,
+			Description:  tool.Description,
+			RecordTypes:  types,
+			Selection:    selection,
+			EffortLevels: levels,
+		}
+		if tool.TokenBudget > 0 {
+			budget := tool.TokenBudget
+			held.TokenBudget = &budget
+		}
+		out = append(out, held)
+	}
+	return out, nil
+}
+
+// WriteTools is the resolver for the writeTools field.
+func (r *memoryInteractionProfileResolver) WriteTools(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryWriteTool, error) {
+	out := make([]*model.MemoryWriteTool, 0, len(obj.WriteTools))
+	for _, tool := range obj.WriteTools {
+		mappings := make([]*model.MemoryTagMapping, 0, len(tool.TagMappings))
+		for _, mapping := range tool.TagMappings {
+			held, err := apiMemoryTagMapping(mapping)
+			if err != nil {
+				return nil, err
+			}
+			mappings = append(mappings, held)
+		}
+		out = append(out, &model.MemoryWriteTool{
+			ToolName:    tool.ToolName,
+			Description: tool.Description,
+			TagMappings: mappings,
+		})
+	}
+	return out, nil
+}
+
+// EmbeddingProfile is the resolver for the embeddingProfile field.
+func (r *memoryStoreResolver) EmbeddingProfile(ctx context.Context, obj *configuration.MemoryStore) (*configuration.EmbeddingProfile, error) {
+	if !obj.EmbeddingProfileID.HasValue() {
+		return nil, nil
+	}
+	return log.Check(
+		r.embeddingProfileQueries.GetEmbeddingProfile(ctx, obj.EmbeddingProfileID.Value()),
+	).LogError(ctx, "failed to get the embedding profile of a memory store", "memoryStoreID", obj.ID)
+}
+
+// Scopes is the resolver for the scopes field.
+func (r *memoryStoreResolver) Scopes(ctx context.Context, obj *configuration.MemoryStore) ([]*configuration.MemoryStoreScope, error) {
+	return log.Check(
+		r.memoryStoreScopeQueries.FindMemoryStoreScopes(ctx, obj.ID),
+	).LogError(ctx, "failed to get the scopes of a memory store", "memoryStoreID", obj.ID)
+}
+
+// Kind is the resolver for the kind field.
+func (r *memoryStoreScopeResolver) Kind(ctx context.Context, obj *configuration.MemoryStoreScope) (model.MemoryScopeKind, error) {
+	if obj.Kind == configuration.MemoryStoreScopeKindUnsliced {
+		return model.MemoryScopeKindUnsliced, nil
+	}
+	return model.MemoryScopeKindSliced, nil
+}
+
+// ExtractionModelProfile is the resolver for the extractionModelProfile field.
+func (r *memoryStoreScopeResolver) ExtractionModelProfile(ctx context.Context, obj *configuration.MemoryStoreScope) (*configuration.ModelProfile, error) {
+	if !obj.ExtractionModelProfileID.HasValue() {
+		return nil, nil
+	}
+	return log.Check(
+		r.modelProfileQueries.GetModelProfile(ctx, obj.ExtractionModelProfileID.Value()),
+	).LogError(ctx, "failed to get the extraction model profile of a memory scope", "memoryStoreScopeID", obj.ID)
+}
+
+// ConsolidationModelProfile is the resolver for the consolidationModelProfile field.
+func (r *memoryStoreScopeResolver) ConsolidationModelProfile(ctx context.Context, obj *configuration.MemoryStoreScope) (*configuration.ModelProfile, error) {
+	if !obj.ConsolidationModelProfileID.HasValue() {
+		return nil, nil
+	}
+	return log.Check(
+		r.modelProfileQueries.GetModelProfile(ctx, obj.ConsolidationModelProfileID.Value()),
+	).LogError(ctx, "failed to get the consolidation model profile of a memory scope", "memoryStoreScopeID", obj.ID)
 }
 
 // Versions is the resolver for the versions field.
@@ -496,6 +633,16 @@ func (r *meshResolver) Labels(ctx context.Context, obj *configuration.Mesh) ([]s
 	return log.Check(
 		r.meshQueries.FindVersionLabels(ctx, obj.ID),
 	).LogError(ctx, "failed to get labels for mesh", "meshID", obj.ID)
+}
+
+// MemoryStore is the resolver for the memoryStore field.
+func (r *meshResolver) MemoryStore(ctx context.Context, obj *configuration.Mesh) (*configuration.MemoryStore, error) {
+	if !obj.MemoryStoreID.HasValue() {
+		return nil, nil
+	}
+	return log.Check(
+		r.memoryStoreQueries.GetMemoryStore(ctx, obj.MemoryStoreID.Value()),
+	).LogError(ctx, "failed to get the memory store of a mesh", "meshID", obj.ID)
 }
 
 // MeshID is the resolver for the meshID field.
@@ -643,6 +790,26 @@ func (r *modelProviderResolver) Profiles(ctx context.Context, obj *configuration
 	).LogError(ctx, "failed to get model profiles for provider", "provider", obj.ID)
 }
 
+// EmbeddingProfiles is the resolver for the embeddingProfiles field.
+func (r *modelProviderResolver) EmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) ([]*configuration.EmbeddingProfile, error) {
+	if !obj.ProviderType.SupportsEmbeddingProfiles() {
+		return nil, nil
+	}
+	return log.Check(
+		r.embeddingProfileQueries.GetEmbeddingProfilesByProvider(ctx, obj.ID),
+	).LogError(ctx, "failed to get embedding profiles for provider", "provider", obj.ID)
+}
+
+// SupportsModelProfiles is the resolver for the supportsModelProfiles field.
+func (r *modelProviderResolver) SupportsModelProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error) {
+	return obj.ProviderType.SupportsModelProfiles(), nil
+}
+
+// SupportsEmbeddingProfiles is the resolver for the supportsEmbeddingProfiles field.
+func (r *modelProviderResolver) SupportsEmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error) {
+	return obj.ProviderType.SupportsEmbeddingProfiles(), nil
+}
+
 // DefaultModelProfile is the resolver for the defaultModelProfile field.
 func (r *modelSetResolver) DefaultModelProfile(ctx context.Context, obj *configuration.ModelSet) (*configuration.ModelProfile, error) {
 	return log.Check(
@@ -747,15 +914,14 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 	}
 
 	version, err := log.Check(r.agentVersionQueries.CreateAgentVersion(ctx, &configuration.AgentVersionCreateParams{
-		AgentID:                     agent.ID,
-		Identity:                    OptOfOmittable(input.Identity),
-		TaskInstructions:            optional.Of(input.TaskInstructions),
-		ModelComplexity:             optional.Of(input.ModelComplexity),
-		InputMessageType:            optional.Of(input.InputMessageType),
-		SendThinkingToUser:          OptOfOmittable(input.SendThinkingToUser),
-		SendMessagesToUser:          OptOfOmittable(input.SendMessagesToUser),
-		AskQuestionsToUser:          OptOfOmittable(input.AskQuestionsToUser),
-		PreserveConversationHistory: OptOfOmittable(input.PreserveConversationHistory),
+		AgentID:            agent.ID,
+		Identity:           OptOfOmittable(input.Identity),
+		TaskInstructions:   optional.Of(input.TaskInstructions),
+		ModelComplexity:    optional.Of(input.ModelComplexity),
+		InputMessageType:   optional.Of(input.InputMessageType),
+		SendThinkingToUser: OptOfOmittable(input.SendThinkingToUser),
+		SendMessagesToUser: OptOfOmittable(input.SendMessagesToUser),
+		AskQuestionsToUser: OptOfOmittable(input.AskQuestionsToUser),
 	})).LogError(ctx, "failed to create agent version")
 
 	if err != nil {
@@ -846,18 +1012,17 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 		}
 	}
 
-	if input.MemorySlots.IsSet() {
-		for _, slot := range input.MemorySlots.Value() {
-			_, err := r.memorySlotQueries.CreateMemorySlotForAgentVersion(ctx, version.ID, &configuration.MemorySlotCreateParams{
-				Name:        slot.Name,
-				Scope:       translateMemoryScope(slot.Scope),
-				Description: slot.Description,
-				MemoryType:  slot.MemoryType,
-				CanRead:     OptOfOmittable(slot.CanRead),
-				CanWrite:    OptOfOmittable(slot.CanWrite),
-			})
+	if input.MemoryInteractionProfiles.IsSet() {
+		for _, profileAssoc := range input.MemoryInteractionProfiles.Value() {
+			_, err := r.memoryInteractionProfileAgentAssociationQueries.CreateMemoryInteractionProfileAgentAssociation(
+				ctx,
+				&configuration.MemoryInteractionProfileAgentAssociationCreateParams{
+					AgentVersionID:             version.ID,
+					MemoryInteractionProfileID: profileAssoc.MemoryInteractionProfileID,
+				},
+			)
 			if err != nil {
-				log.Error(ctx, "failed to create memory slot", "agent", agent.ID, "name", slot.Name, "error", err)
+				log.Error(ctx, "failed to associate memory interaction profile with agent", "agent", agent.ID, "memoryInteractionProfile", profileAssoc.MemoryInteractionProfileID, "error", err)
 				return nil, err
 			}
 		}
@@ -891,11 +1056,10 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		input.SendThinkingToUser.IsSet() ||
 		input.SendMessagesToUser.IsSet() ||
 		input.AskQuestionsToUser.IsSet() ||
-		input.PreserveConversationHistory.IsSet() ||
 		input.McpConnections.IsSet() ||
 		input.Particles.IsSet() ||
 		input.Tasks.IsSet() ||
-		input.MemorySlots.IsSet()) {
+		input.MemoryInteractionProfiles.IsSet()) {
 		// No version-related fields to update, return the latest version
 		latestVersion, err := r.agentVersionQueries.GetLatestAgentVersion(ctx, agentID)
 		if err != nil {
@@ -906,15 +1070,14 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 	}
 
 	agentVersion, err := r.agentVersionQueries.CreateAgentVersion(ctx, &configuration.AgentVersionCreateParams{
-		AgentID:                     agentID,
-		Identity:                    OptOfOmittable(input.Identity),
-		TaskInstructions:            OptOfOmittable(input.TaskInstructions),
-		ModelComplexity:             OptOfOmittable(input.ModelComplexity),
-		InputMessageType:            OptOfOmittablePtr(input.InputMessageType),
-		SendThinkingToUser:          OptOfOmittable(input.SendThinkingToUser),
-		SendMessagesToUser:          OptOfOmittable(input.SendMessagesToUser),
-		AskQuestionsToUser:          OptOfOmittable(input.AskQuestionsToUser),
-		PreserveConversationHistory: OptOfOmittable(input.PreserveConversationHistory),
+		AgentID:            agentID,
+		Identity:           OptOfOmittable(input.Identity),
+		TaskInstructions:   OptOfOmittable(input.TaskInstructions),
+		ModelComplexity:    OptOfOmittable(input.ModelComplexity),
+		InputMessageType:   OptOfOmittablePtr(input.InputMessageType),
+		SendThinkingToUser: OptOfOmittable(input.SendThinkingToUser),
+		SendMessagesToUser: OptOfOmittable(input.SendMessagesToUser),
+		AskQuestionsToUser: OptOfOmittable(input.AskQuestionsToUser),
 	})
 
 	if err != nil {
@@ -1088,57 +1251,36 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		}
 	}
 
-	if input.MemorySlots.IsSet() {
-		slots, err := r.memorySlotQueries.GetMemorySlotsForAgentVersion(ctx, agentVersion.ID)
+	if input.MemoryInteractionProfiles.IsSet() {
+		profileAssociations, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, agentVersion.ID)
 		if err != nil {
-			log.Error(ctx, "failed to retrieve memory slots", "agent", agentID, "error", err)
+			log.Error(ctx, "failed to retrieve memory interaction profile associations", "agent", agentID, "error", err)
 			return nil, err
 		}
-
-		agentMemorySlots := make(map[string]*configuration.MemorySlot)
-		for _, slot := range slots {
-			agentMemorySlots[slot.Name] = slot
+		currentProfiles := make(map[configuration.MemoryInteractionProfileID]*configuration.MemoryInteractionProfileAgentAssociation, len(profileAssociations))
+		for _, a := range profileAssociations {
+			currentProfiles[a.MemoryInteractionProfileID] = a
 		}
 
-		inputMemorySlots := make(map[string]struct{})
-		for _, slot := range input.MemorySlots.Value() {
-			if _, ok := agentMemorySlots[slot.Name]; ok {
-				name := slot.Name
-				_, err := r.memorySlotQueries.UpdateMemorySlotForAgentVersion(ctx, agentVersion.ID, slot.Name, &configuration.MemorySlotUpdateParams{
-					Name:        optional.OfPtr(&name),
-					Scope:       optional.Of(translateMemoryScope(slot.Scope)),
-					Description: optional.Of(slot.Description),
-					MemoryType:  optional.Of(slot.MemoryType),
-					CanRead:     OptOfOmittable(slot.CanRead),
-					CanWrite:    OptOfOmittable(slot.CanWrite),
+		inputProfiles := make(map[configuration.MemoryInteractionProfileID]struct{}, len(input.MemoryInteractionProfiles.Value()))
+		for _, profileAssoc := range input.MemoryInteractionProfiles.Value() {
+			if _, ok := currentProfiles[profileAssoc.MemoryInteractionProfileID]; !ok {
+				_, err := r.memoryInteractionProfileAgentAssociationQueries.CreateMemoryInteractionProfileAgentAssociation(ctx, &configuration.MemoryInteractionProfileAgentAssociationCreateParams{
+					AgentVersionID:             agentVersion.ID,
+					MemoryInteractionProfileID: profileAssoc.MemoryInteractionProfileID,
 				})
 				if err != nil {
-					log.Error(ctx, "failed to update memory slot", "agent", agentID, "name", slot.Name, "error", err)
-					return nil, err
-				}
-			} else {
-				_, err := r.memorySlotQueries.CreateMemorySlotForAgentVersion(ctx, agentVersion.ID, &configuration.MemorySlotCreateParams{
-					Name:        slot.Name,
-					Scope:       translateMemoryScope(slot.Scope),
-					Description: slot.Description,
-					MemoryType:  slot.MemoryType,
-					CanRead:     OptOfOmittable(slot.CanRead),
-					CanWrite:    OptOfOmittable(slot.CanWrite),
-				})
-				if err != nil {
-					log.Error(ctx, "failed to update memory slot", "agent", agentID, "name", slot.Name, "error", err)
+					log.Error(ctx, "failed to associate memory interaction profile with agent", "agent", agentID, "memoryInteractionProfile", profileAssoc.MemoryInteractionProfileID, "error", err)
 					return nil, err
 				}
 			}
-
-			inputMemorySlots[slot.Name] = struct{}{}
+			inputProfiles[profileAssoc.MemoryInteractionProfileID] = struct{}{}
 		}
 
-		for _, slot := range agentMemorySlots {
-			if _, ok := inputMemorySlots[slot.Name]; !ok {
-				err := r.memorySlotQueries.DeleteMemorySlotForAgentVersion(ctx, agentVersion.ID, slot.Name)
-				if err != nil {
-					log.Error(ctx, "failed to delete memory slot", "agent", agentID, "name", slot.Name, "error", err)
+		for profileID, assoc := range currentProfiles {
+			if _, ok := inputProfiles[profileID]; !ok {
+				if err := r.memoryInteractionProfileAgentAssociationQueries.DeleteMemoryInteractionProfileAgentAssociation(ctx, assoc.ID); err != nil {
+					log.Error(ctx, "failed to remove memory interaction profile from agent", "agent", agentID, "memoryInteractionProfile", profileID, "error", err)
 					return nil, err
 				}
 			}
@@ -1184,13 +1326,6 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		return nil, err
 	}
 
-	slots, err := r.memorySlotQueries.GetMemorySlotsForAgentVersion(ctx, av.ID)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-	}
-
 	mcps, err := r.mcpConnectionAgentAssociationQueries.FindMcpConnectionAgentAssociationsForAgentVersion(ctx, av.ID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -1233,52 +1368,6 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 	if av.AskQuestionsToUser.HasValue() {
 		v := av.AskQuestionsToUser.Value()
 		askQuestionsPtr = &v
-	}
-
-	var preserveConversationHistoryPtr *bool
-	if av.PreserveConversationHistory.HasValue() {
-		v := av.PreserveConversationHistory.Value()
-		preserveConversationHistoryPtr = &v
-	}
-
-	newSlots := []*model.NewMemorySlot{}
-	for _, slot := range slots {
-		var scope model.MemoryScope
-		switch slot.Scope {
-		case memory.ScopeLocal:
-			scope = model.MemoryScopeLocal
-		case memory.ScopeRequest:
-			scope = model.MemoryScopeRequest
-		case memory.ScopeGlobal:
-			scope = model.MemoryScopeGlobal
-		default:
-			{
-				scope = model.MemoryScopeLocal
-			}
-		}
-
-		var canReadPtr *string
-		if slot.CanRead.HasValue() {
-			v := slot.CanRead.Value()
-			canReadPtr = &v
-		}
-
-		var canWritePtr *string
-		if slot.CanWrite.HasValue() {
-			v := slot.CanWrite.Value()
-			canWritePtr = &v
-		}
-
-		newSlot := &model.NewMemorySlot{
-			Name:        slot.Name,
-			Scope:       scope,
-			Description: slot.Description,
-			MemoryType:  slot.MemoryType,
-			CanRead:     graphql.OmittableOf(canReadPtr),
-			CanWrite:    graphql.OmittableOf(canWritePtr),
-		}
-
-		newSlots = append(newSlots, newSlot)
 	}
 
 	newMCPs := []*model.NewMcpConnectionAgentAssociation{}
@@ -1345,19 +1434,17 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 	}
 
 	input := model.NewAgent{
-		Description:                 graphql.OmittableOf(descPtr),
-		Tags:                        graphql.OmittableOf(agent.Tags),
-		Identity:                    graphql.OmittableOf(identityPtr),
-		TaskInstructions:            av.TaskInstructions,
-		ModelComplexity:             av.ModelComplexity,
-		InputMessageType:            av.InputMessageType,
-		SendThinkingToUser:          graphql.OmittableOf(sendThinkingPtr),
-		SendMessagesToUser:          graphql.OmittableOf(sendMessagesPtr),
-		AskQuestionsToUser:          graphql.OmittableOf(askQuestionsPtr),
-		PreserveConversationHistory: graphql.OmittableOf(preserveConversationHistoryPtr),
-		MemorySlots:                 graphql.OmittableOf(newSlots),
-		McpConnections:              graphql.OmittableOf(newMCPs),
-		Particles:                   graphql.OmittableOf(newParticles),
+		Description:        graphql.OmittableOf(descPtr),
+		Tags:               graphql.OmittableOf(agent.Tags),
+		Identity:           graphql.OmittableOf(identityPtr),
+		TaskInstructions:   av.TaskInstructions,
+		ModelComplexity:    av.ModelComplexity,
+		InputMessageType:   av.InputMessageType,
+		SendThinkingToUser: graphql.OmittableOf(sendThinkingPtr),
+		SendMessagesToUser: graphql.OmittableOf(sendMessagesPtr),
+		AskQuestionsToUser: graphql.OmittableOf(askQuestionsPtr),
+		McpConnections:     graphql.OmittableOf(newMCPs),
+		Particles:          graphql.OmittableOf(newParticles),
 	}
 
 	for i := 0; ; i++ {
@@ -1597,9 +1684,10 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 // UpdateMesh is the resolver for the updateMesh field.
 func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) (*configuration.MeshVersion, error) {
 	mesh, err := r.meshQueries.UpdateMesh(ctx, meshID, &configuration.MeshUpdateParams{
-		Name:        OptOfOmittable(input.Name),
-		Description: OptOfOmittable(input.Description),
-		Tags:        optional.Of(input.Tags.Value()),
+		Name:          OptOfOmittable(input.Name),
+		Description:   OptOfOmittable(input.Description),
+		Tags:          optional.Of(input.Tags.Value()),
+		MemoryStoreID: OptOfOmittable(input.MemoryStoreID),
 	})
 	if err != nil {
 		log.Error(ctx, "failed to update mesh", "mesh", meshID, "error", err)
@@ -1618,6 +1706,9 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 		dv, err = log.Check(
 			r.meshVersionQueries.UpdateModelSet(ctx, dv.ID, *input.ModelSetID.Value()),
 		).LogError(ctx, "failed to update mesh version model set")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return dv, err
@@ -1899,48 +1990,6 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 		updateAgent.AskQuestionsToUser = graphql.OmittableOf(&v)
 	}
 
-	if input.PreserveConversationHistory.IsSet() {
-		updateAgent.PreserveConversationHistory = graphql.OmittableOf(input.PreserveConversationHistory.Value())
-	} else {
-		v := av.PreserveConversationHistory.Value()
-		updateAgent.PreserveConversationHistory = graphql.OmittableOf(&v)
-	}
-
-	if input.MemorySlots.IsSet() {
-		updateAgent.MemorySlots = input.MemorySlots
-	} else {
-		slots, err := r.memorySlotQueries.GetMemorySlotsForAgentVersion(ctx, av.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		var modelSlots []*model.NewMemorySlot
-		for _, slot := range slots {
-			var modelSlot model.NewMemorySlot
-			modelSlot.Name = slot.Name
-			switch slot.Scope {
-			case memory.ScopeLocal:
-				modelSlot.Scope = model.MemoryScopeLocal
-			case memory.ScopeRequest:
-				modelSlot.Scope = model.MemoryScopeRequest
-			case memory.ScopeGlobal:
-				modelSlot.Scope = model.MemoryScopeGlobal
-			}
-			modelSlot.Description = slot.Description
-			modelSlot.MemoryType = slot.MemoryType
-			if slot.CanRead.HasValue() {
-				v := slot.CanRead.Value()
-				modelSlot.CanRead = graphql.OmittableOf(&v)
-			}
-			if slot.CanWrite.HasValue() {
-				v := slot.CanWrite.Value()
-				modelSlot.CanWrite = graphql.OmittableOf(&v)
-			}
-			modelSlots = append(modelSlots, &modelSlot)
-		}
-		updateAgent.MemorySlots = graphql.OmittableOf(modelSlots)
-	}
-
 	if input.McpConnections.IsSet() {
 		updateAgent.McpConnections = input.McpConnections
 	} else {
@@ -2017,6 +2066,22 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 			})
 		}
 		updateAgent.Tasks = graphql.OmittableOf(modelTaskAssocs)
+	}
+
+	if input.MemoryInteractionProfiles.IsSet() {
+		updateAgent.MemoryInteractionProfiles = input.MemoryInteractionProfiles
+	} else {
+		profileAssocs, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, av.ID)
+		if err != nil {
+			return nil, err
+		}
+		modelProfileAssocs := make([]*model.NewMemoryInteractionProfileAgentAssociation, 0, len(profileAssocs))
+		for _, assoc := range profileAssocs {
+			modelProfileAssocs = append(modelProfileAssocs, &model.NewMemoryInteractionProfileAgentAssociation{
+				MemoryInteractionProfileID: assoc.MemoryInteractionProfileID,
+			})
+		}
+		updateAgent.MemoryInteractionProfiles = graphql.OmittableOf(modelProfileAssocs)
 	}
 
 	update := false
@@ -3045,6 +3110,14 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		return nil, fmt.Errorf("failed to marshal model provider configuration: %w", err)
 	}
 
+	// The provider, the default profiles for its type, and the profiles in the
+	// input all commit together, so a provider never ends up with only some.
+	ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
 	provider, err := log.Check(
 		r.modelProviderQueries.CreateModelProvider(ctx, &configuration.ModelProviderCreateParams{
 			Name:           input.Name,
@@ -3117,6 +3190,40 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 	default:
 	}
 
+	// The input's profiles are written after the defaults, so a caller adds to
+	// them rather than competing with them.
+	for _, held := range input.Profiles.Value() {
+		if held == nil {
+			return nil, fmt.Errorf("a model profile to write with no fields")
+		}
+		params, err := modelProfileCreateParams(provider.ID, provider.ProviderType, held)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := log.Check(
+			r.modelProfileQueries.CreateModelProfile(ctx, params),
+		).LogError(ctx, "failed to create model profile", "name", held.Name); err != nil {
+			return nil, err
+		}
+	}
+	for _, held := range input.EmbeddingProfiles.Value() {
+		if held == nil {
+			return nil, fmt.Errorf("an embedding profile to write with no fields")
+		}
+		params, err := embeddingProfileCreateParams(provider.ID, provider.ProviderType, held)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := log.Check(
+			r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, params),
+		).LogError(ctx, "failed to create embedding profile", "name", held.Name); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := commit(); err != nil {
+		return nil, err
+	}
 	return provider, nil
 }
 
@@ -3192,19 +3299,43 @@ func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.En
 		updatedConfig = optional.Of(json.RawMessage(confSeri))
 	}
 
-	var updatedTags optional.Optional[[]*common.Tag]
-	if input.Tags.IsSet() {
-		updatedTags = optional.Of(input.Tags.Value())
+	// Work out the whole plan before writing anything, so an update naming a
+	// profile of another provider changes nothing.
+	models, err := log.Check(
+		r.modelProfileQueries.GetModelProfilesByProvider(ctx, id),
+	).LogError(ctx, "failed to read the model profiles of a provider", "providerID", id)
+	if err != nil {
+		return nil, err
+	}
+	embeddings, err := log.Check(
+		r.embeddingProfileQueries.GetEmbeddingProfilesByProvider(ctx, id),
+	).LogError(ctx, "failed to read the embedding profiles of a provider", "providerID", id)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := planModelProviderProfiles(prev, models, embeddings, input)
+	if err != nil {
+		return nil, err
 	}
 
-	return log.Check(
-		r.modelProviderQueries.UpdateModelProvider(ctx, id, &configuration.ModelProviderUpdateParams{
-			Name:           OptOfOmittable(input.Name),
-			Description:    OptOfOmittable(input.Description),
-			ProviderConfig: updatedConfig,
-			Tags:           updatedTags,
-		}),
-	).LogError(ctx, "failed to update model provider")
+	params := &configuration.ModelProviderUpdateParams{
+		Name:           OptOfOmittable(input.Name),
+		Description:    OptOfOmittable(input.Description),
+		ProviderConfig: updatedConfig,
+		Tags:           tagsOfOmittable(input.Tags),
+	}
+	return tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.ModelProvider, error) {
+		provider, err := log.Check(
+			r.modelProviderQueries.UpdateModelProvider(ctx, id, params),
+		).LogError(ctx, "failed to update model provider")
+		if err != nil {
+			return nil, err
+		}
+		if err := r.runModelProviderPlan(ctx, plan); err != nil {
+			return nil, err
+		}
+		return provider, nil
+	})
 }
 
 // DeleteModelProviders is the resolver for the deleteModelProviders field.
@@ -3231,150 +3362,23 @@ func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID co
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
 	}
-
-	var profileConf any
-	switch provider.ProviderType {
-	case configuration.ModelProviderTypeAnthropic:
-		if !input.ConfigurationAnthropic.IsSet() || input.ConfigurationAnthropic.Value() == nil {
-			return nil, fmt.Errorf("Anthropic profile configuration is required")
-		}
-		ac := input.ConfigurationAnthropic.Value()
-		profileConf = &anthropic.ModelProfileConfig{
-			Model:                ac.Model,
-			Temperature:          OptOfOmittable(ac.Temperature),
-			MaxTokens:            ac.MaxTokens,
-			TopP:                 OptOfOmittable(ac.TopP),
-			TopK:                 OptOfOmittable(ac.TopK),
-			ThinkingBudgetTokens: OptOfOmittable(ac.ThinkingBudgetTokens),
-		}
-	case configuration.ModelProviderTypeOpenAI, configuration.ModelProviderTypeOpenAICompatible:
-		if !input.ConfigurationOpenAi.IsSet() || input.ConfigurationOpenAi.Value() == nil {
-			return nil, fmt.Errorf("OpenAI profile configuration is required")
-		}
-		oa := input.ConfigurationOpenAi.Value()
-		var reasoningEffort optional.Optional[string]
-		if oa.ReasoningEffort.IsSet() && oa.ReasoningEffort.Value() != nil {
-			switch *oa.ReasoningEffort.Value() {
-			case model.OpenAIReasoningEffortLow:
-				reasoningEffort = optional.Of("low")
-			case model.OpenAIReasoningEffortMedium:
-				reasoningEffort = optional.Of("medium")
-			case model.OpenAIReasoningEffortHigh:
-				reasoningEffort = optional.Of("high")
-			default:
-				return nil, fmt.Errorf("unknown reasoning effort: %s", oa.ReasoningEffort.Value())
-			}
-		}
-		profileConf = &openai.ModelProfileConfig{
-			Model:           oa.Model,
-			Temperature:     OptOfOmittable(oa.Temperature),
-			MaxTokens:       OptOfOmittable(oa.MaxTokens),
-			TopP:            OptOfOmittable(oa.TopP),
-			ReasoningEffort: reasoningEffort,
-		}
-	case configuration.ModelProviderTypeGoogleGenAI:
-		if !input.ConfigurationGoogle.IsSet() || input.ConfigurationGoogle.Value() == nil {
-			return nil, fmt.Errorf("Google profile configuration is required")
-		}
-		gc := input.ConfigurationGoogle.Value()
-		profileConf = &google.ModelProfileConfig{
-			Model:                gc.Model,
-			Temperature:          OptOfOmittable(gc.Temperature),
-			MaxTokens:            OptOfOmittable(gc.MaxTokens),
-			TopP:                 OptOfOmittable(gc.TopP),
-			TopK:                 OptOfOmittable(gc.TopK),
-			ThinkingBudgetTokens: OptOfOmittable(gc.ThinkingBudgetTokens),
-		}
-	default:
-		return nil, fmt.Errorf("not implemented: CreateModelProfile - createModelProfile for provider type %v", provider.ProviderType)
-	}
-
-	confSeri, err := json.Marshal(profileConf)
+	params, err := modelProfileCreateParams(providerID, provider.ProviderType, &input)
 	if err != nil {
-		log.Error(ctx, "failed to marshal model profile configuration", "error", err)
-		return nil, fmt.Errorf("failed to marshal model profile configuration: %w", err)
+		return nil, err
 	}
-
 	return log.Check(
-		r.modelProfileQueries.CreateModelProfile(ctx, &configuration.ModelProfileCreateParams{
-			Name:          input.Name,
-			Description:   OptOfOmittable(input.Description),
-			ProviderID:    providerID,
-			ProfileConfig: json.RawMessage(confSeri),
-			Tags:          input.Tags.Value(),
-		}),
+		r.modelProfileQueries.CreateModelProfile(ctx, params),
 	).LogError(ctx, "failed to create model profile")
 }
 
 // UpdateModelProfile is the resolver for the updateModelProfile field.
 func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) (*configuration.ModelProfile, error) {
-	var profileConf any
-	if input.ConfigurationAnthropic.IsSet() && input.ConfigurationAnthropic.Value() != nil {
-		ac := input.ConfigurationAnthropic.Value()
-		profileConf = &anthropic.ModelProfileConfig{
-			Model:                ac.Model,
-			MaxTokens:            ac.MaxTokens,
-			Temperature:          OptOfOmittable(ac.Temperature),
-			TopP:                 OptOfOmittable(ac.TopP),
-			TopK:                 OptOfOmittable(ac.TopK),
-			ThinkingBudgetTokens: OptOfOmittable(ac.ThinkingBudgetTokens),
-		}
-	} else if input.ConfigurationOpenAi.IsSet() && input.ConfigurationOpenAi.Value() != nil {
-		oa := input.ConfigurationOpenAi.Value()
-		var reasoningEffort optional.Optional[string]
-		if oa.ReasoningEffort.IsSet() && oa.ReasoningEffort.Value() != nil {
-			switch *oa.ReasoningEffort.Value() {
-			case model.OpenAIReasoningEffortLow:
-				reasoningEffort = optional.Of("low")
-			case model.OpenAIReasoningEffortMedium:
-				reasoningEffort = optional.Of("medium")
-			case model.OpenAIReasoningEffortHigh:
-				reasoningEffort = optional.Of("high")
-			default:
-				return nil, fmt.Errorf("unknown reasoning effort: %s", oa.ReasoningEffort.Value())
-			}
-		}
-		profileConf = &openai.ModelProfileConfig{
-			Model:           oa.Model,
-			Temperature:     OptOfOmittable(oa.Temperature),
-			MaxTokens:       OptOfOmittable(oa.MaxTokens),
-			TopP:            OptOfOmittable(oa.TopP),
-			ReasoningEffort: reasoningEffort,
-		}
-	} else if input.ConfigurationGoogle.IsSet() && input.ConfigurationGoogle.Value() != nil {
-		gc := input.ConfigurationGoogle.Value()
-		profileConf = &google.ModelProfileConfig{
-			Model:                gc.Model,
-			Temperature:          OptOfOmittable(gc.Temperature),
-			MaxTokens:            OptOfOmittable(gc.MaxTokens),
-			TopP:                 OptOfOmittable(gc.TopP),
-			TopK:                 OptOfOmittable(gc.TopK),
-			ThinkingBudgetTokens: OptOfOmittable(gc.ThinkingBudgetTokens),
-		}
+	params, err := modelProfileUpdateParams(input)
+	if err != nil {
+		return nil, err
 	}
-
-	var updatedConfig optional.Optional[json.RawMessage]
-	if profileConf != nil {
-		confSeri, err := json.Marshal(profileConf)
-		if err != nil {
-			log.Error(ctx, "failed to marshal model profile configuration", "error", err)
-			return nil, fmt.Errorf("failed to marshal model profile configuration: %w", err)
-		}
-		updatedConfig = optional.Of(json.RawMessage(confSeri))
-	}
-
-	var updatedTags optional.Optional[[]*common.Tag]
-	if input.Tags.IsSet() {
-		updatedTags = optional.Of(input.Tags.Value())
-	}
-
 	return log.Check(
-		r.modelProfileQueries.UpdateModelProfile(ctx, id, &configuration.ModelProfileUpdateParams{
-			Name:          OptOfOmittable(input.Name),
-			Description:   OptOfOmittable(input.Description),
-			ProfileConfig: updatedConfig,
-			Tags:          updatedTags,
-		}),
+		r.modelProfileQueries.UpdateModelProfile(ctx, id, params),
 	).LogError(ctx, "failed to update model profile")
 }
 
@@ -4164,6 +4168,444 @@ func (r *mutationResolver) DeleteWorkspaceKeyValue(ctx context.Context, id commo
 	return &model.OperationResult{
 		Success: true,
 	}, nil
+}
+
+// CreateEmbeddingProfile is the resolver for the createEmbeddingProfile field.
+func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
+	provider, err := log.Check(
+		r.modelProviderQueries.GetModelProvider(ctx, providerID),
+	).LogError(ctx, "failed to get model provider", "providerID", providerID)
+	if err != nil {
+		return nil, err
+	}
+	params, err := embeddingProfileCreateParams(providerID, provider.ProviderType, &input)
+	if err != nil {
+		return nil, err
+	}
+	return log.Check(
+		r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, params),
+	).LogError(ctx, "failed to create embedding profile")
+}
+
+// UpdateEmbeddingProfile is the resolver for the updateEmbeddingProfile field.
+func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
+	held, err := log.Check(
+		r.embeddingProfileQueries.GetEmbeddingProfile(ctx, id),
+	).LogError(ctx, "failed to get embedding profile", "embeddingProfileID", id)
+	if err != nil {
+		return nil, err
+	}
+	params, err := embeddingProfileUpdateParams(held.ProviderType, input)
+	if err != nil {
+		return nil, err
+	}
+	return log.Check(
+		r.embeddingProfileQueries.UpdateEmbeddingProfile(ctx, id, params),
+	).LogError(ctx, "failed to update embedding profile")
+}
+
+// DeleteEmbeddingProfiles is the resolver for the deleteEmbeddingProfiles field.
+func (r *mutationResolver) DeleteEmbeddingProfiles(ctx context.Context, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) (*model.DeleteResults, error) {
+	results := make([]string, len(embeddingProfileIDs))
+	for i, id := range embeddingProfileIDs {
+		if err := r.embeddingProfileQueries.DeleteEmbeddingProfile(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete embedding profile", "embeddingProfileID", id, "error", err)
+			return nil, err
+		}
+		results[i] = id.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// CreateMemoryStore is the resolver for the createMemoryStore field.
+func (r *mutationResolver) CreateMemoryStore(ctx context.Context, input model.NewMemoryStore) (*configuration.MemoryStore, error) {
+	scopes := input.Scopes.Value()
+	works := make([]memoryScopeWork, 0, len(scopes))
+	for _, scope := range scopes {
+		if err := checkMemoryScopeInput(scope); err != nil {
+			return nil, err
+		}
+		works = append(works, memoryScopeWorkOfInput(scope))
+	}
+	if err := checkMemoryStoreEmbedding(input.IndexConversationMessages,
+		input.EmbeddingProfileID.IsSet() && input.EmbeddingProfileID.Value() != nil, works...); err != nil {
+		return nil, err
+	}
+
+	// The store and its scopes commit together, so a store never ends up with
+	// only some of them.
+	return tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.MemoryStore, error) {
+		store, err := log.Check(r.memoryStoreQueries.CreateMemoryStore(ctx, &configuration.MemoryStoreCreateParams{
+			Name:                      input.Name,
+			Description:               OptOfOmittable(input.Description),
+			IngestConversations:       input.IngestConversations,
+			IndexConversationMessages: input.IndexConversationMessages,
+			EmbeddingProfileID:        OptOfOmittable(input.EmbeddingProfileID),
+			UserNameTagKey:            OptOfOmittable(input.UserNameTagKey),
+
+			ExtractIntervalSeconds:     input.ExtractIntervalSeconds,
+			ConsolidateIntervalSeconds: input.ConsolidateIntervalSeconds,
+		})).LogError(ctx, "failed to create memory store")
+		if err != nil {
+			return nil, err
+		}
+
+		for _, scope := range scopes {
+			if _, err := r.memoryStoreScopeQueries.CreateMemoryStoreScope(ctx, memoryScopeCreateParams(store.ID, scope)); err != nil {
+				log.Error(ctx, "failed to create memory scope", "memoryStoreID", store.ID, "key", scope.Key, "error", err)
+				return nil, err
+			}
+		}
+
+		// No backfill is needed: a new store has no content yet.
+		return store, nil
+	})
+}
+
+// UpdateMemoryStore is the resolver for the updateMemoryStore field.
+func (r *mutationResolver) UpdateMemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) (*configuration.MemoryStore, error) {
+	held, err := log.Check(
+		r.memoryStoreQueries.GetMemoryStore(ctx, id),
+	).LogError(ctx, "failed to get memory store", "memoryStoreID", id)
+	if err != nil {
+		return nil, err
+	}
+	scopes, err := log.Check(
+		r.memoryStoreScopeQueries.FindMemoryStoreScopes(ctx, id),
+	).LogError(ctx, "failed to read the scopes of a memory store", "memoryStoreID", id)
+	if err != nil {
+		return nil, err
+	}
+
+	// Work out the whole plan before writing anything, so an update naming a
+	// scope of another store changes nothing.
+	plan, err := planMemoryStoreScopes(scopes, input)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check the store as it will be after the update, scopes included. So you
+	// can clear the embedding profile in the same call that turns off the
+	// scopes needing it, but not on its own.
+	indexMessages := held.IndexConversationMessages
+	if on := input.IndexConversationMessages.Value(); input.IndexConversationMessages.IsSet() && on != nil {
+		indexMessages = *on
+	}
+	hasProfile := held.EmbeddingProfileID.HasValue()
+	if input.EmbeddingProfileID.IsSet() {
+		hasProfile = input.EmbeddingProfileID.Value() != nil
+	}
+	if err := checkMemoryStoreEmbedding(indexMessages, hasProfile, plan.works...); err != nil {
+		return nil, err
+	}
+
+	params := &configuration.MemoryStoreUpdateParams{
+		Name:                      OptOfOmittable(input.Name),
+		Description:               OptOfOmittable(input.Description),
+		IngestConversations:       OptOfOmittable(input.IngestConversations),
+		IndexConversationMessages: OptOfOmittable(input.IndexConversationMessages),
+		EmbeddingProfileID:        OptOfOmittable(input.EmbeddingProfileID),
+		UserNameTagKey:            OptOfOmittable(input.UserNameTagKey),
+
+		ExtractIntervalSeconds:     OptOfOmittable(input.ExtractIntervalSeconds),
+		ConsolidateIntervalSeconds: OptOfOmittable(input.ConsolidateIntervalSeconds),
+	}
+
+	// Update the store first, so a new scope backfills against its new
+	// settings.
+	return tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.MemoryStore, error) {
+		store, err := log.Check(
+			r.memoryStoreQueries.UpdateMemoryStore(ctx, id, params),
+		).LogError(ctx, "failed to update memory store", "memoryStoreID", id)
+		if err != nil {
+			return nil, err
+		}
+		if err := r.runMemoryScopePlan(ctx, id, plan); err != nil {
+			return nil, err
+		}
+		return store, nil
+	})
+}
+
+// DeleteMemoryStores is the resolver for the deleteMemoryStores field.
+func (r *mutationResolver) DeleteMemoryStores(ctx context.Context, memoryStoreIDs []common.EntityID[configuration.MemoryStore]) (*model.DeleteResults, error) {
+	results := make([]string, len(memoryStoreIDs))
+	for i, id := range memoryStoreIDs {
+		if err := r.memoryStoreQueries.DeleteMemoryStore(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete memory store", "memoryStoreID", id, "error", err)
+			return nil, err
+		}
+		if r.memoryService != nil {
+			if err := r.memoryService.Remove(ctx, memory.StoreID(id.ExternalRepresentation())); err != nil {
+				log.Error(ctx, "failed to remove the memory of a store", "memoryStoreID", id, "error", err)
+				return nil, err
+			}
+		}
+		results[i] = id.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// CreateMemoryStoreScope is the resolver for the createMemoryStoreScope field.
+func (r *mutationResolver) CreateMemoryStoreScope(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], input model.NewMemoryStoreScope) (*configuration.MemoryStoreScope, error) {
+	if err := checkMemoryScopeInput(&input); err != nil {
+		return nil, err
+	}
+	store, err := log.Check(
+		r.memoryStoreQueries.GetMemoryStore(ctx, memoryStoreID),
+	).LogError(ctx, "failed to get memory store", "memoryStoreID", memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkMemoryStoreEmbedding(store.IndexConversationMessages,
+		store.EmbeddingProfileID.HasValue(), memoryScopeWorkOfInput(&input)); err != nil {
+		return nil, err
+	}
+
+	// The row and the backfill commit together, and the backfill runs while the
+	// row is still uncommitted. A planning run reads a store's scopes from
+	// this database on a connection of its own, so it cannot hold this scope
+	// yet: the backfill covers every document a planning run has already read,
+	// and the planning runs after the commit cover the rest. The two sets are
+	// disjoint, so no document is read twice for this scope.
+	scope, err := tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.MemoryStoreScope, error) {
+		made, err := log.Check(
+			r.memoryStoreScopeQueries.CreateMemoryStoreScope(ctx, memoryScopeCreateParams(memoryStoreID, &input)),
+		).LogError(ctx, "failed to create memory scope", "memoryStoreID", memoryStoreID)
+		if err != nil {
+			return nil, err
+		}
+		return made, r.backfillMemoryScope(ctx, made.ID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return scope, nil
+}
+
+// UpdateMemoryStoreScope is the resolver for the updateMemoryStoreScope field.
+func (r *mutationResolver) UpdateMemoryStoreScope(ctx context.Context, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) (*configuration.MemoryStoreScope, error) {
+	held, err := log.Check(
+		r.memoryStoreScopeQueries.GetMemoryStoreScope(ctx, id),
+	).LogError(ctx, "failed to get memory scope", "memoryStoreScopeID", id)
+	if err != nil {
+		return nil, err
+	}
+	params, err := memoryScopeUpdateParams(input)
+	if err != nil {
+		return nil, err
+	}
+
+	// Turning on extraction or consolidation needs a store with an embedding
+	// profile, just as creating such a scope does. Use an update of the store
+	// to change both at once.
+	store, err := log.Check(
+		r.memoryStoreQueries.GetMemoryStore(ctx, held.MemoryStoreID),
+	).LogError(ctx, "failed to get memory store", "memoryStoreID", held.MemoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkMemoryStoreEmbedding(store.IndexConversationMessages,
+		store.EmbeddingProfileID.HasValue(), memoryScopeWorkAfter(held, input)); err != nil {
+		return nil, err
+	}
+
+	scope, err := log.Check(
+		r.memoryStoreScopeQueries.UpdateMemoryStoreScope(ctx, id, params),
+	).LogError(ctx, "failed to update memory scope", "memoryStoreScopeID", id)
+	if err != nil {
+		return nil, err
+	}
+	return scope, nil
+}
+
+// DeleteMemoryStoreScopes is the resolver for the deleteMemoryStoreScopes field.
+func (r *mutationResolver) DeleteMemoryStoreScopes(ctx context.Context, memoryStoreScopeIDs []common.EntityID[configuration.MemoryStoreScope]) (*model.DeleteResults, error) {
+	results := make([]string, len(memoryStoreScopeIDs))
+	for i, id := range memoryStoreScopeIDs {
+		// The records the scope produced go before the row does: the clear
+		// reads that row to know what the scope was.
+		if err := r.clearMemoryScope(ctx, id); err != nil {
+			return nil, err
+		}
+		if err := r.memoryStoreScopeQueries.DeleteMemoryStoreScope(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete memory scope", "memoryStoreScopeID", id, "error", err)
+			return nil, err
+		}
+		results[i] = id.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// DeleteMemoryDocuments is the resolver for the deleteMemoryDocuments field.
+func (r *mutationResolver) DeleteMemoryDocuments(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentIDs []string) (*model.DeleteResults, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]string, len(documentIDs))
+	for i, raw := range documentIDs {
+		id, err := memoryRecordIDOf[mnemonic.DocumentID](raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := engine.DeleteDocument(ctx, partition, id); err != nil {
+			log.Error(ctx, "failed to delete memory document", "memoryStoreID", memoryStoreID, "documentID", raw, "error", err)
+			return nil, err
+		}
+		results[i] = raw
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// DeleteMemoryFacts is the resolver for the deleteMemoryFacts field.
+func (r *mutationResolver) DeleteMemoryFacts(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], factIDs []string) (*model.DeleteResults, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]string, len(factIDs))
+	for i, raw := range factIDs {
+		id, err := memoryRecordIDOf[mnemonic.FactID](raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := engine.DeleteFact(ctx, partition, id); err != nil {
+			log.Error(ctx, "failed to delete memory fact", "memoryStoreID", memoryStoreID, "factID", raw, "error", err)
+			return nil, err
+		}
+		results[i] = raw
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// DeleteMemoryObservations is the resolver for the deleteMemoryObservations field.
+func (r *mutationResolver) DeleteMemoryObservations(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], observationIDs []string) (*model.DeleteResults, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]string, len(observationIDs))
+	for i, raw := range observationIDs {
+		id, err := memoryRecordIDOf[mnemonic.ObservationID](raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := engine.DeleteObservation(ctx, partition, id); err != nil {
+			log.Error(ctx, "failed to delete memory observation", "memoryStoreID", memoryStoreID, "observationID", raw, "error", err)
+			return nil, err
+		}
+		results[i] = raw
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// CreateMemoryInteractionProfile is the resolver for the createMemoryInteractionProfile field.
+func (r *mutationResolver) CreateMemoryInteractionProfile(ctx context.Context, input model.NewMemoryInteractionProfile) (*configuration.MemoryInteractionProfile, error) {
+	params, err := memoryInteractionProfileParams(input)
+	if err != nil {
+		return nil, err
+	}
+	// The profile is checked as a whole, because the rules run across the
+	// interactions: two tools cannot share a name, and expansion needs
+	// something to expand.
+	if err := configuration.CheckMemoryInteractionProfile(&configuration.MemoryInteractionProfile{
+		Name:                params.Name,
+		ConversationHistory: params.ConversationHistory,
+		ContextInjections:   params.ContextInjections,
+		QueryTools:          params.QueryTools,
+		WriteTools:          params.WriteTools,
+		AllowExpansion:      params.AllowExpansion,
+	}); err != nil {
+		return nil, err
+	}
+	return log.Check(
+		r.memoryInteractionProfileQueries.CreateMemoryInteractionProfile(ctx, params),
+	).LogError(ctx, "failed to create memory interaction profile")
+}
+
+// UpdateMemoryInteractionProfile is the resolver for the updateMemoryInteractionProfile field.
+func (r *mutationResolver) UpdateMemoryInteractionProfile(ctx context.Context, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) (*configuration.MemoryInteractionProfile, error) {
+	held, err := log.Check(
+		r.memoryInteractionProfileQueries.GetMemoryInteractionProfile(ctx, id),
+	).LogError(ctx, "failed to get memory interaction profile", "memoryInteractionProfileID", id)
+	if err != nil {
+		return nil, err
+	}
+
+	params := &configuration.MemoryInteractionProfileUpdateParams{
+		Name:           OptOfOmittable(input.Name),
+		Description:    OptOfOmittable(input.Description),
+		AllowExpansion: OptOfOmittable(input.AllowExpansion),
+	}
+
+	// The rules run across the whole profile, so what the update leaves alone
+	// is read from the profile as it stands.
+	want := *held
+	if input.Name.IsSet() && input.Name.Value() != nil {
+		want.Name = *input.Name.Value()
+	}
+	if input.AllowExpansion.IsSet() && input.AllowExpansion.Value() != nil {
+		want.AllowExpansion = *input.AllowExpansion.Value()
+	}
+	if input.ConversationHistory.IsSet() {
+		history, err := memoryConversationHistoryOf(input.ConversationHistory)
+		if err != nil {
+			return nil, err
+		}
+		want.ConversationHistory = history
+		params.ConversationHistory = optional.Of(want.ConversationHistory)
+	}
+	if input.ContextInjections.IsSet() {
+		injections, err := memoryContextInjectionsOf(input.ContextInjections.Value())
+		if err != nil {
+			return nil, err
+		}
+		want.ContextInjections = injections
+		params.ContextInjections = optional.Of(injections)
+	}
+	if input.QueryTools.IsSet() {
+		tools, err := memoryQueryToolsOf(input.QueryTools.Value())
+		if err != nil {
+			return nil, err
+		}
+		want.QueryTools = tools
+		params.QueryTools = optional.Of(tools)
+	}
+	if input.WriteTools.IsSet() {
+		tools, err := memoryWriteToolsOf(input.WriteTools.Value())
+		if err != nil {
+			return nil, err
+		}
+		want.WriteTools = tools
+		params.WriteTools = optional.Of(tools)
+	}
+	if err := configuration.CheckMemoryInteractionProfile(&want); err != nil {
+		return nil, err
+	}
+
+	return log.Check(
+		r.memoryInteractionProfileQueries.UpdateMemoryInteractionProfile(ctx, id, params),
+	).LogError(ctx, "failed to update memory interaction profile")
+}
+
+// DeleteMemoryInteractionProfiles is the resolver for the deleteMemoryInteractionProfiles field.
+func (r *mutationResolver) DeleteMemoryInteractionProfiles(ctx context.Context, memoryInteractionProfileIDs []common.EntityID[configuration.MemoryInteractionProfile]) (*model.DeleteResults, error) {
+	results := make([]string, len(memoryInteractionProfileIDs))
+	for i, id := range memoryInteractionProfileIDs {
+		// The agents that held the profile lose it. The association restricts
+		// the removal, so it goes first.
+		if err := r.memoryInteractionProfileAgentAssociationQueries.DeleteMemoryInteractionProfileAgentAssociationsByProfile(ctx, id); err != nil {
+			log.Error(ctx, "failed to remove memory interaction profile from agents", "memoryInteractionProfileID", id, "error", err)
+			return nil, err
+		}
+		if err := r.memoryInteractionProfileQueries.DeleteMemoryInteractionProfile(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete memory interaction profile", "memoryInteractionProfileID", id, "error", err)
+			return nil, err
+		}
+		results[i] = id.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: results}, nil
 }
 
 // InstalledParticle is the resolver for the installedParticle field.
@@ -5020,6 +5462,302 @@ func (r *queryResolver) WorkspaceKeyValue(ctx context.Context, workspaceID commo
 	return value, nil
 }
 
+// EmbeddingProfileSummaries is the resolver for the embeddingProfileSummaries field.
+func (r *queryResolver) EmbeddingProfileSummaries(ctx context.Context, first int, after *string, orderBy model.EmbeddingProfileSummaryOrderBy, order model.Order, query *string) (*model.EmbeddingProfileSummaryConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&embeddingProfileSummaryPaginatedQueryAdapter{
+			q:       r.embeddingProfileQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query embedding profiles")
+	return (*model.EmbeddingProfileSummaryConnection)(conn), err
+}
+
+// EmbeddingProfile is the resolver for the embeddingProfile field.
+func (r *queryResolver) EmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile]) (*configuration.EmbeddingProfile, error) {
+	return log.Check(
+		r.embeddingProfileQueries.GetEmbeddingProfile(ctx, id),
+	).LogError(ctx, "failed to get embedding profile")
+}
+
+// EmbeddingProfileByProviderAndName is the resolver for the embeddingProfileByProviderAndName field.
+func (r *queryResolver) EmbeddingProfileByProviderAndName(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], name string) (*configuration.EmbeddingProfile, error) {
+	return log.Check(
+		r.embeddingProfileQueries.GetEmbeddingProfileByProviderAndName(ctx, providerID, name),
+	).LogError(ctx, "failed to get embedding profile by provider and name")
+}
+
+// MemoryStores is the resolver for the memoryStores field.
+func (r *queryResolver) MemoryStores(ctx context.Context, first int, after *string, orderBy model.MemoryStoreOrderBy, order model.Order, query *string) (*model.MemoryStoresConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&memoryStorePaginatedQueryAdapter{
+			q:       r.memoryStoreQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query memory stores")
+	return (*model.MemoryStoresConnection)(conn), err
+}
+
+// MemoryStore is the resolver for the memoryStore field.
+func (r *queryResolver) MemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore]) (*configuration.MemoryStore, error) {
+	store, err := r.memoryStoreQueries.GetMemoryStore(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(store, err).LogError(ctx, "failed to get memory store")
+}
+
+// MemoryStoreByName is the resolver for the memoryStoreByName field.
+func (r *queryResolver) MemoryStoreByName(ctx context.Context, name string) (*configuration.MemoryStore, error) {
+	store, err := r.memoryStoreQueries.GetMemoryStoreByName(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(store, err).LogError(ctx, "failed to get memory store by name")
+}
+
+// MemoryDocuments is the resolver for the memoryDocuments field.
+func (r *queryResolver) MemoryDocuments(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryDocumentOrderBy, order model.Order, query *string, conversationID *string, tag *model.MemoryTagInput) (*model.MemoryDocumentConnection, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+
+	sort := mnemonic.DocumentByTime
+	if orderBy == model.MemoryDocumentOrderByIngested {
+		sort = mnemonic.DocumentByIngest
+	}
+	search := func(cursor string, limit int) mnemonic.DocumentSearch {
+		s := mnemonic.DocumentSearch{
+			Parameters: page.Parameters[mnemonic.DocumentSort]{
+				Cursor: cursor,
+				Limit:  limit,
+				Sort:   sort,
+				Order:  memoryOrder(order),
+				Search: stringValue(query),
+			},
+			Tag: memoryTagOf(tag),
+		}
+		if conversationID != nil {
+			s.Conversation = optional.Of(mnemonic.ConversationID(*conversationID))
+		}
+		return s
+	}
+
+	total, info, edges, err := memoryConnection(ctx, memoryPage[mnemonic.Document]{
+		count: func(ctx context.Context) (int, error) {
+			return engine.CountDocuments(ctx, partition, search("", 0))
+		},
+		list: func(ctx context.Context, cursor string, limit int) (page.Set[mnemonic.Document], error) {
+			return engine.Documents(ctx, partition, search(cursor, limit))
+		},
+	}, first, after, func(d mnemonic.Document, cursor string) *model.MemoryDocumentEdge {
+		return &model.MemoryDocumentEdge{Node: memoryDocumentOf(d), Cursor: cursor}
+	})
+	if err != nil {
+		log.Error(ctx, "failed to list memory documents", "memoryStoreID", memoryStoreID, "error", err)
+		return nil, err
+	}
+	return &model.MemoryDocumentConnection{TotalCount: total, PageInfo: info, Edges: edges}, nil
+}
+
+// MemoryDocumentChunks is the resolver for the memoryDocumentChunks field.
+func (r *queryResolver) MemoryDocumentChunks(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) (*model.MemoryChunkConnection, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := memoryRecordIDOf[mnemonic.DocumentID](documentID)
+	if err != nil {
+		return nil, err
+	}
+
+	total, info, edges, err := memoryConnection(ctx, memoryPage[mnemonic.Chunk]{
+		// The engine counts no chunks of its own, and a document holds few, so
+		// the total is what this page holds.
+		count: func(ctx context.Context) (int, error) { return 0, nil },
+		list: func(ctx context.Context, cursor string, limit int) (page.Set[mnemonic.Chunk], error) {
+			return engine.DocumentChunks(ctx, partition, id, mnemonic.ChunkSearch{
+				Cursor: cursor,
+				Limit:  limit,
+			})
+		},
+	}, first, after, func(c mnemonic.Chunk, cursor string) *model.MemoryChunkEdge {
+		return &model.MemoryChunkEdge{Node: memoryChunkOf(c), Cursor: cursor}
+	})
+	if err != nil {
+		log.Error(ctx, "failed to list memory chunks", "memoryStoreID", memoryStoreID, "error", err)
+		return nil, err
+	}
+	if total == 0 {
+		total = len(edges)
+	}
+	return &model.MemoryChunkConnection{TotalCount: total, PageInfo: info, Edges: edges}, nil
+}
+
+// MemoryFacts is the resolver for the memoryFacts field.
+func (r *queryResolver) MemoryFacts(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryFactOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, origin *model.MemoryOrigin, state *model.MemoryFactState, documentID *string, conversationID *string) (*model.MemoryFactConnection, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+
+	sort := mnemonic.FactByObserved
+	if orderBy == model.MemoryFactOrderByWritten {
+		sort = mnemonic.FactByWritten
+	}
+	var document optional.Optional[mnemonic.DocumentID]
+	if documentID != nil {
+		id, err := memoryRecordIDOf[mnemonic.DocumentID](*documentID)
+		if err != nil {
+			return nil, err
+		}
+		document = optional.Of(id)
+	}
+	search := func(cursor string, limit int) mnemonic.FactSearch {
+		s := mnemonic.FactSearch{
+			Parameters: page.Parameters[mnemonic.FactSort]{
+				Cursor: cursor,
+				Limit:  limit,
+				Sort:   sort,
+				Order:  memoryOrder(order),
+				Search: stringValue(query),
+			},
+			Tag:      memoryTagOf(tag),
+			Origin:   storeOriginOf(origin),
+			State:    storeFactStateOf(state),
+			Document: document,
+		}
+		if conversationID != nil {
+			s.Conversation = optional.Of(mnemonic.ConversationID(*conversationID))
+		}
+		return s
+	}
+
+	total, info, edges, err := memoryConnection(ctx, memoryPage[mnemonic.Fact]{
+		count: func(ctx context.Context) (int, error) {
+			return engine.CountFacts(ctx, partition, search("", 0))
+		},
+		list: func(ctx context.Context, cursor string, limit int) (page.Set[mnemonic.Fact], error) {
+			return engine.Facts(ctx, partition, search(cursor, limit))
+		},
+	}, first, after, func(f mnemonic.Fact, cursor string) *model.MemoryFactEdge {
+		return &model.MemoryFactEdge{Node: memoryFactOf(f), Cursor: cursor}
+	})
+	if err != nil {
+		log.Error(ctx, "failed to list memory facts", "memoryStoreID", memoryStoreID, "error", err)
+		return nil, err
+	}
+	return &model.MemoryFactConnection{TotalCount: total, PageInfo: info, Edges: edges}, nil
+}
+
+// MemoryObservations is the resolver for the memoryObservations field.
+func (r *queryResolver) MemoryObservations(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) (*model.MemoryObservationConnection, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+
+	sort := mnemonic.ObservationByUpdated
+	if orderBy == model.MemoryObservationOrderByOpened {
+		sort = mnemonic.ObservationByOpened
+	}
+	var fact optional.Optional[mnemonic.FactID]
+	if factID != nil {
+		id, err := memoryRecordIDOf[mnemonic.FactID](*factID)
+		if err != nil {
+			return nil, err
+		}
+		fact = optional.Of(id)
+	}
+	search := func(cursor string, limit int) mnemonic.ObservationSearch {
+		return mnemonic.ObservationSearch{
+			Parameters: page.Parameters[mnemonic.ObservationSort]{
+				Cursor: cursor,
+				Limit:  limit,
+				Sort:   sort,
+				Order:  memoryOrder(order),
+				Search: stringValue(query),
+			},
+			Tag:   memoryTagOf(tag),
+			Class: storeClassOf(class),
+			Fact:  fact,
+		}
+	}
+
+	total, info, edges, err := memoryConnection(ctx, memoryPage[mnemonic.Observation]{
+		count: func(ctx context.Context) (int, error) {
+			return engine.CountObservations(ctx, partition, search("", 0))
+		},
+		list: func(ctx context.Context, cursor string, limit int) (page.Set[mnemonic.Observation], error) {
+			return engine.Observations(ctx, partition, search(cursor, limit))
+		},
+	}, first, after, func(o mnemonic.Observation, cursor string) *model.MemoryObservationEdge {
+		return &model.MemoryObservationEdge{Node: memoryObservationOf(o), Cursor: cursor}
+	})
+	if err != nil {
+		log.Error(ctx, "failed to list memory observations", "memoryStoreID", memoryStoreID, "error", err)
+		return nil, err
+	}
+	return &model.MemoryObservationConnection{TotalCount: total, PageInfo: info, Edges: edges}, nil
+}
+
+// MemoryInteractionProfiles is the resolver for the memoryInteractionProfiles field.
+func (r *queryResolver) MemoryInteractionProfiles(ctx context.Context, first int, after *string, orderBy model.MemoryInteractionProfileOrderBy, order model.Order, query *string) (*model.MemoryInteractionProfilesConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&memoryInteractionProfilePaginatedQueryAdapter{
+			q:       r.memoryInteractionProfileQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query memory interaction profiles")
+	return (*model.MemoryInteractionProfilesConnection)(conn), err
+}
+
+// MemoryInteractionProfile is the resolver for the memoryInteractionProfile field.
+func (r *queryResolver) MemoryInteractionProfile(ctx context.Context, id common.EntityID[configuration.MemoryInteractionProfile]) (*configuration.MemoryInteractionProfile, error) {
+	profile, err := r.memoryInteractionProfileQueries.GetMemoryInteractionProfile(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(profile, err).LogError(ctx, "failed to get memory interaction profile")
+}
+
+// MemoryInteractionProfileByName is the resolver for the memoryInteractionProfileByName field.
+func (r *queryResolver) MemoryInteractionProfileByName(ctx context.Context, name string) (*configuration.MemoryInteractionProfile, error) {
+	profile, err := r.memoryInteractionProfileQueries.GetMemoryInteractionProfileByName(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(profile, err).LogError(ctx, "failed to get memory interaction profile by name")
+}
+
 // Segments is the resolver for the segments field.
 func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error) {
 	segments := make([]*model.RouteSegment, 0, len(obj.Segments))
@@ -5272,25 +6010,6 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *trace.Trac
 		}
 	}
 
-	if v, ok := parts["memory_slots"]; ok {
-		if arr, ok := v.([]any); ok {
-			memorySlots := make([]*model.MemorySlotPart, 0, len(arr))
-			for _, v := range arr {
-				v := v.(map[string]any)
-
-				memorySlot := &model.MemorySlotPart{}
-				if name, ok := v["name"]; ok {
-					memorySlot.Name = name.(string)
-				}
-				if value, ok := v["value"]; ok {
-					memorySlot.Value = value
-				}
-				memorySlots = append(memorySlots, memorySlot)
-			}
-			rv.UserMemorySlots = memorySlots
-		}
-	}
-
 	if v, ok := parts["tool_outputs"]; ok {
 		if arr, ok := v.([]any); ok {
 			toolOutputs := make([]*model.ToolOutputPart, 0, len(arr))
@@ -5539,6 +6258,16 @@ func (r *Resolver) ArtifactOperation() generated.ArtifactOperationResolver {
 	return &artifactOperationResolver{r}
 }
 
+// EmbeddingProfile returns generated.EmbeddingProfileResolver implementation.
+func (r *Resolver) EmbeddingProfile() generated.EmbeddingProfileResolver {
+	return &embeddingProfileResolver{r}
+}
+
+// EmbeddingProfileSummary returns generated.EmbeddingProfileSummaryResolver implementation.
+func (r *Resolver) EmbeddingProfileSummary() generated.EmbeddingProfileSummaryResolver {
+	return &embeddingProfileSummaryResolver{r}
+}
+
 // Input returns generated.InputResolver implementation.
 func (r *Resolver) Input() generated.InputResolver { return &inputResolver{r} }
 
@@ -5573,8 +6302,18 @@ func (r *Resolver) McpConnectionAgentAssociation() generated.McpConnectionAgentA
 	return &mcpConnectionAgentAssociationResolver{r}
 }
 
-// MemorySlot returns generated.MemorySlotResolver implementation.
-func (r *Resolver) MemorySlot() generated.MemorySlotResolver { return &memorySlotResolver{r} }
+// MemoryInteractionProfile returns generated.MemoryInteractionProfileResolver implementation.
+func (r *Resolver) MemoryInteractionProfile() generated.MemoryInteractionProfileResolver {
+	return &memoryInteractionProfileResolver{r}
+}
+
+// MemoryStore returns generated.MemoryStoreResolver implementation.
+func (r *Resolver) MemoryStore() generated.MemoryStoreResolver { return &memoryStoreResolver{r} }
+
+// MemoryStoreScope returns generated.MemoryStoreScopeResolver implementation.
+func (r *Resolver) MemoryStoreScope() generated.MemoryStoreScopeResolver {
+	return &memoryStoreScopeResolver{r}
+}
 
 // Mesh returns generated.MeshResolver implementation.
 func (r *Resolver) Mesh() generated.MeshResolver { return &meshResolver{r} }
@@ -5664,6 +6403,8 @@ type agentSnapshotResolver struct{ *Resolver }
 type agentVersionResolver struct{ *Resolver }
 type artifactResolver struct{ *Resolver }
 type artifactOperationResolver struct{ *Resolver }
+type embeddingProfileResolver struct{ *Resolver }
+type embeddingProfileSummaryResolver struct{ *Resolver }
 type inputResolver struct{ *Resolver }
 type inputResponseSnapshotResolver struct{ *Resolver }
 type installedParticleResolver struct{ *Resolver }
@@ -5672,7 +6413,9 @@ type linkResolver struct{ *Resolver }
 type linkResponseSnapshotResolver struct{ *Resolver }
 type mcpConnectionResolver struct{ *Resolver }
 type mcpConnectionAgentAssociationResolver struct{ *Resolver }
-type memorySlotResolver struct{ *Resolver }
+type memoryInteractionProfileResolver struct{ *Resolver }
+type memoryStoreResolver struct{ *Resolver }
+type memoryStoreScopeResolver struct{ *Resolver }
 type meshResolver struct{ *Resolver }
 type meshSnapshotResolver struct{ *Resolver }
 type meshVersionResolver struct{ *Resolver }

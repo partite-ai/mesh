@@ -32,6 +32,7 @@ import (
 	filestoredisk "github.com/partite-ai/mesh/pkg/filestore/disk"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/middleware"
 	"github.com/partite-ai/mesh/pkg/particle"
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
@@ -49,26 +50,30 @@ import (
 )
 
 type config struct {
-	ServerPort              string        `env:"SERVER_PORT" default:"8080"`
-	CloudBaseUrl            string        `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
-	CloudApiKeyId           string        `env:"CLOUD_API_KEY_ID" default:""`
-	CloudApiSecret          string        `env:"CLOUD_API_KEY_SECRET" default:""`
-	ConfigurationMode       string        `env:"CONFIGURATION_MODE" default:"cloud"`
-	CloudTracingEnabled     bool          `env:"CLOUD_TRACING_ENABLED" default:"false"`
-	DBUrl                   string        `env:"DB_URL" default:""`
-	DBPoolSize              int           `env:"DB_POOL_SIZE" default:"10"`
-	McpQueueDBUrl           string        `env:"MCP_QUEUE_DB_URL" default:""`
-	ParticleBlobCacheDir    string        `env:"PARTICLE_BLOB_CACHE_DIR" default:""`
-	ParticleMemoryLimitMB   int           `env:"PARTICLE_MEMORY_LIMIT_MB" default:"16"`
-	ParticleToolCallTimeout time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
-	McpQueueDBPoolSize      int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
-	RequireAuth             bool          `env:"REQUIRE_AUTH" default:"false"`
-	McpSessionCacheDuration time.Duration `env:"MCP_SESSION_CACHE_DURATION" default:"30m"`
-	MaxIterationsPerRequest int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
-	MaxToolFailures         int           `env:"MAX_TOOL_FAILURES" default:"10"`
-	MaxToolFailuresPerTool  int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
-	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
-	DownloadLinkTTL         time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
+	ServerPort               string        `env:"SERVER_PORT" default:"8080"`
+	CloudBaseUrl             string        `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
+	CloudApiKeyId            string        `env:"CLOUD_API_KEY_ID" default:""`
+	CloudApiSecret           string        `env:"CLOUD_API_KEY_SECRET" default:""`
+	ConfigurationMode        string        `env:"CONFIGURATION_MODE" default:"cloud"`
+	CloudTracingEnabled      bool          `env:"CLOUD_TRACING_ENABLED" default:"false"`
+	DBUrl                    string        `env:"DB_URL" default:""`
+	DBPoolSize               int           `env:"DB_POOL_SIZE" default:"10"`
+	McpQueueDBUrl            string        `env:"MCP_QUEUE_DB_URL" default:""`
+	MemoryDBUrl              string        `env:"MEMORY_DB_URL" default:""`
+	MemoryExtractWorkers     int           `env:"MEMORY_EXTRACT_WORKERS" default:"4"`
+	MemoryConsolidateWorkers int           `env:"MEMORY_CONSOLIDATE_WORKERS" default:"2"`
+	MemoryEmbedWorkers       int           `env:"MEMORY_EMBED_WORKERS" default:"8"`
+	ParticleBlobCacheDir     string        `env:"PARTICLE_BLOB_CACHE_DIR" default:""`
+	ParticleMemoryLimitMB    int           `env:"PARTICLE_MEMORY_LIMIT_MB" default:"16"`
+	ParticleToolCallTimeout  time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
+	McpQueueDBPoolSize       int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
+	RequireAuth              bool          `env:"REQUIRE_AUTH" default:"false"`
+	McpSessionCacheDuration  time.Duration `env:"MCP_SESSION_CACHE_DURATION" default:"30m"`
+	MaxIterationsPerRequest  int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
+	MaxToolFailures          int           `env:"MAX_TOOL_FAILURES" default:"10"`
+	MaxToolFailuresPerTool   int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
+	FilestoreRootDir         string        `env:"FILESTORE_ROOT_DIR" default:""`
+	DownloadLinkTTL          time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
 }
 
 func main() {
@@ -125,6 +130,14 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("failed to get default MCP queue database URL: %w", err)
 		}
 		conf.McpQueueDBUrl = mcpQueueDBURL
+	}
+
+	if conf.MemoryDBUrl == "" {
+		memoryDBURL, err := getDefaultDBURL("memory.db")
+		if err != nil {
+			return fmt.Errorf("failed to get default memory database URL: %w", err)
+		}
+		conf.MemoryDBUrl = memoryDBURL
 	}
 
 	err := func() error {
@@ -219,6 +232,27 @@ func run(ctx context.Context) error {
 	)
 
 	txDB := tx.NewDB(txp)
+
+	memoryStore, err := openMemoryStore(ctx, conf.MemoryDBUrl)
+	if err != nil {
+		return err
+	}
+	defer memoryStore.Close()
+
+	freed, err := memoryStore.ReleaseAllClaims(ctx)
+	if err != nil {
+		return fmt.Errorf("memory: free the claims of the process before this one: %w", err)
+	}
+	if freed > 0 {
+		log.Info(ctx, "freed the memory work claimed by the process before this one", "jobs", freed)
+	}
+
+	memorySettings := memorySettings{
+		store:              memoryStore,
+		extractWorkers:     conf.MemoryExtractWorkers,
+		consolidateWorkers: conf.MemoryConsolidateWorkers,
+		embedWorkers:       conf.MemoryEmbedWorkers,
+	}
 
 	// Particle subsystem singletons. The wacogo engine compiles the embedded
 	// runtime WASM once; the resulting *particle.Service is reused across
@@ -326,14 +360,14 @@ func run(ctx context.Context) error {
 			}
 		}()
 
-		configProvider = &localConfigProvider{
-			db:                txDB,
-			particleService:   particleService,
-			workspaceRegistry: workspaceReg,
-			downloadLinkTTL:   conf.DownloadLinkTTL,
+		configProvider, err = newLocalConfigProvider(ctx, txDB, particleService,
+			workspaceReg, conf.DownloadLinkTTL, memorySettings)
+		if err != nil {
+			return err
 		}
 	} else {
-		baseURL, err := url.Parse(conf.CloudBaseUrl)
+		var baseURL *url.URL
+		baseURL, err = url.Parse(conf.CloudBaseUrl)
 		if err != nil {
 			return fmt.Errorf("failed to parse CLOUD_BASE_URL: %w", err)
 		}
@@ -371,19 +405,29 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("particle service: %w", err)
 		}
 
-		configProvider = &remoteConfigProvider{
-			db:              txDB,
-			serverURL:       baseURL,
-			apiKeyID:        conf.CloudApiKeyId,
-			apiKeySecret:    conf.CloudApiSecret,
-			particleService: particleService,
-			particleLoader:  particleLoader,
+		configProvider, err = newRemoteConfigProvider(ctx, txDB, baseURL,
+			conf.CloudApiKeyId, conf.CloudApiSecret,
+			particleService, particleLoader, memorySettings)
+		if err != nil {
+			return err
 		}
 	}
 	defer particleService.Close(ctx)
 	defer configProvider.Close()
 
-	convoStore := convruntime.NewConversationStore(txDB, txp.ChangeNotifier())
+	memoryService := configProvider.MemoryService()
+
+	// This process holds its memory on its own, so it plans its own stores.
+	// The engine only runs work that something planned.
+	memoryPlanner := memory.NewPlanner(memoryService)
+	memoryPlanner.Start(ctx)
+	defer memoryPlanner.Close()
+
+	// The turns of a conversation are recorded into the memory stores its mesh
+	// has attached, as each turn is written.
+	convoStore := convruntime.NewConversationStore(txDB, txp.ChangeNotifier(),
+		convruntime.WithRecorder(memoryService.Recorder()),
+	)
 	assetStore := convruntime.NewAssetStore(txDB)
 	mcpRequestStore := mcpQueueProvider.McpRequestStore(mcpTxp.ChangeNotifier())
 	sihRuntimeInfoStore := mcpQueueProvider.SIHRuntimeInfoStore()

@@ -368,18 +368,24 @@ func (q *generatedConversationRequestQueries) ListDailyMeshVersionRequestCounts(
 	sqlText__ += "conversation.mesh_version_id AS mesh_version_id, "
 	sqlText__ += "date_trunc( 'day' , conversation_request.created_at AT TIME ZONE 'UTC' ) AS day, "
 	sqlText__ += "COUNT(DISTINCT conversation_request.id) AS request_count "
-	sqlText__ += "FROM conversation "
-	sqlText__ += "JOIN conversation_request ON conversation_request.conversation_id = conversation.id "
-	sqlText__ += "WHERE conversation.mesh_id = "
+	sqlText__ += "FROM "
+	sqlText__ += "conversation "
+	sqlText__ += "JOIN "
+	sqlText__ += "conversation_request ON conversation_request.conversation_id = conversation.id "
+	sqlText__ += "WHERE "
+	sqlText__ += "conversation.mesh_id = "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", meshID)
 	sqlText__ += " "
-	sqlText__ += "AND conversation_request.created_at >= "
+	sqlText__ += "AND "
+	sqlText__ += "conversation_request.created_at >= "
 	sqlText__ += vars__.CreatePlaceholder("start", start)
 	sqlText__ += " "
-	sqlText__ += "AND conversation_request.created_at < "
+	sqlText__ += "AND "
+	sqlText__ += "conversation_request.created_at < "
 	sqlText__ += vars__.CreatePlaceholder("end", end)
 	sqlText__ += " "
-	sqlText__ += "GROUP BY conversation.mesh_version_id, date_trunc( 'day' , conversation_request.created_at AT TIME ZONE 'UTC' ); "
+	sqlText__ += "GROUP BY "
+	sqlText__ += "conversation.mesh_version_id, date_trunc( 'day' , conversation_request.created_at AT TIME ZONE 'UTC' ); "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return nil, buildErr
