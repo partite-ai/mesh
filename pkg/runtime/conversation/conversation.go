@@ -7,20 +7,38 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
 
 type RequestID string
 
+// A Tag is a name and a value on a conversation or a request. It is what the
+// application records about a turn beyond its content: who it came from, what
+// it is about, which channel it arrived on.
+//
+// Tags are a list of pairs, not a map, so one name can have several values.
+type Tag struct {
+	Name  string
+	Value string
+}
+
 type Conversation interface {
 	ID() string
-	Memory(requestID RequestID, nodeID string) memory.Store
 	AddRequest(ctx context.Context, inputName string, input serializable.Value, opts ...RequestOption) (RequestID, error)
 	UpdateRequest(ctx context.Context, requestID RequestID, updater RequestUpdater) error
 	GetRequestOutputs(ctx context.Context, requestID RequestID, opts ...GetRequestOutputsOption) iter.Seq2[RequestOutput, error]
 	GetRequestOutput(ctx context.Context, requestID RequestID, outputID RequestOutputID) (RequestOutput, error)
+
+	// Tags are the tags of this conversation. Every request gets them alongside
+	// its own; use [MergeTags] to combine the two.
+	Tags() []*Tag
+
+	// RequestTags are the tags of one request of this conversation. They are
+	// looked up rather than stored, because a tool call carries the ID of the
+	// request it came from rather than the request itself: a call put on a
+	// queue runs later, in another process.
+	RequestTags(ctx context.Context, requestID RequestID) ([]*Tag, error)
 
 	AddArtifact(ctx context.Context, artifact artifact.Artifact) (artifact.Handle, error)
 	RemoveArtifact(ctx context.Context, artifact artifact.Handle) error
@@ -38,14 +56,14 @@ type Conversation interface {
 
 // RequestOptions holds the optional attributes of a new request.
 type RequestOptions struct {
-	Tags []*common.Tag
+	Tags []*Tag
 }
 
 // RequestOption sets an optional attribute of a new request.
 type RequestOption func(*RequestOptions)
 
 // WithRequestTags sets the tags of a new request.
-func WithRequestTags(tags []*common.Tag) RequestOption {
+func WithRequestTags(tags []*Tag) RequestOption {
 	return func(o *RequestOptions) {
 		o.Tags = tags
 	}
@@ -62,6 +80,10 @@ func ApplyRequestOptions(opts ...RequestOption) *RequestOptions {
 
 type Request interface {
 	ID() RequestID
+
+	// Tags are the tags this request was posted with. They do not include the
+	// tags of its conversation.
+	Tags() []*Tag
 	AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error
 	AddTaskResponse(ctx context.Context, data serializable.Value, inReplyTo RequestOutputID) error
 	AddMessage(ctx context.Context, data serializable.Value) error
@@ -121,3 +143,27 @@ func (o GetRequestOutputsOptionNonBlocking) isGetRequestOutputsOption() {}
 type GetRequestOutputsOptionWrapLoad func(ctx context.Context, fn func(context.Context) error) error
 
 func (o GetRequestOutputsOptionWrapLoad) isGetRequestOutputsOption() {}
+
+// MergeTags returns the tags of a conversation and of a request together, in
+// that order, with any exact duplicate returned once.
+//
+// A name can have several values, so a pair is a duplicate only when both name
+// and value match: a conversation tagged team:engineering and a request tagged
+// team:ui give both.
+func MergeTags(conversationTags, requestTags []*Tag) []*Tag {
+	out := make([]*Tag, 0, len(conversationTags)+len(requestTags))
+	held := make(map[Tag]bool, len(conversationTags)+len(requestTags))
+	for _, tag := range conversationTags {
+		if tag != nil && !held[*tag] {
+			held[*tag] = true
+			out = append(out, tag)
+		}
+	}
+	for _, tag := range requestTags {
+		if tag != nil && !held[*tag] {
+			held[*tag] = true
+			out = append(out, tag)
+		}
+	}
+	return out
+}

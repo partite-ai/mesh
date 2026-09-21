@@ -39,7 +39,6 @@ type AgentVersionResolver interface {
 	SendThinkingToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
 	SendMessagesToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
 	AskQuestionsToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
-	PreserveConversationHistory(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
 
 	Agent(ctx context.Context, obj *configuration.AgentVersion) (*configuration.Agent, error)
 	OutboundLinks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.Link, error)
@@ -47,13 +46,21 @@ type AgentVersionResolver interface {
 	McpConnections(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.McpConnectionAgentAssociation, error)
 	Particles(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.ParticleAgentAssociation, error)
 	Tasks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.TaskAgentAssociation, error)
-	MemorySlots(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.MemorySlot, error)
+	MemoryInteractionProfiles(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.MemoryInteractionProfile, error)
 }
 type ArtifactResolver interface {
 	Metadata(ctx context.Context, obj *conversation.ConversationArtifact) (serializable.Value, error)
 }
 type ArtifactOperationResolver interface {
 	InputSchema(ctx context.Context, obj *conversation.ConversationArtifactOperation) (any, error)
+}
+type EmbeddingProfileResolver interface {
+	Configuration(ctx context.Context, obj *configuration.EmbeddingProfile) (model.EmbeddingProfileConfig, error)
+
+	Provider(ctx context.Context, obj *configuration.EmbeddingProfile) (*configuration.ModelProvider, error)
+}
+type EmbeddingProfileSummaryResolver interface {
+	ProviderType(ctx context.Context, obj *configuration.EmbeddingProfileSummary) (model.ModelProviderType, error)
 }
 type InputResolver interface {
 	MeshVersion(ctx context.Context, obj *configuration.Input) (*configuration.MeshVersion, error)
@@ -97,13 +104,29 @@ type McpConnectionAgentAssociationResolver interface {
 	ToolNames(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) ([]string, error)
 	ToolNamePattern(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) (*string, error)
 }
-type MemorySlotResolver interface {
-	MemoryScope(ctx context.Context, obj *configuration.MemorySlot) (model.MemoryScope, error)
+type MemoryInteractionProfileResolver interface {
+	ConversationHistory(ctx context.Context, obj *configuration.MemoryInteractionProfile) (*model.MemoryConversationHistory, error)
+	ContextInjections(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryContextInjection, error)
+	QueryTools(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryQueryTool, error)
+	WriteTools(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryWriteTool, error)
+}
+type MemoryStoreResolver interface {
+	EmbeddingProfile(ctx context.Context, obj *configuration.MemoryStore) (*configuration.EmbeddingProfile, error)
+
+	Scopes(ctx context.Context, obj *configuration.MemoryStore) ([]*configuration.MemoryStoreScope, error)
+}
+type MemoryStoreScopeResolver interface {
+	Kind(ctx context.Context, obj *configuration.MemoryStoreScope) (model.MemoryScopeKind, error)
+
+	ExtractionModelProfile(ctx context.Context, obj *configuration.MemoryStoreScope) (*configuration.ModelProfile, error)
+
+	ConsolidationModelProfile(ctx context.Context, obj *configuration.MemoryStoreScope) (*configuration.ModelProfile, error)
 }
 type MeshResolver interface {
 	Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order, query *string) (*model.MeshVersionsConnection, error)
 	DraftVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error)
 	Labels(ctx context.Context, obj *configuration.Mesh) ([]string, error)
+	MemoryStore(ctx context.Context, obj *configuration.Mesh) (*configuration.MemoryStore, error)
 }
 type MeshSnapshotResolver interface {
 	MeshID(ctx context.Context, obj *trace.MeshSnapshot) (*common.EntityID[configuration.Mesh], error)
@@ -130,6 +153,10 @@ type ModelProviderResolver interface {
 	ProviderConfig(ctx context.Context, obj *configuration.ModelProvider) (model.ModelProviderConfig, error)
 
 	Profiles(ctx context.Context, obj *configuration.ModelProvider) ([]*configuration.ModelProfile, error)
+
+	EmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) ([]*configuration.EmbeddingProfile, error)
+	SupportsModelProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error)
+	SupportsEmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error)
 }
 type ModelSetResolver interface {
 	DefaultModelProfile(ctx context.Context, obj *configuration.ModelSet) (*configuration.ModelProfile, error)
@@ -207,6 +234,21 @@ type MutationResolver interface {
 	DeleteWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error)
 	SetWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) (*model.OperationResult, error)
 	DeleteWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string) (*model.OperationResult, error)
+	CreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (*configuration.EmbeddingProfile, error)
+	UpdateEmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) (*configuration.EmbeddingProfile, error)
+	DeleteEmbeddingProfiles(ctx context.Context, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) (*model.DeleteResults, error)
+	CreateMemoryStore(ctx context.Context, input model.NewMemoryStore) (*configuration.MemoryStore, error)
+	UpdateMemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) (*configuration.MemoryStore, error)
+	DeleteMemoryStores(ctx context.Context, memoryStoreIDs []common.EntityID[configuration.MemoryStore]) (*model.DeleteResults, error)
+	CreateMemoryStoreScope(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], input model.NewMemoryStoreScope) (*configuration.MemoryStoreScope, error)
+	UpdateMemoryStoreScope(ctx context.Context, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) (*configuration.MemoryStoreScope, error)
+	DeleteMemoryStoreScopes(ctx context.Context, memoryStoreScopeIDs []common.EntityID[configuration.MemoryStoreScope]) (*model.DeleteResults, error)
+	DeleteMemoryDocuments(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentIDs []string) (*model.DeleteResults, error)
+	DeleteMemoryFacts(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], factIDs []string) (*model.DeleteResults, error)
+	DeleteMemoryObservations(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], observationIDs []string) (*model.DeleteResults, error)
+	CreateMemoryInteractionProfile(ctx context.Context, input model.NewMemoryInteractionProfile) (*configuration.MemoryInteractionProfile, error)
+	UpdateMemoryInteractionProfile(ctx context.Context, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) (*configuration.MemoryInteractionProfile, error)
+	DeleteMemoryInteractionProfiles(ctx context.Context, memoryInteractionProfileIDs []common.EntityID[configuration.MemoryInteractionProfile]) (*model.DeleteResults, error)
 }
 type ParticleAgentAssociationResolver interface {
 	InstalledParticle(ctx context.Context, obj *configuration.ParticleAgentAssociation) (*configuration.InstalledParticle, error)
@@ -262,6 +304,19 @@ type QueryResolver interface {
 	WorkspaceFileDownload(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.WorkspaceFileDownload, error)
 	WorkspaceKeyNames(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) ([]string, error)
 	WorkspaceKeyValue(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) (string, error)
+	EmbeddingProfileSummaries(ctx context.Context, first int, after *string, orderBy model.EmbeddingProfileSummaryOrderBy, order model.Order, query *string) (*model.EmbeddingProfileSummaryConnection, error)
+	EmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile]) (*configuration.EmbeddingProfile, error)
+	EmbeddingProfileByProviderAndName(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], name string) (*configuration.EmbeddingProfile, error)
+	MemoryStores(ctx context.Context, first int, after *string, orderBy model.MemoryStoreOrderBy, order model.Order, query *string) (*model.MemoryStoresConnection, error)
+	MemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore]) (*configuration.MemoryStore, error)
+	MemoryStoreByName(ctx context.Context, name string) (*configuration.MemoryStore, error)
+	MemoryDocuments(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryDocumentOrderBy, order model.Order, query *string, conversationID *string, tag *model.MemoryTagInput) (*model.MemoryDocumentConnection, error)
+	MemoryDocumentChunks(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) (*model.MemoryChunkConnection, error)
+	MemoryFacts(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryFactOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, origin *model.MemoryOrigin, state *model.MemoryFactState, documentID *string, conversationID *string) (*model.MemoryFactConnection, error)
+	MemoryObservations(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) (*model.MemoryObservationConnection, error)
+	MemoryInteractionProfiles(ctx context.Context, first int, after *string, orderBy model.MemoryInteractionProfileOrderBy, order model.Order, query *string) (*model.MemoryInteractionProfilesConnection, error)
+	MemoryInteractionProfile(ctx context.Context, id common.EntityID[configuration.MemoryInteractionProfile]) (*configuration.MemoryInteractionProfile, error)
+	MemoryInteractionProfileByName(ctx context.Context, name string) (*configuration.MemoryInteractionProfile, error)
 }
 type RouteResolver interface {
 	Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error)
@@ -632,6 +687,28 @@ func (ec *executionContext) field_Mutation_createApiKey_args(ctx context.Context
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createEmbeddingProfile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.ModelProvider], error) {
+			return ec.unmarshalNModelProviderID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewEmbeddingProfile, error) {
+			return ec.unmarshalNNewEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfile(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createInstalledParticle_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -652,6 +729,56 @@ func (ec *executionContext) field_Mutation_createMcpConnection_args(ctx context.
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
 		func(ctx context.Context, v any) (model.NewMcpConnection, error) {
 			return ec.unmarshalNNewMcpConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnection(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createMemoryInteractionProfile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewMemoryInteractionProfile, error) {
+			return ec.unmarshalNNewMemoryInteractionProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfile(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createMemoryStoreScope_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewMemoryStoreScope, error) {
+			return ec.unmarshalNNewMemoryStoreScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScope(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createMemoryStore_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewMemoryStore, error) {
+			return ec.unmarshalNNewMemoryStore2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStore(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -860,6 +987,20 @@ func (ec *executionContext) field_Mutation_deleteApiKeys_args(ctx context.Contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_deleteEmbeddingProfiles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "embeddingProfileIDs",
+		func(ctx context.Context, v any) ([]common.EntityID[configuration.EmbeddingProfile], error) {
+			return ec.unmarshalNEmbeddingProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["embeddingProfileIDs"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_deleteInstalledParticles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -885,6 +1026,114 @@ func (ec *executionContext) field_Mutation_deleteMcpConnections_args(ctx context
 		return nil, err
 	}
 	args["mcpConnectionIDs"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMemoryDocuments_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "documentIDs",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["documentIDs"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMemoryFacts_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "factIDs",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["factIDs"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMemoryInteractionProfiles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryInteractionProfileIDs",
+		func(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryInteractionProfile], error) {
+			return ec.unmarshalNMemoryInteractionProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryInteractionProfileIDs"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMemoryObservations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "observationIDs",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["observationIDs"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMemoryStoreScopes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreScopeIDs",
+		func(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryStoreScope], error) {
+			return ec.unmarshalNMemoryStoreScopeID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreScopeIDs"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMemoryStores_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreIDs",
+		func(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreIDs"] = arg0
 	return args, nil
 }
 
@@ -1454,6 +1703,28 @@ func (ec *executionContext) field_Mutation_updateApiKey_args(ctx context.Context
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_updateEmbeddingProfile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.EmbeddingProfile], error) {
+			return ec.unmarshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.UpdateEmbeddingProfile, error) {
+			return ec.unmarshalNUpdateEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateEmbeddingProfile(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updateInputResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -1656,6 +1927,72 @@ func (ec *executionContext) field_Mutation_updateMcpConnection_args(ctx context.
 	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
 		func(ctx context.Context, v any) (*model.UpdateMcpConnection, error) {
 			return ec.unmarshalOUpdateMcpConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMcpConnection(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateMemoryInteractionProfile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryInteractionProfile], error) {
+			return ec.unmarshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.UpdateMemoryInteractionProfile, error) {
+			return ec.unmarshalNUpdateMemoryInteractionProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryInteractionProfile(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateMemoryStoreScope_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStoreScope], error) {
+			return ec.unmarshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.UpdateMemoryStoreScope, error) {
+			return ec.unmarshalNUpdateMemoryStoreScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryStoreScope(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateMemoryStore_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.UpdateMemoryStore, error) {
+			return ec.unmarshalNUpdateMemoryStore2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryStore(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -2100,6 +2437,88 @@ func (ec *executionContext) field_Query_apiKeys_args(ctx context.Context, rawArg
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_embeddingProfileByProviderAndName_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.ModelProvider], error) {
+			return ec.unmarshalNModelProviderID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_embeddingProfileSummaries_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
+		func(ctx context.Context, v any) (model.EmbeddingProfileSummaryOrderBy, error) {
+			return ec.unmarshalNEmbeddingProfileSummaryOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryOrderBy(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order_by"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "order",
+		func(ctx context.Context, v any) (model.Order, error) {
+			return ec.unmarshalNOrder2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐOrder(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_embeddingProfile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.EmbeddingProfile], error) {
+			return ec.unmarshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_installedParticle_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2196,6 +2615,434 @@ func (ec *executionContext) field_Query_mcpConnections_args(ctx context.Context,
 	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
 		func(ctx context.Context, v any) (model.McpConnectionOrderBy, error) {
 			return ec.unmarshalNMcpConnectionOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOrderBy(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order_by"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "order",
+		func(ctx context.Context, v any) (model.Order, error) {
+			return ec.unmarshalNOrder2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐOrder(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryDocumentChunks_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "documentID",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["documentID"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryDocuments_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
+		func(ctx context.Context, v any) (model.MemoryDocumentOrderBy, error) {
+			return ec.unmarshalNMemoryDocumentOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentOrderBy(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order_by"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "order",
+		func(ctx context.Context, v any) (model.Order, error) {
+			return ec.unmarshalNOrder2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐOrder(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "conversationID",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["conversationID"] = arg6
+	arg7, err := graphql.ProcessArgField(ctx, rawArgs, "tag",
+		func(ctx context.Context, v any) (*model.MemoryTagInput, error) {
+			return ec.unmarshalOMemoryTagInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tag"] = arg7
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryFacts_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
+		func(ctx context.Context, v any) (model.MemoryFactOrderBy, error) {
+			return ec.unmarshalNMemoryFactOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactOrderBy(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order_by"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "order",
+		func(ctx context.Context, v any) (model.Order, error) {
+			return ec.unmarshalNOrder2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐOrder(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "tag",
+		func(ctx context.Context, v any) (*model.MemoryTagInput, error) {
+			return ec.unmarshalOMemoryTagInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tag"] = arg6
+	arg7, err := graphql.ProcessArgField(ctx, rawArgs, "origin",
+		func(ctx context.Context, v any) (*model.MemoryOrigin, error) {
+			return ec.unmarshalOMemoryOrigin2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["origin"] = arg7
+	arg8, err := graphql.ProcessArgField(ctx, rawArgs, "state",
+		func(ctx context.Context, v any) (*model.MemoryFactState, error) {
+			return ec.unmarshalOMemoryFactState2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["state"] = arg8
+	arg9, err := graphql.ProcessArgField(ctx, rawArgs, "documentID",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["documentID"] = arg9
+	arg10, err := graphql.ProcessArgField(ctx, rawArgs, "conversationID",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["conversationID"] = arg10
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryInteractionProfileByName_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryInteractionProfile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryInteractionProfile], error) {
+			return ec.unmarshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryInteractionProfiles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
+		func(ctx context.Context, v any) (model.MemoryInteractionProfileOrderBy, error) {
+			return ec.unmarshalNMemoryInteractionProfileOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileOrderBy(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order_by"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "order",
+		func(ctx context.Context, v any) (model.Order, error) {
+			return ec.unmarshalNOrder2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐOrder(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryObservations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
+		func(ctx context.Context, v any) (model.MemoryObservationOrderBy, error) {
+			return ec.unmarshalNMemoryObservationOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationOrderBy(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order_by"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "order",
+		func(ctx context.Context, v any) (model.Order, error) {
+			return ec.unmarshalNOrder2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐOrder(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["order"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "tag",
+		func(ctx context.Context, v any) (*model.MemoryTagInput, error) {
+			return ec.unmarshalOMemoryTagInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tag"] = arg6
+	arg7, err := graphql.ProcessArgField(ctx, rawArgs, "class",
+		func(ctx context.Context, v any) (*model.MemoryClass, error) {
+			return ec.unmarshalOMemoryClass2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["class"] = arg7
+	arg8, err := graphql.ProcessArgField(ctx, rawArgs, "factID",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["factID"] = arg8
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryStoreByName_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryStore_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryStores_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "order_by",
+		func(ctx context.Context, v any) (model.MemoryStoreOrderBy, error) {
+			return ec.unmarshalNMemoryStoreOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreOrderBy(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -3800,29 +4647,6 @@ func (ec *executionContext) fieldContext_AgentVersion_askQuestionsToUser(_ conte
 	return graphql.NewScalarFieldContext("AgentVersion", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
-func (ec *executionContext) _AgentVersion_preserveConversationHistory(ctx context.Context, field graphql.CollectedField, obj *configuration.AgentVersion) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_AgentVersion_preserveConversationHistory(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.AgentVersion().PreserveConversationHistory(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_AgentVersion_preserveConversationHistory(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("AgentVersion", field, true, true, errors.New("field of type Boolean does not have child fields"))
-}
-
 func (ec *executionContext) _AgentVersion_ordinal(ctx context.Context, field graphql.CollectedField, obj *configuration.AgentVersion) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -4061,33 +4885,33 @@ func (ec *executionContext) fieldContext_AgentVersion_tasks(_ context.Context, f
 	return fc, nil
 }
 
-func (ec *executionContext) _AgentVersion_memorySlots(ctx context.Context, field graphql.CollectedField, obj *configuration.AgentVersion) (ret graphql.Marshaler) {
+func (ec *executionContext) _AgentVersion_memoryInteractionProfiles(ctx context.Context, field graphql.CollectedField, obj *configuration.AgentVersion) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_AgentVersion_memorySlots(ctx, field)
+			return ec.fieldContext_AgentVersion_memoryInteractionProfiles(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.AgentVersion().MemorySlots(ctx, obj)
+			return ec.Resolvers.AgentVersion().MemoryInteractionProfiles(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*configuration.MemorySlot) graphql.Marshaler {
-			return ec.marshalNMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemorySlotᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*configuration.MemoryInteractionProfile) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfileᚄ(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_AgentVersion_memorySlots(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_AgentVersion_memoryInteractionProfiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "AgentVersion",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MemorySlot(ctx, field)
+			return ec.childFields_MemoryInteractionProfile(ctx, field)
 		},
 	}
 	return fc, nil
@@ -5262,6 +6086,640 @@ func (ec *executionContext) _DeleteResults_ids(ctx context.Context, field graphq
 }
 func (ec *executionContext) fieldContext_DeleteResults_ids(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("DeleteResults", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_id(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.EmbeddingProfile]) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, false, false, errors.New("field of type EmbeddingProfileID does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_name(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_description(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_configuration(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_configuration(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.EmbeddingProfile().Configuration(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.EmbeddingProfileConfig) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfileConfig2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfig(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_configuration(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, true, true, errors.New("field of type EmbeddingProfileConfig does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_dimensions(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_dimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_dimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_provider(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_provider(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.EmbeddingProfile().Provider(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProvider) graphql.Marshaler {
+			return ec.marshalNModelProvider2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProvider(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_provider(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EmbeddingProfile",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ModelProvider(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EmbeddingProfile_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfile_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfile_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfile_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfile", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigGoogle_model(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigGoogle) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigGoogle_model(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Model, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigGoogle_model(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigGoogle", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigGoogle_dimensions(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigGoogle) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigGoogle_dimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigGoogle_dimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigGoogle", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigGoogle_sendDimensions(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigGoogle) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigGoogle_sendDimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SendDimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigGoogle_sendDimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigGoogle", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigGoogle_taskType(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigGoogle) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigGoogle_taskType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TaskType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigGoogle_taskType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigGoogle", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigOpenAI_model(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigOpenAi) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigOpenAI_model(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Model, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigOpenAI_model(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigOpenAI", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigOpenAI_dimensions(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigOpenAi) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigOpenAI_dimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigOpenAI_dimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigOpenAI", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileConfigOpenAI_sendDimensions(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileConfigOpenAi) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileConfigOpenAI_sendDimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SendDimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileConfigOpenAI_sendDimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileConfigOpenAI", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummary_id(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfileSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummary_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.EmbeddingProfile]) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummary_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummary", field, false, false, errors.New("field of type EmbeddingProfileID does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummary_name(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfileSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummary_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummary_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummary", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummary_description(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfileSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummary_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummary_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummary", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummary_providerName(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfileSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummary_providerName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProviderName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummary_providerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummary", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummary_providerType(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfileSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummary_providerType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.EmbeddingProfileSummary().ProviderType(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.ModelProviderType) graphql.Marshaler {
+			return ec.marshalNModelProviderType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderType(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummary_providerType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummary", field, true, true, errors.New("field of type ModelProviderType does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummary_dimensions(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfileSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummary_dimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummary_dimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummary", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummaryConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileSummaryConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummaryConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummaryConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummaryConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _EmbeddingProfileSummaryConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileSummaryConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummaryConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummaryConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EmbeddingProfileSummaryConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EmbeddingProfileSummaryConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileSummaryConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummaryConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.EmbeddingProfileSummaryEdge) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfileSummaryEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummaryConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EmbeddingProfileSummaryConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfileSummaryEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EmbeddingProfileSummaryEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileSummaryEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummaryEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfileSummary) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfileSummary2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfileSummary(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummaryEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EmbeddingProfileSummaryEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfileSummary(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EmbeddingProfileSummaryEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingProfileSummaryEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingProfileSummaryEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingProfileSummaryEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingProfileSummaryEdge", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _HttpMcpTransport_url(ctx context.Context, field graphql.CollectedField, obj *model.HTTPMcpTransport) (ret graphql.Marshaler) {
@@ -7878,36 +9336,325 @@ func (ec *executionContext) fieldContext_McpConnectionTool_name(_ context.Contex
 	return graphql.NewScalarFieldContext("McpConnectionTool", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_id(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryChunk_id(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_id(ctx, field)
+			return ec.fieldContext_MemoryChunk_id(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemorySlot]) graphql.Marshaler {
-			return ec.marshalNMemorySlotID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type MemorySlotID does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryChunk_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_name(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryChunk_documentID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_name(ctx, field)
+			return ec.fieldContext_MemoryChunk_documentID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DocumentID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_documentID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryChunk_index(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_index(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Index, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_index(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryChunk_text(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryChunk_sequence(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_sequence(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Sequence, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_sequence(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryChunk_time(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_time(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Time, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_time(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryChunk_tags(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_tags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tags, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryTag) graphql.Marshaler {
+			return ec.marshalNMemoryTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_tags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryChunk",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryChunkConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunkConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunkConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunkConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunkConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryChunkConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunkConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunkConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunkConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryChunkConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryChunkConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunkConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunkConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryChunkEdge) graphql.Marshaler {
+			return ec.marshalNMemoryChunkEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunkConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryChunkConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryChunkEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryChunkEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunkEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunkEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryChunk) graphql.Marshaler {
+			return ec.marshalNMemoryChunk2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunk(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunkEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryChunkEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryChunk(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryChunkEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunkEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunkEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunkEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunkEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryContextInjection_name(ctx context.Context, field graphql.CollectedField, obj *model.MemoryContextInjection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryContextInjection_name(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.Name, nil
@@ -7920,20 +9667,575 @@ func (ec *executionContext) _MemorySlot_name(ctx context.Context, field graphql.
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type String does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryContextInjection_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryContextInjection", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_description(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryContextInjection_description(ctx context.Context, field graphql.CollectedField, obj *model.MemoryContextInjection) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_description(ctx, field)
+			return ec.fieldContext_MemoryContextInjection_description(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryContextInjection_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryContextInjection", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryContextInjection_tokenBudget(ctx context.Context, field graphql.CollectedField, obj *model.MemoryContextInjection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryContextInjection_tokenBudget(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TokenBudget, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryContextInjection_tokenBudget(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryContextInjection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryContextInjection_recordTypes(ctx context.Context, field graphql.CollectedField, obj *model.MemoryContextInjection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryContextInjection_recordTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RecordTypes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.MemoryRecordType) graphql.Marshaler {
+			return ec.marshalNMemoryRecordType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordTypeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryContextInjection_recordTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryContextInjection", field, false, false, errors.New("field of type MemoryRecordType does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryContextInjection_selection(ctx context.Context, field graphql.CollectedField, obj *model.MemoryContextInjection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryContextInjection_selection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Selection, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemorySelection) graphql.Marshaler {
+			return ec.marshalNMemorySelection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryContextInjection_selection(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryContextInjection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemorySelection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryContextInjection_query(ctx context.Context, field graphql.CollectedField, obj *model.MemoryContextInjection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryContextInjection_query(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Query, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryQuerySource) graphql.Marshaler {
+			return ec.marshalNMemoryQuerySource2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryContextInjection_query(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryContextInjection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryQuerySource(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryConversationHistory_tokenBudget(ctx context.Context, field graphql.CollectedField, obj *model.MemoryConversationHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryConversationHistory_tokenBudget(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TokenBudget, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryConversationHistory_tokenBudget(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryConversationHistory", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryConversationHistory_selection(ctx context.Context, field graphql.CollectedField, obj *model.MemoryConversationHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryConversationHistory_selection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Selection, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryHistorySelectionKind) graphql.Marshaler {
+			return ec.marshalNMemoryHistorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryHistorySelectionKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryConversationHistory_selection(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryConversationHistory", field, false, false, errors.New("field of type MemoryHistorySelectionKind does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryConversationHistory_query(ctx context.Context, field graphql.CollectedField, obj *model.MemoryConversationHistory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryConversationHistory_query(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Query, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryQuerySource) graphql.Marshaler {
+			return ec.marshalOMemoryQuerySource2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySource(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryConversationHistory_query(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryConversationHistory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryQuerySource(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocument_id(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_externalID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_externalID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExternalID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_externalID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_mediaType(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_mediaType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MediaType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_mediaType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_time(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_time(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Time, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_time(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_ingestedAt(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_ingestedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IngestedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_ingestedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_conversationID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_conversationID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ConversationID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_conversationID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_sequence(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_sequence(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Sequence, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_sequence(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_speaker(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_speaker(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Speaker, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemorySpeaker) graphql.Marshaler {
+			return ec.marshalOMemorySpeaker2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySpeaker(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_speaker(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryDocument",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemorySpeaker(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocument_tags(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_tags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tags, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryTag) graphql.Marshaler {
+			return ec.marshalNMemoryTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_tags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryDocument",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocumentConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocumentConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocumentConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocumentConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocumentConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocumentConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocumentConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocumentConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocumentConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryDocumentConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocumentConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocumentConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocumentConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryDocumentEdge) graphql.Marshaler {
+			return ec.marshalNMemoryDocumentEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocumentConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryDocumentConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryDocumentEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocumentEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocumentEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocumentEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryDocument) graphql.Marshaler {
+			return ec.marshalNMemoryDocument2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocument(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocumentEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryDocumentEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryDocument(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocumentEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocumentEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocumentEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
@@ -7943,66 +10245,585 @@ func (ec *executionContext) _MemorySlot_description(ctx context.Context, field g
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type String does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryDocumentEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocumentEdge", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_memoryType(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryEffortLevel_level(ctx context.Context, field graphql.CollectedField, obj *model.MemoryEffortLevel) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_memoryType(ctx, field)
+			return ec.fieldContext_MemoryEffortLevel_level(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.MemoryType, nil
+			return obj.Level, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v serializable.Type) graphql.Marshaler {
-			return ec.marshalNSerializableType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐType(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_memoryType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type SerializableType does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryEffortLevel_level(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryEffortLevel", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_memoryScope(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryEffortLevel_tokenBudget(ctx context.Context, field graphql.CollectedField, obj *model.MemoryEffortLevel) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_memoryScope(ctx, field)
+			return ec.fieldContext_MemoryEffortLevel_tokenBudget(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.MemorySlot().MemoryScope(ctx, obj)
+			return obj.TokenBudget, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryScope) graphql.Marshaler {
-			return ec.marshalNMemoryScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScope(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_memoryScope(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, true, true, errors.New("field of type MemoryScope does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryEffortLevel_tokenBudget(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryEffortLevel", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_canRead(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryFact_id(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_canRead(ctx, field)
+			return ec.fieldContext_MemoryFact_id(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.CanRead, nil
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_text(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_class(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_class(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Class, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryClass) graphql.Marshaler {
+			return ec.marshalNMemoryClass2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_class(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type MemoryClass does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_origin(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_origin(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Origin, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryOrigin) graphql.Marshaler {
+			return ec.marshalNMemoryOrigin2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_origin(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type MemoryOrigin does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_state(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryFactState) graphql.Marshaler {
+			return ec.marshalNMemoryFactState2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type MemoryFactState does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_mergedInto(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_mergedInto(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MergedInto, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_mergedInto(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_mergedReason(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_mergedReason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MergedReason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_mergedReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_observedAt(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_observedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ObservedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_observedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_periodStart(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_periodStart(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodStart, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_periodStart(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_periodEnd(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_periodEnd(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodEnd, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_periodEnd(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_chunkID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_chunkID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ChunkID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_chunkID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_scopeID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_scopeID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ScopeID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_scopeID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_tags(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_tags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tags, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryTag) graphql.Marshaler {
+			return ec.marshalNMemoryTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_tags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryFact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryFact_entityIDs(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_entityIDs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EntityIDs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNID2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_entityIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFactConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFactConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFactConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFactConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFactConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFactConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFactConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFactConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFactConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryFactConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryFactConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFactConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFactConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryFactEdge) graphql.Marshaler {
+			return ec.marshalNMemoryFactEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFactConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryFactConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryFactEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryFactEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFactEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFactEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryFact) graphql.Marshaler {
+			return ec.marshalNMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFactEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryFactEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryFact(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryFactEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFactEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFactEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFactEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFactEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_id(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryInteractionProfile]) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfile", field, false, false, errors.New("field of type MemoryInteractionProfileID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_name(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfile", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_description(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
@@ -8012,40 +10833,168 @@ func (ec *executionContext) _MemorySlot_canRead(ctx context.Context, field graph
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_canRead(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type String does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfile", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlot_canWrite(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryInteractionProfile_conversationHistory(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_canWrite(ctx, field)
+			return ec.fieldContext_MemoryInteractionProfile_conversationHistory(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.CanWrite, nil
+			return ec.Resolvers.MemoryInteractionProfile().ConversationHistory(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
-			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryConversationHistory) graphql.Marshaler {
+			return ec.marshalOMemoryConversationHistory2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryConversationHistory(ctx, selections, v)
 		},
 		true,
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_canWrite(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type String does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_conversationHistory(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfile",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryConversationHistory(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
-func (ec *executionContext) _MemorySlot_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemorySlot) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryInteractionProfile_contextInjections(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlot_createdAt(ctx, field)
+			return ec.fieldContext_MemoryInteractionProfile_contextInjections(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryInteractionProfile().ContextInjections(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryContextInjection) graphql.Marshaler {
+			return ec.marshalNMemoryContextInjection2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_contextInjections(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfile",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryContextInjection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_queryTools(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_queryTools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryInteractionProfile().QueryTools(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryQueryTool) graphql.Marshaler {
+			return ec.marshalNMemoryQueryTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_queryTools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfile",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryQueryTool(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_writeTools(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_writeTools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryInteractionProfile().WriteTools(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryWriteTool) graphql.Marshaler {
+			return ec.marshalNMemoryWriteTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_writeTools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfile",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryWriteTool(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_allowExpansion(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_allowExpansion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AllowExpansion, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_allowExpansion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfile", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfile_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfile_createdAt(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.CreatedAt, nil
@@ -8058,17 +11007,935 @@ func (ec *executionContext) _MemorySlot_createdAt(ctx context.Context, field gra
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlot_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlot", field, false, false, errors.New("field of type Time does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfile", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlotPart_name(ctx context.Context, field graphql.CollectedField, obj *model.MemorySlotPart) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryInteractionProfile_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryInteractionProfile) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlotPart_name(ctx, field)
+			return ec.fieldContext_MemoryInteractionProfile_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfile_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfile", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfileEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MemoryInteractionProfileEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfileEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfileEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfileEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryInteractionProfileEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.MemoryInteractionProfileEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfileEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfileEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfileEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfilesConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryInteractionProfilesConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfilesConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfilesConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryInteractionProfilesConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryInteractionProfilesConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.MemoryInteractionProfilesConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfilesConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfilesConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfilesConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryInteractionProfilesConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.MemoryInteractionProfilesConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryInteractionProfilesConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryInteractionProfileEdge) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfileEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryInteractionProfilesConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryInteractionProfilesConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfileEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryObservation_id(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_text(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_topic(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_topic(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Topic, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_topic(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_class(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_class(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Class, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryClass) graphql.Marshaler {
+			return ec.marshalNMemoryClass2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_class(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type MemoryClass does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_scopeID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_scopeID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ScopeID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_scopeID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_scopeTag(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_scopeTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ScopeTag, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryTag) graphql.Marshaler {
+			return ec.marshalOMemoryTag2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_scopeTag(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryObservation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryObservation_factIDs(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_factIDs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FactIDs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNID2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_factIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_periodStart(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_periodStart(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodStart, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_periodStart(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_periodEnd(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_periodEnd(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodEnd, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_periodEnd(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_saidAt(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_saidAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SaidAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_saidAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservationConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservationConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservationConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservationConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservationConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservationConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservationConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservationConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservationConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryObservationConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryObservationConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservationConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservationConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryObservationEdge) graphql.Marshaler {
+			return ec.marshalNMemoryObservationEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservationConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryObservationConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryObservationEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryObservationEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservationEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservationEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryObservation) graphql.Marshaler {
+			return ec.marshalNMemoryObservation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservation(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservationEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryObservationEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryObservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryObservationEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservationEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservationEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservationEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservationEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQuerySource_kind(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQuerySource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQuerySource_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryQuerySourceKind) graphql.Marshaler {
+			return ec.marshalNMemoryQuerySourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQuerySource_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryQuerySource", field, false, false, errors.New("field of type MemoryQuerySourceKind does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQuerySource_text(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQuerySource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQuerySource_text(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Text, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQuerySource_text(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryQuerySource", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQueryTool_toolName(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQueryTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQueryTool_toolName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ToolName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQueryTool_toolName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryQueryTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQueryTool_description(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQueryTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQueryTool_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQueryTool_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryQueryTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQueryTool_recordTypes(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQueryTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQueryTool_recordTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RecordTypes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.MemoryRecordType) graphql.Marshaler {
+			return ec.marshalNMemoryRecordType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordTypeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQueryTool_recordTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryQueryTool", field, false, false, errors.New("field of type MemoryRecordType does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQueryTool_selection(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQueryTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQueryTool_selection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Selection, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemorySelection) graphql.Marshaler {
+			return ec.marshalNMemorySelection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQueryTool_selection(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryQueryTool",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemorySelection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryQueryTool_tokenBudget(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQueryTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQueryTool_tokenBudget(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TokenBudget, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQueryTool_tokenBudget(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryQueryTool", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryQueryTool_effortLevels(ctx context.Context, field graphql.CollectedField, obj *model.MemoryQueryTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryQueryTool_effortLevels(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EffortLevels, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryEffortLevel) graphql.Marshaler {
+			return ec.marshalNMemoryEffortLevel2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryQueryTool_effortLevels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryQueryTool",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryEffortLevel(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemorySelection_kind(ctx context.Context, field graphql.CollectedField, obj *model.MemorySelection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySelection_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemorySelectionKind) graphql.Marshaler {
+			return ec.marshalNMemorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySelection_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySelection", field, false, false, errors.New("field of type MemorySelectionKind does not have child fields"))
+}
+
+func (ec *executionContext) _MemorySelection_tags(ctx context.Context, field graphql.CollectedField, obj *model.MemorySelection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySelection_tags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tags, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemorySelectionTag) graphql.Marshaler {
+			return ec.marshalNMemorySelectionTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTagᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySelection_tags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemorySelection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemorySelectionTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemorySelectionTag_source(ctx context.Context, field graphql.CollectedField, obj *model.MemorySelectionTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySelectionTag_source(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryTagSource) graphql.Marshaler {
+			return ec.marshalNMemoryTagSource2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagSource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySelectionTag_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySelectionTag", field, false, false, errors.New("field of type MemoryTagSource does not have child fields"))
+}
+
+func (ec *executionContext) _MemorySelectionTag_tagKey(ctx context.Context, field graphql.CollectedField, obj *model.MemorySelectionTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySelectionTag_tagKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TagKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySelectionTag_tagKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySelectionTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemorySelectionTag_tagValue(ctx context.Context, field graphql.CollectedField, obj *model.MemorySelectionTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySelectionTag_tagValue(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TagValue, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySelectionTag_tagValue(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySelectionTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemorySelectionTag_requestTagKey(ctx context.Context, field graphql.CollectedField, obj *model.MemorySelectionTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySelectionTag_requestTagKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RequestTagKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySelectionTag_requestTagKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySelectionTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemorySpeaker_name(ctx context.Context, field graphql.CollectedField, obj *model.MemorySpeaker) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemorySpeaker_name(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.Name, nil
@@ -8081,31 +11948,1023 @@ func (ec *executionContext) _MemorySlotPart_name(ctx context.Context, field grap
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlotPart_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlotPart", field, false, false, errors.New("field of type String does not have child fields"))
+func (ec *executionContext) fieldContext_MemorySpeaker_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySpeaker", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _MemorySlotPart_value(ctx context.Context, field graphql.CollectedField, obj *model.MemorySlotPart) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemorySpeaker_role(ctx context.Context, field graphql.CollectedField, obj *model.MemorySpeaker) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemorySlotPart_value(ctx, field)
+			return ec.fieldContext_MemorySpeaker_role(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Value, nil
+			return obj.Role, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
-			return ec.marshalOJSON2interface(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemorySpeaker_role(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemorySpeaker", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_id(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+			return ec.marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type MemoryStoreID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_name(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_description(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
 		},
 		true,
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_MemorySlotPart_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("MemorySlotPart", field, false, false, errors.New("field of type JSON does not have child fields"))
+func (ec *executionContext) fieldContext_MemoryStore_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_ingestConversations(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_ingestConversations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IngestConversations, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_ingestConversations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_indexConversationMessages(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_indexConversationMessages(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IndexConversationMessages, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_indexConversationMessages(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_embeddingProfile(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_embeddingProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryStore().EmbeddingProfile(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+			return ec.marshalOEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_embeddingProfile(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStore",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryStore_userNameTagKey(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_userNameTagKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserNameTagKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_userNameTagKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_extractIntervalSeconds(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_extractIntervalSeconds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExtractIntervalSeconds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_extractIntervalSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_consolidateIntervalSeconds(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_consolidateIntervalSeconds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ConsolidateIntervalSeconds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_consolidateIntervalSeconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_scopes(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_scopes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryStore().Scopes(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*configuration.MemoryStoreScope) graphql.Marshaler {
+			return ec.marshalNMemoryStoreScope2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScopeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_scopes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStore",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStoreScope(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryStore_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStore_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStore) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStore_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStore_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStore", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MemoryStoreEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+			return ec.marshalNMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStoreEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStore(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryStoreEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.MemoryStoreEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_id(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryStoreScope]) graphql.Marshaler {
+			return ec.marshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type MemoryStoreScopeID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_description(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_kind(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryStoreScope().Kind(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryScopeKind) graphql.Marshaler {
+			return ec.marshalNMemoryScopeKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScopeKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, true, true, errors.New("field of type MemoryScopeKind does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_key(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_key(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Key, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_value(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_match(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_match(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Match, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_match(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_extractionEnabled(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_extractionEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExtractionEnabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_extractionEnabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_extractionPrompt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_extractionPrompt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExtractionPrompt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_extractionPrompt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_extractionModelProfile(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_extractionModelProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryStoreScope().ExtractionModelProfile(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProfile) graphql.Marshaler {
+			return ec.marshalOModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProfile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_extractionModelProfile(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStoreScope",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ModelProfile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryStoreScope_consolidationEnabled(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_consolidationEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ConsolidationEnabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_consolidationEnabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_consolidationPrompt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_consolidationPrompt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ConsolidationPrompt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_consolidationPrompt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_consolidationModelProfile(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_consolidationModelProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryStoreScope().ConsolidationModelProfile(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProfile) graphql.Marshaler {
+			return ec.marshalOModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProfile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_consolidationModelProfile(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStoreScope",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ModelProfile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryStoreScope_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoreScope_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.MemoryStoreScope) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoreScope_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoreScope_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoreScope", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoresConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryStoresConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoresConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoresConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryStoresConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryStoresConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.MemoryStoresConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoresConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoresConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStoresConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryStoresConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.MemoryStoresConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryStoresConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryStoreEdge) graphql.Marshaler {
+			return ec.marshalNMemoryStoreEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryStoresConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryStoresConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStoreEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryTag_key(ctx context.Context, field graphql.CollectedField, obj *model.MemoryTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryTag_key(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Key, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryTag_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryTag_value(ctx context.Context, field graphql.CollectedField, obj *model.MemoryTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryTag_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryTag_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryTagMapping_kind(ctx context.Context, field graphql.CollectedField, obj *model.MemoryTagMapping) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryTagMapping_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.MemoryTagMappingKind) graphql.Marshaler {
+			return ec.marshalNMemoryTagMappingKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryTagMapping_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryTagMapping", field, false, false, errors.New("field of type MemoryTagMappingKind does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryTagMapping_keys(ctx context.Context, field graphql.CollectedField, obj *model.MemoryTagMapping) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryTagMapping_keys(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Keys, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryTagMapping_keys(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryTagMapping", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryTagMapping_tagKey(ctx context.Context, field graphql.CollectedField, obj *model.MemoryTagMapping) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryTagMapping_tagKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TagKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryTagMapping_tagKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryTagMapping", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryTagMapping_tagValue(ctx context.Context, field graphql.CollectedField, obj *model.MemoryTagMapping) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryTagMapping_tagValue(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TagValue, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryTagMapping_tagValue(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryTagMapping", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryWriteTool_toolName(ctx context.Context, field graphql.CollectedField, obj *model.MemoryWriteTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryWriteTool_toolName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ToolName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryWriteTool_toolName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryWriteTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryWriteTool_description(ctx context.Context, field graphql.CollectedField, obj *model.MemoryWriteTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryWriteTool_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryWriteTool_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryWriteTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryWriteTool_tagMappings(ctx context.Context, field graphql.CollectedField, obj *model.MemoryWriteTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryWriteTool_tagMappings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TagMappings, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryTagMapping) graphql.Marshaler {
+			return ec.marshalNMemoryTagMapping2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryWriteTool_tagMappings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryWriteTool",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryTagMapping(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Mesh_id(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
@@ -8343,6 +13202,38 @@ func (ec *executionContext) _Mesh_labels(ctx context.Context, field graphql.Coll
 }
 func (ec *executionContext) fieldContext_Mesh_labels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Mesh", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Mesh_memoryStore(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mesh_memoryStore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mesh().MemoryStore(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+			return ec.marshalOMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Mesh_memoryStore(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mesh",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStore(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _MeshEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MeshEdge) (ret graphql.Marshaler) {
@@ -10207,6 +15098,84 @@ func (ec *executionContext) _ModelProvider_updatedAt(ctx context.Context, field 
 }
 func (ec *executionContext) fieldContext_ModelProvider_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ModelProvider", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProvider_embeddingProfiles(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_embeddingProfiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().EmbeddingProfiles(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*configuration.EmbeddingProfile) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfileᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_embeddingProfiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelProvider",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelProvider_supportsModelProfiles(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_supportsModelProfiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().SupportsModelProfiles(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_supportsModelProfiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProvider_supportsEmbeddingProfiles(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_supportsEmbeddingProfiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().SupportsEmbeddingProfiles(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_supportsEmbeddingProfiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _ModelProviderConfigAnthropic_apiKey(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigAnthropic) (ret graphql.Marshaler) {
@@ -14073,6 +19042,666 @@ func (ec *executionContext) fieldContext_Mutation_deleteWorkspaceKeyValue(ctx co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_createEmbeddingProfile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createEmbeddingProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateEmbeddingProfile(ctx, fc.Args["providerID"].(common.EntityID[configuration.ModelProvider]), fc.Args["input"].(model.NewEmbeddingProfile))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createEmbeddingProfile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createEmbeddingProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateEmbeddingProfile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateEmbeddingProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateEmbeddingProfile(ctx, fc.Args["id"].(common.EntityID[configuration.EmbeddingProfile]), fc.Args["input"].(model.UpdateEmbeddingProfile))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateEmbeddingProfile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateEmbeddingProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteEmbeddingProfiles(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteEmbeddingProfiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteEmbeddingProfiles(ctx, fc.Args["embeddingProfileIDs"].([]common.EntityID[configuration.EmbeddingProfile]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteEmbeddingProfiles(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteEmbeddingProfiles_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createMemoryStore(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createMemoryStore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateMemoryStore(ctx, fc.Args["input"].(model.NewMemoryStore))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+			return ec.marshalNMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createMemoryStore(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStore(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createMemoryStore_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateMemoryStore(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateMemoryStore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateMemoryStore(ctx, fc.Args["id"].(common.EntityID[configuration.MemoryStore]), fc.Args["input"].(model.UpdateMemoryStore))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+			return ec.marshalNMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateMemoryStore(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStore(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateMemoryStore_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMemoryStores(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMemoryStores(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMemoryStores(ctx, fc.Args["memoryStoreIDs"].([]common.EntityID[configuration.MemoryStore]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMemoryStores(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMemoryStores_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createMemoryStoreScope(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createMemoryStoreScope(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateMemoryStoreScope(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["input"].(model.NewMemoryStoreScope))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStoreScope) graphql.Marshaler {
+			return ec.marshalNMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScope(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createMemoryStoreScope(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStoreScope(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createMemoryStoreScope_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateMemoryStoreScope(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateMemoryStoreScope(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateMemoryStoreScope(ctx, fc.Args["id"].(common.EntityID[configuration.MemoryStoreScope]), fc.Args["input"].(model.UpdateMemoryStoreScope))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStoreScope) graphql.Marshaler {
+			return ec.marshalNMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScope(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateMemoryStoreScope(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStoreScope(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateMemoryStoreScope_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMemoryStoreScopes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMemoryStoreScopes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMemoryStoreScopes(ctx, fc.Args["memoryStoreScopeIDs"].([]common.EntityID[configuration.MemoryStoreScope]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMemoryStoreScopes(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMemoryStoreScopes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMemoryDocuments(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMemoryDocuments(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMemoryDocuments(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["documentIDs"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMemoryDocuments(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMemoryDocuments_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMemoryFacts(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMemoryFacts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMemoryFacts(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["factIDs"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMemoryFacts(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMemoryFacts_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMemoryObservations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMemoryObservations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMemoryObservations(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["observationIDs"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMemoryObservations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMemoryObservations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createMemoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createMemoryInteractionProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateMemoryInteractionProfile(ctx, fc.Args["input"].(model.NewMemoryInteractionProfile))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createMemoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createMemoryInteractionProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateMemoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateMemoryInteractionProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateMemoryInteractionProfile(ctx, fc.Args["id"].(common.EntityID[configuration.MemoryInteractionProfile]), fc.Args["input"].(model.UpdateMemoryInteractionProfile))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateMemoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateMemoryInteractionProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMemoryInteractionProfiles(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMemoryInteractionProfiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMemoryInteractionProfiles(ctx, fc.Args["memoryInteractionProfileIDs"].([]common.EntityID[configuration.MemoryInteractionProfile]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMemoryInteractionProfiles(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMemoryInteractionProfiles_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _OAuthExchangeInitiateResult_id(ctx context.Context, field graphql.CollectedField, obj *model.OAuthExchangeInitiateResult) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17590,6 +23219,578 @@ func (ec *executionContext) fieldContext_Query_workspaceKeyValue(ctx context.Con
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_embeddingProfileSummaries(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_embeddingProfileSummaries(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().EmbeddingProfileSummaries(ctx, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.EmbeddingProfileSummaryOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.EmbeddingProfileSummaryConnection) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfileSummaryConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_embeddingProfileSummaries(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfileSummaryConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_embeddingProfileSummaries_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_embeddingProfile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_embeddingProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().EmbeddingProfile(ctx, fc.Args["id"].(common.EntityID[configuration.EmbeddingProfile]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_embeddingProfile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_embeddingProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_embeddingProfileByProviderAndName(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_embeddingProfileByProviderAndName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().EmbeddingProfileByProviderAndName(ctx, fc.Args["providerID"].(common.EntityID[configuration.ModelProvider]), fc.Args["name"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+			return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_embeddingProfileByProviderAndName(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_embeddingProfileByProviderAndName_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryStores(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryStores(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryStores(ctx, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.MemoryStoreOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryStoresConnection) graphql.Marshaler {
+			return ec.marshalNMemoryStoresConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoresConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryStores(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStoresConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryStores_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryStore(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryStore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryStore(ctx, fc.Args["id"].(common.EntityID[configuration.MemoryStore]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+			return ec.marshalOMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryStore(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStore(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryStore_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryStoreByName(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryStoreByName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryStoreByName(ctx, fc.Args["name"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+			return ec.marshalOMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryStoreByName(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryStore(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryStoreByName_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryDocuments(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryDocuments(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryDocuments(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.MemoryDocumentOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string), fc.Args["conversationID"].(*string), fc.Args["tag"].(*model.MemoryTagInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryDocumentConnection) graphql.Marshaler {
+			return ec.marshalNMemoryDocumentConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryDocuments(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryDocumentConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryDocuments_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryDocumentChunks(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryDocumentChunks(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryDocumentChunks(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["documentID"].(string), fc.Args["first"].(int), fc.Args["after"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryChunkConnection) graphql.Marshaler {
+			return ec.marshalNMemoryChunkConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryDocumentChunks(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryChunkConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryDocumentChunks_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryFacts(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryFacts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryFacts(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.MemoryFactOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string), fc.Args["tag"].(*model.MemoryTagInput), fc.Args["origin"].(*model.MemoryOrigin), fc.Args["state"].(*model.MemoryFactState), fc.Args["documentID"].(*string), fc.Args["conversationID"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryFactConnection) graphql.Marshaler {
+			return ec.marshalNMemoryFactConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryFacts(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryFactConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryFacts_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryObservations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryObservations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryObservations(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.MemoryObservationOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string), fc.Args["tag"].(*model.MemoryTagInput), fc.Args["class"].(*model.MemoryClass), fc.Args["factID"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryObservationConnection) graphql.Marshaler {
+			return ec.marshalNMemoryObservationConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryObservations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryObservationConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryObservations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryInteractionProfiles(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryInteractionProfiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryInteractionProfiles(ctx, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.MemoryInteractionProfileOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryInteractionProfilesConnection) graphql.Marshaler {
+			return ec.marshalNMemoryInteractionProfilesConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfilesConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryInteractionProfiles(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfilesConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryInteractionProfiles_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryInteractionProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryInteractionProfile(ctx, fc.Args["id"].(common.EntityID[configuration.MemoryInteractionProfile]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+			return ec.marshalOMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryInteractionProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryInteractionProfileByName(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryInteractionProfileByName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryInteractionProfileByName(ctx, fc.Args["name"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+			return ec.marshalOMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryInteractionProfileByName(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryInteractionProfile(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryInteractionProfileByName_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query___type(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -19626,38 +25827,6 @@ func (ec *executionContext) fieldContext_TraceMessageParts_userArtifacts(_ conte
 	return fc, nil
 }
 
-func (ec *executionContext) _TraceMessageParts_userMemorySlots(ctx context.Context, field graphql.CollectedField, obj *model.TraceMessageParts) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_TraceMessageParts_userMemorySlots(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UserMemorySlots, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemorySlotPart) graphql.Marshaler {
-			return ec.marshalOMemorySlotPart2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySlotPartᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_TraceMessageParts_userMemorySlots(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "TraceMessageParts",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MemorySlotPart(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _TraceMessageParts_userToolDefinitions(ctx context.Context, field graphql.CollectedField, obj *model.TraceMessageParts) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21386,6 +27555,138 @@ func (ec *executionContext) unmarshalInputCreateInstalledParticleInput(ctx conte
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputEmbeddingProfileConfigInputGoogle(ctx context.Context, obj any) (model.EmbeddingProfileConfigInputGoogle, error) {
+	var it model.EmbeddingProfileConfigInputGoogle
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"model", "dimensions", "sendDimensions", "taskType"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "model":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("model"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Model = data
+		case "dimensions":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("dimensions"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Dimensions = data
+		case "sendDimensions":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sendDimensions"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SendDimensions = graphql.OmittableOf(data)
+		case "taskType":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("taskType"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TaskType = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputEmbeddingProfileConfigInputOpenAI(ctx context.Context, obj any) (model.EmbeddingProfileConfigInputOpenAi, error) {
+	var it model.EmbeddingProfileConfigInputOpenAi
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"model", "dimensions", "sendDimensions"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "model":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("model"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Model = data
+		case "dimensions":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("dimensions"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Dimensions = data
+		case "sendDimensions":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sendDimensions"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SendDimensions = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputEmbeddingProfileEdit(ctx context.Context, obj any) (model.EmbeddingProfileEdit, error) {
+	var it model.EmbeddingProfileEdit
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "changes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		case "changes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("changes"))
+			data, err := ec.unmarshalNUpdateEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateEmbeddingProfile(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Changes = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputMcpConnectionBasicCredentials(ctx context.Context, obj any) (model.McpConnectionBasicCredentials, error) {
 	var it model.McpConnectionBasicCredentials
 	if obj == nil {
@@ -21615,6 +27916,515 @@ func (ec *executionContext) unmarshalInputMcpConnectionStdioTransportSettings(ct
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputMemoryContextInjectionInput(ctx context.Context, obj any) (model.MemoryContextInjectionInput, error) {
+	var it model.MemoryContextInjectionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "tokenBudget", "recordTypes", "selection", "query"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "tokenBudget":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tokenBudget"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TokenBudget = data
+		case "recordTypes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("recordTypes"))
+			data, err := ec.unmarshalNMemoryRecordType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordTypeᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RecordTypes = data
+		case "selection":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("selection"))
+			data, err := ec.unmarshalNMemorySelectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Selection = data
+		case "query":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("query"))
+			data, err := ec.unmarshalNMemoryQuerySourceInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Query = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryConversationHistoryInput(ctx context.Context, obj any) (model.MemoryConversationHistoryInput, error) {
+	var it model.MemoryConversationHistoryInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["selection"]; !present {
+		asMap["selection"] = "RECENT"
+	}
+
+	fieldsInOrder := [...]string{"tokenBudget", "selection", "query"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "tokenBudget":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tokenBudget"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TokenBudget = data
+		case "selection":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("selection"))
+			data, err := ec.unmarshalNMemoryHistorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryHistorySelectionKind(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Selection = data
+		case "query":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("query"))
+			data, err := ec.unmarshalOMemoryQuerySourceInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Query = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryEffortLevelInput(ctx context.Context, obj any) (model.MemoryEffortLevelInput, error) {
+	var it model.MemoryEffortLevelInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"level", "tokenBudget"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "level":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("level"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Level = data
+		case "tokenBudget":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tokenBudget"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TokenBudget = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryQuerySourceInput(ctx context.Context, obj any) (model.MemoryQuerySourceInput, error) {
+	var it model.MemoryQuerySourceInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"kind", "text"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "kind":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+			data, err := ec.unmarshalNMemoryQuerySourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceKind(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Kind = data
+		case "text":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("text"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Text = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryQueryToolInput(ctx context.Context, obj any) (model.MemoryQueryToolInput, error) {
+	var it model.MemoryQueryToolInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"toolName", "description", "recordTypes", "selection", "tokenBudget", "effortLevels"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "toolName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toolName"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ToolName = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = data
+		case "recordTypes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("recordTypes"))
+			data, err := ec.unmarshalNMemoryRecordType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordTypeᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RecordTypes = data
+		case "selection":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("selection"))
+			data, err := ec.unmarshalNMemorySelectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Selection = data
+		case "tokenBudget":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tokenBudget"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TokenBudget = graphql.OmittableOf(data)
+		case "effortLevels":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("effortLevels"))
+			data, err := ec.unmarshalOMemoryEffortLevelInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.EffortLevels = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemorySelectionInput(ctx context.Context, obj any) (model.MemorySelectionInput, error) {
+	var it model.MemorySelectionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"kind", "tags"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "kind":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+			data, err := ec.unmarshalNMemorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionKind(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Kind = data
+		case "tags":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tags"))
+			data, err := ec.unmarshalOMemorySelectionTagInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTagInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Tags = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemorySelectionTagInput(ctx context.Context, obj any) (model.MemorySelectionTagInput, error) {
+	var it model.MemorySelectionTagInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"source", "tagKey", "tagValue", "requestTagKey"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "source":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("source"))
+			data, err := ec.unmarshalNMemoryTagSource2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagSource(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Source = data
+		case "tagKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tagKey"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TagKey = data
+		case "tagValue":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tagValue"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TagValue = graphql.OmittableOf(data)
+		case "requestTagKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("requestTagKey"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RequestTagKey = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryStoreScopeEdit(ctx context.Context, obj any) (model.MemoryStoreScopeEdit, error) {
+	var it model.MemoryStoreScopeEdit
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "changes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		case "changes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("changes"))
+			data, err := ec.unmarshalNUpdateMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryStoreScope(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Changes = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryTagInput(ctx context.Context, obj any) (model.MemoryTagInput, error) {
+	var it model.MemoryTagInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"key", "value"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "key":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("key"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Key = data
+		case "value":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("value"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Value = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryTagMappingInput(ctx context.Context, obj any) (model.MemoryTagMappingInput, error) {
+	var it model.MemoryTagMappingInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"kind", "keys", "tagKey", "tagValue"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "kind":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+			data, err := ec.unmarshalNMemoryTagMappingKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingKind(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Kind = data
+		case "keys":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("keys"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Keys = graphql.OmittableOf(data)
+		case "tagKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tagKey"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TagKey = graphql.OmittableOf(data)
+		case "tagValue":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tagValue"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TagValue = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMemoryWriteToolInput(ctx context.Context, obj any) (model.MemoryWriteToolInput, error) {
+	var it model.MemoryWriteToolInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"toolName", "description", "tagMappings"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "toolName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toolName"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ToolName = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = data
+		case "tagMappings":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tagMappings"))
+			data, err := ec.unmarshalOMemoryTagMappingInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TagMappings = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputModelProfileConfigInputAnthropic(ctx context.Context, obj any) (model.ModelProfileConfigInputAnthropic, error) {
 	var it model.ModelProfileConfigInputAnthropic
 	if obj == nil {
@@ -21798,6 +28608,43 @@ func (ec *executionContext) unmarshalInputModelProfileConfigInputOpenAI(ctx cont
 				return it, err
 			}
 			it.ReasoningEffort = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputModelProfileEdit(ctx context.Context, obj any) (model.ModelProfileEdit, error) {
+	var it model.ModelProfileEdit
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "changes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalNModelProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		case "changes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("changes"))
+			data, err := ec.unmarshalNUpdateModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateModelProfile(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Changes = data
 		}
 	}
 	return it, nil
@@ -22117,7 +28964,7 @@ func (ec *executionContext) unmarshalInputNewAgent(ctx context.Context, obj any)
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "preserveConversationHistory", "memorySlots", "mcpConnections", "particles", "tasks"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "mcpConnections", "particles", "tasks", "memoryInteractionProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -22194,20 +29041,6 @@ func (ec *executionContext) unmarshalInputNewAgent(ctx context.Context, obj any)
 				return it, err
 			}
 			it.AskQuestionsToUser = graphql.OmittableOf(data)
-		case "preserveConversationHistory":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("preserveConversationHistory"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.PreserveConversationHistory = graphql.OmittableOf(data)
-		case "memorySlots":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memorySlots"))
-			data, err := ec.unmarshalONewMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemorySlotᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MemorySlots = graphql.OmittableOf(data)
 		case "mcpConnections":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
 			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
@@ -22229,6 +29062,64 @@ func (ec *executionContext) unmarshalInputNewAgent(ctx context.Context, obj any)
 				return it, err
 			}
 			it.Tasks = graphql.OmittableOf(data)
+		case "memoryInteractionProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryInteractionProfiles"))
+			data, err := ec.unmarshalONewMemoryInteractionProfileAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociationᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryInteractionProfiles = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewEmbeddingProfile(ctx context.Context, obj any) (model.NewEmbeddingProfile, error) {
+	var it model.NewEmbeddingProfile
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "configurationOpenAI", "configurationGoogle"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "configurationOpenAI":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("configurationOpenAI"))
+			data, err := ec.unmarshalOEmbeddingProfileConfigInputOpenAI2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfigInputOpenAi(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConfigurationOpenAi = graphql.OmittableOf(data)
+		case "configurationGoogle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("configurationGoogle"))
+			data, err := ec.unmarshalOEmbeddingProfileConfigInputGoogle2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfigInputGoogle(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConfigurationGoogle = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -22626,8 +29517,8 @@ func (ec *executionContext) unmarshalInputNewMcpConnectionAgentAssociation(ctx c
 	return it, nil
 }
 
-func (ec *executionContext) unmarshalInputNewMemorySlot(ctx context.Context, obj any) (model.NewMemorySlot, error) {
-	var it model.NewMemorySlot
+func (ec *executionContext) unmarshalInputNewMemoryInteractionProfile(ctx context.Context, obj any) (model.NewMemoryInteractionProfile, error) {
+	var it model.NewMemoryInteractionProfile
 	if obj == nil {
 		return it, nil
 	}
@@ -22637,7 +29528,11 @@ func (ec *executionContext) unmarshalInputNewMemorySlot(ctx context.Context, obj
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "scope", "description", "memoryType", "canRead", "canWrite"}
+	if _, present := asMap["allowExpansion"]; !present {
+		asMap["allowExpansion"] = false
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "conversationHistory", "contextInjections", "queryTools", "writeTools", "allowExpansion"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -22651,41 +29546,284 @@ func (ec *executionContext) unmarshalInputNewMemorySlot(ctx context.Context, obj
 				return it, err
 			}
 			it.Name = data
-		case "scope":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("scope"))
-			data, err := ec.unmarshalNMemoryScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScope(ctx, v)
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Scope = data
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			it.Description = graphql.OmittableOf(data)
+		case "conversationHistory":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("conversationHistory"))
+			data, err := ec.unmarshalOMemoryConversationHistoryInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryConversationHistoryInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConversationHistory = graphql.OmittableOf(data)
+		case "contextInjections":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("contextInjections"))
+			data, err := ec.unmarshalOMemoryContextInjectionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ContextInjections = graphql.OmittableOf(data)
+		case "queryTools":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("queryTools"))
+			data, err := ec.unmarshalOMemoryQueryToolInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.QueryTools = graphql.OmittableOf(data)
+		case "writeTools":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("writeTools"))
+			data, err := ec.unmarshalOMemoryWriteToolInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.WriteTools = graphql.OmittableOf(data)
+		case "allowExpansion":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("allowExpansion"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AllowExpansion = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMemoryInteractionProfileAgentAssociation(ctx context.Context, obj any) (model.NewMemoryInteractionProfileAgentAssociation, error) {
+	var it model.NewMemoryInteractionProfileAgentAssociation
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"memoryInteractionProfileID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "memoryInteractionProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryInteractionProfileID"))
+			data, err := ec.unmarshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryInteractionProfileID = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMemoryStore(ctx context.Context, obj any) (model.NewMemoryStore, error) {
+	var it model.NewMemoryStore
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["ingestConversations"]; !present {
+		asMap["ingestConversations"] = false
+	}
+	if _, present := asMap["indexConversationMessages"]; !present {
+		asMap["indexConversationMessages"] = false
+	}
+	if _, present := asMap["extractIntervalSeconds"]; !present {
+		asMap["extractIntervalSeconds"] = 300
+	}
+	if _, present := asMap["consolidateIntervalSeconds"]; !present {
+		asMap["consolidateIntervalSeconds"] = 28800
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "ingestConversations", "indexConversationMessages", "embeddingProfileID", "userNameTagKey", "extractIntervalSeconds", "consolidateIntervalSeconds", "scopes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
 			data, err := ec.unmarshalNString2string(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Description = data
-		case "memoryType":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryType"))
-			data, err := ec.unmarshalNSerializableType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐType(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MemoryType = data
-		case "canRead":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("canRead"))
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.CanRead = graphql.OmittableOf(data)
-		case "canWrite":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("canWrite"))
+			it.Description = graphql.OmittableOf(data)
+		case "ingestConversations":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("ingestConversations"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.IngestConversations = data
+		case "indexConversationMessages":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("indexConversationMessages"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.IndexConversationMessages = data
+		case "embeddingProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("embeddingProfileID"))
+			data, err := ec.unmarshalOEmbeddingProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.EmbeddingProfileID = graphql.OmittableOf(data)
+		case "userNameTagKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("userNameTagKey"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.CanWrite = graphql.OmittableOf(data)
+			it.UserNameTagKey = graphql.OmittableOf(data)
+		case "extractIntervalSeconds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractIntervalSeconds"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractIntervalSeconds = data
+		case "consolidateIntervalSeconds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidateIntervalSeconds"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidateIntervalSeconds = data
+		case "scopes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("scopes"))
+			data, err := ec.unmarshalONewMemoryStoreScope2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScopeᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Scopes = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMemoryStoreScope(ctx context.Context, obj any) (model.NewMemoryStoreScope, error) {
+	var it model.NewMemoryStoreScope
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["extractionEnabled"]; !present {
+		asMap["extractionEnabled"] = false
+	}
+	if _, present := asMap["consolidationEnabled"]; !present {
+		asMap["consolidationEnabled"] = false
+	}
+
+	fieldsInOrder := [...]string{"description", "kind", "key", "value", "match", "extractionEnabled", "extractionPrompt", "extractionModelProfileID", "consolidationEnabled", "consolidationPrompt", "consolidationModelProfileID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "kind":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+			data, err := ec.unmarshalNMemoryScopeKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScopeKind(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Kind = data
+		case "key":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("key"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Key = data
+		case "value":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("value"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Value = graphql.OmittableOf(data)
+		case "match":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("match"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Match = graphql.OmittableOf(data)
+		case "extractionEnabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractionEnabled"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractionEnabled = data
+		case "extractionPrompt":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractionPrompt"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractionPrompt = graphql.OmittableOf(data)
+		case "extractionModelProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractionModelProfileID"))
+			data, err := ec.unmarshalOModelProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractionModelProfileID = graphql.OmittableOf(data)
+		case "consolidationEnabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidationEnabled"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidationEnabled = data
+		case "consolidationPrompt":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidationPrompt"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidationPrompt = graphql.OmittableOf(data)
+		case "consolidationModelProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidationModelProfileID"))
+			data, err := ec.unmarshalOModelProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidationModelProfileID = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -22869,7 +30007,7 @@ func (ec *executionContext) unmarshalInputNewModelProvider(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "providerType", "providerConfig", "tags"}
+	fieldsInOrder := [...]string{"name", "description", "providerType", "providerConfig", "tags", "profiles", "embeddingProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -22911,6 +30049,20 @@ func (ec *executionContext) unmarshalInputNewModelProvider(ctx context.Context, 
 				return it, err
 			}
 			it.Tags = graphql.OmittableOf(data)
+		case "profiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("profiles"))
+			data, err := ec.unmarshalONewModelProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfileᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Profiles = graphql.OmittableOf(data)
+		case "embeddingProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("embeddingProfiles"))
+			data, err := ec.unmarshalONewEmbeddingProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfileᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.EmbeddingProfiles = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -23504,7 +30656,7 @@ func (ec *executionContext) unmarshalInputUpdateAgent(ctx context.Context, obj a
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "preserveConversationHistory", "memorySlots", "mcpConnections", "particles", "tasks"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "mcpConnections", "particles", "tasks", "memoryInteractionProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -23581,20 +30733,6 @@ func (ec *executionContext) unmarshalInputUpdateAgent(ctx context.Context, obj a
 				return it, err
 			}
 			it.AskQuestionsToUser = graphql.OmittableOf(data)
-		case "preserveConversationHistory":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("preserveConversationHistory"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.PreserveConversationHistory = graphql.OmittableOf(data)
-		case "memorySlots":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memorySlots"))
-			data, err := ec.unmarshalONewMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemorySlotᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MemorySlots = graphql.OmittableOf(data)
 		case "mcpConnections":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
 			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
@@ -23616,6 +30754,64 @@ func (ec *executionContext) unmarshalInputUpdateAgent(ctx context.Context, obj a
 				return it, err
 			}
 			it.Tasks = graphql.OmittableOf(data)
+		case "memoryInteractionProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryInteractionProfiles"))
+			data, err := ec.unmarshalONewMemoryInteractionProfileAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociationᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryInteractionProfiles = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputUpdateEmbeddingProfile(ctx context.Context, obj any) (model.UpdateEmbeddingProfile, error) {
+	var it model.UpdateEmbeddingProfile
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "configurationOpenAI", "configurationGoogle"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "configurationOpenAI":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("configurationOpenAI"))
+			data, err := ec.unmarshalOEmbeddingProfileConfigInputOpenAI2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfigInputOpenAi(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConfigurationOpenAi = graphql.OmittableOf(data)
+		case "configurationGoogle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("configurationGoogle"))
+			data, err := ec.unmarshalOEmbeddingProfileConfigInputGoogle2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfigInputGoogle(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConfigurationGoogle = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -23962,6 +31158,257 @@ func (ec *executionContext) unmarshalInputUpdateMcpConnection(ctx context.Contex
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputUpdateMemoryInteractionProfile(ctx context.Context, obj any) (model.UpdateMemoryInteractionProfile, error) {
+	var it model.UpdateMemoryInteractionProfile
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "conversationHistory", "contextInjections", "queryTools", "writeTools", "allowExpansion"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "conversationHistory":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("conversationHistory"))
+			data, err := ec.unmarshalOMemoryConversationHistoryInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryConversationHistoryInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConversationHistory = graphql.OmittableOf(data)
+		case "contextInjections":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("contextInjections"))
+			data, err := ec.unmarshalOMemoryContextInjectionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ContextInjections = graphql.OmittableOf(data)
+		case "queryTools":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("queryTools"))
+			data, err := ec.unmarshalOMemoryQueryToolInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.QueryTools = graphql.OmittableOf(data)
+		case "writeTools":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("writeTools"))
+			data, err := ec.unmarshalOMemoryWriteToolInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.WriteTools = graphql.OmittableOf(data)
+		case "allowExpansion":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("allowExpansion"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AllowExpansion = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputUpdateMemoryStore(ctx context.Context, obj any) (model.UpdateMemoryStore, error) {
+	var it model.UpdateMemoryStore
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "ingestConversations", "indexConversationMessages", "embeddingProfileID", "userNameTagKey", "extractIntervalSeconds", "consolidateIntervalSeconds", "deleteScopeIDs", "updateScopes", "createScopes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "ingestConversations":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("ingestConversations"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.IngestConversations = graphql.OmittableOf(data)
+		case "indexConversationMessages":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("indexConversationMessages"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.IndexConversationMessages = graphql.OmittableOf(data)
+		case "embeddingProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("embeddingProfileID"))
+			data, err := ec.unmarshalOEmbeddingProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.EmbeddingProfileID = graphql.OmittableOf(data)
+		case "userNameTagKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("userNameTagKey"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UserNameTagKey = graphql.OmittableOf(data)
+		case "extractIntervalSeconds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractIntervalSeconds"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractIntervalSeconds = graphql.OmittableOf(data)
+		case "consolidateIntervalSeconds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidateIntervalSeconds"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidateIntervalSeconds = graphql.OmittableOf(data)
+		case "deleteScopeIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deleteScopeIDs"))
+			data, err := ec.unmarshalOMemoryStoreScopeID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DeleteScopeIDs = graphql.OmittableOf(data)
+		case "updateScopes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("updateScopes"))
+			data, err := ec.unmarshalOMemoryStoreScopeEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreScopeEditᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UpdateScopes = graphql.OmittableOf(data)
+		case "createScopes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("createScopes"))
+			data, err := ec.unmarshalONewMemoryStoreScope2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScopeᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CreateScopes = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputUpdateMemoryStoreScope(ctx context.Context, obj any) (model.UpdateMemoryStoreScope, error) {
+	var it model.UpdateMemoryStoreScope
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"description", "match", "extractionEnabled", "extractionPrompt", "extractionModelProfileID", "consolidationEnabled", "consolidationPrompt", "consolidationModelProfileID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "match":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("match"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Match = graphql.OmittableOf(data)
+		case "extractionEnabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractionEnabled"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractionEnabled = graphql.OmittableOf(data)
+		case "extractionPrompt":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractionPrompt"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractionPrompt = graphql.OmittableOf(data)
+		case "extractionModelProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("extractionModelProfileID"))
+			data, err := ec.unmarshalOModelProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExtractionModelProfileID = graphql.OmittableOf(data)
+		case "consolidationEnabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidationEnabled"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidationEnabled = graphql.OmittableOf(data)
+		case "consolidationPrompt":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidationPrompt"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidationPrompt = graphql.OmittableOf(data)
+		case "consolidationModelProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("consolidationModelProfileID"))
+			data, err := ec.unmarshalOModelProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ConsolidationModelProfileID = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj any) (model.UpdateMesh, error) {
 	var it model.UpdateMesh
 	if obj == nil {
@@ -23973,7 +31420,7 @@ func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj an
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -24008,6 +31455,13 @@ func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj an
 				return it, err
 			}
 			it.ModelSetID = graphql.OmittableOf(data)
+		case "memoryStoreID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryStoreID"))
+			data, err := ec.unmarshalOMemoryStoreID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryStoreID = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -24024,7 +31478,7 @@ func (ec *executionContext) unmarshalInputUpdateMeshAgent(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "preserveConversationHistory", "memorySlots", "mcpConnections", "particles", "tasks"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "mcpConnections", "particles", "tasks", "memoryInteractionProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -24101,20 +31555,6 @@ func (ec *executionContext) unmarshalInputUpdateMeshAgent(ctx context.Context, o
 				return it, err
 			}
 			it.AskQuestionsToUser = graphql.OmittableOf(data)
-		case "preserveConversationHistory":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("preserveConversationHistory"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.PreserveConversationHistory = graphql.OmittableOf(data)
-		case "memorySlots":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memorySlots"))
-			data, err := ec.unmarshalONewMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemorySlotᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MemorySlots = graphql.OmittableOf(data)
 		case "mcpConnections":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
 			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
@@ -24136,6 +31576,13 @@ func (ec *executionContext) unmarshalInputUpdateMeshAgent(ctx context.Context, o
 				return it, err
 			}
 			it.Tasks = graphql.OmittableOf(data)
+		case "memoryInteractionProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryInteractionProfiles"))
+			data, err := ec.unmarshalONewMemoryInteractionProfileAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociationᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryInteractionProfiles = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -24217,7 +31664,7 @@ func (ec *executionContext) unmarshalInputUpdateModelProvider(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "providerConfig", "tags"}
+	fieldsInOrder := [...]string{"name", "description", "providerConfig", "tags", "deleteProfileIDs", "updateProfiles", "createProfiles", "deleteEmbeddingProfileIDs", "updateEmbeddingProfiles", "createEmbeddingProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -24252,6 +31699,48 @@ func (ec *executionContext) unmarshalInputUpdateModelProvider(ctx context.Contex
 				return it, err
 			}
 			it.Tags = graphql.OmittableOf(data)
+		case "deleteProfileIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deleteProfileIDs"))
+			data, err := ec.unmarshalOModelProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DeleteProfileIDs = graphql.OmittableOf(data)
+		case "updateProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("updateProfiles"))
+			data, err := ec.unmarshalOModelProfileEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileEditᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UpdateProfiles = graphql.OmittableOf(data)
+		case "createProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("createProfiles"))
+			data, err := ec.unmarshalONewModelProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfileᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CreateProfiles = graphql.OmittableOf(data)
+		case "deleteEmbeddingProfileIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deleteEmbeddingProfileIDs"))
+			data, err := ec.unmarshalOEmbeddingProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DeleteEmbeddingProfileIDs = graphql.OmittableOf(data)
+		case "updateEmbeddingProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("updateEmbeddingProfiles"))
+			data, err := ec.unmarshalOEmbeddingProfileEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileEditᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UpdateEmbeddingProfiles = graphql.OmittableOf(data)
+		case "createEmbeddingProfiles":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("createEmbeddingProfiles"))
+			data, err := ec.unmarshalONewEmbeddingProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfileᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CreateEmbeddingProfiles = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -24573,6 +32062,33 @@ func (ec *executionContext) unmarshalInputWebhookHandlerUpdateInput(ctx context.
 // endregion **************************** input.gotpl *****************************
 
 // region    ************************** interface.gotpl ***************************
+
+func (ec *executionContext) _EmbeddingProfileConfig(ctx context.Context, sel ast.SelectionSet, obj model.EmbeddingProfileConfig) graphql.Marshaler {
+	switch obj := (obj).(type) {
+	case nil:
+		return graphql.Null
+	case model.EmbeddingProfileConfigOpenAi:
+		return ec._EmbeddingProfileConfigOpenAI(ctx, sel, &obj)
+	case *model.EmbeddingProfileConfigOpenAi:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._EmbeddingProfileConfigOpenAI(ctx, sel, obj)
+	case model.EmbeddingProfileConfigGoogle:
+		return ec._EmbeddingProfileConfigGoogle(ctx, sel, &obj)
+	case *model.EmbeddingProfileConfigGoogle:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._EmbeddingProfileConfigGoogle(ctx, sel, obj)
+	default:
+		if typedObj, ok := obj.(graphql.Marshaler); ok {
+			return typedObj
+		} else {
+			panic(fmt.Errorf("unexpected type %T; non-generated variants of EmbeddingProfileConfig must implement graphql.Marshaler", obj))
+		}
+	}
+}
 
 func (ec *executionContext) _ModelProfileConfig(ctx context.Context, sel ast.SelectionSet, obj model.ModelProfileConfig) graphql.Marshaler {
 	switch obj := (obj).(type) {
@@ -25079,42 +32595,6 @@ func (ec *executionContext) _AgentVersion(ctx context.Context, sel ast.Selection
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "preserveConversationHistory":
-			field := field
-
-			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._AgentVersion_preserveConversationHistory(ctx, field, obj)
-				if res == graphql.Null {
-					atomic.AddUint32(&fs.Invalids, 1)
-				}
-				return res
-			}
-
-			if field.Deferrable != nil {
-				dfs, ok := deferred[field.Deferrable.Label]
-				di := 0
-				if ok {
-					dfs.AddField(field)
-					di = len(dfs.Values) - 1
-				} else {
-					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
-					deferred[field.Deferrable.Label] = dfs
-				}
-				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
-					return innerFunc(ctx, dfs)
-				})
-
-				// don't run the out.Concurrently() call below
-				out.Values[i] = graphql.Null
-				continue
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "ordinal":
 			out.Values[i] = ec._AgentVersion_ordinal(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -25341,7 +32821,7 @@ func (ec *executionContext) _AgentVersion(ctx context.Context, sel ast.Selection
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "memorySlots":
+		case "memoryInteractionProfiles":
 			field := field
 
 			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
@@ -25350,7 +32830,7 @@ func (ec *executionContext) _AgentVersion(ctx context.Context, sel ast.Selection
 						ec.Error(ctx, ec.Recover(ctx, r))
 					}
 				}()
-				res = ec._AgentVersion_memorySlots(ctx, field, obj)
+				res = ec._AgentVersion_memoryInteractionProfiles(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -26062,6 +33542,424 @@ func (ec *executionContext) _DeleteResults(ctx context.Context, sel ast.Selectio
 			out.Values[i] = graphql.MarshalString("DeleteResults")
 		case "ids":
 			out.Values[i] = ec._DeleteResults_ids(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var embeddingProfileImplementors = []string{"EmbeddingProfile"}
+
+func (ec *executionContext) _EmbeddingProfile(ctx context.Context, sel ast.SelectionSet, obj *configuration.EmbeddingProfile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingProfileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingProfile")
+		case "id":
+			out.Values[i] = ec._EmbeddingProfile_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "name":
+			out.Values[i] = ec._EmbeddingProfile_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "description":
+			out.Values[i] = ec._EmbeddingProfile_description(ctx, field, obj)
+		case "configuration":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._EmbeddingProfile_configuration(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "dimensions":
+			out.Values[i] = ec._EmbeddingProfile_dimensions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "provider":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._EmbeddingProfile_provider(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "createdAt":
+			out.Values[i] = ec._EmbeddingProfile_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "updatedAt":
+			out.Values[i] = ec._EmbeddingProfile_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var embeddingProfileConfigGoogleImplementors = []string{"EmbeddingProfileConfigGoogle", "EmbeddingProfileConfig"}
+
+func (ec *executionContext) _EmbeddingProfileConfigGoogle(ctx context.Context, sel ast.SelectionSet, obj *model.EmbeddingProfileConfigGoogle) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingProfileConfigGoogleImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingProfileConfigGoogle")
+		case "model":
+			out.Values[i] = ec._EmbeddingProfileConfigGoogle_model(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dimensions":
+			out.Values[i] = ec._EmbeddingProfileConfigGoogle_dimensions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sendDimensions":
+			out.Values[i] = ec._EmbeddingProfileConfigGoogle_sendDimensions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "taskType":
+			out.Values[i] = ec._EmbeddingProfileConfigGoogle_taskType(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var embeddingProfileConfigOpenAIImplementors = []string{"EmbeddingProfileConfigOpenAI", "EmbeddingProfileConfig"}
+
+func (ec *executionContext) _EmbeddingProfileConfigOpenAI(ctx context.Context, sel ast.SelectionSet, obj *model.EmbeddingProfileConfigOpenAi) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingProfileConfigOpenAIImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingProfileConfigOpenAI")
+		case "model":
+			out.Values[i] = ec._EmbeddingProfileConfigOpenAI_model(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dimensions":
+			out.Values[i] = ec._EmbeddingProfileConfigOpenAI_dimensions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sendDimensions":
+			out.Values[i] = ec._EmbeddingProfileConfigOpenAI_sendDimensions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var embeddingProfileSummaryImplementors = []string{"EmbeddingProfileSummary"}
+
+func (ec *executionContext) _EmbeddingProfileSummary(ctx context.Context, sel ast.SelectionSet, obj *configuration.EmbeddingProfileSummary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingProfileSummaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingProfileSummary")
+		case "id":
+			out.Values[i] = ec._EmbeddingProfileSummary_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "name":
+			out.Values[i] = ec._EmbeddingProfileSummary_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "description":
+			out.Values[i] = ec._EmbeddingProfileSummary_description(ctx, field, obj)
+		case "providerName":
+			out.Values[i] = ec._EmbeddingProfileSummary_providerName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "providerType":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._EmbeddingProfileSummary_providerType(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "dimensions":
+			out.Values[i] = ec._EmbeddingProfileSummary_dimensions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var embeddingProfileSummaryConnectionImplementors = []string{"EmbeddingProfileSummaryConnection"}
+
+func (ec *executionContext) _EmbeddingProfileSummaryConnection(ctx context.Context, sel ast.SelectionSet, obj *model.EmbeddingProfileSummaryConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingProfileSummaryConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingProfileSummaryConnection")
+		case "totalCount":
+			out.Values[i] = ec._EmbeddingProfileSummaryConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._EmbeddingProfileSummaryConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._EmbeddingProfileSummaryConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var embeddingProfileSummaryEdgeImplementors = []string{"EmbeddingProfileSummaryEdge"}
+
+func (ec *executionContext) _EmbeddingProfileSummaryEdge(ctx context.Context, sel ast.SelectionSet, obj *model.EmbeddingProfileSummaryEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingProfileSummaryEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingProfileSummaryEdge")
+		case "node":
+			out.Values[i] = ec._EmbeddingProfileSummaryEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._EmbeddingProfileSummaryEdge_cursor(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -28123,38 +36021,715 @@ func (ec *executionContext) _McpConnectionTool(ctx context.Context, sel ast.Sele
 	return out
 }
 
-var memorySlotImplementors = []string{"MemorySlot"}
+var memoryChunkImplementors = []string{"MemoryChunk"}
 
-func (ec *executionContext) _MemorySlot(ctx context.Context, sel ast.SelectionSet, obj *configuration.MemorySlot) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, memorySlotImplementors)
+func (ec *executionContext) _MemoryChunk(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryChunk) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryChunkImplementors)
 
 	out := graphql.NewFieldSet(fields)
 	deferred := make(map[string]*graphql.FieldSet)
 	for i, field := range fields {
 		switch field.Name {
 		case "__typename":
-			out.Values[i] = graphql.MarshalString("MemorySlot")
+			out.Values[i] = graphql.MarshalString("MemoryChunk")
 		case "id":
-			out.Values[i] = ec._MemorySlot_id(ctx, field, obj)
+			out.Values[i] = ec._MemoryChunk_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "documentID":
+			out.Values[i] = ec._MemoryChunk_documentID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "index":
+			out.Values[i] = ec._MemoryChunk_index(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._MemoryChunk_text(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sequence":
+			out.Values[i] = ec._MemoryChunk_sequence(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "time":
+			out.Values[i] = ec._MemoryChunk_time(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tags":
+			out.Values[i] = ec._MemoryChunk_tags(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryChunkConnectionImplementors = []string{"MemoryChunkConnection"}
+
+func (ec *executionContext) _MemoryChunkConnection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryChunkConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryChunkConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryChunkConnection")
+		case "totalCount":
+			out.Values[i] = ec._MemoryChunkConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._MemoryChunkConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._MemoryChunkConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryChunkEdgeImplementors = []string{"MemoryChunkEdge"}
+
+func (ec *executionContext) _MemoryChunkEdge(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryChunkEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryChunkEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryChunkEdge")
+		case "node":
+			out.Values[i] = ec._MemoryChunkEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._MemoryChunkEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryContextInjectionImplementors = []string{"MemoryContextInjection"}
+
+func (ec *executionContext) _MemoryContextInjection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryContextInjection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryContextInjectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryContextInjection")
+		case "name":
+			out.Values[i] = ec._MemoryContextInjection_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._MemoryContextInjection_description(ctx, field, obj)
+		case "tokenBudget":
+			out.Values[i] = ec._MemoryContextInjection_tokenBudget(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recordTypes":
+			out.Values[i] = ec._MemoryContextInjection_recordTypes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "selection":
+			out.Values[i] = ec._MemoryContextInjection_selection(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "query":
+			out.Values[i] = ec._MemoryContextInjection_query(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryConversationHistoryImplementors = []string{"MemoryConversationHistory"}
+
+func (ec *executionContext) _MemoryConversationHistory(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryConversationHistory) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryConversationHistoryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryConversationHistory")
+		case "tokenBudget":
+			out.Values[i] = ec._MemoryConversationHistory_tokenBudget(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "selection":
+			out.Values[i] = ec._MemoryConversationHistory_selection(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "query":
+			out.Values[i] = ec._MemoryConversationHistory_query(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryDocumentImplementors = []string{"MemoryDocument"}
+
+func (ec *executionContext) _MemoryDocument(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryDocument) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryDocumentImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryDocument")
+		case "id":
+			out.Values[i] = ec._MemoryDocument_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "externalID":
+			out.Values[i] = ec._MemoryDocument_externalID(ctx, field, obj)
+		case "mediaType":
+			out.Values[i] = ec._MemoryDocument_mediaType(ctx, field, obj)
+		case "time":
+			out.Values[i] = ec._MemoryDocument_time(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ingestedAt":
+			out.Values[i] = ec._MemoryDocument_ingestedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "conversationID":
+			out.Values[i] = ec._MemoryDocument_conversationID(ctx, field, obj)
+		case "sequence":
+			out.Values[i] = ec._MemoryDocument_sequence(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "speaker":
+			out.Values[i] = ec._MemoryDocument_speaker(ctx, field, obj)
+		case "tags":
+			out.Values[i] = ec._MemoryDocument_tags(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryDocumentConnectionImplementors = []string{"MemoryDocumentConnection"}
+
+func (ec *executionContext) _MemoryDocumentConnection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryDocumentConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryDocumentConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryDocumentConnection")
+		case "totalCount":
+			out.Values[i] = ec._MemoryDocumentConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._MemoryDocumentConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._MemoryDocumentConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryDocumentEdgeImplementors = []string{"MemoryDocumentEdge"}
+
+func (ec *executionContext) _MemoryDocumentEdge(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryDocumentEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryDocumentEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryDocumentEdge")
+		case "node":
+			out.Values[i] = ec._MemoryDocumentEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._MemoryDocumentEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryEffortLevelImplementors = []string{"MemoryEffortLevel"}
+
+func (ec *executionContext) _MemoryEffortLevel(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryEffortLevel) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryEffortLevelImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryEffortLevel")
+		case "level":
+			out.Values[i] = ec._MemoryEffortLevel_level(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tokenBudget":
+			out.Values[i] = ec._MemoryEffortLevel_tokenBudget(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryFactImplementors = []string{"MemoryFact"}
+
+func (ec *executionContext) _MemoryFact(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryFact) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryFactImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryFact")
+		case "id":
+			out.Values[i] = ec._MemoryFact_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._MemoryFact_text(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "class":
+			out.Values[i] = ec._MemoryFact_class(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "origin":
+			out.Values[i] = ec._MemoryFact_origin(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "state":
+			out.Values[i] = ec._MemoryFact_state(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mergedInto":
+			out.Values[i] = ec._MemoryFact_mergedInto(ctx, field, obj)
+		case "mergedReason":
+			out.Values[i] = ec._MemoryFact_mergedReason(ctx, field, obj)
+		case "observedAt":
+			out.Values[i] = ec._MemoryFact_observedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "periodStart":
+			out.Values[i] = ec._MemoryFact_periodStart(ctx, field, obj)
+		case "periodEnd":
+			out.Values[i] = ec._MemoryFact_periodEnd(ctx, field, obj)
+		case "chunkID":
+			out.Values[i] = ec._MemoryFact_chunkID(ctx, field, obj)
+		case "scopeID":
+			out.Values[i] = ec._MemoryFact_scopeID(ctx, field, obj)
+		case "tags":
+			out.Values[i] = ec._MemoryFact_tags(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "entityIDs":
+			out.Values[i] = ec._MemoryFact_entityIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryFactConnectionImplementors = []string{"MemoryFactConnection"}
+
+func (ec *executionContext) _MemoryFactConnection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryFactConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryFactConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryFactConnection")
+		case "totalCount":
+			out.Values[i] = ec._MemoryFactConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._MemoryFactConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._MemoryFactConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryFactEdgeImplementors = []string{"MemoryFactEdge"}
+
+func (ec *executionContext) _MemoryFactEdge(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryFactEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryFactEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryFactEdge")
+		case "node":
+			out.Values[i] = ec._MemoryFactEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._MemoryFactEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryInteractionProfileImplementors = []string{"MemoryInteractionProfile"}
+
+func (ec *executionContext) _MemoryInteractionProfile(ctx context.Context, sel ast.SelectionSet, obj *configuration.MemoryInteractionProfile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryInteractionProfileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryInteractionProfile")
+		case "id":
+			out.Values[i] = ec._MemoryInteractionProfile_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "name":
-			out.Values[i] = ec._MemorySlot_name(ctx, field, obj)
+			out.Values[i] = ec._MemoryInteractionProfile_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "description":
-			out.Values[i] = ec._MemorySlot_description(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
+			out.Values[i] = ec._MemoryInteractionProfile_description(ctx, field, obj)
+		case "conversationHistory":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryInteractionProfile_conversationHistory(ctx, field, obj)
+				return res
 			}
-		case "memoryType":
-			out.Values[i] = ec._MemorySlot_memoryType(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
 			}
-		case "memoryScope":
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "contextInjections":
 			field := field
 
 			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
@@ -28163,7 +36738,7 @@ func (ec *executionContext) _MemorySlot(ctx context.Context, sel ast.SelectionSe
 						ec.Error(ctx, ec.Recover(ctx, r))
 					}
 				}()
-				res = ec._MemorySlot_memoryScope(ctx, field, obj)
+				res = ec._MemoryInteractionProfile_contextInjections(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -28190,12 +36765,90 @@ func (ec *executionContext) _MemorySlot(ctx context.Context, sel ast.SelectionSe
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "canRead":
-			out.Values[i] = ec._MemorySlot_canRead(ctx, field, obj)
-		case "canWrite":
-			out.Values[i] = ec._MemorySlot_canWrite(ctx, field, obj)
+		case "queryTools":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryInteractionProfile_queryTools(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "writeTools":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryInteractionProfile_writeTools(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "allowExpansion":
+			out.Values[i] = ec._MemoryInteractionProfile_allowExpansion(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "createdAt":
-			out.Values[i] = ec._MemorySlot_createdAt(ctx, field, obj)
+			out.Values[i] = ec._MemoryInteractionProfile_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "updatedAt":
+			out.Values[i] = ec._MemoryInteractionProfile_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -28222,24 +36875,1044 @@ func (ec *executionContext) _MemorySlot(ctx context.Context, sel ast.SelectionSe
 	return out
 }
 
-var memorySlotPartImplementors = []string{"MemorySlotPart"}
+var memoryInteractionProfileEdgeImplementors = []string{"MemoryInteractionProfileEdge"}
 
-func (ec *executionContext) _MemorySlotPart(ctx context.Context, sel ast.SelectionSet, obj *model.MemorySlotPart) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, memorySlotPartImplementors)
+func (ec *executionContext) _MemoryInteractionProfileEdge(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryInteractionProfileEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryInteractionProfileEdgeImplementors)
 
 	out := graphql.NewFieldSet(fields)
 	deferred := make(map[string]*graphql.FieldSet)
 	for i, field := range fields {
 		switch field.Name {
 		case "__typename":
-			out.Values[i] = graphql.MarshalString("MemorySlotPart")
+			out.Values[i] = graphql.MarshalString("MemoryInteractionProfileEdge")
+		case "node":
+			out.Values[i] = ec._MemoryInteractionProfileEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._MemoryInteractionProfileEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryInteractionProfilesConnectionImplementors = []string{"MemoryInteractionProfilesConnection"}
+
+func (ec *executionContext) _MemoryInteractionProfilesConnection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryInteractionProfilesConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryInteractionProfilesConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryInteractionProfilesConnection")
+		case "totalCount":
+			out.Values[i] = ec._MemoryInteractionProfilesConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._MemoryInteractionProfilesConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._MemoryInteractionProfilesConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryObservationImplementors = []string{"MemoryObservation"}
+
+func (ec *executionContext) _MemoryObservation(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryObservation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryObservationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryObservation")
+		case "id":
+			out.Values[i] = ec._MemoryObservation_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._MemoryObservation_text(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "topic":
+			out.Values[i] = ec._MemoryObservation_topic(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "class":
+			out.Values[i] = ec._MemoryObservation_class(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "scopeID":
+			out.Values[i] = ec._MemoryObservation_scopeID(ctx, field, obj)
+		case "scopeTag":
+			out.Values[i] = ec._MemoryObservation_scopeTag(ctx, field, obj)
+		case "factIDs":
+			out.Values[i] = ec._MemoryObservation_factIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "periodStart":
+			out.Values[i] = ec._MemoryObservation_periodStart(ctx, field, obj)
+		case "periodEnd":
+			out.Values[i] = ec._MemoryObservation_periodEnd(ctx, field, obj)
+		case "updatedAt":
+			out.Values[i] = ec._MemoryObservation_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "saidAt":
+			out.Values[i] = ec._MemoryObservation_saidAt(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryObservationConnectionImplementors = []string{"MemoryObservationConnection"}
+
+func (ec *executionContext) _MemoryObservationConnection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryObservationConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryObservationConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryObservationConnection")
+		case "totalCount":
+			out.Values[i] = ec._MemoryObservationConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._MemoryObservationConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._MemoryObservationConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryObservationEdgeImplementors = []string{"MemoryObservationEdge"}
+
+func (ec *executionContext) _MemoryObservationEdge(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryObservationEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryObservationEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryObservationEdge")
+		case "node":
+			out.Values[i] = ec._MemoryObservationEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._MemoryObservationEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryQuerySourceImplementors = []string{"MemoryQuerySource"}
+
+func (ec *executionContext) _MemoryQuerySource(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryQuerySource) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryQuerySourceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryQuerySource")
+		case "kind":
+			out.Values[i] = ec._MemoryQuerySource_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "text":
+			out.Values[i] = ec._MemoryQuerySource_text(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryQueryToolImplementors = []string{"MemoryQueryTool"}
+
+func (ec *executionContext) _MemoryQueryTool(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryQueryTool) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryQueryToolImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryQueryTool")
+		case "toolName":
+			out.Values[i] = ec._MemoryQueryTool_toolName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._MemoryQueryTool_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recordTypes":
+			out.Values[i] = ec._MemoryQueryTool_recordTypes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "selection":
+			out.Values[i] = ec._MemoryQueryTool_selection(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tokenBudget":
+			out.Values[i] = ec._MemoryQueryTool_tokenBudget(ctx, field, obj)
+		case "effortLevels":
+			out.Values[i] = ec._MemoryQueryTool_effortLevels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memorySelectionImplementors = []string{"MemorySelection"}
+
+func (ec *executionContext) _MemorySelection(ctx context.Context, sel ast.SelectionSet, obj *model.MemorySelection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memorySelectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemorySelection")
+		case "kind":
+			out.Values[i] = ec._MemorySelection_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tags":
+			out.Values[i] = ec._MemorySelection_tags(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memorySelectionTagImplementors = []string{"MemorySelectionTag"}
+
+func (ec *executionContext) _MemorySelectionTag(ctx context.Context, sel ast.SelectionSet, obj *model.MemorySelectionTag) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memorySelectionTagImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemorySelectionTag")
+		case "source":
+			out.Values[i] = ec._MemorySelectionTag_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tagKey":
+			out.Values[i] = ec._MemorySelectionTag_tagKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tagValue":
+			out.Values[i] = ec._MemorySelectionTag_tagValue(ctx, field, obj)
+		case "requestTagKey":
+			out.Values[i] = ec._MemorySelectionTag_requestTagKey(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memorySpeakerImplementors = []string{"MemorySpeaker"}
+
+func (ec *executionContext) _MemorySpeaker(ctx context.Context, sel ast.SelectionSet, obj *model.MemorySpeaker) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memorySpeakerImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemorySpeaker")
 		case "name":
-			out.Values[i] = ec._MemorySlotPart_name(ctx, field, obj)
+			out.Values[i] = ec._MemorySpeaker_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "role":
+			out.Values[i] = ec._MemorySpeaker_role(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryStoreImplementors = []string{"MemoryStore"}
+
+func (ec *executionContext) _MemoryStore(ctx context.Context, sel ast.SelectionSet, obj *configuration.MemoryStore) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryStoreImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryStore")
+		case "id":
+			out.Values[i] = ec._MemoryStore_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "name":
+			out.Values[i] = ec._MemoryStore_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "description":
+			out.Values[i] = ec._MemoryStore_description(ctx, field, obj)
+		case "ingestConversations":
+			out.Values[i] = ec._MemoryStore_ingestConversations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "indexConversationMessages":
+			out.Values[i] = ec._MemoryStore_indexConversationMessages(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "embeddingProfile":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryStore_embeddingProfile(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "userNameTagKey":
+			out.Values[i] = ec._MemoryStore_userNameTagKey(ctx, field, obj)
+		case "extractIntervalSeconds":
+			out.Values[i] = ec._MemoryStore_extractIntervalSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "consolidateIntervalSeconds":
+			out.Values[i] = ec._MemoryStore_consolidateIntervalSeconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "scopes":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryStore_scopes(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "createdAt":
+			out.Values[i] = ec._MemoryStore_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "updatedAt":
+			out.Values[i] = ec._MemoryStore_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryStoreEdgeImplementors = []string{"MemoryStoreEdge"}
+
+func (ec *executionContext) _MemoryStoreEdge(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryStoreEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryStoreEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryStoreEdge")
+		case "node":
+			out.Values[i] = ec._MemoryStoreEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._MemoryStoreEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryStoreScopeImplementors = []string{"MemoryStoreScope"}
+
+func (ec *executionContext) _MemoryStoreScope(ctx context.Context, sel ast.SelectionSet, obj *configuration.MemoryStoreScope) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryStoreScopeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryStoreScope")
+		case "id":
+			out.Values[i] = ec._MemoryStoreScope_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "description":
+			out.Values[i] = ec._MemoryStoreScope_description(ctx, field, obj)
+		case "kind":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryStoreScope_kind(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "key":
+			out.Values[i] = ec._MemoryStoreScope_key(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "value":
+			out.Values[i] = ec._MemoryStoreScope_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "match":
+			out.Values[i] = ec._MemoryStoreScope_match(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "extractionEnabled":
+			out.Values[i] = ec._MemoryStoreScope_extractionEnabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "extractionPrompt":
+			out.Values[i] = ec._MemoryStoreScope_extractionPrompt(ctx, field, obj)
+		case "extractionModelProfile":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryStoreScope_extractionModelProfile(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "consolidationEnabled":
+			out.Values[i] = ec._MemoryStoreScope_consolidationEnabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "consolidationPrompt":
+			out.Values[i] = ec._MemoryStoreScope_consolidationPrompt(ctx, field, obj)
+		case "consolidationModelProfile":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryStoreScope_consolidationModelProfile(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "createdAt":
+			out.Values[i] = ec._MemoryStoreScope_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "updatedAt":
+			out.Values[i] = ec._MemoryStoreScope_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryStoresConnectionImplementors = []string{"MemoryStoresConnection"}
+
+func (ec *executionContext) _MemoryStoresConnection(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryStoresConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryStoresConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryStoresConnection")
+		case "totalCount":
+			out.Values[i] = ec._MemoryStoresConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._MemoryStoresConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._MemoryStoresConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryTagImplementors = []string{"MemoryTag"}
+
+func (ec *executionContext) _MemoryTag(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryTag) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryTagImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryTag")
+		case "key":
+			out.Values[i] = ec._MemoryTag_key(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		case "value":
-			out.Values[i] = ec._MemorySlotPart_value(ctx, field, obj)
+			out.Values[i] = ec._MemoryTag_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryTagMappingImplementors = []string{"MemoryTagMapping"}
+
+func (ec *executionContext) _MemoryTagMapping(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryTagMapping) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryTagMappingImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryTagMapping")
+		case "kind":
+			out.Values[i] = ec._MemoryTagMapping_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "keys":
+			out.Values[i] = ec._MemoryTagMapping_keys(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tagKey":
+			out.Values[i] = ec._MemoryTagMapping_tagKey(ctx, field, obj)
+		case "tagValue":
+			out.Values[i] = ec._MemoryTagMapping_tagValue(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var memoryWriteToolImplementors = []string{"MemoryWriteTool"}
+
+func (ec *executionContext) _MemoryWriteTool(ctx context.Context, sel ast.SelectionSet, obj *model.MemoryWriteTool) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, memoryWriteToolImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MemoryWriteTool")
+		case "toolName":
+			out.Values[i] = ec._MemoryWriteTool_toolName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._MemoryWriteTool_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tagMappings":
+			out.Values[i] = ec._MemoryWriteTool_tagMappings(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -28386,6 +38059,39 @@ func (ec *executionContext) _Mesh(ctx context.Context, sel ast.SelectionSet, obj
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "memoryStore":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Mesh_memoryStore(ctx, field, obj)
 				return res
 			}
 
@@ -29564,6 +39270,114 @@ func (ec *executionContext) _ModelProvider(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "embeddingProfiles":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_embeddingProfiles(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "supportsModelProfiles":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_supportsModelProfiles(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "supportsEmbeddingProfiles":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_supportsEmbeddingProfiles(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -30734,6 +40548,111 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "deleteWorkspaceKeyValue":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteWorkspaceKeyValue(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createEmbeddingProfile":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createEmbeddingProfile(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateEmbeddingProfile":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateEmbeddingProfile(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteEmbeddingProfiles":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteEmbeddingProfiles(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createMemoryStore":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createMemoryStore(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateMemoryStore":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateMemoryStore(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMemoryStores":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMemoryStores(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createMemoryStoreScope":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createMemoryStoreScope(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateMemoryStoreScope":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateMemoryStoreScope(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMemoryStoreScopes":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMemoryStoreScopes(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMemoryDocuments":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMemoryDocuments(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMemoryFacts":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMemoryFacts(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMemoryObservations":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMemoryObservations(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createMemoryInteractionProfile":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createMemoryInteractionProfile(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateMemoryInteractionProfile":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateMemoryInteractionProfile(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMemoryInteractionProfiles":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMemoryInteractionProfiles(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -32841,6 +42760,280 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "embeddingProfileSummaries":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_embeddingProfileSummaries(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "embeddingProfile":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_embeddingProfile(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "embeddingProfileByProviderAndName":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_embeddingProfileByProviderAndName(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryStores":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryStores(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryStore":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryStore(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryStoreByName":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryStoreByName(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryDocuments":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryDocuments(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryDocumentChunks":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryDocumentChunks(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryFacts":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryFacts(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryObservations":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryObservations(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryInteractionProfiles":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryInteractionProfiles(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryInteractionProfile":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryInteractionProfile(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryInteractionProfileByName":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryInteractionProfileByName(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -34226,8 +44419,6 @@ func (ec *executionContext) _TraceMessageParts(ctx context.Context, sel ast.Sele
 			out.Values[i] = ec._TraceMessageParts_userToolOutputs(ctx, field, obj)
 		case "userArtifacts":
 			out.Values[i] = ec._TraceMessageParts_userArtifacts(ctx, field, obj)
-		case "userMemorySlots":
-			out.Values[i] = ec._TraceMessageParts_userMemorySlots(ctx, field, obj)
 		case "userToolDefinitions":
 			out.Values[i] = ec._TraceMessageParts_userToolDefinitions(ctx, field, obj)
 		case "agentText":
@@ -35796,6 +45987,151 @@ func (ec *executionContext) marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑai
 	return ec._DeleteResults(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx context.Context, sel ast.SelectionSet, v configuration.EmbeddingProfile) graphql.Marshaler {
+	return ec._EmbeddingProfile(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfileᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.EmbeddingProfile) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx context.Context, sel ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._EmbeddingProfile(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileConfig2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfig(ctx context.Context, sel ast.SelectionSet, v model.EmbeddingProfileConfig) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._EmbeddingProfileConfig(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNEmbeddingProfileEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileEdit(ctx context.Context, v any) (*model.EmbeddingProfileEdit, error) {
+	res, err := ec.unmarshalInputEmbeddingProfileEdit(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.EmbeddingProfile], error) {
+	var res common.EntityID[configuration.EmbeddingProfile]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.EmbeddingProfile]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNEmbeddingProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.EmbeddingProfile], error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.EmbeddingProfile], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.EmbeddingProfile]) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileSummary2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfileSummary(ctx context.Context, sel ast.SelectionSet, v *configuration.EmbeddingProfileSummary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._EmbeddingProfileSummary(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileSummaryConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryConnection(ctx context.Context, sel ast.SelectionSet, v model.EmbeddingProfileSummaryConnection) graphql.Marshaler {
+	return ec._EmbeddingProfileSummaryConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileSummaryConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryConnection(ctx context.Context, sel ast.SelectionSet, v *model.EmbeddingProfileSummaryConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._EmbeddingProfileSummaryConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileSummaryEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.EmbeddingProfileSummaryEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEmbeddingProfileSummaryEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileSummaryEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryEdge(ctx context.Context, sel ast.SelectionSet, v *model.EmbeddingProfileSummaryEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._EmbeddingProfileSummaryEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNEmbeddingProfileSummaryOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryOrderBy(ctx context.Context, v any) (model.EmbeddingProfileSummaryOrderBy, error) {
+	var res model.EmbeddingProfileSummaryOrderBy
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNEmbeddingProfileSummaryOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileSummaryOrderBy(ctx context.Context, sel ast.SelectionSet, v model.EmbeddingProfileSummaryOrderBy) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) marshalNInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInput(ctx context.Context, sel ast.SelectionSet, v configuration.Input) graphql.Marshaler {
 	return ec._Input(ctx, sel, &v)
 }
@@ -36448,21 +46784,35 @@ func (ec *executionContext) marshalNMcpTransport2githubᚗcomᚋpartiteᚑaiᚋm
 	return v
 }
 
-func (ec *executionContext) unmarshalNMemoryScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScope(ctx context.Context, v any) (model.MemoryScope, error) {
-	var res model.MemoryScope
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
+func (ec *executionContext) marshalNMemoryChunk2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunk(ctx context.Context, sel ast.SelectionSet, v *model.MemoryChunk) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryChunk(ctx, sel, v)
 }
 
-func (ec *executionContext) marshalNMemoryScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScope(ctx context.Context, sel ast.SelectionSet, v model.MemoryScope) graphql.Marshaler {
-	return v
+func (ec *executionContext) marshalNMemoryChunkConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkConnection(ctx context.Context, sel ast.SelectionSet, v model.MemoryChunkConnection) graphql.Marshaler {
+	return ec._MemoryChunkConnection(ctx, sel, &v)
 }
 
-func (ec *executionContext) marshalNMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemorySlotᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.MemorySlot) graphql.Marshaler {
+func (ec *executionContext) marshalNMemoryChunkConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkConnection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryChunkConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryChunkConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryChunkEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryChunkEdge) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
 		fc.Result = &v[i]
-		return ec.marshalNMemorySlot2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemorySlot(ctx, sel, v[i])
+		return ec.marshalNMemoryChunkEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkEdge(ctx, sel, v[i])
 	})
 
 	for _, e := range ret {
@@ -36474,34 +46824,866 @@ func (ec *executionContext) marshalNMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑai
 	return ret
 }
 
-func (ec *executionContext) marshalNMemorySlot2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemorySlot(ctx context.Context, sel ast.SelectionSet, v *configuration.MemorySlot) graphql.Marshaler {
+func (ec *executionContext) marshalNMemoryChunkEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunkEdge(ctx context.Context, sel ast.SelectionSet, v *model.MemoryChunkEdge) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 		return graphql.Null
 	}
-	return ec._MemorySlot(ctx, sel, v)
+	return ec._MemoryChunkEdge(ctx, sel, v)
 }
 
-func (ec *executionContext) unmarshalNMemorySlotID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.MemorySlot], error) {
-	var res common.EntityID[configuration.MemorySlot]
+func (ec *executionContext) unmarshalNMemoryClass2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx context.Context, v any) (model.MemoryClass, error) {
+	var res model.MemoryClass
 	err := res.UnmarshalGQL(v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) marshalNMemorySlotID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.MemorySlot]) graphql.Marshaler {
+func (ec *executionContext) marshalNMemoryClass2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx context.Context, sel ast.SelectionSet, v model.MemoryClass) graphql.Marshaler {
 	return v
 }
 
-func (ec *executionContext) marshalNMemorySlotPart2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySlotPart(ctx context.Context, sel ast.SelectionSet, v *model.MemorySlotPart) graphql.Marshaler {
+func (ec *executionContext) marshalNMemoryContextInjection2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryContextInjection) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryContextInjection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjection(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryContextInjection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryContextInjection) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 		return graphql.Null
 	}
-	return ec._MemorySlotPart(ctx, sel, v)
+	return ec._MemoryContextInjection(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryContextInjectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionInput(ctx context.Context, v any) (*model.MemoryContextInjectionInput, error) {
+	res, err := ec.unmarshalInputMemoryContextInjectionInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryDocument2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocument(ctx context.Context, sel ast.SelectionSet, v *model.MemoryDocument) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryDocument(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryDocumentConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentConnection(ctx context.Context, sel ast.SelectionSet, v model.MemoryDocumentConnection) graphql.Marshaler {
+	return ec._MemoryDocumentConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryDocumentConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentConnection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryDocumentConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryDocumentConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryDocumentEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryDocumentEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryDocumentEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryDocumentEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentEdge(ctx context.Context, sel ast.SelectionSet, v *model.MemoryDocumentEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryDocumentEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryDocumentOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentOrderBy(ctx context.Context, v any) (model.MemoryDocumentOrderBy, error) {
+	var res model.MemoryDocumentOrderBy
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryDocumentOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocumentOrderBy(ctx context.Context, sel ast.SelectionSet, v model.MemoryDocumentOrderBy) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryEffortLevel2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryEffortLevel) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryEffortLevel2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevel(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryEffortLevel2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevel(ctx context.Context, sel ast.SelectionSet, v *model.MemoryEffortLevel) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryEffortLevel(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryEffortLevelInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelInput(ctx context.Context, v any) (*model.MemoryEffortLevelInput, error) {
+	res, err := ec.unmarshalInputMemoryEffortLevelInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx context.Context, sel ast.SelectionSet, v *model.MemoryFact) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryFact(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryFactConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactConnection(ctx context.Context, sel ast.SelectionSet, v model.MemoryFactConnection) graphql.Marshaler {
+	return ec._MemoryFactConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryFactConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactConnection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryFactConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryFactConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryFactEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryFactEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryFactEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryFactEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactEdge(ctx context.Context, sel ast.SelectionSet, v *model.MemoryFactEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryFactEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryFactOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactOrderBy(ctx context.Context, v any) (model.MemoryFactOrderBy, error) {
+	var res model.MemoryFactOrderBy
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryFactOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactOrderBy(ctx context.Context, sel ast.SelectionSet, v model.MemoryFactOrderBy) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryFactState2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx context.Context, v any) (model.MemoryFactState, error) {
+	var res model.MemoryFactState
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryFactState2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx context.Context, sel ast.SelectionSet, v model.MemoryFactState) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryHistorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryHistorySelectionKind(ctx context.Context, v any) (model.MemoryHistorySelectionKind, error) {
+	var res model.MemoryHistorySelectionKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryHistorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryHistorySelectionKind(ctx context.Context, sel ast.SelectionSet, v model.MemoryHistorySelectionKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx context.Context, sel ast.SelectionSet, v configuration.MemoryInteractionProfile) graphql.Marshaler {
+	return ec._MemoryInteractionProfile(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfileᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.MemoryInteractionProfile) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx context.Context, sel ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryInteractionProfile(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfileEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryInteractionProfileEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryInteractionProfileEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfileEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileEdge(ctx context.Context, sel ast.SelectionSet, v *model.MemoryInteractionProfileEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryInteractionProfileEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.MemoryInteractionProfile], error) {
+	var res common.EntityID[configuration.MemoryInteractionProfile]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.MemoryInteractionProfile]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryInteractionProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryInteractionProfile], error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.MemoryInteractionProfile], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.MemoryInteractionProfile]) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNMemoryInteractionProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNMemoryInteractionProfileOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileOrderBy(ctx context.Context, v any) (model.MemoryInteractionProfileOrderBy, error) {
+	var res model.MemoryInteractionProfileOrderBy
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfileOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfileOrderBy(ctx context.Context, sel ast.SelectionSet, v model.MemoryInteractionProfileOrderBy) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfilesConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfilesConnection(ctx context.Context, sel ast.SelectionSet, v model.MemoryInteractionProfilesConnection) graphql.Marshaler {
+	return ec._MemoryInteractionProfilesConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryInteractionProfilesConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryInteractionProfilesConnection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryInteractionProfilesConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryInteractionProfilesConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryObservation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservation(ctx context.Context, sel ast.SelectionSet, v *model.MemoryObservation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryObservation(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryObservationConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationConnection(ctx context.Context, sel ast.SelectionSet, v model.MemoryObservationConnection) graphql.Marshaler {
+	return ec._MemoryObservationConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryObservationConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationConnection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryObservationConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryObservationConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryObservationEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryObservationEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryObservationEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryObservationEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationEdge(ctx context.Context, sel ast.SelectionSet, v *model.MemoryObservationEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryObservationEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryObservationOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationOrderBy(ctx context.Context, v any) (model.MemoryObservationOrderBy, error) {
+	var res model.MemoryObservationOrderBy
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryObservationOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservationOrderBy(ctx context.Context, sel ast.SelectionSet, v model.MemoryObservationOrderBy) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryOrigin2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx context.Context, v any) (model.MemoryOrigin, error) {
+	var res model.MemoryOrigin
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryOrigin2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx context.Context, sel ast.SelectionSet, v model.MemoryOrigin) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryQuerySource2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySource(ctx context.Context, sel ast.SelectionSet, v *model.MemoryQuerySource) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryQuerySource(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryQuerySourceInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceInput(ctx context.Context, v any) (*model.MemoryQuerySourceInput, error) {
+	res, err := ec.unmarshalInputMemoryQuerySourceInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMemoryQuerySourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceKind(ctx context.Context, v any) (model.MemoryQuerySourceKind, error) {
+	var res model.MemoryQuerySourceKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryQuerySourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceKind(ctx context.Context, sel ast.SelectionSet, v model.MemoryQuerySourceKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryQueryTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryQueryTool) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryQueryTool2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryTool(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryQueryTool2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryTool(ctx context.Context, sel ast.SelectionSet, v *model.MemoryQueryTool) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryQueryTool(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryQueryToolInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolInput(ctx context.Context, v any) (*model.MemoryQueryToolInput, error) {
+	res, err := ec.unmarshalInputMemoryQueryToolInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMemoryRecordType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordType(ctx context.Context, v any) (model.MemoryRecordType, error) {
+	var res model.MemoryRecordType
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryRecordType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordType(ctx context.Context, sel ast.SelectionSet, v model.MemoryRecordType) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryRecordType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordTypeᚄ(ctx context.Context, v any) ([]model.MemoryRecordType, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]model.MemoryRecordType, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryRecordType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordType(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNMemoryRecordType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordTypeᚄ(ctx context.Context, sel ast.SelectionSet, v []model.MemoryRecordType) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryRecordType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryRecordType(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNMemoryScopeKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScopeKind(ctx context.Context, v any) (model.MemoryScopeKind, error) {
+	var res model.MemoryScopeKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryScopeKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryScopeKind(ctx context.Context, sel ast.SelectionSet, v model.MemoryScopeKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemorySelection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelection(ctx context.Context, sel ast.SelectionSet, v *model.MemorySelection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemorySelection(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemorySelectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionInput(ctx context.Context, v any) (*model.MemorySelectionInput, error) {
+	res, err := ec.unmarshalInputMemorySelectionInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMemorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionKind(ctx context.Context, v any) (model.MemorySelectionKind, error) {
+	var res model.MemorySelectionKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemorySelectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionKind(ctx context.Context, sel ast.SelectionSet, v model.MemorySelectionKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemorySelectionTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTagᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemorySelectionTag) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemorySelectionTag2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTag(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemorySelectionTag2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTag(ctx context.Context, sel ast.SelectionSet, v *model.MemorySelectionTag) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemorySelectionTag(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemorySelectionTagInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTagInput(ctx context.Context, v any) (*model.MemorySelectionTagInput, error) {
+	res, err := ec.unmarshalInputMemorySelectionTagInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryStore2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx context.Context, sel ast.SelectionSet, v configuration.MemoryStore) graphql.Marshaler {
+	return ec._MemoryStore(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx context.Context, sel ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryStore(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryStoreEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryStoreEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryStoreEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryStoreEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreEdge(ctx context.Context, sel ast.SelectionSet, v *model.MemoryStoreEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryStoreEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+	var res common.EntityID[configuration.MemoryStore]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryStoreID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryStore], error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.MemoryStore], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNMemoryStoreID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNMemoryStoreOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreOrderBy(ctx context.Context, v any) (model.MemoryStoreOrderBy, error) {
+	var res model.MemoryStoreOrderBy
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryStoreOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreOrderBy(ctx context.Context, sel ast.SelectionSet, v model.MemoryStoreOrderBy) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryStoreScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScope(ctx context.Context, sel ast.SelectionSet, v configuration.MemoryStoreScope) graphql.Marshaler {
+	return ec._MemoryStoreScope(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryStoreScope2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScopeᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.MemoryStoreScope) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScope(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStoreScope(ctx context.Context, sel ast.SelectionSet, v *configuration.MemoryStoreScope) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryStoreScope(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryStoreScopeEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreScopeEdit(ctx context.Context, v any) (*model.MemoryStoreScopeEdit, error) {
+	res, err := ec.unmarshalInputMemoryStoreScopeEdit(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.MemoryStoreScope], error) {
+	var res common.EntityID[configuration.MemoryStoreScope]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.MemoryStoreScope]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryStoreScopeID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryStoreScope], error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.MemoryStoreScope], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNMemoryStoreScopeID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.MemoryStoreScope]) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryStoresConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoresConnection(ctx context.Context, sel ast.SelectionSet, v model.MemoryStoresConnection) graphql.Marshaler {
+	return ec._MemoryStoresConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMemoryStoresConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoresConnection(ctx context.Context, sel ast.SelectionSet, v *model.MemoryStoresConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryStoresConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryTag) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryTag2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTag(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryTag2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTag(ctx context.Context, sel ast.SelectionSet, v *model.MemoryTag) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryTag(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMemoryTagMapping2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryTagMapping) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryTagMapping2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMapping(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryTagMapping2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMapping(ctx context.Context, sel ast.SelectionSet, v *model.MemoryTagMapping) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryTagMapping(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryTagMappingInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingInput(ctx context.Context, v any) (*model.MemoryTagMappingInput, error) {
+	res, err := ec.unmarshalInputMemoryTagMappingInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMemoryTagMappingKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingKind(ctx context.Context, v any) (model.MemoryTagMappingKind, error) {
+	var res model.MemoryTagMappingKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryTagMappingKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingKind(ctx context.Context, sel ast.SelectionSet, v model.MemoryTagMappingKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMemoryTagSource2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagSource(ctx context.Context, v any) (model.MemoryTagSource, error) {
+	var res model.MemoryTagSource
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMemoryTagSource2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagSource(ctx context.Context, sel ast.SelectionSet, v model.MemoryTagSource) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMemoryWriteTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryWriteTool) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryWriteTool2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteTool(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMemoryWriteTool2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteTool(ctx context.Context, sel ast.SelectionSet, v *model.MemoryWriteTool) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._MemoryWriteTool(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMemoryWriteToolInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolInput(ctx context.Context, v any) (*model.MemoryWriteToolInput, error) {
+	res, err := ec.unmarshalInputMemoryWriteToolInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalNMesh2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMesh(ctx context.Context, sel ast.SelectionSet, v configuration.Mesh) graphql.Marshaler {
@@ -36770,6 +47952,11 @@ func (ec *executionContext) marshalNModelProfileConfig2githubᚗcomᚋpartiteᚑ
 		return graphql.Null
 	}
 	return ec._ModelProfileConfig(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNModelProfileEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileEdit(ctx context.Context, v any) (*model.ModelProfileEdit, error) {
+	res, err := ec.unmarshalInputModelProfileEdit(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNModelProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.ModelProfile], error) {
@@ -37141,6 +48328,16 @@ func (ec *executionContext) unmarshalNNewAgent2githubᚗcomᚋpartiteᚑaiᚋmes
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNNewEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfile(ctx context.Context, v any) (model.NewEmbeddingProfile, error) {
+	res, err := ec.unmarshalInputNewEmbeddingProfile(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfile(ctx context.Context, v any) (*model.NewEmbeddingProfile, error) {
+	res, err := ec.unmarshalInputNewEmbeddingProfile(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNNewInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInput(ctx context.Context, v any) (model.NewInput, error) {
 	res, err := ec.unmarshalInputNewInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -37201,8 +48398,28 @@ func (ec *executionContext) unmarshalNNewMcpConnectionAgentAssociation2ᚖgithub
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) unmarshalNNewMemorySlot2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemorySlot(ctx context.Context, v any) (*model.NewMemorySlot, error) {
-	res, err := ec.unmarshalInputNewMemorySlot(ctx, v)
+func (ec *executionContext) unmarshalNNewMemoryInteractionProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfile(ctx context.Context, v any) (model.NewMemoryInteractionProfile, error) {
+	res, err := ec.unmarshalInputNewMemoryInteractionProfile(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMemoryInteractionProfileAgentAssociation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociation(ctx context.Context, v any) (*model.NewMemoryInteractionProfileAgentAssociation, error) {
+	res, err := ec.unmarshalInputNewMemoryInteractionProfileAgentAssociation(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMemoryStore2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStore(ctx context.Context, v any) (model.NewMemoryStore, error) {
+	res, err := ec.unmarshalInputNewMemoryStore(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMemoryStoreScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScope(ctx context.Context, v any) (model.NewMemoryStoreScope, error) {
+	res, err := ec.unmarshalInputNewMemoryStoreScope(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScope(ctx context.Context, v any) (*model.NewMemoryStoreScope, error) {
+	res, err := ec.unmarshalInputNewMemoryStoreScope(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -37214,6 +48431,11 @@ func (ec *executionContext) unmarshalNNewMesh2githubᚗcomᚋpartiteᚑaiᚋmesh
 func (ec *executionContext) unmarshalNNewModelProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfile(ctx context.Context, v any) (model.NewModelProfile, error) {
 	res, err := ec.unmarshalInputNewModelProfile(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfile(ctx context.Context, v any) (*model.NewModelProfile, error) {
+	res, err := ec.unmarshalInputNewModelProfile(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNNewModelProvider2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProvider(ctx context.Context, v any) (model.NewModelProvider, error) {
@@ -38331,6 +49553,16 @@ func (ec *executionContext) unmarshalNUpdateAgent2githubᚗcomᚋpartiteᚑaiᚋ
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNUpdateEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateEmbeddingProfile(ctx context.Context, v any) (model.UpdateEmbeddingProfile, error) {
+	res, err := ec.unmarshalInputUpdateEmbeddingProfile(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNUpdateEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateEmbeddingProfile(ctx context.Context, v any) (*model.UpdateEmbeddingProfile, error) {
+	res, err := ec.unmarshalInputUpdateEmbeddingProfile(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNUpdateInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateInput(ctx context.Context, v any) (model.UpdateInput, error) {
 	res, err := ec.unmarshalInputUpdateInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -38356,6 +49588,26 @@ func (ec *executionContext) unmarshalNUpdateLinkResponse2githubᚗcomᚋpartite�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNUpdateMemoryInteractionProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryInteractionProfile(ctx context.Context, v any) (model.UpdateMemoryInteractionProfile, error) {
+	res, err := ec.unmarshalInputUpdateMemoryInteractionProfile(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNUpdateMemoryStore2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryStore(ctx context.Context, v any) (model.UpdateMemoryStore, error) {
+	res, err := ec.unmarshalInputUpdateMemoryStore(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNUpdateMemoryStoreScope2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryStoreScope(ctx context.Context, v any) (model.UpdateMemoryStoreScope, error) {
+	res, err := ec.unmarshalInputUpdateMemoryStoreScope(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNUpdateMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMemoryStoreScope(ctx context.Context, v any) (*model.UpdateMemoryStoreScope, error) {
+	res, err := ec.unmarshalInputUpdateMemoryStoreScope(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNUpdateMesh2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMesh(ctx context.Context, v any) (model.UpdateMesh, error) {
 	res, err := ec.unmarshalInputUpdateMesh(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -38369,6 +49621,11 @@ func (ec *executionContext) unmarshalNUpdateMeshAgent2githubᚗcomᚋpartiteᚑa
 func (ec *executionContext) unmarshalNUpdateModelProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateModelProfile(ctx context.Context, v any) (model.UpdateModelProfile, error) {
 	res, err := ec.unmarshalInputUpdateModelProfile(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNUpdateModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateModelProfile(ctx context.Context, v any) (*model.UpdateModelProfile, error) {
+	res, err := ec.unmarshalInputUpdateModelProfile(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNUpdateModelProvider2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateModelProvider(ctx context.Context, v any) (model.UpdateModelProvider, error) {
@@ -38795,6 +50052,99 @@ func (ec *executionContext) marshalOConversationArtifactID2githubᚗcomᚋpartit
 	return v
 }
 
+func (ec *executionContext) marshalOEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx context.Context, sel ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._EmbeddingProfile(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOEmbeddingProfileConfigInputGoogle2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfigInputGoogle(ctx context.Context, v any) (*model.EmbeddingProfileConfigInputGoogle, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputEmbeddingProfileConfigInputGoogle(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOEmbeddingProfileConfigInputOpenAI2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileConfigInputOpenAi(ctx context.Context, v any) (*model.EmbeddingProfileConfigInputOpenAi, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputEmbeddingProfileConfigInputOpenAI(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOEmbeddingProfileEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileEditᚄ(ctx context.Context, v any) ([]*model.EmbeddingProfileEdit, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.EmbeddingProfileEdit, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNEmbeddingProfileEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingProfileEdit(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOEmbeddingProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.EmbeddingProfile], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.EmbeddingProfile], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOEmbeddingProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.EmbeddingProfile]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNEmbeddingProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalOEmbeddingProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.EmbeddingProfile], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.EmbeddingProfile])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOEmbeddingProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.EmbeddingProfile]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
 func (ec *executionContext) marshalOHttpMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐHTTPMcpTransport(ctx context.Context, sel ast.SelectionSet, v *model.HTTPMcpTransport) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -38914,15 +50264,237 @@ func (ec *executionContext) marshalOMcpTransport2ᚖgithubᚗcomᚋpartiteᚑai�
 	return v
 }
 
-func (ec *executionContext) marshalOMemorySlotPart2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySlotPartᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemorySlotPart) graphql.Marshaler {
+func (ec *executionContext) unmarshalOMemoryClass2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx context.Context, v any) (*model.MemoryClass, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.MemoryClass)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMemoryClass2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx context.Context, sel ast.SelectionSet, v *model.MemoryClass) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
 	}
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNMemorySlotPart2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySlotPart(ctx, sel, v[i])
-	})
+	return v
+}
+
+func (ec *executionContext) unmarshalOMemoryContextInjectionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionInputᚄ(ctx context.Context, v any) ([]*model.MemoryContextInjectionInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemoryContextInjectionInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryContextInjectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryContextInjectionInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOMemoryConversationHistory2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryConversationHistory(ctx context.Context, sel ast.SelectionSet, v *model.MemoryConversationHistory) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryConversationHistory(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMemoryConversationHistoryInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryConversationHistoryInput(ctx context.Context, v any) (*model.MemoryConversationHistoryInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputMemoryConversationHistoryInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOMemoryEffortLevelInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelInputᚄ(ctx context.Context, v any) ([]*model.MemoryEffortLevelInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemoryEffortLevelInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryEffortLevelInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMemoryFactState2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx context.Context, v any) (*model.MemoryFactState, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.MemoryFactState)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMemoryFactState2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx context.Context, sel ast.SelectionSet, v *model.MemoryFactState) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) marshalOMemoryInteractionProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryInteractionProfile(ctx context.Context, sel ast.SelectionSet, v *configuration.MemoryInteractionProfile) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryInteractionProfile(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMemoryOrigin2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx context.Context, v any) (*model.MemoryOrigin, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.MemoryOrigin)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMemoryOrigin2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx context.Context, sel ast.SelectionSet, v *model.MemoryOrigin) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) marshalOMemoryQuerySource2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySource(ctx context.Context, sel ast.SelectionSet, v *model.MemoryQuerySource) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryQuerySource(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMemoryQuerySourceInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQuerySourceInput(ctx context.Context, v any) (*model.MemoryQuerySourceInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputMemoryQuerySourceInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOMemoryQueryToolInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolInputᚄ(ctx context.Context, v any) ([]*model.MemoryQueryToolInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemoryQueryToolInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryQueryToolInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryQueryToolInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMemorySelectionTagInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTagInputᚄ(ctx context.Context, v any) ([]*model.MemorySelectionTagInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemorySelectionTagInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemorySelectionTagInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySelectionTagInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOMemorySpeaker2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemorySpeaker(ctx context.Context, sel ast.SelectionSet, v *model.MemorySpeaker) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemorySpeaker(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOMemoryStore2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMemoryStore(ctx context.Context, sel ast.SelectionSet, v *configuration.MemoryStore) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryStore(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMemoryStoreID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.MemoryStore], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.MemoryStore])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMemoryStoreID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) unmarshalOMemoryStoreScopeEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreScopeEditᚄ(ctx context.Context, v any) ([]*model.MemoryStoreScopeEdit, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemoryStoreScopeEdit, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryStoreScopeEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryStoreScopeEdit(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMemoryStoreScopeID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.MemoryStoreScope], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.MemoryStoreScope], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOMemoryStoreScopeID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.MemoryStoreScope]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNMemoryStoreScopeID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
 
 	for _, e := range ret {
 		if e == graphql.Null {
@@ -38931,6 +50503,57 @@ func (ec *executionContext) marshalOMemorySlotPart2ᚕᚖgithubᚗcomᚋpartite�
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalOMemoryTag2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTag(ctx context.Context, sel ast.SelectionSet, v *model.MemoryTag) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryTag(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMemoryTagInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagInput(ctx context.Context, v any) (*model.MemoryTagInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputMemoryTagInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOMemoryTagMappingInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingInputᚄ(ctx context.Context, v any) ([]*model.MemoryTagMappingInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemoryTagMappingInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryTagMappingInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryTagMappingInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMemoryWriteToolInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolInputᚄ(ctx context.Context, v any) ([]*model.MemoryWriteToolInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MemoryWriteToolInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMemoryWriteToolInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryWriteToolInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) marshalOMesh2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMesh(ctx context.Context, sel ast.SelectionSet, v *configuration.Mesh) graphql.Marshaler {
@@ -38997,6 +50620,13 @@ func (ec *executionContext) marshalOModelComplexity2ᚖgithubᚗcomᚋpartiteᚑ
 	return res
 }
 
+func (ec *executionContext) marshalOModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProfile(ctx context.Context, sel ast.SelectionSet, v *configuration.ModelProfile) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ModelProfile(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOModelProfileConfig2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileConfig(ctx context.Context, sel ast.SelectionSet, v model.ModelProfileConfig) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -39026,6 +50656,60 @@ func (ec *executionContext) unmarshalOModelProfileConfigInputOpenAI2ᚖgithubᚗ
 	}
 	res, err := ec.unmarshalInputModelProfileConfigInputOpenAI(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOModelProfileEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileEditᚄ(ctx context.Context, v any) ([]*model.ModelProfileEdit, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.ModelProfileEdit, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNModelProfileEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileEdit(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOModelProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.ModelProfile], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.ModelProfile], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNModelProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOModelProfileID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.ModelProfile]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNModelProfileID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalOModelProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.ModelProfile], error) {
@@ -39140,6 +50824,24 @@ func (ec *executionContext) unmarshalOModelSetRuleInput2ᚕᚖgithubᚗcomᚋpar
 	return res, nil
 }
 
+func (ec *executionContext) unmarshalONewEmbeddingProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfileᚄ(ctx context.Context, v any) ([]*model.NewEmbeddingProfile, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewEmbeddingProfile, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfile(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
 func (ec *executionContext) unmarshalONewInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponseᚄ(ctx context.Context, v any) ([]*model.NewInputResponse, error) {
 	if v == nil {
 		return nil, nil
@@ -39212,17 +50914,35 @@ func (ec *executionContext) unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgit
 	return res, nil
 }
 
-func (ec *executionContext) unmarshalONewMemorySlot2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemorySlotᚄ(ctx context.Context, v any) ([]*model.NewMemorySlot, error) {
+func (ec *executionContext) unmarshalONewMemoryInteractionProfileAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociationᚄ(ctx context.Context, v any) ([]*model.NewMemoryInteractionProfileAgentAssociation, error) {
 	if v == nil {
 		return nil, nil
 	}
 	var vSlice []any
 	vSlice = graphql.CoerceList(v)
 	var err error
-	res := make([]*model.NewMemorySlot, len(vSlice))
+	res := make([]*model.NewMemoryInteractionProfileAgentAssociation, len(vSlice))
 	for i := range vSlice {
 		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
-		res[i], err = ec.unmarshalNNewMemorySlot2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemorySlot(ctx, vSlice[i])
+		res[i], err = ec.unmarshalNNewMemoryInteractionProfileAgentAssociation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociation(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalONewMemoryStoreScope2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScopeᚄ(ctx context.Context, v any) ([]*model.NewMemoryStoreScope, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewMemoryStoreScope, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScope(ctx, vSlice[i])
 		if err != nil {
 			return nil, err
 		}
@@ -39236,6 +50956,24 @@ func (ec *executionContext) unmarshalONewMeshAgent2ᚖgithubᚗcomᚋpartiteᚑa
 	}
 	res, err := ec.unmarshalInputNewMeshAgent(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalONewModelProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfileᚄ(ctx context.Context, v any) ([]*model.NewModelProfile, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewModelProfile, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfile(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalONewParticleAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewParticleAgentAssociationᚄ(ctx context.Context, v any) ([]*model.NewParticleAgentAssociation, error) {
@@ -39561,6 +51299,24 @@ func (ec *executionContext) marshalOTime2timeᚐTime(ctx context.Context, sel as
 	_ = sel
 	_ = ctx
 	res := graphql.MarshalTime(v)
+	return res
+}
+
+func (ec *executionContext) unmarshalOTime2ᚖtimeᚐTime(ctx context.Context, v any) (*time.Time, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := graphql.UnmarshalTime(v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOTime2ᚖtimeᚐTime(ctx context.Context, sel ast.SelectionSet, v *time.Time) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalTime(*v)
 	return res
 }
 

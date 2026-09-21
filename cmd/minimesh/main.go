@@ -135,7 +135,6 @@ func run(ctx context.Context) error {
 		agent := agent.NewAgent(
 			a.Identity,
 			a.TaskInstructions,
-			nil,
 			a.Tags,
 			a.Complexity.toModelComplexity(),
 		)

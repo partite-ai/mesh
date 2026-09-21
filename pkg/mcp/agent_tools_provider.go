@@ -9,6 +9,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 type AgentToolsProvider struct {
@@ -28,7 +30,7 @@ func NewAgentToolsProvider(gateway *Gateway, connections []ConnectionToolSelecto
 	}
 }
 
-func (m *AgentToolsProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation) ([]*externaltool.Definition, error) {
+func (m *AgentToolsProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, _ conversation.Request) ([]*externaltool.Definition, error) {
 	tools := make([]*externaltool.Definition, 0)
 	for _, connection := range m.connections {
 		toolDefs, err := m.gateway.GetTools(ctx, connection.ConnectionID(), conversation)
@@ -73,4 +75,10 @@ func (c ConnectionIDConnectionToolSelector) ConnectionID() string {
 
 func (c ConnectionIDConnectionToolSelector) SelectTools(tools []*ToolDefinition) []*ToolDefinition {
 	return tools
+}
+
+// GetAgentContextParts contributes nothing to an agent's prompt. This
+// provider contributes tools alone.
+func (*AgentToolsProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
+	return nil, nil
 }

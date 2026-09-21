@@ -26,6 +26,8 @@ func init() {
 
 		"id", "Id",
 
+		"last_turn_sequence", "Last Turn Sequence",
+
 		"mesh_id", "Mesh Id",
 
 		"mesh_version_id", "Mesh Version Id",

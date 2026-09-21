@@ -8,7 +8,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/grounding"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -18,21 +17,18 @@ import (
 type Agent struct {
 	identity         string
 	taskInstructions string
-	memorySlots      []*MemorySlot
 	tags             map[string]string
 	complexity       model.Complexity
 }
 
 func NewAgent(
 	identity, taskInstructions string,
-	memorySlots []*MemorySlot,
 	tags map[string]string,
 	complexity model.Complexity,
 ) *Agent {
 	return &Agent{
 		identity:         identity,
 		taskInstructions: taskInstructions,
-		memorySlots:      memorySlots,
 		tags:             tags,
 		complexity:       complexity,
 	}
@@ -46,7 +42,7 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 	systemPromptSection := make(
 		[]model.MessagePart,
 		0,
-		2+len(a.memorySlots)+len(request.Tools),
+		2+len(request.Tools),
 	)
 
 	toolsByName := make(map[string]agentToolHandler, len(systemPromptSection))
@@ -58,44 +54,9 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 		systemPromptSection = append(systemPromptSection, model.NewTaskInstructionsPart(a.taskInstructions))
 	}
 
-	vars := &slotVars{
-		ctx:   ctx,
-		ms:    request.Memory,
-		slots: make(map[string]*MemorySlot, len(a.memorySlots)),
-	}
-	for _, slot := range a.memorySlots {
-		vars.slots[slot.Name] = slot
-	}
-
-	for _, slot := range a.memorySlots {
-		canRead, err := slot.AgentCanRead.Eval(vars)
-		if err != nil {
-			log.Error(ctx, "failed to evaluate canRead", "slot", slot.Name, "error", err)
-			canRead = false
-		}
-		canWrite, err := slot.AgentCanWrite.Eval(vars)
-		if err != nil {
-			log.Error(ctx, "failed to evaluate canWrite", "slot", slot.Name, "error", err)
-			canWrite = false
-		}
-
-		if canWrite {
-			toolsByName["Memorize_"+slot.Name] = memorizeSlotHandler{slot}
-			toolsByName["Forget_"+slot.Name] = forgetSlotHandler{slot}
-		}
-
-		var value serializable.Value
-		if canRead {
-			value, err = request.Memory.Get(ctx, slot.Scope, slot.Name)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read memory slot %s: %w", slot.Name, err)
-			}
-		}
-
-		if canRead || canWrite {
-			systemPromptSection = append(systemPromptSection, &slotPart{slot, canRead, canWrite, value})
-		}
-	}
+	// The bindings of this agent read the tags of the request and of its
+	// conversation, such as the one that says whether a tool is enabled.
+	vars := newTagVariables(request.ConversationTags, request.RequestTags)
 
 	allTools := make([]*externaltool.Definition, 0, len(request.Tools))
 	allTools = append(allTools, request.Tools...)
@@ -165,7 +126,7 @@ func (a *Agent) sendRequestToModel(ctx context.Context, request *Request, system
 	m := request.ModelSet.ModelFor(ctx, a.complexity, a.tags)
 
 	agentCtx := trace.AgentStart(ctx)
-	responseParts, err := m.HandleRequest(agentCtx, requestParts)
+	responseParts, err := m.HandleRequest(agentCtx, model.NewRequest(requestParts...))
 	if err != nil {
 		trace.AgentError(agentCtx, responseParts, err)
 
@@ -262,22 +223,4 @@ partsLoop:
 		))
 	}
 	return false, nil, conversationState, nil
-}
-
-type slotVars struct {
-	ctx   context.Context
-	ms    memory.Store
-	slots map[string]*MemorySlot
-}
-
-func (sv *slotVars) Variable(name string) (any, bool) {
-	slot, ok := sv.slots[name]
-	if !ok {
-		return nil, false
-	}
-	v, err := sv.ms.Get(sv.ctx, slot.Scope, slot.Name)
-	if err != nil {
-		return nil, false
-	}
-	return v, true
 }

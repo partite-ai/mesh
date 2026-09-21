@@ -75,7 +75,6 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 	sqlText__ += "send_thinking_to_user, "
 	sqlText__ += "send_messages_to_user, "
 	sqlText__ += "ask_questions_to_user, "
-	sqlText__ += "preserve_conversation_history, "
 	sqlText__ += "created_at "
 	sqlText__ += ") VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("agent_id", converters.EntityIDValuer(params.AgentID))
@@ -154,15 +153,6 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 	}))
 	sqlText__ += " "
 	sqlText__ += "ELSE (SELECT ask_questions_to_user FROM old_version) END, "
-	sqlText__ += "CASE WHEN "
-	sqlText__ += vars__.CreatePlaceholder("preserve_conversation_history.IsSet", params.PreserveConversationHistory.IsSet())
-	sqlText__ += " "
-	sqlText__ += "OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN "
-	sqlText__ += vars__.CreatePlaceholder("preserve_conversation_history", converters.OptionalValuer(params.PreserveConversationHistory, func(src__ bool) driver.Valuer {
-		return basicValuer{src: src__}
-	}))
-	sqlText__ += " "
-	sqlText__ += "ELSE (SELECT preserve_conversation_history FROM old_version) END, "
 	sqlText__ += "NOW() "
 	sqlText__ += ") RETURNING *; "
 
@@ -203,10 +193,6 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 	})
 
 	cvt__12 := converters.OptionalScanner(&result__.AskQuestionsToUser, func(dst__ *bool) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
-	cvt__13 := converters.OptionalScanner(&result__.PreserveConversationHistory, func(dst__ *bool) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -266,9 +252,6 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 
 				case "ask_questions_to_user":
 					targets__[i__] = cvt__12
-
-				case "preserve_conversation_history":
-					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -456,10 +439,6 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__16 := converters.OptionalScanner(&result__.Row.PreserveConversationHistory, func(dst__ *bool) sql.Scanner {
-			return basicScanner{dest: dst__}
-		})
-
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -501,9 +480,6 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 
 			case "ask_questions_to_user":
 				targets__[i__] = cvt__15
-
-			case "preserve_conversation_history":
-				targets__[i__] = cvt__16
 
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
@@ -674,10 +650,6 @@ func (q *generatedAgentVersionQueries) GetAgentVersion(ctx context.Context, id A
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__13 := converters.OptionalScanner(&result__.PreserveConversationHistory, func(dst__ *bool) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -734,9 +706,6 @@ func (q *generatedAgentVersionQueries) GetAgentVersion(ctx context.Context, id A
 
 				case "ask_questions_to_user":
 					targets__[i__] = cvt__12
-
-				case "preserve_conversation_history":
-					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -831,10 +800,6 @@ func (q *generatedAgentVersionQueries) GetLatestAgentVersion(ctx context.Context
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__13 := converters.OptionalScanner(&result__.PreserveConversationHistory, func(dst__ *bool) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -891,9 +856,6 @@ func (q *generatedAgentVersionQueries) GetLatestAgentVersion(ctx context.Context
 
 				case "ask_questions_to_user":
 					targets__[i__] = cvt__12
-
-				case "preserve_conversation_history":
-					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -986,10 +948,6 @@ func (q *generatedAgentVersionQueries) LabelAgentVersion(ctx context.Context, ag
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__13 := converters.OptionalScanner(&result__.PreserveConversationHistory, func(dst__ *bool) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -1046,9 +1004,6 @@ func (q *generatedAgentVersionQueries) LabelAgentVersion(ctx context.Context, ag
 
 				case "ask_questions_to_user":
 					targets__[i__] = cvt__12
-
-				case "preserve_conversation_history":
-					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

@@ -249,10 +249,6 @@ func (q *generatedMcpConnectionAgentAssociationQueries) copyLatestAgentVersion(c
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__13 := converters.OptionalScanner(&result__.PreserveConversationHistory, func(dst__ *bool) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -309,9 +305,6 @@ func (q *generatedMcpConnectionAgentAssociationQueries) copyLatestAgentVersion(c
 
 				case "ask_questions_to_user":
 					targets__[i__] = cvt__12
-
-				case "preserve_conversation_history":
-					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

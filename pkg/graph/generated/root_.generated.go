@@ -30,6 +30,8 @@ type ResolverRoot interface {
 	AgentVersion() AgentVersionResolver
 	Artifact() ArtifactResolver
 	ArtifactOperation() ArtifactOperationResolver
+	EmbeddingProfile() EmbeddingProfileResolver
+	EmbeddingProfileSummary() EmbeddingProfileSummaryResolver
 	Input() InputResolver
 	InputResponseSnapshot() InputResponseSnapshotResolver
 	InstalledParticle() InstalledParticleResolver
@@ -38,7 +40,9 @@ type ResolverRoot interface {
 	LinkResponseSnapshot() LinkResponseSnapshotResolver
 	McpConnection() McpConnectionResolver
 	McpConnectionAgentAssociation() McpConnectionAgentAssociationResolver
-	MemorySlot() MemorySlotResolver
+	MemoryInteractionProfile() MemoryInteractionProfileResolver
+	MemoryStore() MemoryStoreResolver
+	MemoryStoreScope() MemoryStoreScopeResolver
 	Mesh() MeshResolver
 	MeshSnapshot() MeshSnapshotResolver
 	MeshVersion() MeshVersionResolver
@@ -98,26 +102,25 @@ type ComplexityRoot struct {
 	}
 
 	AgentVersion struct {
-		Agent                       func(childComplexity int) int
-		AskQuestionsToUser          func(childComplexity int) int
-		CreatedAt                   func(childComplexity int) int
-		ID                          func(childComplexity int) int
-		Identity                    func(childComplexity int) int
-		InboundLinks                func(childComplexity int) int
-		InputMessageType            func(childComplexity int) int
-		Label                       func(childComplexity int) int
-		McpConnections              func(childComplexity int) int
-		MemorySlots                 func(childComplexity int) int
-		ModelComplexity             func(childComplexity int) int
-		Ordinal                     func(childComplexity int) int
-		OutboundLinks               func(childComplexity int) int
-		Particles                   func(childComplexity int) int
-		PreserveConversationHistory func(childComplexity int) int
-		SendMessagesToUser          func(childComplexity int) int
-		SendThinkingToUser          func(childComplexity int) int
-		Tags                        func(childComplexity int) int
-		TaskInstructions            func(childComplexity int) int
-		Tasks                       func(childComplexity int) int
+		Agent                     func(childComplexity int) int
+		AskQuestionsToUser        func(childComplexity int) int
+		CreatedAt                 func(childComplexity int) int
+		ID                        func(childComplexity int) int
+		Identity                  func(childComplexity int) int
+		InboundLinks              func(childComplexity int) int
+		InputMessageType          func(childComplexity int) int
+		Label                     func(childComplexity int) int
+		McpConnections            func(childComplexity int) int
+		MemoryInteractionProfiles func(childComplexity int) int
+		ModelComplexity           func(childComplexity int) int
+		Ordinal                   func(childComplexity int) int
+		OutboundLinks             func(childComplexity int) int
+		Particles                 func(childComplexity int) int
+		SendMessagesToUser        func(childComplexity int) int
+		SendThinkingToUser        func(childComplexity int) int
+		Tags                      func(childComplexity int) int
+		TaskInstructions          func(childComplexity int) int
+		Tasks                     func(childComplexity int) int
 	}
 
 	AgentVersionEdge struct {
@@ -204,6 +207,50 @@ type ComplexityRoot struct {
 
 	DeleteResults struct {
 		Ids func(childComplexity int) int
+	}
+
+	EmbeddingProfile struct {
+		Configuration func(childComplexity int) int
+		CreatedAt     func(childComplexity int) int
+		Description   func(childComplexity int) int
+		Dimensions    func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Name          func(childComplexity int) int
+		Provider      func(childComplexity int) int
+		UpdatedAt     func(childComplexity int) int
+	}
+
+	EmbeddingProfileConfigGoogle struct {
+		Dimensions     func(childComplexity int) int
+		Model          func(childComplexity int) int
+		SendDimensions func(childComplexity int) int
+		TaskType       func(childComplexity int) int
+	}
+
+	EmbeddingProfileConfigOpenAI struct {
+		Dimensions     func(childComplexity int) int
+		Model          func(childComplexity int) int
+		SendDimensions func(childComplexity int) int
+	}
+
+	EmbeddingProfileSummary struct {
+		Description  func(childComplexity int) int
+		Dimensions   func(childComplexity int) int
+		ID           func(childComplexity int) int
+		Name         func(childComplexity int) int
+		ProviderName func(childComplexity int) int
+		ProviderType func(childComplexity int) int
+	}
+
+	EmbeddingProfileSummaryConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	EmbeddingProfileSummaryEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	HttpMcpTransport struct {
@@ -373,20 +420,237 @@ type ComplexityRoot struct {
 		Name func(childComplexity int) int
 	}
 
-	MemorySlot struct {
-		CanRead     func(childComplexity int) int
-		CanWrite    func(childComplexity int) int
-		CreatedAt   func(childComplexity int) int
-		Description func(childComplexity int) int
-		ID          func(childComplexity int) int
-		MemoryScope func(childComplexity int) int
-		MemoryType  func(childComplexity int) int
-		Name        func(childComplexity int) int
+	MemoryChunk struct {
+		DocumentID func(childComplexity int) int
+		ID         func(childComplexity int) int
+		Index      func(childComplexity int) int
+		Sequence   func(childComplexity int) int
+		Tags       func(childComplexity int) int
+		Text       func(childComplexity int) int
+		Time       func(childComplexity int) int
 	}
 
-	MemorySlotPart struct {
-		Name  func(childComplexity int) int
+	MemoryChunkConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	MemoryChunkEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	MemoryContextInjection struct {
+		Description func(childComplexity int) int
+		Name        func(childComplexity int) int
+		Query       func(childComplexity int) int
+		RecordTypes func(childComplexity int) int
+		Selection   func(childComplexity int) int
+		TokenBudget func(childComplexity int) int
+	}
+
+	MemoryConversationHistory struct {
+		Query       func(childComplexity int) int
+		Selection   func(childComplexity int) int
+		TokenBudget func(childComplexity int) int
+	}
+
+	MemoryDocument struct {
+		ConversationID func(childComplexity int) int
+		ExternalID     func(childComplexity int) int
+		ID             func(childComplexity int) int
+		IngestedAt     func(childComplexity int) int
+		MediaType      func(childComplexity int) int
+		Sequence       func(childComplexity int) int
+		Speaker        func(childComplexity int) int
+		Tags           func(childComplexity int) int
+		Time           func(childComplexity int) int
+	}
+
+	MemoryDocumentConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	MemoryDocumentEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	MemoryEffortLevel struct {
+		Level       func(childComplexity int) int
+		TokenBudget func(childComplexity int) int
+	}
+
+	MemoryFact struct {
+		ChunkID      func(childComplexity int) int
+		Class        func(childComplexity int) int
+		EntityIDs    func(childComplexity int) int
+		ID           func(childComplexity int) int
+		MergedInto   func(childComplexity int) int
+		MergedReason func(childComplexity int) int
+		ObservedAt   func(childComplexity int) int
+		Origin       func(childComplexity int) int
+		PeriodEnd    func(childComplexity int) int
+		PeriodStart  func(childComplexity int) int
+		ScopeID      func(childComplexity int) int
+		State        func(childComplexity int) int
+		Tags         func(childComplexity int) int
+		Text         func(childComplexity int) int
+	}
+
+	MemoryFactConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	MemoryFactEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	MemoryInteractionProfile struct {
+		AllowExpansion      func(childComplexity int) int
+		ContextInjections   func(childComplexity int) int
+		ConversationHistory func(childComplexity int) int
+		CreatedAt           func(childComplexity int) int
+		Description         func(childComplexity int) int
+		ID                  func(childComplexity int) int
+		Name                func(childComplexity int) int
+		QueryTools          func(childComplexity int) int
+		UpdatedAt           func(childComplexity int) int
+		WriteTools          func(childComplexity int) int
+	}
+
+	MemoryInteractionProfileEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	MemoryInteractionProfilesConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	MemoryObservation struct {
+		Class       func(childComplexity int) int
+		FactIDs     func(childComplexity int) int
+		ID          func(childComplexity int) int
+		PeriodEnd   func(childComplexity int) int
+		PeriodStart func(childComplexity int) int
+		SaidAt      func(childComplexity int) int
+		ScopeID     func(childComplexity int) int
+		ScopeTag    func(childComplexity int) int
+		Text        func(childComplexity int) int
+		Topic       func(childComplexity int) int
+		UpdatedAt   func(childComplexity int) int
+	}
+
+	MemoryObservationConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	MemoryObservationEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	MemoryQuerySource struct {
+		Kind func(childComplexity int) int
+		Text func(childComplexity int) int
+	}
+
+	MemoryQueryTool struct {
+		Description  func(childComplexity int) int
+		EffortLevels func(childComplexity int) int
+		RecordTypes  func(childComplexity int) int
+		Selection    func(childComplexity int) int
+		TokenBudget  func(childComplexity int) int
+		ToolName     func(childComplexity int) int
+	}
+
+	MemorySelection struct {
+		Kind func(childComplexity int) int
+		Tags func(childComplexity int) int
+	}
+
+	MemorySelectionTag struct {
+		RequestTagKey func(childComplexity int) int
+		Source        func(childComplexity int) int
+		TagKey        func(childComplexity int) int
+		TagValue      func(childComplexity int) int
+	}
+
+	MemorySpeaker struct {
+		Name func(childComplexity int) int
+		Role func(childComplexity int) int
+	}
+
+	MemoryStore struct {
+		ConsolidateIntervalSeconds func(childComplexity int) int
+		CreatedAt                  func(childComplexity int) int
+		Description                func(childComplexity int) int
+		EmbeddingProfile           func(childComplexity int) int
+		ExtractIntervalSeconds     func(childComplexity int) int
+		ID                         func(childComplexity int) int
+		IndexConversationMessages  func(childComplexity int) int
+		IngestConversations        func(childComplexity int) int
+		Name                       func(childComplexity int) int
+		Scopes                     func(childComplexity int) int
+		UpdatedAt                  func(childComplexity int) int
+		UserNameTagKey             func(childComplexity int) int
+	}
+
+	MemoryStoreEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	MemoryStoreScope struct {
+		ConsolidationEnabled      func(childComplexity int) int
+		ConsolidationModelProfile func(childComplexity int) int
+		ConsolidationPrompt       func(childComplexity int) int
+		CreatedAt                 func(childComplexity int) int
+		Description               func(childComplexity int) int
+		ExtractionEnabled         func(childComplexity int) int
+		ExtractionModelProfile    func(childComplexity int) int
+		ExtractionPrompt          func(childComplexity int) int
+		ID                        func(childComplexity int) int
+		Key                       func(childComplexity int) int
+		Kind                      func(childComplexity int) int
+		Match                     func(childComplexity int) int
+		UpdatedAt                 func(childComplexity int) int
+		Value                     func(childComplexity int) int
+	}
+
+	MemoryStoresConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	MemoryTag struct {
+		Key   func(childComplexity int) int
 		Value func(childComplexity int) int
+	}
+
+	MemoryTagMapping struct {
+		Keys     func(childComplexity int) int
+		Kind     func(childComplexity int) int
+		TagKey   func(childComplexity int) int
+		TagValue func(childComplexity int) int
+	}
+
+	MemoryWriteTool struct {
+		Description func(childComplexity int) int
+		TagMappings func(childComplexity int) int
+		ToolName    func(childComplexity int) int
 	}
 
 	Mesh struct {
@@ -395,6 +659,7 @@ type ComplexityRoot struct {
 		DraftVersion func(childComplexity int) int
 		ID           func(childComplexity int) int
 		Labels       func(childComplexity int) int
+		MemoryStore  func(childComplexity int) int
 		Name         func(childComplexity int) int
 		Tags         func(childComplexity int) int
 		UpdatedAt    func(childComplexity int) int
@@ -506,15 +771,18 @@ type ComplexityRoot struct {
 	}
 
 	ModelProvider struct {
-		CreatedAt      func(childComplexity int) int
-		Description    func(childComplexity int) int
-		ID             func(childComplexity int) int
-		Name           func(childComplexity int) int
-		Profiles       func(childComplexity int) int
-		ProviderConfig func(childComplexity int) int
-		ProviderType   func(childComplexity int) int
-		Tags           func(childComplexity int) int
-		UpdatedAt      func(childComplexity int) int
+		CreatedAt                 func(childComplexity int) int
+		Description               func(childComplexity int) int
+		EmbeddingProfiles         func(childComplexity int) int
+		ID                        func(childComplexity int) int
+		Name                      func(childComplexity int) int
+		Profiles                  func(childComplexity int) int
+		ProviderConfig            func(childComplexity int) int
+		ProviderType              func(childComplexity int) int
+		SupportsEmbeddingProfiles func(childComplexity int) int
+		SupportsModelProfiles     func(childComplexity int) int
+		Tags                      func(childComplexity int) int
+		UpdatedAt                 func(childComplexity int) int
 	}
 
 	ModelProviderConfigAnthropic struct {
@@ -588,74 +856,89 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		AddInputResponse           func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) int
-		AddLinkResponse            func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) int
-		AddMeshInput               func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.NewInput) int
-		AddMeshLink                func(childComplexity int, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) int
-		BeginParticleOAuthExchange func(childComplexity int, input model.BeginParticleOAuthExchangeInput) int
-		CopyAgent                  func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
-		CopyMesh                   func(childComplexity int, meshID common.EntityID[configuration.Mesh]) int
-		CreateAPIKey               func(childComplexity int, name string, description *string, scopes []string) int
-		CreateAgent                func(childComplexity int, input model.NewAgent) int
-		CreateInstalledParticle    func(childComplexity int, input model.CreateInstalledParticleInput) int
-		CreateMcpConnection        func(childComplexity int, input model.NewMcpConnection) int
-		CreateMesh                 func(childComplexity int, input model.NewMesh) int
-		CreateModelProfile         func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) int
-		CreateModelProvider        func(childComplexity int, input model.NewModelProvider) int
-		CreateModelSet             func(childComplexity int, input model.NewModelSet) int
-		CreateRoute                func(childComplexity int, input model.NewRoute) int
-		CreateTaskDefinition       func(childComplexity int, input model.NewTaskDefinition) int
-		CreateWebhookDestination   func(childComplexity int, input model.NewWebhookDestination) int
-		CreateWorkspace            func(childComplexity int, input model.NewWorkspace) int
-		CreateWorkspaceFolder      func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
-		DeleteAPIKeys              func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
-		DeleteAgentVerions         func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
-		DeleteAgents               func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
-		DeleteInstalledParticles   func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
-		DeleteMcpConnections       func(childComplexity int, mcpConnectionIDs []common.EntityID[configuration.McpConnection]) int
-		DeleteMeshVersions         func(childComplexity int, meshVersionIDs []common.EntityID[configuration.MeshVersion]) int
-		DeleteMeshes               func(childComplexity int, meshIDs []common.EntityID[configuration.Mesh]) int
-		DeleteModelProfiles        func(childComplexity int, modelProfileIDs []common.EntityID[configuration.ModelProfile]) int
-		DeleteModelProviders       func(childComplexity int, modelProviderIDs []common.EntityID[configuration.ModelProvider]) int
-		DeleteModelSets            func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
-		DeleteRoutes               func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
-		DeleteTaskDefinitions      func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
-		DeleteTraces               func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
-		DeleteWebhookDestinations  func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
-		DeleteWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
-		DeleteWorkspaceKeyValue    func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
-		DeleteWorkspaces           func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
-		InitiateOAuthExchange      func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
-		LabelAgentVersion          func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
-		LabelMeshVersion           func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
-		MakeDraftMeshVersion       func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
-		RemoveInputResponse        func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) int
-		RemoveLinkResponse         func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) int
-		RemoveMeshInput            func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string) int
-		RemoveMeshLink             func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
-		RemoveMeshLinkByStableID   func(childComplexity int, stableID configuration.LinkStableID) int
-		RenameWorkspace            func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
-		SetWorkspaceKeyValue       func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
-		UpdateAPIKey               func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
-		UpdateAgent                func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
-		UpdateInput                func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
-		UpdateInputResponse        func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
-		UpdateInstalledParticle    func(childComplexity int, input model.UpdateInstalledParticleInput) int
-		UpdateLink                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) int
-		UpdateLinkByStableID       func(childComplexity int, stableID configuration.LinkStableID, input model.UpdateLink) int
-		UpdateLinkResponse         func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) int
-		UpdateMcpConnection        func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) int
-		UpdateMesh                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) int
-		UpdateMeshAgent            func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) int
-		UpdateMeshAgentVersion     func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) int
-		UpdateModelProfile         func(childComplexity int, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) int
-		UpdateModelProvider        func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
-		UpdateModelSet             func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
-		UpdateRoute                func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
-		UpdateTaskDefinition       func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
-		UpdateWebhookDestination   func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
-		UploadParticleArtifact     func(childComplexity int, bytes graphql.Upload) int
-		UploadWorkspaceFile        func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
+		AddInputResponse                func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) int
+		AddLinkResponse                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) int
+		AddMeshInput                    func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.NewInput) int
+		AddMeshLink                     func(childComplexity int, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) int
+		BeginParticleOAuthExchange      func(childComplexity int, input model.BeginParticleOAuthExchangeInput) int
+		CopyAgent                       func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
+		CopyMesh                        func(childComplexity int, meshID common.EntityID[configuration.Mesh]) int
+		CreateAPIKey                    func(childComplexity int, name string, description *string, scopes []string) int
+		CreateAgent                     func(childComplexity int, input model.NewAgent) int
+		CreateEmbeddingProfile          func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
+		CreateInstalledParticle         func(childComplexity int, input model.CreateInstalledParticleInput) int
+		CreateMcpConnection             func(childComplexity int, input model.NewMcpConnection) int
+		CreateMemoryInteractionProfile  func(childComplexity int, input model.NewMemoryInteractionProfile) int
+		CreateMemoryStore               func(childComplexity int, input model.NewMemoryStore) int
+		CreateMemoryStoreScope          func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], input model.NewMemoryStoreScope) int
+		CreateMesh                      func(childComplexity int, input model.NewMesh) int
+		CreateModelProfile              func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) int
+		CreateModelProvider             func(childComplexity int, input model.NewModelProvider) int
+		CreateModelSet                  func(childComplexity int, input model.NewModelSet) int
+		CreateRoute                     func(childComplexity int, input model.NewRoute) int
+		CreateTaskDefinition            func(childComplexity int, input model.NewTaskDefinition) int
+		CreateWebhookDestination        func(childComplexity int, input model.NewWebhookDestination) int
+		CreateWorkspace                 func(childComplexity int, input model.NewWorkspace) int
+		CreateWorkspaceFolder           func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		DeleteAPIKeys                   func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
+		DeleteAgentVerions              func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
+		DeleteAgents                    func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
+		DeleteEmbeddingProfiles         func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
+		DeleteInstalledParticles        func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
+		DeleteMcpConnections            func(childComplexity int, mcpConnectionIDs []common.EntityID[configuration.McpConnection]) int
+		DeleteMemoryDocuments           func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], documentIDs []string) int
+		DeleteMemoryFacts               func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], factIDs []string) int
+		DeleteMemoryInteractionProfiles func(childComplexity int, memoryInteractionProfileIDs []common.EntityID[configuration.MemoryInteractionProfile]) int
+		DeleteMemoryObservations        func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], observationIDs []string) int
+		DeleteMemoryStoreScopes         func(childComplexity int, memoryStoreScopeIDs []common.EntityID[configuration.MemoryStoreScope]) int
+		DeleteMemoryStores              func(childComplexity int, memoryStoreIDs []common.EntityID[configuration.MemoryStore]) int
+		DeleteMeshVersions              func(childComplexity int, meshVersionIDs []common.EntityID[configuration.MeshVersion]) int
+		DeleteMeshes                    func(childComplexity int, meshIDs []common.EntityID[configuration.Mesh]) int
+		DeleteModelProfiles             func(childComplexity int, modelProfileIDs []common.EntityID[configuration.ModelProfile]) int
+		DeleteModelProviders            func(childComplexity int, modelProviderIDs []common.EntityID[configuration.ModelProvider]) int
+		DeleteModelSets                 func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
+		DeleteRoutes                    func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
+		DeleteTaskDefinitions           func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
+		DeleteTraces                    func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
+		DeleteWebhookDestinations       func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
+		DeleteWorkspaceFile             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		DeleteWorkspaceKeyValue         func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
+		DeleteWorkspaces                func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
+		InitiateOAuthExchange           func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
+		LabelAgentVersion               func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
+		LabelMeshVersion                func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
+		MakeDraftMeshVersion            func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
+		RemoveInputResponse             func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) int
+		RemoveLinkResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) int
+		RemoveMeshInput                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string) int
+		RemoveMeshLink                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
+		RemoveMeshLinkByStableID        func(childComplexity int, stableID configuration.LinkStableID) int
+		RenameWorkspace                 func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
+		SetWorkspaceKeyValue            func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
+		UpdateAPIKey                    func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
+		UpdateAgent                     func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
+		UpdateEmbeddingProfile          func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
+		UpdateInput                     func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
+		UpdateInputResponse             func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
+		UpdateInstalledParticle         func(childComplexity int, input model.UpdateInstalledParticleInput) int
+		UpdateLink                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) int
+		UpdateLinkByStableID            func(childComplexity int, stableID configuration.LinkStableID, input model.UpdateLink) int
+		UpdateLinkResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) int
+		UpdateMcpConnection             func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) int
+		UpdateMemoryInteractionProfile  func(childComplexity int, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) int
+		UpdateMemoryStore               func(childComplexity int, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) int
+		UpdateMemoryStoreScope          func(childComplexity int, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) int
+		UpdateMesh                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) int
+		UpdateMeshAgent                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) int
+		UpdateMeshAgentVersion          func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) int
+		UpdateModelProfile              func(childComplexity int, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) int
+		UpdateModelProvider             func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
+		UpdateModelSet                  func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
+		UpdateRoute                     func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
+		UpdateTaskDefinition            func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
+		UpdateWebhookDestination        func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
+		UploadParticleArtifact          func(childComplexity int, bytes graphql.Upload) int
+		UploadWorkspaceFile             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
 	}
 
 	OAuthExchangeInitiateResult struct {
@@ -788,47 +1071,60 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		APIKey                        func(childComplexity int, id common.EntityID[configuration.ApiKey]) int
-		APIKeys                       func(childComplexity int, first int, after *string, orderBy model.APIKeyOrderBy, order model.Order, query *string) int
-		Agent                         func(childComplexity int, id common.EntityID[configuration.Agent]) int
-		AgentMeshCount                func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
-		AgentVersion                  func(childComplexity int, id common.EntityID[configuration.AgentVersion]) int
-		Agents                        func(childComplexity int, first int, after *string, orderBy model.AgentOrderBy, order model.Order, query *string) int
-		InstalledParticle             func(childComplexity int, id common.EntityID[configuration.InstalledParticle]) int
-		InstalledParticles            func(childComplexity int, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) int
-		McpConnection                 func(childComplexity int, id common.EntityID[configuration.McpConnection]) int
-		McpConnections                func(childComplexity int, first int, after *string, orderBy model.McpConnectionOrderBy, order model.Order, query *string) int
-		Mesh                          func(childComplexity int, id common.EntityID[configuration.Mesh]) int
-		MeshVersion                   func(childComplexity int, id common.EntityID[configuration.MeshVersion]) int
-		Meshes                        func(childComplexity int, first int, after *string, orderBy model.MeshOrderBy, order model.Order, query *string) int
-		ModelProfile                  func(childComplexity int, id common.EntityID[configuration.ModelProfile]) int
-		ModelProfileByProviderAndName func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], name string) int
-		ModelProfileSummaries         func(childComplexity int, first int, after *string, orderBy model.ModelProfileSummaryOrderBy, order model.Order, query *string) int
-		ModelProvider                 func(childComplexity int, id common.EntityID[configuration.ModelProvider]) int
-		ModelProviders                func(childComplexity int, first int, after *string, orderBy model.ModelProviderOrderBy, order model.Order, query *string) int
-		ModelSet                      func(childComplexity int, id common.EntityID[configuration.ModelSet]) int
-		ModelSets                     func(childComplexity int, first int, after *string, orderBy model.ModelSetOrderBy, order model.Order, query *string) int
-		OauthExchangeResult           func(childComplexity int, id string) int
-		ParticleArtifact              func(childComplexity int, id common.EntityID[configuration.ParticleArtifact]) int
-		ParticleOAuthExchange         func(childComplexity int, id string) int
-		PingInstalledParticle         func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle]) int
-		Route                         func(childComplexity int, id common.EntityID[configuration.Route]) int
-		Routes                        func(childComplexity int, meshID *common.EntityID[configuration.Mesh], first int, after *string, orderBy model.RouteOrderBy, order model.Order, query *string) int
-		TaskDefinition                func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
-		TaskDefinitionByName          func(childComplexity int, name string) int
-		TaskDefinitions               func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
-		TestHTTPConnectionCredentials func(childComplexity int, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) int
-		TestMcpConnectionCredentials  func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection]) int
-		Trace                         func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
-		Traces                        func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) int
-		WebhookDestination            func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
-		WebhookDestinations           func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
-		Workspace                     func(childComplexity int, id common.EntityID[configuration.Workspace]) int
-		WorkspaceFileDownload         func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
-		WorkspaceFiles                func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) int
-		WorkspaceKeyNames             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) int
-		WorkspaceKeyValue             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) int
-		Workspaces                    func(childComplexity int, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) int
+		APIKey                            func(childComplexity int, id common.EntityID[configuration.ApiKey]) int
+		APIKeys                           func(childComplexity int, first int, after *string, orderBy model.APIKeyOrderBy, order model.Order, query *string) int
+		Agent                             func(childComplexity int, id common.EntityID[configuration.Agent]) int
+		AgentMeshCount                    func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
+		AgentVersion                      func(childComplexity int, id common.EntityID[configuration.AgentVersion]) int
+		Agents                            func(childComplexity int, first int, after *string, orderBy model.AgentOrderBy, order model.Order, query *string) int
+		EmbeddingProfile                  func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile]) int
+		EmbeddingProfileByProviderAndName func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], name string) int
+		EmbeddingProfileSummaries         func(childComplexity int, first int, after *string, orderBy model.EmbeddingProfileSummaryOrderBy, order model.Order, query *string) int
+		InstalledParticle                 func(childComplexity int, id common.EntityID[configuration.InstalledParticle]) int
+		InstalledParticles                func(childComplexity int, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) int
+		McpConnection                     func(childComplexity int, id common.EntityID[configuration.McpConnection]) int
+		McpConnections                    func(childComplexity int, first int, after *string, orderBy model.McpConnectionOrderBy, order model.Order, query *string) int
+		MemoryDocumentChunks              func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) int
+		MemoryDocuments                   func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryDocumentOrderBy, order model.Order, query *string, conversationID *string, tag *model.MemoryTagInput) int
+		MemoryFacts                       func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryFactOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, origin *model.MemoryOrigin, state *model.MemoryFactState, documentID *string, conversationID *string) int
+		MemoryInteractionProfile          func(childComplexity int, id common.EntityID[configuration.MemoryInteractionProfile]) int
+		MemoryInteractionProfileByName    func(childComplexity int, name string) int
+		MemoryInteractionProfiles         func(childComplexity int, first int, after *string, orderBy model.MemoryInteractionProfileOrderBy, order model.Order, query *string) int
+		MemoryObservations                func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) int
+		MemoryStore                       func(childComplexity int, id common.EntityID[configuration.MemoryStore]) int
+		MemoryStoreByName                 func(childComplexity int, name string) int
+		MemoryStores                      func(childComplexity int, first int, after *string, orderBy model.MemoryStoreOrderBy, order model.Order, query *string) int
+		Mesh                              func(childComplexity int, id common.EntityID[configuration.Mesh]) int
+		MeshVersion                       func(childComplexity int, id common.EntityID[configuration.MeshVersion]) int
+		Meshes                            func(childComplexity int, first int, after *string, orderBy model.MeshOrderBy, order model.Order, query *string) int
+		ModelProfile                      func(childComplexity int, id common.EntityID[configuration.ModelProfile]) int
+		ModelProfileByProviderAndName     func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], name string) int
+		ModelProfileSummaries             func(childComplexity int, first int, after *string, orderBy model.ModelProfileSummaryOrderBy, order model.Order, query *string) int
+		ModelProvider                     func(childComplexity int, id common.EntityID[configuration.ModelProvider]) int
+		ModelProviders                    func(childComplexity int, first int, after *string, orderBy model.ModelProviderOrderBy, order model.Order, query *string) int
+		ModelSet                          func(childComplexity int, id common.EntityID[configuration.ModelSet]) int
+		ModelSets                         func(childComplexity int, first int, after *string, orderBy model.ModelSetOrderBy, order model.Order, query *string) int
+		OauthExchangeResult               func(childComplexity int, id string) int
+		ParticleArtifact                  func(childComplexity int, id common.EntityID[configuration.ParticleArtifact]) int
+		ParticleOAuthExchange             func(childComplexity int, id string) int
+		PingInstalledParticle             func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle]) int
+		Route                             func(childComplexity int, id common.EntityID[configuration.Route]) int
+		Routes                            func(childComplexity int, meshID *common.EntityID[configuration.Mesh], first int, after *string, orderBy model.RouteOrderBy, order model.Order, query *string) int
+		TaskDefinition                    func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
+		TaskDefinitionByName              func(childComplexity int, name string) int
+		TaskDefinitions                   func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
+		TestHTTPConnectionCredentials     func(childComplexity int, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) int
+		TestMcpConnectionCredentials      func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection]) int
+		Trace                             func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
+		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) int
+		WebhookDestination                func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
+		WebhookDestinations               func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
+		Workspace                         func(childComplexity int, id common.EntityID[configuration.Workspace]) int
+		WorkspaceFileDownload             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		WorkspaceFiles                    func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) int
+		WorkspaceKeyNames                 func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) int
+		WorkspaceKeyValue                 func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, key string) int
+		Workspaces                        func(childComplexity int, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) int
 	}
 
 	Route struct {
@@ -962,7 +1258,6 @@ type ComplexityRoot struct {
 		ConversationResponse   func(childComplexity int) int
 		UserArtifacts          func(childComplexity int) int
 		UserIdentity           func(childComplexity int) int
-		UserMemorySlots        func(childComplexity int) int
 		UserPrompt             func(childComplexity int) int
 		UserSystemInstructions func(childComplexity int) int
 		UserTaskInstructions   func(childComplexity int) int
@@ -1284,12 +1579,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AgentVersion.McpConnections(childComplexity), true
 
-	case "AgentVersion.memorySlots":
-		if e.ComplexityRoot.AgentVersion.MemorySlots == nil {
+	case "AgentVersion.memoryInteractionProfiles":
+		if e.ComplexityRoot.AgentVersion.MemoryInteractionProfiles == nil {
 			break
 		}
 
-		return e.ComplexityRoot.AgentVersion.MemorySlots(childComplexity), true
+		return e.ComplexityRoot.AgentVersion.MemoryInteractionProfiles(childComplexity), true
 
 	case "AgentVersion.modelComplexity":
 		if e.ComplexityRoot.AgentVersion.ModelComplexity == nil {
@@ -1318,13 +1613,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AgentVersion.Particles(childComplexity), true
-
-	case "AgentVersion.preserveConversationHistory":
-		if e.ComplexityRoot.AgentVersion.PreserveConversationHistory == nil {
-			break
-		}
-
-		return e.ComplexityRoot.AgentVersion.PreserveConversationHistory(childComplexity), true
 
 	case "AgentVersion.sendMessagesToUser":
 		if e.ComplexityRoot.AgentVersion.SendMessagesToUser == nil {
@@ -1689,6 +1977,188 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DeleteResults.Ids(childComplexity), true
+
+	case "EmbeddingProfile.configuration":
+		if e.ComplexityRoot.EmbeddingProfile.Configuration == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.Configuration(childComplexity), true
+
+	case "EmbeddingProfile.createdAt":
+		if e.ComplexityRoot.EmbeddingProfile.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.CreatedAt(childComplexity), true
+
+	case "EmbeddingProfile.description":
+		if e.ComplexityRoot.EmbeddingProfile.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.Description(childComplexity), true
+
+	case "EmbeddingProfile.dimensions":
+		if e.ComplexityRoot.EmbeddingProfile.Dimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.Dimensions(childComplexity), true
+
+	case "EmbeddingProfile.id":
+		if e.ComplexityRoot.EmbeddingProfile.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.ID(childComplexity), true
+
+	case "EmbeddingProfile.name":
+		if e.ComplexityRoot.EmbeddingProfile.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.Name(childComplexity), true
+
+	case "EmbeddingProfile.provider":
+		if e.ComplexityRoot.EmbeddingProfile.Provider == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.Provider(childComplexity), true
+
+	case "EmbeddingProfile.updatedAt":
+		if e.ComplexityRoot.EmbeddingProfile.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfile.UpdatedAt(childComplexity), true
+
+	case "EmbeddingProfileConfigGoogle.dimensions":
+		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.Dimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.Dimensions(childComplexity), true
+
+	case "EmbeddingProfileConfigGoogle.model":
+		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.Model == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.Model(childComplexity), true
+
+	case "EmbeddingProfileConfigGoogle.sendDimensions":
+		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.SendDimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.SendDimensions(childComplexity), true
+
+	case "EmbeddingProfileConfigGoogle.taskType":
+		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.TaskType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.TaskType(childComplexity), true
+
+	case "EmbeddingProfileConfigOpenAI.dimensions":
+		if e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Dimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Dimensions(childComplexity), true
+
+	case "EmbeddingProfileConfigOpenAI.model":
+		if e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Model == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Model(childComplexity), true
+
+	case "EmbeddingProfileConfigOpenAI.sendDimensions":
+		if e.ComplexityRoot.EmbeddingProfileConfigOpenAI.SendDimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileConfigOpenAI.SendDimensions(childComplexity), true
+
+	case "EmbeddingProfileSummary.description":
+		if e.ComplexityRoot.EmbeddingProfileSummary.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummary.Description(childComplexity), true
+
+	case "EmbeddingProfileSummary.dimensions":
+		if e.ComplexityRoot.EmbeddingProfileSummary.Dimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummary.Dimensions(childComplexity), true
+
+	case "EmbeddingProfileSummary.id":
+		if e.ComplexityRoot.EmbeddingProfileSummary.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummary.ID(childComplexity), true
+
+	case "EmbeddingProfileSummary.name":
+		if e.ComplexityRoot.EmbeddingProfileSummary.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummary.Name(childComplexity), true
+
+	case "EmbeddingProfileSummary.providerName":
+		if e.ComplexityRoot.EmbeddingProfileSummary.ProviderName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummary.ProviderName(childComplexity), true
+
+	case "EmbeddingProfileSummary.providerType":
+		if e.ComplexityRoot.EmbeddingProfileSummary.ProviderType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummary.ProviderType(childComplexity), true
+
+	case "EmbeddingProfileSummaryConnection.edges":
+		if e.ComplexityRoot.EmbeddingProfileSummaryConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummaryConnection.Edges(childComplexity), true
+
+	case "EmbeddingProfileSummaryConnection.pageInfo":
+		if e.ComplexityRoot.EmbeddingProfileSummaryConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummaryConnection.PageInfo(childComplexity), true
+
+	case "EmbeddingProfileSummaryConnection.totalCount":
+		if e.ComplexityRoot.EmbeddingProfileSummaryConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummaryConnection.TotalCount(childComplexity), true
+
+	case "EmbeddingProfileSummaryEdge.cursor":
+		if e.ComplexityRoot.EmbeddingProfileSummaryEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummaryEdge.Cursor(childComplexity), true
+
+	case "EmbeddingProfileSummaryEdge.node":
+		if e.ComplexityRoot.EmbeddingProfileSummaryEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingProfileSummaryEdge.Node(childComplexity), true
 
 	case "HttpMcpTransport.authFlow":
 		if e.ComplexityRoot.HttpMcpTransport.AuthFlow == nil {
@@ -2402,75 +2872,1006 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.McpConnectionTool.Name(childComplexity), true
 
-	case "MemorySlot.canRead":
-		if e.ComplexityRoot.MemorySlot.CanRead == nil {
+	case "MemoryChunk.documentID":
+		if e.ComplexityRoot.MemoryChunk.DocumentID == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.CanRead(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.DocumentID(childComplexity), true
 
-	case "MemorySlot.canWrite":
-		if e.ComplexityRoot.MemorySlot.CanWrite == nil {
+	case "MemoryChunk.id":
+		if e.ComplexityRoot.MemoryChunk.ID == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.CanWrite(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.ID(childComplexity), true
 
-	case "MemorySlot.createdAt":
-		if e.ComplexityRoot.MemorySlot.CreatedAt == nil {
+	case "MemoryChunk.index":
+		if e.ComplexityRoot.MemoryChunk.Index == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.CreatedAt(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.Index(childComplexity), true
 
-	case "MemorySlot.description":
-		if e.ComplexityRoot.MemorySlot.Description == nil {
+	case "MemoryChunk.sequence":
+		if e.ComplexityRoot.MemoryChunk.Sequence == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.Description(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.Sequence(childComplexity), true
 
-	case "MemorySlot.id":
-		if e.ComplexityRoot.MemorySlot.ID == nil {
+	case "MemoryChunk.tags":
+		if e.ComplexityRoot.MemoryChunk.Tags == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.ID(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.Tags(childComplexity), true
 
-	case "MemorySlot.memoryScope":
-		if e.ComplexityRoot.MemorySlot.MemoryScope == nil {
+	case "MemoryChunk.text":
+		if e.ComplexityRoot.MemoryChunk.Text == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.MemoryScope(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.Text(childComplexity), true
 
-	case "MemorySlot.memoryType":
-		if e.ComplexityRoot.MemorySlot.MemoryType == nil {
+	case "MemoryChunk.time":
+		if e.ComplexityRoot.MemoryChunk.Time == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.MemoryType(childComplexity), true
+		return e.ComplexityRoot.MemoryChunk.Time(childComplexity), true
 
-	case "MemorySlot.name":
-		if e.ComplexityRoot.MemorySlot.Name == nil {
+	case "MemoryChunkConnection.edges":
+		if e.ComplexityRoot.MemoryChunkConnection.Edges == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlot.Name(childComplexity), true
+		return e.ComplexityRoot.MemoryChunkConnection.Edges(childComplexity), true
 
-	case "MemorySlotPart.name":
-		if e.ComplexityRoot.MemorySlotPart.Name == nil {
+	case "MemoryChunkConnection.pageInfo":
+		if e.ComplexityRoot.MemoryChunkConnection.PageInfo == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlotPart.Name(childComplexity), true
+		return e.ComplexityRoot.MemoryChunkConnection.PageInfo(childComplexity), true
 
-	case "MemorySlotPart.value":
-		if e.ComplexityRoot.MemorySlotPart.Value == nil {
+	case "MemoryChunkConnection.totalCount":
+		if e.ComplexityRoot.MemoryChunkConnection.TotalCount == nil {
 			break
 		}
 
-		return e.ComplexityRoot.MemorySlotPart.Value(childComplexity), true
+		return e.ComplexityRoot.MemoryChunkConnection.TotalCount(childComplexity), true
+
+	case "MemoryChunkEdge.cursor":
+		if e.ComplexityRoot.MemoryChunkEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryChunkEdge.Cursor(childComplexity), true
+
+	case "MemoryChunkEdge.node":
+		if e.ComplexityRoot.MemoryChunkEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryChunkEdge.Node(childComplexity), true
+
+	case "MemoryContextInjection.description":
+		if e.ComplexityRoot.MemoryContextInjection.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryContextInjection.Description(childComplexity), true
+
+	case "MemoryContextInjection.name":
+		if e.ComplexityRoot.MemoryContextInjection.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryContextInjection.Name(childComplexity), true
+
+	case "MemoryContextInjection.query":
+		if e.ComplexityRoot.MemoryContextInjection.Query == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryContextInjection.Query(childComplexity), true
+
+	case "MemoryContextInjection.recordTypes":
+		if e.ComplexityRoot.MemoryContextInjection.RecordTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryContextInjection.RecordTypes(childComplexity), true
+
+	case "MemoryContextInjection.selection":
+		if e.ComplexityRoot.MemoryContextInjection.Selection == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryContextInjection.Selection(childComplexity), true
+
+	case "MemoryContextInjection.tokenBudget":
+		if e.ComplexityRoot.MemoryContextInjection.TokenBudget == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryContextInjection.TokenBudget(childComplexity), true
+
+	case "MemoryConversationHistory.query":
+		if e.ComplexityRoot.MemoryConversationHistory.Query == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryConversationHistory.Query(childComplexity), true
+
+	case "MemoryConversationHistory.selection":
+		if e.ComplexityRoot.MemoryConversationHistory.Selection == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryConversationHistory.Selection(childComplexity), true
+
+	case "MemoryConversationHistory.tokenBudget":
+		if e.ComplexityRoot.MemoryConversationHistory.TokenBudget == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryConversationHistory.TokenBudget(childComplexity), true
+
+	case "MemoryDocument.conversationID":
+		if e.ComplexityRoot.MemoryDocument.ConversationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.ConversationID(childComplexity), true
+
+	case "MemoryDocument.externalID":
+		if e.ComplexityRoot.MemoryDocument.ExternalID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.ExternalID(childComplexity), true
+
+	case "MemoryDocument.id":
+		if e.ComplexityRoot.MemoryDocument.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.ID(childComplexity), true
+
+	case "MemoryDocument.ingestedAt":
+		if e.ComplexityRoot.MemoryDocument.IngestedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.IngestedAt(childComplexity), true
+
+	case "MemoryDocument.mediaType":
+		if e.ComplexityRoot.MemoryDocument.MediaType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.MediaType(childComplexity), true
+
+	case "MemoryDocument.sequence":
+		if e.ComplexityRoot.MemoryDocument.Sequence == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.Sequence(childComplexity), true
+
+	case "MemoryDocument.speaker":
+		if e.ComplexityRoot.MemoryDocument.Speaker == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.Speaker(childComplexity), true
+
+	case "MemoryDocument.tags":
+		if e.ComplexityRoot.MemoryDocument.Tags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.Tags(childComplexity), true
+
+	case "MemoryDocument.time":
+		if e.ComplexityRoot.MemoryDocument.Time == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.Time(childComplexity), true
+
+	case "MemoryDocumentConnection.edges":
+		if e.ComplexityRoot.MemoryDocumentConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocumentConnection.Edges(childComplexity), true
+
+	case "MemoryDocumentConnection.pageInfo":
+		if e.ComplexityRoot.MemoryDocumentConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocumentConnection.PageInfo(childComplexity), true
+
+	case "MemoryDocumentConnection.totalCount":
+		if e.ComplexityRoot.MemoryDocumentConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocumentConnection.TotalCount(childComplexity), true
+
+	case "MemoryDocumentEdge.cursor":
+		if e.ComplexityRoot.MemoryDocumentEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocumentEdge.Cursor(childComplexity), true
+
+	case "MemoryDocumentEdge.node":
+		if e.ComplexityRoot.MemoryDocumentEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocumentEdge.Node(childComplexity), true
+
+	case "MemoryEffortLevel.level":
+		if e.ComplexityRoot.MemoryEffortLevel.Level == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryEffortLevel.Level(childComplexity), true
+
+	case "MemoryEffortLevel.tokenBudget":
+		if e.ComplexityRoot.MemoryEffortLevel.TokenBudget == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryEffortLevel.TokenBudget(childComplexity), true
+
+	case "MemoryFact.chunkID":
+		if e.ComplexityRoot.MemoryFact.ChunkID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.ChunkID(childComplexity), true
+
+	case "MemoryFact.class":
+		if e.ComplexityRoot.MemoryFact.Class == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.Class(childComplexity), true
+
+	case "MemoryFact.entityIDs":
+		if e.ComplexityRoot.MemoryFact.EntityIDs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.EntityIDs(childComplexity), true
+
+	case "MemoryFact.id":
+		if e.ComplexityRoot.MemoryFact.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.ID(childComplexity), true
+
+	case "MemoryFact.mergedInto":
+		if e.ComplexityRoot.MemoryFact.MergedInto == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.MergedInto(childComplexity), true
+
+	case "MemoryFact.mergedReason":
+		if e.ComplexityRoot.MemoryFact.MergedReason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.MergedReason(childComplexity), true
+
+	case "MemoryFact.observedAt":
+		if e.ComplexityRoot.MemoryFact.ObservedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.ObservedAt(childComplexity), true
+
+	case "MemoryFact.origin":
+		if e.ComplexityRoot.MemoryFact.Origin == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.Origin(childComplexity), true
+
+	case "MemoryFact.periodEnd":
+		if e.ComplexityRoot.MemoryFact.PeriodEnd == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.PeriodEnd(childComplexity), true
+
+	case "MemoryFact.periodStart":
+		if e.ComplexityRoot.MemoryFact.PeriodStart == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.PeriodStart(childComplexity), true
+
+	case "MemoryFact.scopeID":
+		if e.ComplexityRoot.MemoryFact.ScopeID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.ScopeID(childComplexity), true
+
+	case "MemoryFact.state":
+		if e.ComplexityRoot.MemoryFact.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.State(childComplexity), true
+
+	case "MemoryFact.tags":
+		if e.ComplexityRoot.MemoryFact.Tags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.Tags(childComplexity), true
+
+	case "MemoryFact.text":
+		if e.ComplexityRoot.MemoryFact.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.Text(childComplexity), true
+
+	case "MemoryFactConnection.edges":
+		if e.ComplexityRoot.MemoryFactConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFactConnection.Edges(childComplexity), true
+
+	case "MemoryFactConnection.pageInfo":
+		if e.ComplexityRoot.MemoryFactConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFactConnection.PageInfo(childComplexity), true
+
+	case "MemoryFactConnection.totalCount":
+		if e.ComplexityRoot.MemoryFactConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFactConnection.TotalCount(childComplexity), true
+
+	case "MemoryFactEdge.cursor":
+		if e.ComplexityRoot.MemoryFactEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFactEdge.Cursor(childComplexity), true
+
+	case "MemoryFactEdge.node":
+		if e.ComplexityRoot.MemoryFactEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFactEdge.Node(childComplexity), true
+
+	case "MemoryInteractionProfile.allowExpansion":
+		if e.ComplexityRoot.MemoryInteractionProfile.AllowExpansion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.AllowExpansion(childComplexity), true
+
+	case "MemoryInteractionProfile.contextInjections":
+		if e.ComplexityRoot.MemoryInteractionProfile.ContextInjections == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.ContextInjections(childComplexity), true
+
+	case "MemoryInteractionProfile.conversationHistory":
+		if e.ComplexityRoot.MemoryInteractionProfile.ConversationHistory == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.ConversationHistory(childComplexity), true
+
+	case "MemoryInteractionProfile.createdAt":
+		if e.ComplexityRoot.MemoryInteractionProfile.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.CreatedAt(childComplexity), true
+
+	case "MemoryInteractionProfile.description":
+		if e.ComplexityRoot.MemoryInteractionProfile.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.Description(childComplexity), true
+
+	case "MemoryInteractionProfile.id":
+		if e.ComplexityRoot.MemoryInteractionProfile.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.ID(childComplexity), true
+
+	case "MemoryInteractionProfile.name":
+		if e.ComplexityRoot.MemoryInteractionProfile.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.Name(childComplexity), true
+
+	case "MemoryInteractionProfile.queryTools":
+		if e.ComplexityRoot.MemoryInteractionProfile.QueryTools == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.QueryTools(childComplexity), true
+
+	case "MemoryInteractionProfile.updatedAt":
+		if e.ComplexityRoot.MemoryInteractionProfile.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.UpdatedAt(childComplexity), true
+
+	case "MemoryInteractionProfile.writeTools":
+		if e.ComplexityRoot.MemoryInteractionProfile.WriteTools == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfile.WriteTools(childComplexity), true
+
+	case "MemoryInteractionProfileEdge.cursor":
+		if e.ComplexityRoot.MemoryInteractionProfileEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfileEdge.Cursor(childComplexity), true
+
+	case "MemoryInteractionProfileEdge.node":
+		if e.ComplexityRoot.MemoryInteractionProfileEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfileEdge.Node(childComplexity), true
+
+	case "MemoryInteractionProfilesConnection.edges":
+		if e.ComplexityRoot.MemoryInteractionProfilesConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfilesConnection.Edges(childComplexity), true
+
+	case "MemoryInteractionProfilesConnection.pageInfo":
+		if e.ComplexityRoot.MemoryInteractionProfilesConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfilesConnection.PageInfo(childComplexity), true
+
+	case "MemoryInteractionProfilesConnection.totalCount":
+		if e.ComplexityRoot.MemoryInteractionProfilesConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryInteractionProfilesConnection.TotalCount(childComplexity), true
+
+	case "MemoryObservation.class":
+		if e.ComplexityRoot.MemoryObservation.Class == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.Class(childComplexity), true
+
+	case "MemoryObservation.factIDs":
+		if e.ComplexityRoot.MemoryObservation.FactIDs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.FactIDs(childComplexity), true
+
+	case "MemoryObservation.id":
+		if e.ComplexityRoot.MemoryObservation.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.ID(childComplexity), true
+
+	case "MemoryObservation.periodEnd":
+		if e.ComplexityRoot.MemoryObservation.PeriodEnd == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.PeriodEnd(childComplexity), true
+
+	case "MemoryObservation.periodStart":
+		if e.ComplexityRoot.MemoryObservation.PeriodStart == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.PeriodStart(childComplexity), true
+
+	case "MemoryObservation.saidAt":
+		if e.ComplexityRoot.MemoryObservation.SaidAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.SaidAt(childComplexity), true
+
+	case "MemoryObservation.scopeID":
+		if e.ComplexityRoot.MemoryObservation.ScopeID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.ScopeID(childComplexity), true
+
+	case "MemoryObservation.scopeTag":
+		if e.ComplexityRoot.MemoryObservation.ScopeTag == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.ScopeTag(childComplexity), true
+
+	case "MemoryObservation.text":
+		if e.ComplexityRoot.MemoryObservation.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.Text(childComplexity), true
+
+	case "MemoryObservation.topic":
+		if e.ComplexityRoot.MemoryObservation.Topic == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.Topic(childComplexity), true
+
+	case "MemoryObservation.updatedAt":
+		if e.ComplexityRoot.MemoryObservation.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.UpdatedAt(childComplexity), true
+
+	case "MemoryObservationConnection.edges":
+		if e.ComplexityRoot.MemoryObservationConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservationConnection.Edges(childComplexity), true
+
+	case "MemoryObservationConnection.pageInfo":
+		if e.ComplexityRoot.MemoryObservationConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservationConnection.PageInfo(childComplexity), true
+
+	case "MemoryObservationConnection.totalCount":
+		if e.ComplexityRoot.MemoryObservationConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservationConnection.TotalCount(childComplexity), true
+
+	case "MemoryObservationEdge.cursor":
+		if e.ComplexityRoot.MemoryObservationEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservationEdge.Cursor(childComplexity), true
+
+	case "MemoryObservationEdge.node":
+		if e.ComplexityRoot.MemoryObservationEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservationEdge.Node(childComplexity), true
+
+	case "MemoryQuerySource.kind":
+		if e.ComplexityRoot.MemoryQuerySource.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQuerySource.Kind(childComplexity), true
+
+	case "MemoryQuerySource.text":
+		if e.ComplexityRoot.MemoryQuerySource.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQuerySource.Text(childComplexity), true
+
+	case "MemoryQueryTool.description":
+		if e.ComplexityRoot.MemoryQueryTool.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQueryTool.Description(childComplexity), true
+
+	case "MemoryQueryTool.effortLevels":
+		if e.ComplexityRoot.MemoryQueryTool.EffortLevels == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQueryTool.EffortLevels(childComplexity), true
+
+	case "MemoryQueryTool.recordTypes":
+		if e.ComplexityRoot.MemoryQueryTool.RecordTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQueryTool.RecordTypes(childComplexity), true
+
+	case "MemoryQueryTool.selection":
+		if e.ComplexityRoot.MemoryQueryTool.Selection == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQueryTool.Selection(childComplexity), true
+
+	case "MemoryQueryTool.tokenBudget":
+		if e.ComplexityRoot.MemoryQueryTool.TokenBudget == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQueryTool.TokenBudget(childComplexity), true
+
+	case "MemoryQueryTool.toolName":
+		if e.ComplexityRoot.MemoryQueryTool.ToolName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryQueryTool.ToolName(childComplexity), true
+
+	case "MemorySelection.kind":
+		if e.ComplexityRoot.MemorySelection.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySelection.Kind(childComplexity), true
+
+	case "MemorySelection.tags":
+		if e.ComplexityRoot.MemorySelection.Tags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySelection.Tags(childComplexity), true
+
+	case "MemorySelectionTag.requestTagKey":
+		if e.ComplexityRoot.MemorySelectionTag.RequestTagKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySelectionTag.RequestTagKey(childComplexity), true
+
+	case "MemorySelectionTag.source":
+		if e.ComplexityRoot.MemorySelectionTag.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySelectionTag.Source(childComplexity), true
+
+	case "MemorySelectionTag.tagKey":
+		if e.ComplexityRoot.MemorySelectionTag.TagKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySelectionTag.TagKey(childComplexity), true
+
+	case "MemorySelectionTag.tagValue":
+		if e.ComplexityRoot.MemorySelectionTag.TagValue == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySelectionTag.TagValue(childComplexity), true
+
+	case "MemorySpeaker.name":
+		if e.ComplexityRoot.MemorySpeaker.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySpeaker.Name(childComplexity), true
+
+	case "MemorySpeaker.role":
+		if e.ComplexityRoot.MemorySpeaker.Role == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemorySpeaker.Role(childComplexity), true
+
+	case "MemoryStore.consolidateIntervalSeconds":
+		if e.ComplexityRoot.MemoryStore.ConsolidateIntervalSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.ConsolidateIntervalSeconds(childComplexity), true
+
+	case "MemoryStore.createdAt":
+		if e.ComplexityRoot.MemoryStore.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.CreatedAt(childComplexity), true
+
+	case "MemoryStore.description":
+		if e.ComplexityRoot.MemoryStore.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.Description(childComplexity), true
+
+	case "MemoryStore.embeddingProfile":
+		if e.ComplexityRoot.MemoryStore.EmbeddingProfile == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.EmbeddingProfile(childComplexity), true
+
+	case "MemoryStore.extractIntervalSeconds":
+		if e.ComplexityRoot.MemoryStore.ExtractIntervalSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.ExtractIntervalSeconds(childComplexity), true
+
+	case "MemoryStore.id":
+		if e.ComplexityRoot.MemoryStore.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.ID(childComplexity), true
+
+	case "MemoryStore.indexConversationMessages":
+		if e.ComplexityRoot.MemoryStore.IndexConversationMessages == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.IndexConversationMessages(childComplexity), true
+
+	case "MemoryStore.ingestConversations":
+		if e.ComplexityRoot.MemoryStore.IngestConversations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.IngestConversations(childComplexity), true
+
+	case "MemoryStore.name":
+		if e.ComplexityRoot.MemoryStore.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.Name(childComplexity), true
+
+	case "MemoryStore.scopes":
+		if e.ComplexityRoot.MemoryStore.Scopes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.Scopes(childComplexity), true
+
+	case "MemoryStore.updatedAt":
+		if e.ComplexityRoot.MemoryStore.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.UpdatedAt(childComplexity), true
+
+	case "MemoryStore.userNameTagKey":
+		if e.ComplexityRoot.MemoryStore.UserNameTagKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStore.UserNameTagKey(childComplexity), true
+
+	case "MemoryStoreEdge.cursor":
+		if e.ComplexityRoot.MemoryStoreEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreEdge.Cursor(childComplexity), true
+
+	case "MemoryStoreEdge.node":
+		if e.ComplexityRoot.MemoryStoreEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreEdge.Node(childComplexity), true
+
+	case "MemoryStoreScope.consolidationEnabled":
+		if e.ComplexityRoot.MemoryStoreScope.ConsolidationEnabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ConsolidationEnabled(childComplexity), true
+
+	case "MemoryStoreScope.consolidationModelProfile":
+		if e.ComplexityRoot.MemoryStoreScope.ConsolidationModelProfile == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ConsolidationModelProfile(childComplexity), true
+
+	case "MemoryStoreScope.consolidationPrompt":
+		if e.ComplexityRoot.MemoryStoreScope.ConsolidationPrompt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ConsolidationPrompt(childComplexity), true
+
+	case "MemoryStoreScope.createdAt":
+		if e.ComplexityRoot.MemoryStoreScope.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.CreatedAt(childComplexity), true
+
+	case "MemoryStoreScope.description":
+		if e.ComplexityRoot.MemoryStoreScope.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.Description(childComplexity), true
+
+	case "MemoryStoreScope.extractionEnabled":
+		if e.ComplexityRoot.MemoryStoreScope.ExtractionEnabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ExtractionEnabled(childComplexity), true
+
+	case "MemoryStoreScope.extractionModelProfile":
+		if e.ComplexityRoot.MemoryStoreScope.ExtractionModelProfile == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ExtractionModelProfile(childComplexity), true
+
+	case "MemoryStoreScope.extractionPrompt":
+		if e.ComplexityRoot.MemoryStoreScope.ExtractionPrompt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ExtractionPrompt(childComplexity), true
+
+	case "MemoryStoreScope.id":
+		if e.ComplexityRoot.MemoryStoreScope.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.ID(childComplexity), true
+
+	case "MemoryStoreScope.key":
+		if e.ComplexityRoot.MemoryStoreScope.Key == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.Key(childComplexity), true
+
+	case "MemoryStoreScope.kind":
+		if e.ComplexityRoot.MemoryStoreScope.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.Kind(childComplexity), true
+
+	case "MemoryStoreScope.match":
+		if e.ComplexityRoot.MemoryStoreScope.Match == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.Match(childComplexity), true
+
+	case "MemoryStoreScope.updatedAt":
+		if e.ComplexityRoot.MemoryStoreScope.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.UpdatedAt(childComplexity), true
+
+	case "MemoryStoreScope.value":
+		if e.ComplexityRoot.MemoryStoreScope.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoreScope.Value(childComplexity), true
+
+	case "MemoryStoresConnection.edges":
+		if e.ComplexityRoot.MemoryStoresConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoresConnection.Edges(childComplexity), true
+
+	case "MemoryStoresConnection.pageInfo":
+		if e.ComplexityRoot.MemoryStoresConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoresConnection.PageInfo(childComplexity), true
+
+	case "MemoryStoresConnection.totalCount":
+		if e.ComplexityRoot.MemoryStoresConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryStoresConnection.TotalCount(childComplexity), true
+
+	case "MemoryTag.key":
+		if e.ComplexityRoot.MemoryTag.Key == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryTag.Key(childComplexity), true
+
+	case "MemoryTag.value":
+		if e.ComplexityRoot.MemoryTag.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryTag.Value(childComplexity), true
+
+	case "MemoryTagMapping.keys":
+		if e.ComplexityRoot.MemoryTagMapping.Keys == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryTagMapping.Keys(childComplexity), true
+
+	case "MemoryTagMapping.kind":
+		if e.ComplexityRoot.MemoryTagMapping.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryTagMapping.Kind(childComplexity), true
+
+	case "MemoryTagMapping.tagKey":
+		if e.ComplexityRoot.MemoryTagMapping.TagKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryTagMapping.TagKey(childComplexity), true
+
+	case "MemoryTagMapping.tagValue":
+		if e.ComplexityRoot.MemoryTagMapping.TagValue == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryTagMapping.TagValue(childComplexity), true
+
+	case "MemoryWriteTool.description":
+		if e.ComplexityRoot.MemoryWriteTool.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryWriteTool.Description(childComplexity), true
+
+	case "MemoryWriteTool.tagMappings":
+		if e.ComplexityRoot.MemoryWriteTool.TagMappings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryWriteTool.TagMappings(childComplexity), true
+
+	case "MemoryWriteTool.toolName":
+		if e.ComplexityRoot.MemoryWriteTool.ToolName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryWriteTool.ToolName(childComplexity), true
 
 	case "Mesh.createdAt":
 		if e.ComplexityRoot.Mesh.CreatedAt == nil {
@@ -2506,6 +3907,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mesh.Labels(childComplexity), true
+
+	case "Mesh.memoryStore":
+		if e.ComplexityRoot.Mesh.MemoryStore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mesh.MemoryStore(childComplexity), true
 
 	case "Mesh.name":
 		if e.ComplexityRoot.Mesh.Name == nil {
@@ -3009,6 +4417,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProvider.Description(childComplexity), true
 
+	case "ModelProvider.embeddingProfiles":
+		if e.ComplexityRoot.ModelProvider.EmbeddingProfiles == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.EmbeddingProfiles(childComplexity), true
+
 	case "ModelProvider.id":
 		if e.ComplexityRoot.ModelProvider.ID == nil {
 			break
@@ -3043,6 +4458,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ModelProvider.ProviderType(childComplexity), true
+
+	case "ModelProvider.supportsEmbeddingProfiles":
+		if e.ComplexityRoot.ModelProvider.SupportsEmbeddingProfiles == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.SupportsEmbeddingProfiles(childComplexity), true
+
+	case "ModelProvider.supportsModelProfiles":
+		if e.ComplexityRoot.ModelProvider.SupportsModelProfiles == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.SupportsModelProfiles(childComplexity), true
 
 	case "ModelProvider.tags":
 		if e.ComplexityRoot.ModelProvider.Tags == nil {
@@ -3404,6 +4833,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateAgent(childComplexity, args["input"].(model.NewAgent)), true
 
+	case "Mutation.createEmbeddingProfile":
+		if e.ComplexityRoot.Mutation.CreateEmbeddingProfile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createEmbeddingProfile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateEmbeddingProfile(childComplexity, args["providerID"].(common.EntityID[configuration.ModelProvider]), args["input"].(model.NewEmbeddingProfile)), true
+
 	case "Mutation.createInstalledParticle":
 		if e.ComplexityRoot.Mutation.CreateInstalledParticle == nil {
 			break
@@ -3427,6 +4868,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateMcpConnection(childComplexity, args["input"].(model.NewMcpConnection)), true
+
+	case "Mutation.createMemoryInteractionProfile":
+		if e.ComplexityRoot.Mutation.CreateMemoryInteractionProfile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createMemoryInteractionProfile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateMemoryInteractionProfile(childComplexity, args["input"].(model.NewMemoryInteractionProfile)), true
+
+	case "Mutation.createMemoryStore":
+		if e.ComplexityRoot.Mutation.CreateMemoryStore == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createMemoryStore_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateMemoryStore(childComplexity, args["input"].(model.NewMemoryStore)), true
+
+	case "Mutation.createMemoryStoreScope":
+		if e.ComplexityRoot.Mutation.CreateMemoryStoreScope == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createMemoryStoreScope_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateMemoryStoreScope(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["input"].(model.NewMemoryStoreScope)), true
 
 	case "Mutation.createMesh":
 		if e.ComplexityRoot.Mutation.CreateMesh == nil {
@@ -3572,6 +5049,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteAgents(childComplexity, args["agentIDs"].([]common.EntityID[configuration.Agent])), true
 
+	case "Mutation.deleteEmbeddingProfiles":
+		if e.ComplexityRoot.Mutation.DeleteEmbeddingProfiles == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteEmbeddingProfiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteEmbeddingProfiles(childComplexity, args["embeddingProfileIDs"].([]common.EntityID[configuration.EmbeddingProfile])), true
+
 	case "Mutation.deleteInstalledParticles":
 		if e.ComplexityRoot.Mutation.DeleteInstalledParticles == nil {
 			break
@@ -3595,6 +5084,78 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteMcpConnections(childComplexity, args["mcpConnectionIDs"].([]common.EntityID[configuration.McpConnection])), true
+
+	case "Mutation.deleteMemoryDocuments":
+		if e.ComplexityRoot.Mutation.DeleteMemoryDocuments == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMemoryDocuments_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMemoryDocuments(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["documentIDs"].([]string)), true
+
+	case "Mutation.deleteMemoryFacts":
+		if e.ComplexityRoot.Mutation.DeleteMemoryFacts == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMemoryFacts_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMemoryFacts(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["factIDs"].([]string)), true
+
+	case "Mutation.deleteMemoryInteractionProfiles":
+		if e.ComplexityRoot.Mutation.DeleteMemoryInteractionProfiles == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMemoryInteractionProfiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMemoryInteractionProfiles(childComplexity, args["memoryInteractionProfileIDs"].([]common.EntityID[configuration.MemoryInteractionProfile])), true
+
+	case "Mutation.deleteMemoryObservations":
+		if e.ComplexityRoot.Mutation.DeleteMemoryObservations == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMemoryObservations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMemoryObservations(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["observationIDs"].([]string)), true
+
+	case "Mutation.deleteMemoryStoreScopes":
+		if e.ComplexityRoot.Mutation.DeleteMemoryStoreScopes == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMemoryStoreScopes_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMemoryStoreScopes(childComplexity, args["memoryStoreScopeIDs"].([]common.EntityID[configuration.MemoryStoreScope])), true
+
+	case "Mutation.deleteMemoryStores":
+		if e.ComplexityRoot.Mutation.DeleteMemoryStores == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMemoryStores_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMemoryStores(childComplexity, args["memoryStoreIDs"].([]common.EntityID[configuration.MemoryStore])), true
 
 	case "Mutation.deleteMeshVersions":
 		if e.ComplexityRoot.Mutation.DeleteMeshVersions == nil {
@@ -3896,6 +5457,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UpdateAgent(childComplexity, args["agentID"].(common.EntityID[configuration.Agent]), args["input"].(model.UpdateAgent), args["updateDraftMeshes"].(*bool)), true
 
+	case "Mutation.updateEmbeddingProfile":
+		if e.ComplexityRoot.Mutation.UpdateEmbeddingProfile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateEmbeddingProfile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateEmbeddingProfile(childComplexity, args["id"].(common.EntityID[configuration.EmbeddingProfile]), args["input"].(model.UpdateEmbeddingProfile)), true
+
 	case "Mutation.updateInput":
 		if e.ComplexityRoot.Mutation.UpdateInput == nil {
 			break
@@ -3979,6 +5552,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateMcpConnection(childComplexity, args["mcpConnectionID"].(common.EntityID[configuration.McpConnection]), args["input"].(*model.UpdateMcpConnection)), true
+
+	case "Mutation.updateMemoryInteractionProfile":
+		if e.ComplexityRoot.Mutation.UpdateMemoryInteractionProfile == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateMemoryInteractionProfile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateMemoryInteractionProfile(childComplexity, args["id"].(common.EntityID[configuration.MemoryInteractionProfile]), args["input"].(model.UpdateMemoryInteractionProfile)), true
+
+	case "Mutation.updateMemoryStore":
+		if e.ComplexityRoot.Mutation.UpdateMemoryStore == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateMemoryStore_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateMemoryStore(childComplexity, args["id"].(common.EntityID[configuration.MemoryStore]), args["input"].(model.UpdateMemoryStore)), true
+
+	case "Mutation.updateMemoryStoreScope":
+		if e.ComplexityRoot.Mutation.UpdateMemoryStoreScope == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateMemoryStoreScope_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateMemoryStoreScope(childComplexity, args["id"].(common.EntityID[configuration.MemoryStoreScope]), args["input"].(model.UpdateMemoryStoreScope)), true
 
 	case "Mutation.updateMesh":
 		if e.ComplexityRoot.Mutation.UpdateMesh == nil {
@@ -4667,6 +6276,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Agents(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.AgentOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
+	case "Query.embeddingProfile":
+		if e.ComplexityRoot.Query.EmbeddingProfile == nil {
+			break
+		}
+
+		args, err := ec.field_Query_embeddingProfile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.EmbeddingProfile(childComplexity, args["id"].(common.EntityID[configuration.EmbeddingProfile])), true
+
+	case "Query.embeddingProfileByProviderAndName":
+		if e.ComplexityRoot.Query.EmbeddingProfileByProviderAndName == nil {
+			break
+		}
+
+		args, err := ec.field_Query_embeddingProfileByProviderAndName_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.EmbeddingProfileByProviderAndName(childComplexity, args["providerID"].(common.EntityID[configuration.ModelProvider]), args["name"].(string)), true
+
+	case "Query.embeddingProfileSummaries":
+		if e.ComplexityRoot.Query.EmbeddingProfileSummaries == nil {
+			break
+		}
+
+		args, err := ec.field_Query_embeddingProfileSummaries_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.EmbeddingProfileSummaries(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.EmbeddingProfileSummaryOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
 	case "Query.installedParticle":
 		if e.ComplexityRoot.Query.InstalledParticle == nil {
 			break
@@ -4714,6 +6359,126 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.McpConnections(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.McpConnectionOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
+	case "Query.memoryDocumentChunks":
+		if e.ComplexityRoot.Query.MemoryDocumentChunks == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryDocumentChunks_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryDocumentChunks(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["documentID"].(string), args["first"].(int), args["after"].(*string)), true
+
+	case "Query.memoryDocuments":
+		if e.ComplexityRoot.Query.MemoryDocuments == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryDocuments_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryDocuments(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryDocumentOrderBy), args["order"].(model.Order), args["query"].(*string), args["conversationID"].(*string), args["tag"].(*model.MemoryTagInput)), true
+
+	case "Query.memoryFacts":
+		if e.ComplexityRoot.Query.MemoryFacts == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryFacts_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryFacts(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryFactOrderBy), args["order"].(model.Order), args["query"].(*string), args["tag"].(*model.MemoryTagInput), args["origin"].(*model.MemoryOrigin), args["state"].(*model.MemoryFactState), args["documentID"].(*string), args["conversationID"].(*string)), true
+
+	case "Query.memoryInteractionProfile":
+		if e.ComplexityRoot.Query.MemoryInteractionProfile == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryInteractionProfile_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryInteractionProfile(childComplexity, args["id"].(common.EntityID[configuration.MemoryInteractionProfile])), true
+
+	case "Query.memoryInteractionProfileByName":
+		if e.ComplexityRoot.Query.MemoryInteractionProfileByName == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryInteractionProfileByName_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryInteractionProfileByName(childComplexity, args["name"].(string)), true
+
+	case "Query.memoryInteractionProfiles":
+		if e.ComplexityRoot.Query.MemoryInteractionProfiles == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryInteractionProfiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryInteractionProfiles(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryInteractionProfileOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
+	case "Query.memoryObservations":
+		if e.ComplexityRoot.Query.MemoryObservations == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryObservations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryObservations(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryObservationOrderBy), args["order"].(model.Order), args["query"].(*string), args["tag"].(*model.MemoryTagInput), args["class"].(*model.MemoryClass), args["factID"].(*string)), true
+
+	case "Query.memoryStore":
+		if e.ComplexityRoot.Query.MemoryStore == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryStore_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryStore(childComplexity, args["id"].(common.EntityID[configuration.MemoryStore])), true
+
+	case "Query.memoryStoreByName":
+		if e.ComplexityRoot.Query.MemoryStoreByName == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryStoreByName_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryStoreByName(childComplexity, args["name"].(string)), true
+
+	case "Query.memoryStores":
+		if e.ComplexityRoot.Query.MemoryStores == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryStores_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryStores(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryStoreOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
 	case "Query.mesh":
 		if e.ComplexityRoot.Query.Mesh == nil {
@@ -5619,13 +7384,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceMessageParts.UserIdentity(childComplexity), true
 
-	case "TraceMessageParts.userMemorySlots":
-		if e.ComplexityRoot.TraceMessageParts.UserMemorySlots == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TraceMessageParts.UserMemorySlots(childComplexity), true
-
 	case "TraceMessageParts.userPrompt":
 		if e.ComplexityRoot.TraceMessageParts.UserPrompt == nil {
 			break
@@ -6065,15 +7823,30 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputBasicParticleCredentialInput,
 		ec.unmarshalInputBeginParticleOAuthExchangeInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
+		ec.unmarshalInputEmbeddingProfileConfigInputGoogle,
+		ec.unmarshalInputEmbeddingProfileConfigInputOpenAI,
+		ec.unmarshalInputEmbeddingProfileEdit,
 		ec.unmarshalInputMcpConnectionBasicCredentials,
 		ec.unmarshalInputMcpConnectionHeaderCredentials,
 		ec.unmarshalInputMcpConnectionHttpTransportSettings,
 		ec.unmarshalInputMcpConnectionOauthAuthorizationCodeCredentials,
 		ec.unmarshalInputMcpConnectionOauthClientCredentials,
 		ec.unmarshalInputMcpConnectionStdioTransportSettings,
+		ec.unmarshalInputMemoryContextInjectionInput,
+		ec.unmarshalInputMemoryConversationHistoryInput,
+		ec.unmarshalInputMemoryEffortLevelInput,
+		ec.unmarshalInputMemoryQuerySourceInput,
+		ec.unmarshalInputMemoryQueryToolInput,
+		ec.unmarshalInputMemorySelectionInput,
+		ec.unmarshalInputMemorySelectionTagInput,
+		ec.unmarshalInputMemoryStoreScopeEdit,
+		ec.unmarshalInputMemoryTagInput,
+		ec.unmarshalInputMemoryTagMappingInput,
+		ec.unmarshalInputMemoryWriteToolInput,
 		ec.unmarshalInputModelProfileConfigInputAnthropic,
 		ec.unmarshalInputModelProfileConfigInputGoogle,
 		ec.unmarshalInputModelProfileConfigInputOpenAI,
+		ec.unmarshalInputModelProfileEdit,
 		ec.unmarshalInputModelProviderConfigInput,
 		ec.unmarshalInputModelProviderConfigInputAnthropic,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAI,
@@ -6083,6 +7856,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputModelProviderConfigInputOpenAICompatible,
 		ec.unmarshalInputModelSetRuleInput,
 		ec.unmarshalInputNewAgent,
+		ec.unmarshalInputNewEmbeddingProfile,
 		ec.unmarshalInputNewInput,
 		ec.unmarshalInputNewInputResponse,
 		ec.unmarshalInputNewInstalledParticleMount,
@@ -6090,7 +7864,10 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewLinkResponse,
 		ec.unmarshalInputNewMcpConnection,
 		ec.unmarshalInputNewMcpConnectionAgentAssociation,
-		ec.unmarshalInputNewMemorySlot,
+		ec.unmarshalInputNewMemoryInteractionProfile,
+		ec.unmarshalInputNewMemoryInteractionProfileAgentAssociation,
+		ec.unmarshalInputNewMemoryStore,
+		ec.unmarshalInputNewMemoryStoreScope,
 		ec.unmarshalInputNewMesh,
 		ec.unmarshalInputNewMeshAgent,
 		ec.unmarshalInputNewModelProfile,
@@ -6108,12 +7885,16 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputRawParticleCredentialInput,
 		ec.unmarshalInputSigningKeyParticleCredentialInput,
 		ec.unmarshalInputUpdateAgent,
+		ec.unmarshalInputUpdateEmbeddingProfile,
 		ec.unmarshalInputUpdateInput,
 		ec.unmarshalInputUpdateInputResponse,
 		ec.unmarshalInputUpdateInstalledParticleInput,
 		ec.unmarshalInputUpdateLink,
 		ec.unmarshalInputUpdateLinkResponse,
 		ec.unmarshalInputUpdateMcpConnection,
+		ec.unmarshalInputUpdateMemoryInteractionProfile,
+		ec.unmarshalInputUpdateMemoryStore,
+		ec.unmarshalInputUpdateMemoryStoreScope,
 		ec.unmarshalInputUpdateMesh,
 		ec.unmarshalInputUpdateMeshAgent,
 		ec.unmarshalInputUpdateModelProfile,
@@ -6285,11 +8066,6 @@ scalar LinkResponseID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponseID"
   )
   @jsonSchema(schema: { type: "string" })
-scalar MemorySlotID
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemorySlotID"
-  )
-  @jsonSchema(schema: { type: "string" })
 scalar McpConnectionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionID"
@@ -6370,6 +8146,26 @@ scalar TaskAgentAssociationID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar EmbeddingProfileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfileID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemoryStoreID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStoreID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemoryStoreScopeID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStoreScopeID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemoryInteractionProfileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryInteractionProfileID"
+  )
+  @jsonSchema(schema: { type: "string" })
 
 scalar Upload
 
@@ -6440,23 +8236,6 @@ enum TaskDefinitionOrderBy {
 enum Order {
   ASC
   DESC
-}
-
-enum MemoryScope {
-  """
-  The memory is accessible to all agents participating in the current conversation.
-  """
-  GLOBAL
-
-  """
-  The memory is accessible only to the agent that created it.
-  """
-  LOCAL
-
-  """
-  The memory is accessible to all agents participating in the current conversation, but only for the duration of the current request.
-  """
-  REQUEST
 }
 
 enum McpAuthFlow {
@@ -6578,7 +8357,6 @@ type AgentVersion
   sendThinkingToUser: Boolean!
   sendMessagesToUser: Boolean!
   askQuestionsToUser: Boolean!
-  preserveConversationHistory: Boolean!
   ordinal: Int!
   createdAt: Time!
 
@@ -6588,7 +8366,12 @@ type AgentVersion
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
   tasks: [TaskAgentAssociation!]!
-  memorySlots: [MemorySlot!]!
+
+  """
+  How this agent reads and writes memory. A profile takes effect only where the
+  agent runs in a mesh that has memory stores attached.
+  """
+  memoryInteractionProfiles: [MemoryInteractionProfile!]!
 }
 
 type AgentVersionsConnection {
@@ -6682,20 +8465,6 @@ type LinkEdge {
   cursor: String!
 }
 
-type MemorySlot
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemorySlot"
-  ) {
-  id: MemorySlotID!
-  name: String!
-  description: String!
-  memoryType: SerializableType!
-  memoryScope: MemoryScope!
-  canRead: String
-  canWrite: String
-  createdAt: Time!
-}
-
 type McpConnectionAgentAssociation
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionAgentAssociation"
@@ -6725,6 +8494,12 @@ type Mesh
   ): MeshVersionsConnection!
   draftVersion: MeshVersion!
   labels: [String!]!
+
+  """
+  The memory this mesh reads and writes, or null where it holds none. The
+  attachment is not versioned: every version of the mesh reads the same memory.
+  """
+  memoryStore: MemoryStore
 }
 
 type MeshesConnection {
@@ -6894,6 +8669,11 @@ type ModelProvider
   profiles: [ModelProfile!]!
   createdAt: Time!
   updatedAt: Time!
+
+  "The embedding models of this provider. A provider type that serves none has no profile."
+  embeddingProfiles: [EmbeddingProfile!]!
+  supportsModelProfiles: Boolean!
+  supportsEmbeddingProfiles: Boolean!
 }
 
 union ModelProviderConfig =
@@ -7119,11 +8899,6 @@ type Trace
   artifacts: [Artifact!]!
 }
 
-type MemorySlotPart {
-  name: String!
-  value: JSON
-}
-
 type ToolDefinitionPart {
   name: String!
   description: String!
@@ -7164,7 +8939,6 @@ type TraceMessageParts {
   userPrompt: JSON
   userToolOutputs: [ToolOutputPart!]
   userArtifacts: [ArtifactPart!]
-  userMemorySlots: [MemorySlotPart!]
   userToolDefinitions: [ToolDefinitionPart!]
   agentText: [String!]
   agentToolUses: [ToolUsePart!]
@@ -7510,6 +9284,87 @@ type Query {
     conversationID: String
     key: String!
   ): String!
+
+  embeddingProfileSummaries(
+    first: Int! = 10
+    after: String
+    order_by: EmbeddingProfileSummaryOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): EmbeddingProfileSummaryConnection!
+  embeddingProfile(id: EmbeddingProfileID!): EmbeddingProfile!
+  embeddingProfileByProviderAndName(
+    providerID: ModelProviderID!
+    name: String!
+  ): EmbeddingProfile!
+
+  memoryStores(
+    first: Int! = 10
+    after: String
+    order_by: MemoryStoreOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): MemoryStoresConnection!
+  memoryStore(id: MemoryStoreID!): MemoryStore
+  memoryStoreByName(name: String!): MemoryStore
+
+  "The documents of one memory store."
+  memoryDocuments(
+    memoryStoreID: MemoryStoreID!
+    first: Int! = 10
+    after: String
+    order_by: MemoryDocumentOrderBy! = TIME
+    order: Order! = DESC
+    query: String
+    conversationID: String
+    tag: MemoryTagInput
+  ): MemoryDocumentConnection!
+
+  "The chunks of one document, in the order they were cut from its content."
+  memoryDocumentChunks(
+    memoryStoreID: MemoryStoreID!
+    documentID: ID!
+    first: Int! = 100
+    after: String
+  ): MemoryChunkConnection!
+
+  "The facts of one memory store. A list returns merged facts as well."
+  memoryFacts(
+    memoryStoreID: MemoryStoreID!
+    first: Int! = 10
+    after: String
+    order_by: MemoryFactOrderBy! = OBSERVED
+    order: Order! = DESC
+    query: String
+    tag: MemoryTagInput
+    origin: MemoryOrigin
+    state: MemoryFactState
+    documentID: ID
+    conversationID: String
+  ): MemoryFactConnection!
+
+  "The observations of one memory store."
+  memoryObservations(
+    memoryStoreID: MemoryStoreID!
+    first: Int! = 10
+    after: String
+    order_by: MemoryObservationOrderBy! = UPDATED
+    order: Order! = DESC
+    query: String
+    tag: MemoryTagInput
+    class: MemoryClass
+    factID: ID
+  ): MemoryObservationConnection!
+
+  memoryInteractionProfiles(
+    first: Int! = 10
+    after: String
+    order_by: MemoryInteractionProfileOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): MemoryInteractionProfilesConnection!
+  memoryInteractionProfile(id: MemoryInteractionProfileID!): MemoryInteractionProfile
+  memoryInteractionProfileByName(name: String!): MemoryInteractionProfile
 }
 
 input NewMesh {
@@ -7524,6 +9379,13 @@ input UpdateMesh {
   description: String
   tags: [Tag!]
   modelSetID: ModelSetID
+
+  """
+  The memory this mesh reads and writes, in place of whatever it held. A null
+  leaves the mesh with no memory, and leaving the field out leaves what it has.
+  The store and its records stay either way.
+  """
+  memoryStoreID: MemoryStoreID
 }
 
 input NewInput {
@@ -7544,12 +9406,11 @@ input NewAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
   askQuestionsToUser: Boolean
-  preserveConversationHistory: Boolean
 
-  memorySlots: [NewMemorySlot!]
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
 input UpdateMeshAgent {
@@ -7564,11 +9425,10 @@ input UpdateMeshAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
   askQuestionsToUser: Boolean
-  preserveConversationHistory: Boolean
-  memorySlots: [NewMemorySlot!]
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
 input UpdateAgent {
@@ -7582,12 +9442,11 @@ input UpdateAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
   askQuestionsToUser: Boolean
-  preserveConversationHistory: Boolean
 
-  memorySlots: [NewMemorySlot!]
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
 input NewLink {
@@ -7601,38 +9460,6 @@ input NewLink {
   transfersControl: Boolean!
 
   responses: [NewLinkResponse!]
-}
-
-input NewMemorySlot {
-  """
-  The name of the memory slot. Must be unique within the agent.
-  """
-  name: String!
-
-  """
-  The scope of the memory slot. Determines where the memory is accessible.
-  """
-  scope: MemoryScope!
-
-  """
-  A description of the data the memory slot is intended to hold, and when it should be used.
-  """
-  description: String!
-
-  """
-  A JSON schema describing the structure of the data to be stored in the memory slot.
-  """
-  memoryType: SerializableType!
-
-  """
-  An optional expression defining whether this memory slot is currently readable.
-  """
-  canRead: String
-
-  """
-  An optional expression defining whether this memory slot is currently writable.
-  """
-  canWrite: String
 }
 
 input NewMcpConnectionAgentAssociation {
@@ -7877,6 +9704,12 @@ input NewModelProvider {
   providerType: ModelProviderType!
   providerConfig: ModelProviderConfigInput!
   tags: [Tag!]
+
+  "Model profiles to write with this provider."
+  profiles: [NewModelProfile!]
+
+  "Embedding profiles to write with this provider."
+  embeddingProfiles: [NewEmbeddingProfile!]
 }
 
 input UpdateModelProvider {
@@ -7884,6 +9717,42 @@ input UpdateModelProvider {
   description: String
   providerConfig: ModelProviderConfigInput!
   tags: [Tag!]
+
+  "Model profiles to remove with this update."
+  deleteProfileIDs: [ModelProfileID!]
+
+  "Model profiles to change with this update."
+  updateProfiles: [ModelProfileEdit!]
+
+  "Model profiles to write with this update."
+  createProfiles: [NewModelProfile!]
+
+  "Embedding profiles to remove with this update."
+  deleteEmbeddingProfileIDs: [EmbeddingProfileID!]
+
+  "Embedding profiles to change with this update."
+  updateEmbeddingProfiles: [EmbeddingProfileEdit!]
+
+  "Embedding profiles to write with this update."
+  createEmbeddingProfiles: [NewEmbeddingProfile!]
+}
+
+"""
+One model profile of a provider to change, named by its ID. The profile
+belongs to the provider the update names.
+"""
+input ModelProfileEdit {
+  id: ModelProfileID!
+  changes: UpdateModelProfile!
+}
+
+"""
+One embedding profile of a provider to change, named by its ID. The profile
+belongs to the provider the update names.
+"""
+input EmbeddingProfileEdit {
+  id: EmbeddingProfileID!
+  changes: UpdateEmbeddingProfile!
 }
 
 input ModelProviderConfigInput {
@@ -8162,7 +10031,19 @@ type Mutation {
     webhookDestinationIDs: [WebhookDestinationID!]!
   ): DeleteResults!
 
+  """
+  Writes a model provider, with the profiles the input names.
+  """
   createModelProvider(input: NewModelProvider!): ModelProvider!
+  """
+  Changes a model provider, and with it the profiles the input names. The
+  provider and every profile commit together, so a change that needs both is
+  one call.
+
+  The profiles the input removes go first, then the ones it changes, then the
+  ones it writes, so one call can replace a profile that holds a name with
+  another that holds the same name.
+  """
   updateModelProvider(
     id: ModelProviderID!
     input: UpdateModelProvider!
@@ -8275,6 +10156,82 @@ type Mutation {
     conversationID: String
     key: String!
   ): OperationResult!
+
+  createEmbeddingProfile(
+    providerID: ModelProviderID!
+    input: NewEmbeddingProfile!
+  ): EmbeddingProfile!
+  updateEmbeddingProfile(
+    id: EmbeddingProfileID!
+    input: UpdateEmbeddingProfile!
+  ): EmbeddingProfile!
+  deleteEmbeddingProfiles(
+    embeddingProfileIDs: [EmbeddingProfileID!]!
+  ): DeleteResults!
+
+  createMemoryStore(input: NewMemoryStore!): MemoryStore!
+  """
+  Changes a memory store, and with it the scopes the input names. The store and
+  every scope commit together, so a change that needs both is one call: an
+  embedding profile can be cleared in the same update that stops the scopes
+  which needed it.
+
+  The scopes the input removes go first, then the ones it changes, then the
+  ones it writes, so one call can replace a scope that holds a tag key with
+  another that holds the same key.
+  """
+  updateMemoryStore(id: MemoryStoreID!, input: UpdateMemoryStore!): MemoryStore!
+  """
+  Removes memory stores, with every document, fact and observation they hold.
+  """
+  deleteMemoryStores(memoryStoreIDs: [MemoryStoreID!]!): DeleteResults!
+
+  createMemoryStoreScope(
+    memoryStoreID: MemoryStoreID!
+    input: NewMemoryStoreScope!
+  ): MemoryStoreScope!
+  updateMemoryStoreScope(
+    id: MemoryStoreScopeID!
+    input: UpdateMemoryStoreScope!
+  ): MemoryStoreScope!
+  """
+  Removes scopes, with the facts and the observations they produced. The
+  documents the scopes read stay.
+  """
+  deleteMemoryStoreScopes(
+    memoryStoreScopeIDs: [MemoryStoreScopeID!]!
+  ): DeleteResults!
+
+  """
+  Removes documents, with their chunks and the facts extracted from them.
+  """
+  deleteMemoryDocuments(
+    memoryStoreID: MemoryStoreID!
+    documentIDs: [ID!]!
+  ): DeleteResults!
+
+  "Removes facts. The observations that held them are written again."
+  deleteMemoryFacts(
+    memoryStoreID: MemoryStoreID!
+    factIDs: [ID!]!
+  ): DeleteResults!
+
+  "Removes observations. The facts under them go back to be consolidated again."
+  deleteMemoryObservations(
+    memoryStoreID: MemoryStoreID!
+    observationIDs: [ID!]!
+  ): DeleteResults!
+
+  createMemoryInteractionProfile(
+    input: NewMemoryInteractionProfile!
+  ): MemoryInteractionProfile!
+  updateMemoryInteractionProfile(
+    id: MemoryInteractionProfileID!
+    input: UpdateMemoryInteractionProfile!
+  ): MemoryInteractionProfile!
+  deleteMemoryInteractionProfiles(
+    memoryInteractionProfileIDs: [MemoryInteractionProfileID!]!
+  ): DeleteResults!
 }
 
 type ParticleArtifact
@@ -8849,6 +10806,855 @@ input BeginParticleOAuthExchangeInput {
   "Token endpoint. Overrides the manifest's tokenUrl. Required when the manifest doesn't declare one."
   tokenUrl: String
 }
+
+# --------------------------------------------------------------------------
+# Memory
+#
+# A memory store is one memory of this mesh. It holds the documents that reach
+# it, the facts distilled from them, and the observations built from those
+# facts. Its configuration states what is ingested and what each scope extracts.
+# --------------------------------------------------------------------------
+
+enum EmbeddingProfileSummaryOrderBy {
+  NAME
+}
+
+enum MemoryStoreOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"""
+How a scope divides the content that it selects.
+"""
+enum MemoryScopeKind {
+  """
+  The scope divides its content by the values of its tag key. A document that
+  holds a tag with that key is processed one time for each value of the key,
+  and each pass writes its own facts. A sliced scope holds no tag value and no
+  match prefix.
+  """
+  SLICED
+
+  """
+  The scope keeps its content whole. It selects each document that its match
+  prefix matches, the document is processed one time, and every record it
+  produces takes the tag key and the tag value of the scope.
+  """
+  UNSLICED
+}
+
+"""
+What a claim is about: the agent itself, or anything else.
+"""
+enum MemoryClass {
+  WORLD
+  EXPERIENCE
+}
+
+"""
+Where a claim came from. A stated claim takes precedence over an inferred one
+where the two disagree.
+"""
+enum MemoryOrigin {
+  STATED
+  INFERRED
+}
+
+"""
+Whether a fact still stands on its own, or another fact replaced it.
+"""
+enum MemoryFactState {
+  ACTIVE
+  MERGED
+}
+
+enum MemoryDocumentOrderBy {
+  "When the content was said."
+  TIME
+  "When the document was stored."
+  INGESTED
+}
+
+enum MemoryFactOrderBy {
+  "When the content that states the fact was said."
+  OBSERVED
+  "When the fact was written."
+  WRITTEN
+}
+
+enum MemoryObservationOrderBy {
+  "When the observation was last written."
+  UPDATED
+  "When the observation was opened."
+  OPENED
+}
+
+union EmbeddingProfileConfig =
+  | EmbeddingProfileConfigOpenAI
+  | EmbeddingProfileConfigGoogle
+
+type EmbeddingProfileConfigOpenAI {
+  model: String!
+  dimensions: Int!
+  sendDimensions: Boolean!
+}
+
+type EmbeddingProfileConfigGoogle {
+  model: String!
+  dimensions: Int!
+  sendDimensions: Boolean!
+  taskType: String
+}
+
+type EmbeddingProfile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfile"
+  ) {
+  id: EmbeddingProfileID!
+  name: String!
+  description: String
+  configuration: EmbeddingProfileConfig!
+  "The size of the vectors this profile produces."
+  dimensions: Int!
+  provider: ModelProvider!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type EmbeddingProfileSummary
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfileSummary"
+  ) {
+  id: EmbeddingProfileID!
+  name: String!
+  description: String
+  providerName: String!
+  providerType: ModelProviderType!
+  dimensions: Int!
+}
+
+type EmbeddingProfileSummaryConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [EmbeddingProfileSummaryEdge!]!
+}
+
+type EmbeddingProfileSummaryEdge {
+  node: EmbeddingProfileSummary!
+  cursor: String!
+}
+
+type MemoryStore
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStore"
+  ) {
+  id: MemoryStoreID!
+  name: String!
+  description: String
+
+  """
+  Whether each request of a conversation, and each output of those requests,
+  is stored as a document of this memory.
+  """
+  ingestConversations: Boolean!
+
+  """
+  Whether the documents of a conversation take an embedding, so that a search
+  by meaning returns a turn. It is read only where ingestConversations is set.
+  """
+  indexConversationMessages: Boolean!
+
+  """
+  The model that the records of this store are embedded with. It is required
+  where the store indexes conversation messages, and where any scope of the
+  store extracts facts.
+  """
+  embeddingProfile: EmbeddingProfile
+
+  """
+  The tag key that holds the name of the person a request came from. Ingest
+  reads the value of that tag and writes it as the speaker of the document, so
+  the memory engine resolves the same person to one entity across
+  conversations.
+
+  A store that names no key writes no speaker, and so does a request that holds
+  no tag with this key. It is read only where ingestConversations is set.
+  """
+  userNameTagKey: String
+
+  """
+  How often the memory engine packs the turns this store has taken into
+  extraction work, in seconds.
+  """
+  extractIntervalSeconds: Int!
+
+  """
+  How often the memory engine queues the facts of this store into consolidation
+  passes, in seconds. It is usually longer than extractIntervalSeconds: a pass
+  reads a set that grows, so running it less often puts more facts in one pass.
+  """
+  consolidateIntervalSeconds: Int!
+
+  scopes: [MemoryStoreScope!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type MemoryStoresConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryStoreEdge!]!
+}
+
+type MemoryStoreEdge {
+  node: MemoryStore!
+  cursor: String!
+}
+
+type MemoryStoreScope
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStoreScope"
+  ) {
+  id: MemoryStoreScopeID!
+  description: String
+  kind: MemoryScopeKind!
+
+  """
+  The tag key that every record of this scope takes. A record keeps every tag
+  of its source except the ones that hold this key, which the tag of the scope
+  replaces. Two scopes of a store may share a key, as long as the tags they
+  apply differ.
+  """
+  key: String!
+
+  """
+  The tag value that an unsliced scope applies with key. A sliced scope takes
+  the value of each pass from the document, so it holds none.
+  """
+  value: String!
+
+  """
+  The tag key that selects the documents of this scope. A sliced scope states
+  one, and the values that key holds on a document are the passes that document
+  takes. An unsliced scope that states none selects every document of the store.
+  """
+  match: String!
+
+  extractionEnabled: Boolean!
+  "Added to the instructions of the call that extracts facts."
+  extractionPrompt: String
+  extractionModelProfile: ModelProfile
+
+  consolidationEnabled: Boolean!
+  "Added to the instructions of the call that folds facts into observations."
+  consolidationPrompt: String
+  consolidationModelProfile: ModelProfile
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"A key and a value that a memory record carries."
+type MemoryTag {
+  key: String!
+  value: String!
+}
+
+input MemoryTagInput {
+  key: String!
+  value: String!
+}
+
+"Who produced a document."
+type MemorySpeaker {
+  name: String!
+  "Whether the agent or somebody else produced the document."
+  role: String!
+}
+
+"One document of a memory store, as the ingest wrote it. A document never changes."
+type MemoryDocument {
+  id: ID!
+  "The key of this document in the system it was taken from."
+  externalID: String
+  mediaType: String
+  "When the content was said."
+  time: Time!
+  "When the document was stored."
+  ingestedAt: Time!
+  conversationID: String
+  sequence: Int!
+  speaker: MemorySpeaker
+  tags: [MemoryTag!]!
+}
+
+type MemoryDocumentConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryDocumentEdge!]!
+}
+
+type MemoryDocumentEdge {
+  node: MemoryDocument!
+  cursor: String!
+}
+
+"One part of the text of a document. A chunk is what a search selects."
+type MemoryChunk {
+  id: ID!
+  documentID: ID!
+  "The position of this chunk in its document, from zero."
+  index: Int!
+  text: String!
+  sequence: Int!
+  time: Time!
+  tags: [MemoryTag!]!
+}
+
+type MemoryChunkConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryChunkEdge!]!
+}
+
+type MemoryChunkEdge {
+  node: MemoryChunk!
+  cursor: String!
+}
+
+"One claim in a distilled form, read out of a chunk or written by an agent."
+type MemoryFact {
+  id: ID!
+  text: String!
+  class: MemoryClass!
+  origin: MemoryOrigin!
+  state: MemoryFactState!
+  "The fact that replaced this one, for a fact whose state is MERGED."
+  mergedInto: ID
+  "Why the call that decided a merge decided it."
+  mergedReason: String
+  "When the content that states this fact was said."
+  observedAt: Time!
+  "When the claim holds from, for a claim that holds over a stretch of time."
+  periodStart: Time
+  "When the claim holds until."
+  periodEnd: Time
+  "The chunk this fact was extracted from. It is absent for a written fact."
+  chunkID: ID
+  scopeID: ID
+  tags: [MemoryTag!]!
+  entityIDs: [ID!]!
+}
+
+type MemoryFactConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryFactEdge!]!
+}
+
+type MemoryFactEdge {
+  node: MemoryFact!
+  cursor: String!
+}
+
+"A claim built from facts. Observations are the long term memory of a store."
+type MemoryObservation {
+  id: ID!
+  text: String!
+  "The one thing this observation is about."
+  topic: String!
+  class: MemoryClass!
+  scopeID: ID
+  "The only tag an observation holds, which is the tag of its scope."
+  scopeTag: MemoryTag
+  factIDs: [ID!]!
+  periodStart: Time
+  periodEnd: Time
+  "When this observation was last written."
+  updatedAt: Time!
+  "When the newest content under this observation was said."
+  saidAt: Time
+}
+
+type MemoryObservationConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryObservationEdge!]!
+}
+
+type MemoryObservationEdge {
+  node: MemoryObservation!
+  cursor: String!
+}
+
+input EmbeddingProfileConfigInputOpenAI {
+  model: String!
+  "The size of the vectors this profile produces."
+  dimensions: Int!
+  """
+  Asks the service for that size with each request. Set it for a model that can
+  be asked for fewer dimensions than it produces, such as the third generation
+  of the OpenAI models. Leave it clear for a model with a size of its own.
+  """
+  sendDimensions: Boolean
+}
+
+input EmbeddingProfileConfigInputGoogle {
+  model: String!
+  dimensions: Int!
+  sendDimensions: Boolean
+  "What the embedding is for, such as RETRIEVAL_DOCUMENT."
+  taskType: String
+}
+
+input NewEmbeddingProfile {
+  name: String!
+  description: String
+  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
+  configurationGoogle: EmbeddingProfileConfigInputGoogle
+}
+
+input UpdateEmbeddingProfile {
+  name: String
+  description: String
+  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
+  configurationGoogle: EmbeddingProfileConfigInputGoogle
+}
+
+input NewMemoryStore {
+  name: String!
+  description: String
+  ingestConversations: Boolean! = false
+  indexConversationMessages: Boolean! = false
+  embeddingProfileID: EmbeddingProfileID
+  "The tag key that holds the name of the person a request came from."
+  userNameTagKey: String
+  "How often the turns of this store are packed into extraction work. Zero takes the default."
+  extractIntervalSeconds: Int! = 300
+  "How often the facts of this store are queued into consolidation passes. Zero takes the default."
+  consolidateIntervalSeconds: Int! = 28800
+  scopes: [NewMemoryStoreScope!]
+}
+
+input UpdateMemoryStore {
+  name: String
+  description: String
+  ingestConversations: Boolean
+  indexConversationMessages: Boolean
+  embeddingProfileID: EmbeddingProfileID
+  userNameTagKey: String
+  extractIntervalSeconds: Int
+  consolidateIntervalSeconds: Int
+
+  """
+  Scopes to remove with this update. Removing a scope removes the facts and the
+  observations it produced.
+  """
+  deleteScopeIDs: [MemoryStoreScopeID!]
+
+  """
+  Scopes to change with this update.
+  """
+  updateScopes: [MemoryStoreScopeEdit!]
+
+  """
+  Scopes to write with this update. A scope written here reads the content the
+  store already holds, as one written on its own does.
+  """
+  createScopes: [NewMemoryStoreScope!]
+}
+
+"""
+One scope of a memory store to change, named by its ID. The scope belongs to
+the store the update names.
+"""
+input MemoryStoreScopeEdit {
+  id: MemoryStoreScopeID!
+  changes: UpdateMemoryStoreScope!
+}
+
+input NewMemoryStoreScope {
+  description: String
+  kind: MemoryScopeKind!
+  "The tag key every record of this scope takes."
+  key: String!
+  "Required for an UNSLICED scope, and left out for a SLICED one."
+  value: String
+  """
+  The tag key that selects the documents of this scope. Required for a SLICED
+  scope. An UNSLICED scope that states none selects every document of the store.
+  """
+  match: String
+  extractionEnabled: Boolean! = false
+  extractionPrompt: String
+  "Required where extractionEnabled is set."
+  extractionModelProfileID: ModelProfileID
+  consolidationEnabled: Boolean! = false
+  consolidationPrompt: String
+  "Required where consolidationEnabled is set."
+  consolidationModelProfileID: ModelProfileID
+}
+
+input UpdateMemoryStoreScope {
+  description: String
+  match: String
+  extractionEnabled: Boolean
+  extractionPrompt: String
+  extractionModelProfileID: ModelProfileID
+  consolidationEnabled: Boolean
+  consolidationPrompt: String
+  consolidationModelProfileID: ModelProfileID
+}
+
+# --------------------------------------------------------------------------
+# Memory interaction
+#
+# A memory store is attached to a mesh. A memory interaction profile states how
+# one agent reads and writes that memory: what goes in its prompt, and what
+# tools it holds. A profile takes effect only where the agent runs in a mesh
+# that has memory attached, which is settled when a conversation runs and not
+# when the profile is written.
+# --------------------------------------------------------------------------
+
+enum MemoryInteractionProfileOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"One of the kinds of record that a memory interaction reads."
+enum MemoryRecordType {
+  "One part of the text of a document, which is what holds a turn as it was said."
+  CHUNK
+
+  "One claim in a distilled form."
+  FACT
+
+  "A claim built from facts, which is the long term memory of a store."
+  OBSERVATION
+}
+
+"How a memory interaction narrows the records it reads."
+enum MemorySelectionKind {
+  "Every record of the memory stores the mesh has attached."
+  ALL
+
+  """
+  The records that carry the tags the selection maps. Each mapping is one key,
+  and a record matches when it carries every key with any of the values that
+  mapping produced. So a request tagged team:engineering and team:ui reads
+  either team under one mapping of team, and two mappings read the records that
+  carry both keys. A selection that produces no key reads nothing.
+  """
+  TAGS
+}
+
+"Where the value of one tag of a selection comes from."
+enum MemoryTagSource {
+  "The value the configuration holds."
+  FIXED
+
+  """
+  The values the tags of the request hold under that key, which are
+  alternatives. A request with no tag under that key produces nothing for this
+  mapping.
+  """
+  REQUEST_TAG
+}
+
+"Where the text of a memory search comes from."
+enum MemoryQuerySourceKind {
+  "Text the profile holds, which is the same on every request."
+  FIXED
+
+  "Text derived from the request the agent is answering."
+  DERIVED
+}
+
+"Which turns of a conversation the budget keeps, where it cannot hold them all."
+enum MemoryHistorySelectionKind {
+  """
+  The newest turns. The history walks back from the end of the conversation and
+  stops where the budget runs out, so it holds an unbroken run ending at the
+  newest turn.
+  """
+  RECENT
+
+  """
+  The turns that answer the request best, wherever in the conversation they were
+  said. The prompt states where the stretches it left out fall, so the agent
+  reads the gaps as well as the turns.
+  """
+  RELEVANT
+}
+
+"Where the tags of a memory an agent writes come from."
+enum MemoryTagMappingKind {
+  "Every tag of the request."
+  ALL_FROM_REQUEST
+
+  "The tags of the request whose keys this mapping names."
+  KEYS_FROM_REQUEST
+
+  "One tag that the profile holds."
+  FIXED
+}
+
+"""
+One tag of a request mapped onto one tag of a memory store.
+
+The key a request is tagged by and the key a store is queried by are separate,
+because a scope reads one key and writes another: a scope that matches user and
+is keyed audience produces records tagged audience, and a request that carries
+user:bob queries audience:bob.
+"""
+type MemorySelectionTag {
+  source: MemoryTagSource!
+  "The key this queries the store by."
+  tagKey: String!
+  "The value FIXED queries by."
+  tagValue: String
+  """
+  The key of the request tag that REQUEST_TAG reads the value from. It is absent
+  where the request is tagged by the key the store is queried by.
+  """
+  requestTagKey: String
+}
+
+type MemorySelection {
+  kind: MemorySelectionKind!
+  tags: [MemorySelectionTag!]!
+}
+
+input MemorySelectionTagInput {
+  source: MemoryTagSource!
+  "The key this queries the store by."
+  tagKey: String!
+  "Required for FIXED, and left out for REQUEST_TAG."
+  tagValue: String
+  """
+  The key of the request tag that REQUEST_TAG reads the value from. Leaving it
+  out reads the request under tagKey.
+  """
+  requestTagKey: String
+}
+
+input MemorySelectionInput {
+  kind: MemorySelectionKind!
+  "At least one is required for TAGS, and ALL takes none."
+  tags: [MemorySelectionTagInput!]
+}
+
+type MemoryQuerySource {
+  kind: MemoryQuerySourceKind!
+  text: String
+}
+
+input MemoryQuerySourceInput {
+  kind: MemoryQuerySourceKind!
+  "Required for FIXED, and left out for DERIVED."
+  text: String
+}
+
+"Puts the conversation so far in the prompt of an agent."
+type MemoryConversationHistory {
+  "How many tokens of history the prompt may hold."
+  tokenBudget: Int!
+
+  "Which turns the budget keeps where it cannot hold them all."
+  selection: MemoryHistorySelectionKind!
+
+  """
+  What a RELEVANT selection searches the conversation for. A RECENT selection
+  holds none and states none, and a RELEVANT selection that comes to no text
+  reads as a RECENT one.
+  """
+  query: MemoryQuerySource
+}
+
+input MemoryConversationHistoryInput {
+  tokenBudget: Int!
+  selection: MemoryHistorySelectionKind! = RECENT
+  "Required for a RELEVANT selection, and read by no other."
+  query: MemoryQuerySourceInput
+}
+
+"Puts memory in the prompt of an agent, with no tool call to fetch it."
+type MemoryContextInjection {
+  "Identifies this injection to a person. It is not put in the prompt."
+  name: String!
+
+  """
+  States what these memories are, for the agent that reads them: whose they
+  are, what they cover, how far to trust them. It is written at the head of the
+  section that holds them. An injection with none writes the records alone.
+  """
+  description: String
+
+  tokenBudget: Int!
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelection!
+  query: MemoryQuerySource!
+}
+
+input MemoryContextInjectionInput {
+  name: String!
+  "What these memories are, written at the head of the section that holds them."
+  description: String
+  tokenBudget: Int!
+  "At least one is required."
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelectionInput!
+  query: MemoryQuerySourceInput!
+}
+
+"""
+One amount of memory a query tool can be asked for, named so that a model can
+choose between them.
+"""
+type MemoryEffortLevel {
+  "What the model names this amount, such as \"quick\" or \"deep\"."
+  level: String!
+  tokenBudget: Int!
+}
+
+input MemoryEffortLevelInput {
+  level: String!
+  tokenBudget: Int!
+}
+
+"A tool that an agent calls to search memory itself."
+type MemoryQueryTool {
+  toolName: String!
+  description: String!
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelection!
+  "How many tokens one call returns, for a tool that returns one amount."
+  tokenBudget: Int
+  """
+  An amount for each level instead. The tool then takes a parameter that names
+  the level. A tool holds either this or tokenBudget.
+  """
+  effortLevels: [MemoryEffortLevel!]!
+}
+
+input MemoryQueryToolInput {
+  toolName: String!
+  description: String!
+  "At least one is required."
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelectionInput!
+  "Give either this or effortLevels."
+  tokenBudget: Int
+  "Give either this or tokenBudget."
+  effortLevels: [MemoryEffortLevelInput!]
+}
+
+"""
+Tags to put on a memory an agent writes. The tags decide which scopes process
+it, so a write tool that maps none produces a memory no scope reads.
+"""
+type MemoryTagMapping {
+  kind: MemoryTagMappingKind!
+  keys: [String!]!
+  tagKey: String
+  tagValue: String
+}
+
+input MemoryTagMappingInput {
+  kind: MemoryTagMappingKind!
+  "At least one is required for KEYS_FROM_REQUEST."
+  keys: [String!]
+  "Required for FIXED."
+  tagKey: String
+  "Required for FIXED."
+  tagValue: String
+}
+
+"A tool that an agent calls to write a memory."
+type MemoryWriteTool {
+  toolName: String!
+  description: String!
+  """
+  The tags to put on what this tool writes. They apply in the order given, and
+  a later mapping replaces the value of a key an earlier one set.
+  """
+  tagMappings: [MemoryTagMapping!]!
+}
+
+input MemoryWriteToolInput {
+  toolName: String!
+  description: String!
+  tagMappings: [MemoryTagMappingInput!]
+}
+
+type MemoryInteractionProfile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryInteractionProfile"
+  ) {
+  id: MemoryInteractionProfileID!
+  name: String!
+  description: String
+
+  "Puts the conversation so far in the prompt. Absent for a profile that does not."
+  conversationHistory: MemoryConversationHistory
+
+  contextInjections: [MemoryContextInjection!]!
+  queryTools: [MemoryQueryTool!]!
+  writeTools: [MemoryWriteTool!]!
+
+  """
+  Gives the agent tools to read further around what an injection or a query
+  tool returned: the chunks near a chunk, the facts under an observation, and
+  the chunks a fact came from. Each of those tools is present only where the
+  records it expands can reach the agent.
+  """
+  allowExpansion: Boolean!
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type MemoryInteractionProfilesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryInteractionProfileEdge!]!
+}
+
+type MemoryInteractionProfileEdge {
+  node: MemoryInteractionProfile!
+  cursor: String!
+}
+
+input NewMemoryInteractionProfile {
+  name: String!
+  description: String
+  conversationHistory: MemoryConversationHistoryInput
+  contextInjections: [MemoryContextInjectionInput!]
+  queryTools: [MemoryQueryToolInput!]
+  writeTools: [MemoryWriteToolInput!]
+  """
+  Set only for a profile that holds a context injection or a query tool,
+  because a profile with neither returns nothing to expand.
+  """
+  allowExpansion: Boolean! = false
+}
+
+input UpdateMemoryInteractionProfile {
+  name: String
+  description: String
+  "Each list given replaces the whole list the profile held."
+  conversationHistory: MemoryConversationHistoryInput
+  contextInjections: [MemoryContextInjectionInput!]
+  queryTools: [MemoryQueryToolInput!]
+  writeTools: [MemoryWriteToolInput!]
+  allowExpansion: Boolean
+}
+
+input NewMemoryInteractionProfileAgentAssociation {
+  "The ID of the memory interaction profile to give this agent version."
+  memoryInteractionProfileID: MemoryInteractionProfileID!
+}
 `, BuiltIn: false},
 }
 var parsedSchema = gqlparser.MustLoadSchema(sources...)
@@ -8935,8 +11741,6 @@ func (ec *executionContext) childFields_AgentVersion(ctx context.Context, field 
 		return ec.fieldContext_AgentVersion_sendMessagesToUser(ctx, field)
 	case "askQuestionsToUser":
 		return ec.fieldContext_AgentVersion_askQuestionsToUser(ctx, field)
-	case "preserveConversationHistory":
-		return ec.fieldContext_AgentVersion_preserveConversationHistory(ctx, field)
 	case "ordinal":
 		return ec.fieldContext_AgentVersion_ordinal(ctx, field)
 	case "createdAt":
@@ -8953,8 +11757,8 @@ func (ec *executionContext) childFields_AgentVersion(ctx context.Context, field 
 		return ec.fieldContext_AgentVersion_particles(ctx, field)
 	case "tasks":
 		return ec.fieldContext_AgentVersion_tasks(ctx, field)
-	case "memorySlots":
-		return ec.fieldContext_AgentVersion_memorySlots(ctx, field)
+	case "memoryInteractionProfiles":
+		return ec.fieldContext_AgentVersion_memoryInteractionProfiles(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AgentVersion", field.Name)
 }
@@ -9129,6 +11933,68 @@ func (ec *executionContext) childFields_DeleteResults(ctx context.Context, field
 		return ec.fieldContext_DeleteResults_ids(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DeleteResults", field.Name)
+}
+
+func (ec *executionContext) childFields_EmbeddingProfile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_EmbeddingProfile_id(ctx, field)
+	case "name":
+		return ec.fieldContext_EmbeddingProfile_name(ctx, field)
+	case "description":
+		return ec.fieldContext_EmbeddingProfile_description(ctx, field)
+	case "configuration":
+		return ec.fieldContext_EmbeddingProfile_configuration(ctx, field)
+	case "dimensions":
+		return ec.fieldContext_EmbeddingProfile_dimensions(ctx, field)
+	case "provider":
+		return ec.fieldContext_EmbeddingProfile_provider(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_EmbeddingProfile_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_EmbeddingProfile_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfile", field.Name)
+}
+
+func (ec *executionContext) childFields_EmbeddingProfileSummary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_EmbeddingProfileSummary_id(ctx, field)
+	case "name":
+		return ec.fieldContext_EmbeddingProfileSummary_name(ctx, field)
+	case "description":
+		return ec.fieldContext_EmbeddingProfileSummary_description(ctx, field)
+	case "providerName":
+		return ec.fieldContext_EmbeddingProfileSummary_providerName(ctx, field)
+	case "providerType":
+		return ec.fieldContext_EmbeddingProfileSummary_providerType(ctx, field)
+	case "dimensions":
+		return ec.fieldContext_EmbeddingProfileSummary_dimensions(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfileSummary", field.Name)
+}
+
+func (ec *executionContext) childFields_EmbeddingProfileSummaryConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_EmbeddingProfileSummaryConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_EmbeddingProfileSummaryConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_EmbeddingProfileSummaryConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfileSummaryConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_EmbeddingProfileSummaryEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_EmbeddingProfileSummaryEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_EmbeddingProfileSummaryEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfileSummaryEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_HttpMcpTransport(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -9441,36 +12307,470 @@ func (ec *executionContext) childFields_McpConnectionTool(ctx context.Context, f
 	return nil, fmt.Errorf("no field named %q was found under type McpConnectionTool", field.Name)
 }
 
-func (ec *executionContext) childFields_MemorySlot(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+func (ec *executionContext) childFields_MemoryChunk(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
-		return ec.fieldContext_MemorySlot_id(ctx, field)
-	case "name":
-		return ec.fieldContext_MemorySlot_name(ctx, field)
-	case "description":
-		return ec.fieldContext_MemorySlot_description(ctx, field)
-	case "memoryType":
-		return ec.fieldContext_MemorySlot_memoryType(ctx, field)
-	case "memoryScope":
-		return ec.fieldContext_MemorySlot_memoryScope(ctx, field)
-	case "canRead":
-		return ec.fieldContext_MemorySlot_canRead(ctx, field)
-	case "canWrite":
-		return ec.fieldContext_MemorySlot_canWrite(ctx, field)
-	case "createdAt":
-		return ec.fieldContext_MemorySlot_createdAt(ctx, field)
+		return ec.fieldContext_MemoryChunk_id(ctx, field)
+	case "documentID":
+		return ec.fieldContext_MemoryChunk_documentID(ctx, field)
+	case "index":
+		return ec.fieldContext_MemoryChunk_index(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryChunk_text(ctx, field)
+	case "sequence":
+		return ec.fieldContext_MemoryChunk_sequence(ctx, field)
+	case "time":
+		return ec.fieldContext_MemoryChunk_time(ctx, field)
+	case "tags":
+		return ec.fieldContext_MemoryChunk_tags(ctx, field)
 	}
-	return nil, fmt.Errorf("no field named %q was found under type MemorySlot", field.Name)
+	return nil, fmt.Errorf("no field named %q was found under type MemoryChunk", field.Name)
 }
 
-func (ec *executionContext) childFields_MemorySlotPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+func (ec *executionContext) childFields_MemoryChunkConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_MemoryChunkConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_MemoryChunkConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_MemoryChunkConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryChunkConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryChunkEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_MemoryChunkEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_MemoryChunkEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryChunkEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryContextInjection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "name":
-		return ec.fieldContext_MemorySlotPart_name(ctx, field)
-	case "value":
-		return ec.fieldContext_MemorySlotPart_value(ctx, field)
+		return ec.fieldContext_MemoryContextInjection_name(ctx, field)
+	case "description":
+		return ec.fieldContext_MemoryContextInjection_description(ctx, field)
+	case "tokenBudget":
+		return ec.fieldContext_MemoryContextInjection_tokenBudget(ctx, field)
+	case "recordTypes":
+		return ec.fieldContext_MemoryContextInjection_recordTypes(ctx, field)
+	case "selection":
+		return ec.fieldContext_MemoryContextInjection_selection(ctx, field)
+	case "query":
+		return ec.fieldContext_MemoryContextInjection_query(ctx, field)
 	}
-	return nil, fmt.Errorf("no field named %q was found under type MemorySlotPart", field.Name)
+	return nil, fmt.Errorf("no field named %q was found under type MemoryContextInjection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryConversationHistory(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "tokenBudget":
+		return ec.fieldContext_MemoryConversationHistory_tokenBudget(ctx, field)
+	case "selection":
+		return ec.fieldContext_MemoryConversationHistory_selection(ctx, field)
+	case "query":
+		return ec.fieldContext_MemoryConversationHistory_query(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryConversationHistory", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryDocument(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryDocument_id(ctx, field)
+	case "externalID":
+		return ec.fieldContext_MemoryDocument_externalID(ctx, field)
+	case "mediaType":
+		return ec.fieldContext_MemoryDocument_mediaType(ctx, field)
+	case "time":
+		return ec.fieldContext_MemoryDocument_time(ctx, field)
+	case "ingestedAt":
+		return ec.fieldContext_MemoryDocument_ingestedAt(ctx, field)
+	case "conversationID":
+		return ec.fieldContext_MemoryDocument_conversationID(ctx, field)
+	case "sequence":
+		return ec.fieldContext_MemoryDocument_sequence(ctx, field)
+	case "speaker":
+		return ec.fieldContext_MemoryDocument_speaker(ctx, field)
+	case "tags":
+		return ec.fieldContext_MemoryDocument_tags(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryDocument", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryDocumentConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_MemoryDocumentConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_MemoryDocumentConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_MemoryDocumentConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryDocumentConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryDocumentEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_MemoryDocumentEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_MemoryDocumentEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryDocumentEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryEffortLevel(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "level":
+		return ec.fieldContext_MemoryEffortLevel_level(ctx, field)
+	case "tokenBudget":
+		return ec.fieldContext_MemoryEffortLevel_tokenBudget(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryEffortLevel", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryFact(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryFact_id(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryFact_text(ctx, field)
+	case "class":
+		return ec.fieldContext_MemoryFact_class(ctx, field)
+	case "origin":
+		return ec.fieldContext_MemoryFact_origin(ctx, field)
+	case "state":
+		return ec.fieldContext_MemoryFact_state(ctx, field)
+	case "mergedInto":
+		return ec.fieldContext_MemoryFact_mergedInto(ctx, field)
+	case "mergedReason":
+		return ec.fieldContext_MemoryFact_mergedReason(ctx, field)
+	case "observedAt":
+		return ec.fieldContext_MemoryFact_observedAt(ctx, field)
+	case "periodStart":
+		return ec.fieldContext_MemoryFact_periodStart(ctx, field)
+	case "periodEnd":
+		return ec.fieldContext_MemoryFact_periodEnd(ctx, field)
+	case "chunkID":
+		return ec.fieldContext_MemoryFact_chunkID(ctx, field)
+	case "scopeID":
+		return ec.fieldContext_MemoryFact_scopeID(ctx, field)
+	case "tags":
+		return ec.fieldContext_MemoryFact_tags(ctx, field)
+	case "entityIDs":
+		return ec.fieldContext_MemoryFact_entityIDs(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryFact", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryFactConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_MemoryFactConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_MemoryFactConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_MemoryFactConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryFactConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryFactEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_MemoryFactEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_MemoryFactEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryFactEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryInteractionProfile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryInteractionProfile_id(ctx, field)
+	case "name":
+		return ec.fieldContext_MemoryInteractionProfile_name(ctx, field)
+	case "description":
+		return ec.fieldContext_MemoryInteractionProfile_description(ctx, field)
+	case "conversationHistory":
+		return ec.fieldContext_MemoryInteractionProfile_conversationHistory(ctx, field)
+	case "contextInjections":
+		return ec.fieldContext_MemoryInteractionProfile_contextInjections(ctx, field)
+	case "queryTools":
+		return ec.fieldContext_MemoryInteractionProfile_queryTools(ctx, field)
+	case "writeTools":
+		return ec.fieldContext_MemoryInteractionProfile_writeTools(ctx, field)
+	case "allowExpansion":
+		return ec.fieldContext_MemoryInteractionProfile_allowExpansion(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_MemoryInteractionProfile_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_MemoryInteractionProfile_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryInteractionProfile", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryInteractionProfileEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_MemoryInteractionProfileEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_MemoryInteractionProfileEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryInteractionProfileEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryInteractionProfilesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_MemoryInteractionProfilesConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_MemoryInteractionProfilesConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_MemoryInteractionProfilesConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryInteractionProfilesConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryObservation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryObservation_id(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryObservation_text(ctx, field)
+	case "topic":
+		return ec.fieldContext_MemoryObservation_topic(ctx, field)
+	case "class":
+		return ec.fieldContext_MemoryObservation_class(ctx, field)
+	case "scopeID":
+		return ec.fieldContext_MemoryObservation_scopeID(ctx, field)
+	case "scopeTag":
+		return ec.fieldContext_MemoryObservation_scopeTag(ctx, field)
+	case "factIDs":
+		return ec.fieldContext_MemoryObservation_factIDs(ctx, field)
+	case "periodStart":
+		return ec.fieldContext_MemoryObservation_periodStart(ctx, field)
+	case "periodEnd":
+		return ec.fieldContext_MemoryObservation_periodEnd(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_MemoryObservation_updatedAt(ctx, field)
+	case "saidAt":
+		return ec.fieldContext_MemoryObservation_saidAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryObservation", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryObservationConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_MemoryObservationConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_MemoryObservationConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_MemoryObservationConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryObservationConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryObservationEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_MemoryObservationEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_MemoryObservationEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryObservationEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryQuerySource(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "kind":
+		return ec.fieldContext_MemoryQuerySource_kind(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryQuerySource_text(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryQuerySource", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryQueryTool(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "toolName":
+		return ec.fieldContext_MemoryQueryTool_toolName(ctx, field)
+	case "description":
+		return ec.fieldContext_MemoryQueryTool_description(ctx, field)
+	case "recordTypes":
+		return ec.fieldContext_MemoryQueryTool_recordTypes(ctx, field)
+	case "selection":
+		return ec.fieldContext_MemoryQueryTool_selection(ctx, field)
+	case "tokenBudget":
+		return ec.fieldContext_MemoryQueryTool_tokenBudget(ctx, field)
+	case "effortLevels":
+		return ec.fieldContext_MemoryQueryTool_effortLevels(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryQueryTool", field.Name)
+}
+
+func (ec *executionContext) childFields_MemorySelection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "kind":
+		return ec.fieldContext_MemorySelection_kind(ctx, field)
+	case "tags":
+		return ec.fieldContext_MemorySelection_tags(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemorySelection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemorySelectionTag(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "source":
+		return ec.fieldContext_MemorySelectionTag_source(ctx, field)
+	case "tagKey":
+		return ec.fieldContext_MemorySelectionTag_tagKey(ctx, field)
+	case "tagValue":
+		return ec.fieldContext_MemorySelectionTag_tagValue(ctx, field)
+	case "requestTagKey":
+		return ec.fieldContext_MemorySelectionTag_requestTagKey(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemorySelectionTag", field.Name)
+}
+
+func (ec *executionContext) childFields_MemorySpeaker(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_MemorySpeaker_name(ctx, field)
+	case "role":
+		return ec.fieldContext_MemorySpeaker_role(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemorySpeaker", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryStore(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryStore_id(ctx, field)
+	case "name":
+		return ec.fieldContext_MemoryStore_name(ctx, field)
+	case "description":
+		return ec.fieldContext_MemoryStore_description(ctx, field)
+	case "ingestConversations":
+		return ec.fieldContext_MemoryStore_ingestConversations(ctx, field)
+	case "indexConversationMessages":
+		return ec.fieldContext_MemoryStore_indexConversationMessages(ctx, field)
+	case "embeddingProfile":
+		return ec.fieldContext_MemoryStore_embeddingProfile(ctx, field)
+	case "userNameTagKey":
+		return ec.fieldContext_MemoryStore_userNameTagKey(ctx, field)
+	case "extractIntervalSeconds":
+		return ec.fieldContext_MemoryStore_extractIntervalSeconds(ctx, field)
+	case "consolidateIntervalSeconds":
+		return ec.fieldContext_MemoryStore_consolidateIntervalSeconds(ctx, field)
+	case "scopes":
+		return ec.fieldContext_MemoryStore_scopes(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_MemoryStore_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_MemoryStore_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryStore", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryStoreEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_MemoryStoreEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_MemoryStoreEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryStoreEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryStoreScope(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryStoreScope_id(ctx, field)
+	case "description":
+		return ec.fieldContext_MemoryStoreScope_description(ctx, field)
+	case "kind":
+		return ec.fieldContext_MemoryStoreScope_kind(ctx, field)
+	case "key":
+		return ec.fieldContext_MemoryStoreScope_key(ctx, field)
+	case "value":
+		return ec.fieldContext_MemoryStoreScope_value(ctx, field)
+	case "match":
+		return ec.fieldContext_MemoryStoreScope_match(ctx, field)
+	case "extractionEnabled":
+		return ec.fieldContext_MemoryStoreScope_extractionEnabled(ctx, field)
+	case "extractionPrompt":
+		return ec.fieldContext_MemoryStoreScope_extractionPrompt(ctx, field)
+	case "extractionModelProfile":
+		return ec.fieldContext_MemoryStoreScope_extractionModelProfile(ctx, field)
+	case "consolidationEnabled":
+		return ec.fieldContext_MemoryStoreScope_consolidationEnabled(ctx, field)
+	case "consolidationPrompt":
+		return ec.fieldContext_MemoryStoreScope_consolidationPrompt(ctx, field)
+	case "consolidationModelProfile":
+		return ec.fieldContext_MemoryStoreScope_consolidationModelProfile(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_MemoryStoreScope_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_MemoryStoreScope_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryStoreScope", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryStoresConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_MemoryStoresConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_MemoryStoresConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_MemoryStoresConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryStoresConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryTag(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "key":
+		return ec.fieldContext_MemoryTag_key(ctx, field)
+	case "value":
+		return ec.fieldContext_MemoryTag_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryTag", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryTagMapping(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "kind":
+		return ec.fieldContext_MemoryTagMapping_kind(ctx, field)
+	case "keys":
+		return ec.fieldContext_MemoryTagMapping_keys(ctx, field)
+	case "tagKey":
+		return ec.fieldContext_MemoryTagMapping_tagKey(ctx, field)
+	case "tagValue":
+		return ec.fieldContext_MemoryTagMapping_tagValue(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryTagMapping", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryWriteTool(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "toolName":
+		return ec.fieldContext_MemoryWriteTool_toolName(ctx, field)
+	case "description":
+		return ec.fieldContext_MemoryWriteTool_description(ctx, field)
+	case "tagMappings":
+		return ec.fieldContext_MemoryWriteTool_tagMappings(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryWriteTool", field.Name)
 }
 
 func (ec *executionContext) childFields_Mesh(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -9493,6 +12793,8 @@ func (ec *executionContext) childFields_Mesh(ctx context.Context, field graphql.
 		return ec.fieldContext_Mesh_draftVersion(ctx, field)
 	case "labels":
 		return ec.fieldContext_Mesh_labels(ctx, field)
+	case "memoryStore":
+		return ec.fieldContext_Mesh_memoryStore(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Mesh", field.Name)
 }
@@ -9673,6 +12975,12 @@ func (ec *executionContext) childFields_ModelProvider(ctx context.Context, field
 		return ec.fieldContext_ModelProvider_createdAt(ctx, field)
 	case "updatedAt":
 		return ec.fieldContext_ModelProvider_updatedAt(ctx, field)
+	case "embeddingProfiles":
+		return ec.fieldContext_ModelProvider_embeddingProfiles(ctx, field)
+	case "supportsModelProfiles":
+		return ec.fieldContext_ModelProvider_supportsModelProfiles(ctx, field)
+	case "supportsEmbeddingProfiles":
+		return ec.fieldContext_ModelProvider_supportsEmbeddingProfiles(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProvider", field.Name)
 }
@@ -10303,8 +13611,6 @@ func (ec *executionContext) childFields_TraceMessageParts(ctx context.Context, f
 		return ec.fieldContext_TraceMessageParts_userToolOutputs(ctx, field)
 	case "userArtifacts":
 		return ec.fieldContext_TraceMessageParts_userArtifacts(ctx, field)
-	case "userMemorySlots":
-		return ec.fieldContext_TraceMessageParts_userMemorySlots(ctx, field)
 	case "userToolDefinitions":
 		return ec.fieldContext_TraceMessageParts_userToolDefinitions(ctx, field)
 	case "agentText":

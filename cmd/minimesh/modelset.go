@@ -31,7 +31,7 @@ func (m *modelSet) ModelFor(ctx context.Context, complexity model.Complexity, ta
 				ApiKey: os.Getenv("ANTHROPIC_KEY"),
 			},
 			&anthropic.ModelProfileConfig{
-				Model: string(ant.ModelClaudeSonnet4_0),
+				Model: string(ant.ModelClaudeSonnet5),
 			},
 		)
 	case model.ComplexityHigh:
@@ -40,7 +40,7 @@ func (m *modelSet) ModelFor(ctx context.Context, complexity model.Complexity, ta
 				ApiKey: os.Getenv("ANTHROPIC_KEY"),
 			},
 			&anthropic.ModelProfileConfig{
-				Model: string(ant.ModelClaudeOpus4_0),
+				Model: string(ant.ModelClaudeOpus5),
 			},
 		)
 	default:

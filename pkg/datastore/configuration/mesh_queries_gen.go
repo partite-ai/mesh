@@ -174,7 +174,13 @@ func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.O
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__6 := converters.JSONScanner(&result__.Row.Tags)
+		cvt__6 := converters.OptionalScanner(&result__.Row.MemoryStoreID, func(dst__ *MemoryStoreID) sql.Scanner {
+			return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+				return basicScanner{dest: dst__}
+			})
+		})
+
+		cvt__7 := converters.JSONScanner(&result__.Row.Tags)
 
 		for i__, colName__ := range cols__ {
 			switch colName__ {
@@ -188,8 +194,11 @@ func (q *generatedMeshQueries) FindAllMeshes(ctx context.Context, page *common.O
 			case "description":
 				targets__[i__] = cvt__5
 
-			case "tags":
+			case "memory_store_id":
 				targets__[i__] = cvt__6
+
+			case "tags":
+				targets__[i__] = cvt__7
 
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
@@ -324,7 +333,13 @@ func (q *generatedMeshQueries) FindMeshForVersion(ctx context.Context, meshVersi
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.JSONScanner(&result__.Tags)
+	cvt__3 := converters.OptionalScanner(&result__.MemoryStoreID, func(dst__ *MemoryStoreID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+	})
+
+	cvt__4 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -353,8 +368,11 @@ func (q *generatedMeshQueries) FindMeshForVersion(ctx context.Context, meshVersi
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "tags":
+				case "memory_store_id":
 					targets__[i__] = cvt__3
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -470,7 +488,13 @@ func (q *generatedMeshQueries) GetMesh(ctx context.Context, id MeshID) (*Mesh, e
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.JSONScanner(&result__.Tags)
+	cvt__3 := converters.OptionalScanner(&result__.MemoryStoreID, func(dst__ *MemoryStoreID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+	})
+
+	cvt__4 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -499,8 +523,11 @@ func (q *generatedMeshQueries) GetMesh(ctx context.Context, id MeshID) (*Mesh, e
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "tags":
+				case "memory_store_id":
 					targets__[i__] = cvt__3
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -566,6 +593,13 @@ func (q *generatedMeshQueries) UpdateMesh(ctx context.Context, id MeshID, params
 		sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
 		sqlText__ += " "
 	}
+	if params.MemoryStoreID.IsSet() {
+		sqlText__ += ",memory_store_id = "
+		sqlText__ += vars__.CreatePlaceholder("memory_store_id", converters.OptionalValuer(params.MemoryStoreID, func(src__ MemoryStoreID) driver.Valuer {
+			return converters.EntityIDValuer(src__)
+		}))
+		sqlText__ += " "
+	}
 	sqlText__ += "WHERE "
 	sqlText__ += "id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -588,7 +622,13 @@ func (q *generatedMeshQueries) UpdateMesh(ctx context.Context, id MeshID, params
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.JSONScanner(&result__.Tags)
+	cvt__3 := converters.OptionalScanner(&result__.MemoryStoreID, func(dst__ *MemoryStoreID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+	})
+
+	cvt__4 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -617,8 +657,11 @@ func (q *generatedMeshQueries) UpdateMesh(ctx context.Context, id MeshID, params
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "tags":
+				case "memory_store_id":
 					targets__[i__] = cvt__3
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -732,7 +775,13 @@ func (q *generatedMeshQueries) createMesh(ctx context.Context, params *MeshCreat
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.JSONScanner(&result__.Tags)
+	cvt__3 := converters.OptionalScanner(&result__.MemoryStoreID, func(dst__ *MemoryStoreID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+	})
+
+	cvt__4 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -761,8 +810,11 @@ func (q *generatedMeshQueries) createMesh(ctx context.Context, params *MeshCreat
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "tags":
+				case "memory_store_id":
 					targets__[i__] = cvt__3
+
+				case "tags":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

@@ -7,9 +7,10 @@ import (
 )
 
 type MeshUpdateParams struct {
-	Name        optional.Optional[string]
-	Description optional.Optional[string]
-	Tags        optional.Optional[[]*common.Tag] `modelg:"converter:json"`
+	Name          optional.Optional[string]
+	Description   optional.Optional[string]
+	MemoryStoreID optional.Optional[MemoryStoreID]
+	Tags          optional.Optional[[]*common.Tag] `modelg:"converter:json"`
 }
 
 func init() {
@@ -23,6 +24,8 @@ func init() {
 		"description", "Description",
 
 		"id", "Id",
+
+		"memory_store_id", "Memory Store Id",
 
 		"name", "Name",
 

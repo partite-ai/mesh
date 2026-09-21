@@ -102,7 +102,7 @@ func RequestOptionsFromHeaders(r *http.Request) ([]conversation.RequestOption, r
 	if len(tags) == 0 {
 		return nil, nil
 	}
-	return []conversation.RequestOption{conversation.WithRequestTags(tags)}, nil
+	return []conversation.RequestOption{conversation.WithRequestTags(commonToConversationTags(tags))}, nil
 }
 
 // externalIDHeader reads the Partite-Conversation-External-Id header: its raw
@@ -180,4 +180,18 @@ func tagsHeader(h http.Header, name string) ([]*common.Tag, *headerError) {
 		}
 	}
 	return tags, nil
+}
+
+func commonToConversationTags(in []*common.Tag) []*conversation.Tag {
+	if in == nil {
+		return nil
+	}
+	out := make([]*conversation.Tag, 0, len(in))
+	for _, tag := range in {
+		if tag == nil {
+			continue
+		}
+		out = append(out, &conversation.Tag{Name: tag.Name, Value: tag.Value})
+	}
+	return out
 }

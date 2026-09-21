@@ -12,7 +12,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -28,7 +27,6 @@ func (s *memConversationStore) New(ctx context.Context) (conversation.Conversati
 		requests:    make(map[conversation.RequestID]chan conversation.RequestOutput),
 		artifacts:   make(map[string]artifact.Handle),
 		checkpoints: make(map[string]*memCheckpoint),
-		memory:      make(map[string]serializable.Value),
 	}
 	s.conversations[id] = c
 	return c, nil
@@ -44,34 +42,39 @@ func (s *memConversationStore) Get(ctx context.Context, convoID string) (convers
 type memConversation struct {
 	id          string
 	requests    map[conversation.RequestID]chan conversation.RequestOutput
+	requestTags map[conversation.RequestID][]*conversation.Tag
 	artifacts   map[string]artifact.Handle
 	checkpoints map[string]*memCheckpoint
-	memory      map[string]serializable.Value
 }
 
 func (c *memConversation) ID() string {
 	return c.id
 }
 
-func (c *memConversation) Memory(requestID conversation.RequestID, nodeID string) memory.Store {
-	return memoryStore{
-		data:      c.memory,
-		requestID: requestID,
-		nodeID:    nodeID,
-	}
-}
-
-func (c *memConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, _ ...conversation.RequestOption) (conversation.RequestID, error) {
+func (c *memConversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, opts ...conversation.RequestOption) (conversation.RequestID, error) {
 	id := len(c.requests) + 1
 	rid := conversation.RequestID(fmt.Sprintf("%s-%d", c.id, id))
 	c.requests[rid] = make(chan conversation.RequestOutput, 10)
+	if c.requestTags == nil {
+		c.requestTags = make(map[conversation.RequestID][]*conversation.Tag)
+	}
+	c.requestTags[rid] = conversation.ApplyRequestOptions(opts...).Tags
 	return rid, nil
+}
+
+// Tags are the tags of this conversation. A conversation held in memory carries
+// none of its own, so every tag a request reads is one of that request.
+func (c *memConversation) Tags() []*conversation.Tag { return nil }
+
+func (c *memConversation) RequestTags(ctx context.Context, requestID conversation.RequestID) ([]*conversation.Tag, error) {
+	return c.requestTags[requestID], nil
 }
 
 func (c *memConversation) UpdateRequest(ctx context.Context, requestID conversation.RequestID, updater conversation.RequestUpdater) error {
 	return updater(ctx, &memConversationRequest{
 		conv:      c,
 		requestID: requestID,
+		tags:      c.requestTags[requestID],
 	})
 }
 
@@ -153,10 +156,15 @@ func (c *memConversation) UpdateRequestAttachment(ctx context.Context, requestID
 type memConversationRequest struct {
 	conv      *memConversation
 	requestID conversation.RequestID
+	tags      []*conversation.Tag
 }
 
 func (r *memConversationRequest) ID() conversation.RequestID {
 	return r.requestID
+}
+
+func (r *memConversationRequest) Tags() []*conversation.Tag {
+	return r.tags
 }
 
 func (r *memConversationRequest) AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error {
