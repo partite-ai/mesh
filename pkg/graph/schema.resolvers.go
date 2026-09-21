@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/partite-ai/mesh/pkg/memory"
 	"io"
 	"io/fs"
 	"net"
@@ -39,6 +38,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
@@ -454,6 +454,67 @@ func (r *mcpConnectionAgentAssociationResolver) ToolNamePattern(ctx context.Cont
 	return &obj.ToolFilter.ToolPattern, nil
 }
 
+// Document is the resolver for the document field.
+func (r *memoryChunkResolver) Document(ctx context.Context, obj *model.MemoryChunk) (*model.MemoryDocument, error) {
+	engine, partition, err := r.memoryEngine(ctx, obj.MemoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := memoryRecordIDOf[mnemonic.DocumentID](obj.DocumentID)
+	if err != nil {
+		return nil, err
+	}
+	return readMemoryDocument(ctx, engine, partition, obj.MemoryStoreID, id)
+}
+
+// Chunk is the resolver for the chunk field.
+func (r *memoryFactResolver) Chunk(ctx context.Context, obj *model.MemoryFact) (*model.MemoryChunk, error) {
+	if obj.ChunkID == nil {
+		return nil, nil
+	}
+	engine, partition, err := r.memoryEngine(ctx, obj.MemoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := memoryRecordIDOf[mnemonic.ChunkID](*obj.ChunkID)
+	if err != nil {
+		return nil, err
+	}
+	// Chunks leaves out what the store no longer holds, so an empty answer is
+	// a chunk that is gone rather than a failure.
+	found, err := engine.Chunks(ctx, partition, []mnemonic.ChunkID{id})
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	return memoryChunkOf(obj.MemoryStoreID, found[0]), nil
+}
+
+// MergedInto is the resolver for the mergedInto field.
+func (r *memoryFactResolver) MergedInto(ctx context.Context, obj *model.MemoryFact) (*model.MemoryFact, error) {
+	if obj.MergedIntoID == nil {
+		return nil, nil
+	}
+	engine, partition, err := r.memoryEngine(ctx, obj.MemoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := memoryRecordIDOf[mnemonic.FactID](*obj.MergedIntoID)
+	if err != nil {
+		return nil, err
+	}
+	fact, err := engine.Fact(ctx, partition, id)
+	if errors.Is(err, mnemonic.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return memoryFactOf(obj.MemoryStoreID, fact), nil
+}
+
 // ConversationHistory is the resolver for the conversationHistory field.
 func (r *memoryInteractionProfileResolver) ConversationHistory(ctx context.Context, obj *configuration.MemoryInteractionProfile) (*model.MemoryConversationHistory, error) {
 	return apiMemoryConversationHistory(obj.ConversationHistory)
@@ -540,6 +601,33 @@ func (r *memoryInteractionProfileResolver) WriteTools(ctx context.Context, obj *
 			Description: tool.Description,
 			TagMappings: mappings,
 		})
+	}
+	return out, nil
+}
+
+// Facts is the resolver for the facts field.
+func (r *memoryObservationResolver) Facts(ctx context.Context, obj *model.MemoryObservation) ([]*model.MemoryFact, error) {
+	engine, partition, err := r.memoryEngine(ctx, obj.MemoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]mnemonic.FactID, 0, len(obj.FactIDs))
+	for _, name := range obj.FactIDs {
+		id, err := memoryRecordIDOf[mnemonic.FactID](name)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	// FactsByID reads them in one go, in the order they were named, and leaves
+	// out a fact removed since the observation was written.
+	found, err := engine.FactsByID(ctx, partition, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.MemoryFact, 0, len(found))
+	for _, fact := range found {
+		out = append(out, memoryFactOf(obj.MemoryStoreID, fact))
 	}
 	return out, nil
 }
@@ -5554,7 +5642,8 @@ func (r *queryResolver) MemoryDocuments(ctx context.Context, memoryStoreID commo
 				Order:  memoryOrder(order),
 				Search: stringValue(query),
 			},
-			Tag: memoryTagOf(tag),
+			Tag:     memoryTagOf(tag),
+			Preview: documentPreviewChars,
 		}
 		if conversationID != nil {
 			s.Conversation = optional.Of(mnemonic.ConversationID(*conversationID))
@@ -5570,13 +5659,88 @@ func (r *queryResolver) MemoryDocuments(ctx context.Context, memoryStoreID commo
 			return engine.Documents(ctx, partition, search(cursor, limit))
 		},
 	}, first, after, func(d mnemonic.Document, cursor string) *model.MemoryDocumentEdge {
-		return &model.MemoryDocumentEdge{Node: memoryDocumentOf(d), Cursor: cursor}
+		return &model.MemoryDocumentEdge{Node: memoryDocumentOf(memoryStoreID, d), Cursor: cursor}
 	})
 	if err != nil {
 		log.Error(ctx, "failed to list memory documents", "memoryStoreID", memoryStoreID, "error", err)
 		return nil, err
 	}
 	return &model.MemoryDocumentConnection{TotalCount: total, PageInfo: info, Edges: edges}, nil
+}
+
+// MemoryDocument is the resolver for the memoryDocument field.
+func (r *queryResolver) MemoryDocument(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryDocument, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	documentID, err := memoryRecordIDOf[mnemonic.DocumentID](id)
+	if err != nil {
+		return nil, err
+	}
+	return readMemoryDocument(ctx, engine, partition, memoryStoreID, documentID)
+}
+
+// MemoryChunk is the resolver for the memoryChunk field.
+func (r *queryResolver) MemoryChunk(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryChunk, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	chunkID, err := memoryRecordIDOf[mnemonic.ChunkID](id)
+	if err != nil {
+		return nil, err
+	}
+	// Chunks leaves out what the store no longer holds, so an empty answer is
+	// a chunk that is gone rather than a failure.
+	found, err := engine.Chunks(ctx, partition, []mnemonic.ChunkID{chunkID})
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	return memoryChunkOf(memoryStoreID, found[0]), nil
+}
+
+// MemoryFact is the resolver for the memoryFact field.
+func (r *queryResolver) MemoryFact(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryFact, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	factID, err := memoryRecordIDOf[mnemonic.FactID](id)
+	if err != nil {
+		return nil, err
+	}
+	fact, err := engine.Fact(ctx, partition, factID)
+	if errors.Is(err, mnemonic.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return memoryFactOf(memoryStoreID, fact), nil
+}
+
+// MemoryObservation is the resolver for the memoryObservation field.
+func (r *queryResolver) MemoryObservation(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryObservation, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	observationID, err := memoryRecordIDOf[mnemonic.ObservationID](id)
+	if err != nil {
+		return nil, err
+	}
+	observation, err := engine.Observation(ctx, partition, observationID)
+	if errors.Is(err, mnemonic.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return memoryObservationOf(memoryStoreID, observation), nil
 }
 
 // MemoryDocumentChunks is the resolver for the memoryDocumentChunks field.
@@ -5601,7 +5765,7 @@ func (r *queryResolver) MemoryDocumentChunks(ctx context.Context, memoryStoreID 
 			})
 		},
 	}, first, after, func(c mnemonic.Chunk, cursor string) *model.MemoryChunkEdge {
-		return &model.MemoryChunkEdge{Node: memoryChunkOf(c), Cursor: cursor}
+		return &model.MemoryChunkEdge{Node: memoryChunkOf(memoryStoreID, c), Cursor: cursor}
 	})
 	if err != nil {
 		log.Error(ctx, "failed to list memory chunks", "memoryStoreID", memoryStoreID, "error", err)
@@ -5660,7 +5824,7 @@ func (r *queryResolver) MemoryFacts(ctx context.Context, memoryStoreID common.En
 			return engine.Facts(ctx, partition, search(cursor, limit))
 		},
 	}, first, after, func(f mnemonic.Fact, cursor string) *model.MemoryFactEdge {
-		return &model.MemoryFactEdge{Node: memoryFactOf(f), Cursor: cursor}
+		return &model.MemoryFactEdge{Node: memoryFactOf(memoryStoreID, f), Cursor: cursor}
 	})
 	if err != nil {
 		log.Error(ctx, "failed to list memory facts", "memoryStoreID", memoryStoreID, "error", err)
@@ -5711,7 +5875,7 @@ func (r *queryResolver) MemoryObservations(ctx context.Context, memoryStoreID co
 			return engine.Observations(ctx, partition, search(cursor, limit))
 		},
 	}, first, after, func(o mnemonic.Observation, cursor string) *model.MemoryObservationEdge {
-		return &model.MemoryObservationEdge{Node: memoryObservationOf(o), Cursor: cursor}
+		return &model.MemoryObservationEdge{Node: memoryObservationOf(memoryStoreID, o), Cursor: cursor}
 	})
 	if err != nil {
 		log.Error(ctx, "failed to list memory observations", "memoryStoreID", memoryStoreID, "error", err)
@@ -6302,9 +6466,20 @@ func (r *Resolver) McpConnectionAgentAssociation() generated.McpConnectionAgentA
 	return &mcpConnectionAgentAssociationResolver{r}
 }
 
+// MemoryChunk returns generated.MemoryChunkResolver implementation.
+func (r *Resolver) MemoryChunk() generated.MemoryChunkResolver { return &memoryChunkResolver{r} }
+
+// MemoryFact returns generated.MemoryFactResolver implementation.
+func (r *Resolver) MemoryFact() generated.MemoryFactResolver { return &memoryFactResolver{r} }
+
 // MemoryInteractionProfile returns generated.MemoryInteractionProfileResolver implementation.
 func (r *Resolver) MemoryInteractionProfile() generated.MemoryInteractionProfileResolver {
 	return &memoryInteractionProfileResolver{r}
+}
+
+// MemoryObservation returns generated.MemoryObservationResolver implementation.
+func (r *Resolver) MemoryObservation() generated.MemoryObservationResolver {
+	return &memoryObservationResolver{r}
 }
 
 // MemoryStore returns generated.MemoryStoreResolver implementation.
@@ -6413,7 +6588,10 @@ type linkResolver struct{ *Resolver }
 type linkResponseSnapshotResolver struct{ *Resolver }
 type mcpConnectionResolver struct{ *Resolver }
 type mcpConnectionAgentAssociationResolver struct{ *Resolver }
+type memoryChunkResolver struct{ *Resolver }
+type memoryFactResolver struct{ *Resolver }
 type memoryInteractionProfileResolver struct{ *Resolver }
+type memoryObservationResolver struct{ *Resolver }
 type memoryStoreResolver struct{ *Resolver }
 type memoryStoreScopeResolver struct{ *Resolver }
 type meshResolver struct{ *Resolver }

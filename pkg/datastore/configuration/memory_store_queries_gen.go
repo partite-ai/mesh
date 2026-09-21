@@ -57,6 +57,8 @@ func (q *generatedMemoryStoreQueries) CreateMemoryStore(ctx context.Context, par
 	sqlText__ += "index_conversation_messages, "
 	sqlText__ += "embedding_profile_id, "
 	sqlText__ += "user_name_tag_key, "
+	sqlText__ += "extract_interval_seconds, "
+	sqlText__ += "consolidate_interval_seconds, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
@@ -82,6 +84,12 @@ func (q *generatedMemoryStoreQueries) CreateMemoryStore(ctx context.Context, par
 	sqlText__ += vars__.CreatePlaceholder("user_name_tag_key", converters.OptionalValuer(params.UserNameTagKey, func(src__ string) driver.Valuer {
 		return basicValuer{src: src__}
 	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("extract_interval_seconds", params.ExtractIntervalSeconds)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("consolidate_interval_seconds", params.ConsolidateIntervalSeconds)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "NOW(), "
@@ -877,6 +885,20 @@ func (q *generatedMemoryStoreQueries) UpdateMemoryStore(ctx context.Context, id 
 	if params.UserNameTagKey.IsSet() {
 		sqlText__ += ", user_name_tag_key = "
 		sqlText__ += vars__.CreatePlaceholder("user_name_tag_key", converters.OptionalValuer(params.UserNameTagKey, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+	}
+	if params.ExtractIntervalSeconds.IsSet() {
+		sqlText__ += ", extract_interval_seconds = "
+		sqlText__ += vars__.CreatePlaceholder("extract_interval_seconds", converters.OptionalValuer(params.ExtractIntervalSeconds, func(src__ int) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+	}
+	if params.ConsolidateIntervalSeconds.IsSet() {
+		sqlText__ += ", consolidate_interval_seconds = "
+		sqlText__ += vars__.CreatePlaceholder("consolidate_interval_seconds", converters.OptionalValuer(params.ConsolidateIntervalSeconds, func(src__ int) driver.Valuer {
 			return basicValuer{src: src__}
 		}))
 		sqlText__ += " "

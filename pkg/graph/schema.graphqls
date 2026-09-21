@@ -1338,6 +1338,16 @@ type Query {
     tag: MemoryTagInput
   ): MemoryDocumentConnection!
 
+  """
+  One record of a memory store, by its identity. Each returns null where the
+  store no longer holds that record, which is how a link to a record that was
+  removed reads.
+  """
+  memoryDocument(memoryStoreID: MemoryStoreID!, id: ID!): MemoryDocument
+  memoryChunk(memoryStoreID: MemoryStoreID!, id: ID!): MemoryChunk
+  memoryFact(memoryStoreID: MemoryStoreID!, id: ID!): MemoryFact
+  memoryObservation(memoryStoreID: MemoryStoreID!, id: ID!): MemoryObservation
+
   "The chunks of one document, in the order they were cut from its content."
   memoryDocumentChunks(
     memoryStoreID: MemoryStoreID!
@@ -3094,6 +3104,7 @@ type MemorySpeaker {
 "One document of a memory store, as the ingest wrote it. A document never changes."
 type MemoryDocument {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   "The key of this document in the system it was taken from."
   externalID: String
   mediaType: String
@@ -3105,6 +3116,14 @@ type MemoryDocument {
   sequence: Int!
   speaker: MemorySpeaker
   tags: [MemoryTag!]!
+  """
+  The start of the text of the document, for a list that shows what each one
+  says. It is cut to a fixed length, and it is empty for a document with no
+  text. Read the whole of it with memoryDocumentChunks.
+  """
+  preview: String!
+  "True when the document has more text than the preview shows."
+  previewTruncated: Boolean!
 }
 
 type MemoryDocumentConnection {
@@ -3121,6 +3140,7 @@ type MemoryDocumentEdge {
 "One part of the text of a document. A chunk is what a search selects."
 type MemoryChunk {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   documentID: ID!
   "The position of this chunk in its document, from zero."
   index: Int!
@@ -3128,6 +3148,8 @@ type MemoryChunk {
   sequence: Int!
   time: Time!
   tags: [MemoryTag!]!
+  "The document this chunk was cut from, or null if the store no longer holds it."
+  document: MemoryDocument @goField(forceResolver: true)
 }
 
 type MemoryChunkConnection {
@@ -3144,12 +3166,13 @@ type MemoryChunkEdge {
 "One claim in a distilled form, read out of a chunk or written by an agent."
 type MemoryFact {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   text: String!
   class: MemoryClass!
   origin: MemoryOrigin!
   state: MemoryFactState!
   "The fact that replaced this one, for a fact whose state is MERGED."
-  mergedInto: ID
+  mergedIntoID: ID
   "Why the call that decided a merge decided it."
   mergedReason: String
   "When the content that states this fact was said."
@@ -3163,6 +3186,16 @@ type MemoryFact {
   scopeID: ID
   tags: [MemoryTag!]!
   entityIDs: [ID!]!
+  """
+  The chunk this fact was extracted from. It is null for a written fact, and
+  for a chunk the store no longer holds.
+  """
+  chunk: MemoryChunk @goField(forceResolver: true)
+  """
+  The fact that replaced this one. It is null unless the state is MERGED, and
+  for a fact the store no longer holds.
+  """
+  mergedInto: MemoryFact @goField(forceResolver: true)
 }
 
 type MemoryFactConnection {
@@ -3179,6 +3212,7 @@ type MemoryFactEdge {
 "A claim built from facts. Observations are the long term memory of a store."
 type MemoryObservation {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   text: String!
   "The one thing this observation is about."
   topic: String!
@@ -3193,6 +3227,11 @@ type MemoryObservation {
   updatedAt: Time!
   "When the newest content under this observation was said."
   saidAt: Time
+  """
+  The facts this observation was made from, in the order it names them. A fact
+  the store no longer holds is left out.
+  """
+  facts: [MemoryFact!]! @goField(forceResolver: true)
 }
 
 type MemoryObservationConnection {

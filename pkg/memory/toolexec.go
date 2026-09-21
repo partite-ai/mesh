@@ -432,14 +432,14 @@ func (e *ToolExecutor) handleFactsOfSummary(
 		return renderToolReplyText(req, "That summary holds no facts any more.")
 	}
 
+	// A fact removed since the summary was written is left out of this read
+	// rather than failing the ones that remain.
+	facts, err := e.service.engine.FactsByID(ctx, partition, observation.Facts)
+	if err != nil {
+		return renderToolReplyRecordGone(req, err, "the facts of that summary")
+	}
 	var sb strings.Builder
-	for _, id := range observation.Facts {
-		fact, err := e.service.engine.Fact(ctx, partition, id)
-		if err != nil {
-			// A fact removed since the summary was written is left out rather
-			// than failing the read of the ones that remain.
-			continue
-		}
+	for _, fact := range facts {
 		model.WriteMemoryXML(&sb, modelMemoryRecord(memoryOfFact(fact), withIdentity))
 	}
 	if sb.Len() == 0 {

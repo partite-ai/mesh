@@ -104,11 +104,21 @@ type McpConnectionAgentAssociationResolver interface {
 	ToolNames(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) ([]string, error)
 	ToolNamePattern(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) (*string, error)
 }
+type MemoryChunkResolver interface {
+	Document(ctx context.Context, obj *model.MemoryChunk) (*model.MemoryDocument, error)
+}
+type MemoryFactResolver interface {
+	Chunk(ctx context.Context, obj *model.MemoryFact) (*model.MemoryChunk, error)
+	MergedInto(ctx context.Context, obj *model.MemoryFact) (*model.MemoryFact, error)
+}
 type MemoryInteractionProfileResolver interface {
 	ConversationHistory(ctx context.Context, obj *configuration.MemoryInteractionProfile) (*model.MemoryConversationHistory, error)
 	ContextInjections(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryContextInjection, error)
 	QueryTools(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryQueryTool, error)
 	WriteTools(ctx context.Context, obj *configuration.MemoryInteractionProfile) ([]*model.MemoryWriteTool, error)
+}
+type MemoryObservationResolver interface {
+	Facts(ctx context.Context, obj *model.MemoryObservation) ([]*model.MemoryFact, error)
 }
 type MemoryStoreResolver interface {
 	EmbeddingProfile(ctx context.Context, obj *configuration.MemoryStore) (*configuration.EmbeddingProfile, error)
@@ -311,6 +321,10 @@ type QueryResolver interface {
 	MemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore]) (*configuration.MemoryStore, error)
 	MemoryStoreByName(ctx context.Context, name string) (*configuration.MemoryStore, error)
 	MemoryDocuments(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryDocumentOrderBy, order model.Order, query *string, conversationID *string, tag *model.MemoryTagInput) (*model.MemoryDocumentConnection, error)
+	MemoryDocument(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryDocument, error)
+	MemoryChunk(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryChunk, error)
+	MemoryFact(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryFact, error)
+	MemoryObservation(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], id string) (*model.MemoryObservation, error)
 	MemoryDocumentChunks(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) (*model.MemoryChunkConnection, error)
 	MemoryFacts(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryFactOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, origin *model.MemoryOrigin, state *model.MemoryFactState, documentID *string, conversationID *string) (*model.MemoryFactConnection, error)
 	MemoryObservations(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) (*model.MemoryObservationConnection, error)
@@ -2639,6 +2653,28 @@ func (ec *executionContext) field_Query_mcpConnections_args(ctx context.Context,
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_memoryChunk_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_memoryDocumentChunks_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2674,6 +2710,28 @@ func (ec *executionContext) field_Query_memoryDocumentChunks_args(ctx context.Co
 		return nil, err
 	}
 	args["after"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryDocument_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
 	return args, nil
 }
 
@@ -2744,6 +2802,28 @@ func (ec *executionContext) field_Query_memoryDocuments_args(ctx context.Context
 		return nil, err
 	}
 	args["tag"] = arg7
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryFact_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
 	return args, nil
 }
 
@@ -2912,6 +2992,28 @@ func (ec *executionContext) field_Query_memoryInteractionProfiles_args(ctx conte
 		return nil, err
 	}
 	args["query"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_memoryObservation_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "memoryStoreID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MemoryStore], error) {
+			return ec.unmarshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["memoryStoreID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
 	return args, nil
 }
 
@@ -9359,6 +9461,29 @@ func (ec *executionContext) fieldContext_MemoryChunk_id(_ context.Context, field
 	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _MemoryChunk_memoryStoreID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_memoryStoreID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MemoryStoreID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+			return ec.marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_memoryStoreID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryChunk", field, false, false, errors.New("field of type MemoryStoreID does not have child fields"))
+}
+
 func (ec *executionContext) _MemoryChunk_documentID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -9501,6 +9626,38 @@ func (ec *executionContext) fieldContext_MemoryChunk_tags(_ context.Context, fie
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_MemoryTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryChunk_document(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryChunk_document(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryChunk().Document(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryDocument) graphql.Marshaler {
+			return ec.marshalOMemoryDocument2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocument(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryChunk_document(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryChunk",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryDocument(ctx, field)
 		},
 	}
 	return fc, nil
@@ -9905,6 +10062,29 @@ func (ec *executionContext) fieldContext_MemoryDocument_id(_ context.Context, fi
 	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _MemoryDocument_memoryStoreID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_memoryStoreID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MemoryStoreID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+			return ec.marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_memoryStoreID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type MemoryStoreID does not have child fields"))
+}
+
 func (ec *executionContext) _MemoryDocument_externalID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10105,6 +10285,52 @@ func (ec *executionContext) fieldContext_MemoryDocument_tags(_ context.Context, 
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _MemoryDocument_preview(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_preview(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Preview, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_preview(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryDocument_previewTruncated(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocument) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryDocument_previewTruncated(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PreviewTruncated, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryDocument_previewTruncated(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryDocument", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _MemoryDocumentConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryDocumentConnection) (ret graphql.Marshaler) {
@@ -10318,6 +10544,29 @@ func (ec *executionContext) fieldContext_MemoryFact_id(_ context.Context, field 
 	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _MemoryFact_memoryStoreID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_memoryStoreID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MemoryStoreID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+			return ec.marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_memoryStoreID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type MemoryStoreID does not have child fields"))
+}
+
 func (ec *executionContext) _MemoryFact_text(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10410,16 +10659,16 @@ func (ec *executionContext) fieldContext_MemoryFact_state(_ context.Context, fie
 	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type MemoryFactState does not have child fields"))
 }
 
-func (ec *executionContext) _MemoryFact_mergedInto(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+func (ec *executionContext) _MemoryFact_mergedIntoID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_MemoryFact_mergedInto(ctx, field)
+			return ec.fieldContext_MemoryFact_mergedIntoID(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.MergedInto, nil
+			return obj.MergedIntoID, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
@@ -10429,7 +10678,7 @@ func (ec *executionContext) _MemoryFact_mergedInto(ctx context.Context, field gr
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_MemoryFact_mergedInto(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_MemoryFact_mergedIntoID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
@@ -10624,6 +10873,70 @@ func (ec *executionContext) _MemoryFact_entityIDs(ctx context.Context, field gra
 }
 func (ec *executionContext) fieldContext_MemoryFact_entityIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("MemoryFact", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryFact_chunk(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_chunk(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryFact().Chunk(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryChunk) graphql.Marshaler {
+			return ec.marshalOMemoryChunk2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunk(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_chunk(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryFact",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryChunk(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MemoryFact_mergedInto(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryFact_mergedInto(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryFact().MergedInto(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryFact) graphql.Marshaler {
+			return ec.marshalOMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryFact_mergedInto(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryFact",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryFact(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _MemoryFactConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryFactConnection) (ret graphql.Marshaler) {
@@ -11199,6 +11512,29 @@ func (ec *executionContext) fieldContext_MemoryObservation_id(_ context.Context,
 	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _MemoryObservation_memoryStoreID(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_memoryStoreID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MemoryStoreID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MemoryStore]) graphql.Marshaler {
+			return ec.marshalNMemoryStoreID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_memoryStoreID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type MemoryStoreID does not have child fields"))
+}
+
 func (ec *executionContext) _MemoryObservation_text(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -11436,6 +11772,38 @@ func (ec *executionContext) _MemoryObservation_saidAt(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_MemoryObservation_saidAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("MemoryObservation", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _MemoryObservation_facts(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryObservation_facts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.MemoryObservation().Facts(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.MemoryFact) graphql.Marshaler {
+			return ec.marshalNMemoryFact2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryObservation_facts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MemoryObservation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryFact(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _MemoryObservationConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.MemoryObservationConnection) (ret graphql.Marshaler) {
@@ -23521,6 +23889,182 @@ func (ec *executionContext) fieldContext_Query_memoryDocuments(ctx context.Conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_memoryDocuments_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryDocument(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryDocument(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryDocument(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryDocument) graphql.Marshaler {
+			return ec.marshalOMemoryDocument2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocument(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryDocument(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryDocument(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryDocument_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryChunk(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryChunk(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryChunk(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryChunk) graphql.Marshaler {
+			return ec.marshalOMemoryChunk2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunk(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryChunk(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryChunk(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryChunk_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryFact(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryFact(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryFact(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryFact) graphql.Marshaler {
+			return ec.marshalOMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryFact(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryFact(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryFact_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_memoryObservation(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_memoryObservation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MemoryObservation(ctx, fc.Args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.MemoryObservation) graphql.Marshaler {
+			return ec.marshalOMemoryObservation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservation(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_memoryObservation(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MemoryObservation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_memoryObservation_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -36035,38 +36579,76 @@ func (ec *executionContext) _MemoryChunk(ctx context.Context, sel ast.SelectionS
 		case "id":
 			out.Values[i] = ec._MemoryChunk_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "memoryStoreID":
+			out.Values[i] = ec._MemoryChunk_memoryStoreID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "documentID":
 			out.Values[i] = ec._MemoryChunk_documentID(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "index":
 			out.Values[i] = ec._MemoryChunk_index(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "text":
 			out.Values[i] = ec._MemoryChunk_text(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "sequence":
 			out.Values[i] = ec._MemoryChunk_sequence(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "time":
 			out.Values[i] = ec._MemoryChunk_time(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "tags":
 			out.Values[i] = ec._MemoryChunk_tags(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "document":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryChunk_document(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -36306,6 +36888,11 @@ func (ec *executionContext) _MemoryDocument(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "memoryStoreID":
+			out.Values[i] = ec._MemoryDocument_memoryStoreID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "externalID":
 			out.Values[i] = ec._MemoryDocument_externalID(ctx, field, obj)
 		case "mediaType":
@@ -36331,6 +36918,16 @@ func (ec *executionContext) _MemoryDocument(ctx context.Context, sel ast.Selecti
 			out.Values[i] = ec._MemoryDocument_speaker(ctx, field, obj)
 		case "tags":
 			out.Values[i] = ec._MemoryDocument_tags(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "preview":
+			out.Values[i] = ec._MemoryDocument_preview(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "previewTruncated":
+			out.Values[i] = ec._MemoryDocument_previewTruncated(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -36508,36 +37105,41 @@ func (ec *executionContext) _MemoryFact(ctx context.Context, sel ast.SelectionSe
 		case "id":
 			out.Values[i] = ec._MemoryFact_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "memoryStoreID":
+			out.Values[i] = ec._MemoryFact_memoryStoreID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "text":
 			out.Values[i] = ec._MemoryFact_text(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "class":
 			out.Values[i] = ec._MemoryFact_class(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "origin":
 			out.Values[i] = ec._MemoryFact_origin(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "state":
 			out.Values[i] = ec._MemoryFact_state(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "mergedInto":
-			out.Values[i] = ec._MemoryFact_mergedInto(ctx, field, obj)
+		case "mergedIntoID":
+			out.Values[i] = ec._MemoryFact_mergedIntoID(ctx, field, obj)
 		case "mergedReason":
 			out.Values[i] = ec._MemoryFact_mergedReason(ctx, field, obj)
 		case "observedAt":
 			out.Values[i] = ec._MemoryFact_observedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "periodStart":
 			out.Values[i] = ec._MemoryFact_periodStart(ctx, field, obj)
@@ -36550,13 +37152,79 @@ func (ec *executionContext) _MemoryFact(ctx context.Context, sel ast.SelectionSe
 		case "tags":
 			out.Values[i] = ec._MemoryFact_tags(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "entityIDs":
 			out.Values[i] = ec._MemoryFact_entityIDs(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "chunk":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryFact_chunk(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "mergedInto":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryFact_mergedInto(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -36982,22 +37650,27 @@ func (ec *executionContext) _MemoryObservation(ctx context.Context, sel ast.Sele
 		case "id":
 			out.Values[i] = ec._MemoryObservation_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "memoryStoreID":
+			out.Values[i] = ec._MemoryObservation_memoryStoreID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "text":
 			out.Values[i] = ec._MemoryObservation_text(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "topic":
 			out.Values[i] = ec._MemoryObservation_topic(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "class":
 			out.Values[i] = ec._MemoryObservation_class(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "scopeID":
 			out.Values[i] = ec._MemoryObservation_scopeID(ctx, field, obj)
@@ -37006,7 +37679,7 @@ func (ec *executionContext) _MemoryObservation(ctx context.Context, sel ast.Sele
 		case "factIDs":
 			out.Values[i] = ec._MemoryObservation_factIDs(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "periodStart":
 			out.Values[i] = ec._MemoryObservation_periodStart(ctx, field, obj)
@@ -37015,10 +37688,46 @@ func (ec *executionContext) _MemoryObservation(ctx context.Context, sel ast.Sele
 		case "updatedAt":
 			out.Values[i] = ec._MemoryObservation_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "saidAt":
 			out.Values[i] = ec._MemoryObservation_saidAt(ctx, field, obj)
+		case "facts":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._MemoryObservation_facts(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -42908,6 +43617,82 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryDocument":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryDocument(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryChunk":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryChunk(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryFact":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryFact(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "memoryObservation":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_memoryObservation(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "memoryDocumentChunks":
 			field := field
 
@@ -46966,6 +47751,22 @@ func (ec *executionContext) unmarshalNMemoryEffortLevelInput2ᚖgithubᚗcomᚋp
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNMemoryFact2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MemoryFact) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalNMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx context.Context, sel ast.SelectionSet, v *model.MemoryFact) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -50264,6 +51065,13 @@ func (ec *executionContext) marshalOMcpTransport2ᚖgithubᚗcomᚋpartiteᚑai�
 	return v
 }
 
+func (ec *executionContext) marshalOMemoryChunk2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunk(ctx context.Context, sel ast.SelectionSet, v *model.MemoryChunk) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryChunk(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalOMemoryClass2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryClass(ctx context.Context, v any) (*model.MemoryClass, error) {
 	if v == nil {
 		return nil, nil
@@ -50313,6 +51121,13 @@ func (ec *executionContext) unmarshalOMemoryConversationHistoryInput2ᚖgithub�
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalOMemoryDocument2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryDocument(ctx context.Context, sel ast.SelectionSet, v *model.MemoryDocument) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryDocument(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalOMemoryEffortLevelInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryEffortLevelInputᚄ(ctx context.Context, v any) ([]*model.MemoryEffortLevelInput, error) {
 	if v == nil {
 		return nil, nil
@@ -50329,6 +51144,13 @@ func (ec *executionContext) unmarshalOMemoryEffortLevelInput2ᚕᚖgithubᚗcom�
 		}
 	}
 	return res, nil
+}
+
+func (ec *executionContext) marshalOMemoryFact2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFact(ctx context.Context, sel ast.SelectionSet, v *model.MemoryFact) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryFact(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOMemoryFactState2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryFactState(ctx context.Context, v any) (*model.MemoryFactState, error) {
@@ -50352,6 +51174,13 @@ func (ec *executionContext) marshalOMemoryInteractionProfile2ᚖgithubᚗcomᚋp
 		return graphql.Null
 	}
 	return ec._MemoryInteractionProfile(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOMemoryObservation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservation(ctx context.Context, sel ast.SelectionSet, v *model.MemoryObservation) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._MemoryObservation(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOMemoryOrigin2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryOrigin(ctx context.Context, v any) (*model.MemoryOrigin, error) {

@@ -40,7 +40,10 @@ type ResolverRoot interface {
 	LinkResponseSnapshot() LinkResponseSnapshotResolver
 	McpConnection() McpConnectionResolver
 	McpConnectionAgentAssociation() McpConnectionAgentAssociationResolver
+	MemoryChunk() MemoryChunkResolver
+	MemoryFact() MemoryFactResolver
 	MemoryInteractionProfile() MemoryInteractionProfileResolver
+	MemoryObservation() MemoryObservationResolver
 	MemoryStore() MemoryStoreResolver
 	MemoryStoreScope() MemoryStoreScopeResolver
 	Mesh() MeshResolver
@@ -421,13 +424,15 @@ type ComplexityRoot struct {
 	}
 
 	MemoryChunk struct {
-		DocumentID func(childComplexity int) int
-		ID         func(childComplexity int) int
-		Index      func(childComplexity int) int
-		Sequence   func(childComplexity int) int
-		Tags       func(childComplexity int) int
-		Text       func(childComplexity int) int
-		Time       func(childComplexity int) int
+		Document      func(childComplexity int) int
+		DocumentID    func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Index         func(childComplexity int) int
+		MemoryStoreID func(childComplexity int) int
+		Sequence      func(childComplexity int) int
+		Tags          func(childComplexity int) int
+		Text          func(childComplexity int) int
+		Time          func(childComplexity int) int
 	}
 
 	MemoryChunkConnection struct {
@@ -457,15 +462,18 @@ type ComplexityRoot struct {
 	}
 
 	MemoryDocument struct {
-		ConversationID func(childComplexity int) int
-		ExternalID     func(childComplexity int) int
-		ID             func(childComplexity int) int
-		IngestedAt     func(childComplexity int) int
-		MediaType      func(childComplexity int) int
-		Sequence       func(childComplexity int) int
-		Speaker        func(childComplexity int) int
-		Tags           func(childComplexity int) int
-		Time           func(childComplexity int) int
+		ConversationID   func(childComplexity int) int
+		ExternalID       func(childComplexity int) int
+		ID               func(childComplexity int) int
+		IngestedAt       func(childComplexity int) int
+		MediaType        func(childComplexity int) int
+		MemoryStoreID    func(childComplexity int) int
+		Preview          func(childComplexity int) int
+		PreviewTruncated func(childComplexity int) int
+		Sequence         func(childComplexity int) int
+		Speaker          func(childComplexity int) int
+		Tags             func(childComplexity int) int
+		Time             func(childComplexity int) int
 	}
 
 	MemoryDocumentConnection struct {
@@ -485,20 +493,23 @@ type ComplexityRoot struct {
 	}
 
 	MemoryFact struct {
-		ChunkID      func(childComplexity int) int
-		Class        func(childComplexity int) int
-		EntityIDs    func(childComplexity int) int
-		ID           func(childComplexity int) int
-		MergedInto   func(childComplexity int) int
-		MergedReason func(childComplexity int) int
-		ObservedAt   func(childComplexity int) int
-		Origin       func(childComplexity int) int
-		PeriodEnd    func(childComplexity int) int
-		PeriodStart  func(childComplexity int) int
-		ScopeID      func(childComplexity int) int
-		State        func(childComplexity int) int
-		Tags         func(childComplexity int) int
-		Text         func(childComplexity int) int
+		Chunk         func(childComplexity int) int
+		ChunkID       func(childComplexity int) int
+		Class         func(childComplexity int) int
+		EntityIDs     func(childComplexity int) int
+		ID            func(childComplexity int) int
+		MemoryStoreID func(childComplexity int) int
+		MergedInto    func(childComplexity int) int
+		MergedIntoID  func(childComplexity int) int
+		MergedReason  func(childComplexity int) int
+		ObservedAt    func(childComplexity int) int
+		Origin        func(childComplexity int) int
+		PeriodEnd     func(childComplexity int) int
+		PeriodStart   func(childComplexity int) int
+		ScopeID       func(childComplexity int) int
+		State         func(childComplexity int) int
+		Tags          func(childComplexity int) int
+		Text          func(childComplexity int) int
 	}
 
 	MemoryFactConnection struct {
@@ -537,17 +548,19 @@ type ComplexityRoot struct {
 	}
 
 	MemoryObservation struct {
-		Class       func(childComplexity int) int
-		FactIDs     func(childComplexity int) int
-		ID          func(childComplexity int) int
-		PeriodEnd   func(childComplexity int) int
-		PeriodStart func(childComplexity int) int
-		SaidAt      func(childComplexity int) int
-		ScopeID     func(childComplexity int) int
-		ScopeTag    func(childComplexity int) int
-		Text        func(childComplexity int) int
-		Topic       func(childComplexity int) int
-		UpdatedAt   func(childComplexity int) int
+		Class         func(childComplexity int) int
+		FactIDs       func(childComplexity int) int
+		Facts         func(childComplexity int) int
+		ID            func(childComplexity int) int
+		MemoryStoreID func(childComplexity int) int
+		PeriodEnd     func(childComplexity int) int
+		PeriodStart   func(childComplexity int) int
+		SaidAt        func(childComplexity int) int
+		ScopeID       func(childComplexity int) int
+		ScopeTag      func(childComplexity int) int
+		Text          func(childComplexity int) int
+		Topic         func(childComplexity int) int
+		UpdatedAt     func(childComplexity int) int
 	}
 
 	MemoryObservationConnection struct {
@@ -1084,12 +1097,16 @@ type ComplexityRoot struct {
 		InstalledParticles                func(childComplexity int, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) int
 		McpConnection                     func(childComplexity int, id common.EntityID[configuration.McpConnection]) int
 		McpConnections                    func(childComplexity int, first int, after *string, orderBy model.McpConnectionOrderBy, order model.Order, query *string) int
+		MemoryChunk                       func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
+		MemoryDocument                    func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
 		MemoryDocumentChunks              func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) int
 		MemoryDocuments                   func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryDocumentOrderBy, order model.Order, query *string, conversationID *string, tag *model.MemoryTagInput) int
+		MemoryFact                        func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
 		MemoryFacts                       func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryFactOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, origin *model.MemoryOrigin, state *model.MemoryFactState, documentID *string, conversationID *string) int
 		MemoryInteractionProfile          func(childComplexity int, id common.EntityID[configuration.MemoryInteractionProfile]) int
 		MemoryInteractionProfileByName    func(childComplexity int, name string) int
 		MemoryInteractionProfiles         func(childComplexity int, first int, after *string, orderBy model.MemoryInteractionProfileOrderBy, order model.Order, query *string) int
+		MemoryObservation                 func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
 		MemoryObservations                func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) int
 		MemoryStore                       func(childComplexity int, id common.EntityID[configuration.MemoryStore]) int
 		MemoryStoreByName                 func(childComplexity int, name string) int
@@ -2872,6 +2889,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.McpConnectionTool.Name(childComplexity), true
 
+	case "MemoryChunk.document":
+		if e.ComplexityRoot.MemoryChunk.Document == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryChunk.Document(childComplexity), true
+
 	case "MemoryChunk.documentID":
 		if e.ComplexityRoot.MemoryChunk.DocumentID == nil {
 			break
@@ -2892,6 +2916,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.MemoryChunk.Index(childComplexity), true
+
+	case "MemoryChunk.memoryStoreID":
+		if e.ComplexityRoot.MemoryChunk.MemoryStoreID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryChunk.MemoryStoreID(childComplexity), true
 
 	case "MemoryChunk.sequence":
 		if e.ComplexityRoot.MemoryChunk.Sequence == nil {
@@ -3054,6 +3085,27 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryDocument.MediaType(childComplexity), true
 
+	case "MemoryDocument.memoryStoreID":
+		if e.ComplexityRoot.MemoryDocument.MemoryStoreID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.MemoryStoreID(childComplexity), true
+
+	case "MemoryDocument.preview":
+		if e.ComplexityRoot.MemoryDocument.Preview == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.Preview(childComplexity), true
+
+	case "MemoryDocument.previewTruncated":
+		if e.ComplexityRoot.MemoryDocument.PreviewTruncated == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryDocument.PreviewTruncated(childComplexity), true
+
 	case "MemoryDocument.sequence":
 		if e.ComplexityRoot.MemoryDocument.Sequence == nil {
 			break
@@ -3131,6 +3183,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryEffortLevel.TokenBudget(childComplexity), true
 
+	case "MemoryFact.chunk":
+		if e.ComplexityRoot.MemoryFact.Chunk == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.Chunk(childComplexity), true
+
 	case "MemoryFact.chunkID":
 		if e.ComplexityRoot.MemoryFact.ChunkID == nil {
 			break
@@ -3159,12 +3218,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryFact.ID(childComplexity), true
 
+	case "MemoryFact.memoryStoreID":
+		if e.ComplexityRoot.MemoryFact.MemoryStoreID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.MemoryStoreID(childComplexity), true
+
 	case "MemoryFact.mergedInto":
 		if e.ComplexityRoot.MemoryFact.MergedInto == nil {
 			break
 		}
 
 		return e.ComplexityRoot.MemoryFact.MergedInto(childComplexity), true
+
+	case "MemoryFact.mergedIntoID":
+		if e.ComplexityRoot.MemoryFact.MergedIntoID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryFact.MergedIntoID(childComplexity), true
 
 	case "MemoryFact.mergedReason":
 		if e.ComplexityRoot.MemoryFact.MergedReason == nil {
@@ -3383,12 +3456,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryObservation.FactIDs(childComplexity), true
 
+	case "MemoryObservation.facts":
+		if e.ComplexityRoot.MemoryObservation.Facts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.Facts(childComplexity), true
+
 	case "MemoryObservation.id":
 		if e.ComplexityRoot.MemoryObservation.ID == nil {
 			break
 		}
 
 		return e.ComplexityRoot.MemoryObservation.ID(childComplexity), true
+
+	case "MemoryObservation.memoryStoreID":
+		if e.ComplexityRoot.MemoryObservation.MemoryStoreID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryObservation.MemoryStoreID(childComplexity), true
 
 	case "MemoryObservation.periodEnd":
 		if e.ComplexityRoot.MemoryObservation.PeriodEnd == nil {
@@ -6360,6 +6447,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.McpConnections(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.McpConnectionOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
+	case "Query.memoryChunk":
+		if e.ComplexityRoot.Query.MemoryChunk == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryChunk_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryChunk(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["id"].(string)), true
+
+	case "Query.memoryDocument":
+		if e.ComplexityRoot.Query.MemoryDocument == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryDocument_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryDocument(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["id"].(string)), true
+
 	case "Query.memoryDocumentChunks":
 		if e.ComplexityRoot.Query.MemoryDocumentChunks == nil {
 			break
@@ -6383,6 +6494,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.MemoryDocuments(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryDocumentOrderBy), args["order"].(model.Order), args["query"].(*string), args["conversationID"].(*string), args["tag"].(*model.MemoryTagInput)), true
+
+	case "Query.memoryFact":
+		if e.ComplexityRoot.Query.MemoryFact == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryFact_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryFact(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["id"].(string)), true
 
 	case "Query.memoryFacts":
 		if e.ComplexityRoot.Query.MemoryFacts == nil {
@@ -6431,6 +6554,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.MemoryInteractionProfiles(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryInteractionProfileOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
+	case "Query.memoryObservation":
+		if e.ComplexityRoot.Query.MemoryObservation == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryObservation_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryObservation(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["id"].(string)), true
 
 	case "Query.memoryObservations":
 		if e.ComplexityRoot.Query.MemoryObservations == nil {
@@ -9320,6 +9455,16 @@ type Query {
     tag: MemoryTagInput
   ): MemoryDocumentConnection!
 
+  """
+  One record of a memory store, by its identity. Each returns null where the
+  store no longer holds that record, which is how a link to a record that was
+  removed reads.
+  """
+  memoryDocument(memoryStoreID: MemoryStoreID!, id: ID!): MemoryDocument
+  memoryChunk(memoryStoreID: MemoryStoreID!, id: ID!): MemoryChunk
+  memoryFact(memoryStoreID: MemoryStoreID!, id: ID!): MemoryFact
+  memoryObservation(memoryStoreID: MemoryStoreID!, id: ID!): MemoryObservation
+
   "The chunks of one document, in the order they were cut from its content."
   memoryDocumentChunks(
     memoryStoreID: MemoryStoreID!
@@ -11076,6 +11221,7 @@ type MemorySpeaker {
 "One document of a memory store, as the ingest wrote it. A document never changes."
 type MemoryDocument {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   "The key of this document in the system it was taken from."
   externalID: String
   mediaType: String
@@ -11087,6 +11233,14 @@ type MemoryDocument {
   sequence: Int!
   speaker: MemorySpeaker
   tags: [MemoryTag!]!
+  """
+  The start of the text of the document, for a list that shows what each one
+  says. It is cut to a fixed length, and it is empty for a document with no
+  text. Read the whole of it with memoryDocumentChunks.
+  """
+  preview: String!
+  "True when the document has more text than the preview shows."
+  previewTruncated: Boolean!
 }
 
 type MemoryDocumentConnection {
@@ -11103,6 +11257,7 @@ type MemoryDocumentEdge {
 "One part of the text of a document. A chunk is what a search selects."
 type MemoryChunk {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   documentID: ID!
   "The position of this chunk in its document, from zero."
   index: Int!
@@ -11110,6 +11265,8 @@ type MemoryChunk {
   sequence: Int!
   time: Time!
   tags: [MemoryTag!]!
+  "The document this chunk was cut from, or null if the store no longer holds it."
+  document: MemoryDocument @goField(forceResolver: true)
 }
 
 type MemoryChunkConnection {
@@ -11126,12 +11283,13 @@ type MemoryChunkEdge {
 "One claim in a distilled form, read out of a chunk or written by an agent."
 type MemoryFact {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   text: String!
   class: MemoryClass!
   origin: MemoryOrigin!
   state: MemoryFactState!
   "The fact that replaced this one, for a fact whose state is MERGED."
-  mergedInto: ID
+  mergedIntoID: ID
   "Why the call that decided a merge decided it."
   mergedReason: String
   "When the content that states this fact was said."
@@ -11145,6 +11303,16 @@ type MemoryFact {
   scopeID: ID
   tags: [MemoryTag!]!
   entityIDs: [ID!]!
+  """
+  The chunk this fact was extracted from. It is null for a written fact, and
+  for a chunk the store no longer holds.
+  """
+  chunk: MemoryChunk @goField(forceResolver: true)
+  """
+  The fact that replaced this one. It is null unless the state is MERGED, and
+  for a fact the store no longer holds.
+  """
+  mergedInto: MemoryFact @goField(forceResolver: true)
 }
 
 type MemoryFactConnection {
@@ -11161,6 +11329,7 @@ type MemoryFactEdge {
 "A claim built from facts. Observations are the long term memory of a store."
 type MemoryObservation {
   id: ID!
+  memoryStoreID: MemoryStoreID!
   text: String!
   "The one thing this observation is about."
   topic: String!
@@ -11175,6 +11344,11 @@ type MemoryObservation {
   updatedAt: Time!
   "When the newest content under this observation was said."
   saidAt: Time
+  """
+  The facts this observation was made from, in the order it names them. A fact
+  the store no longer holds is left out.
+  """
+  facts: [MemoryFact!]! @goField(forceResolver: true)
 }
 
 type MemoryObservationConnection {
@@ -12311,6 +12485,8 @@ func (ec *executionContext) childFields_MemoryChunk(ctx context.Context, field g
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_MemoryChunk_id(ctx, field)
+	case "memoryStoreID":
+		return ec.fieldContext_MemoryChunk_memoryStoreID(ctx, field)
 	case "documentID":
 		return ec.fieldContext_MemoryChunk_documentID(ctx, field)
 	case "index":
@@ -12323,6 +12499,8 @@ func (ec *executionContext) childFields_MemoryChunk(ctx context.Context, field g
 		return ec.fieldContext_MemoryChunk_time(ctx, field)
 	case "tags":
 		return ec.fieldContext_MemoryChunk_tags(ctx, field)
+	case "document":
+		return ec.fieldContext_MemoryChunk_document(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MemoryChunk", field.Name)
 }
@@ -12383,6 +12561,8 @@ func (ec *executionContext) childFields_MemoryDocument(ctx context.Context, fiel
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_MemoryDocument_id(ctx, field)
+	case "memoryStoreID":
+		return ec.fieldContext_MemoryDocument_memoryStoreID(ctx, field)
 	case "externalID":
 		return ec.fieldContext_MemoryDocument_externalID(ctx, field)
 	case "mediaType":
@@ -12399,6 +12579,10 @@ func (ec *executionContext) childFields_MemoryDocument(ctx context.Context, fiel
 		return ec.fieldContext_MemoryDocument_speaker(ctx, field)
 	case "tags":
 		return ec.fieldContext_MemoryDocument_tags(ctx, field)
+	case "preview":
+		return ec.fieldContext_MemoryDocument_preview(ctx, field)
+	case "previewTruncated":
+		return ec.fieldContext_MemoryDocument_previewTruncated(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MemoryDocument", field.Name)
 }
@@ -12439,6 +12623,8 @@ func (ec *executionContext) childFields_MemoryFact(ctx context.Context, field gr
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_MemoryFact_id(ctx, field)
+	case "memoryStoreID":
+		return ec.fieldContext_MemoryFact_memoryStoreID(ctx, field)
 	case "text":
 		return ec.fieldContext_MemoryFact_text(ctx, field)
 	case "class":
@@ -12447,8 +12633,8 @@ func (ec *executionContext) childFields_MemoryFact(ctx context.Context, field gr
 		return ec.fieldContext_MemoryFact_origin(ctx, field)
 	case "state":
 		return ec.fieldContext_MemoryFact_state(ctx, field)
-	case "mergedInto":
-		return ec.fieldContext_MemoryFact_mergedInto(ctx, field)
+	case "mergedIntoID":
+		return ec.fieldContext_MemoryFact_mergedIntoID(ctx, field)
 	case "mergedReason":
 		return ec.fieldContext_MemoryFact_mergedReason(ctx, field)
 	case "observedAt":
@@ -12465,6 +12651,10 @@ func (ec *executionContext) childFields_MemoryFact(ctx context.Context, field gr
 		return ec.fieldContext_MemoryFact_tags(ctx, field)
 	case "entityIDs":
 		return ec.fieldContext_MemoryFact_entityIDs(ctx, field)
+	case "chunk":
+		return ec.fieldContext_MemoryFact_chunk(ctx, field)
+	case "mergedInto":
+		return ec.fieldContext_MemoryFact_mergedInto(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MemoryFact", field.Name)
 }
@@ -12543,6 +12733,8 @@ func (ec *executionContext) childFields_MemoryObservation(ctx context.Context, f
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_MemoryObservation_id(ctx, field)
+	case "memoryStoreID":
+		return ec.fieldContext_MemoryObservation_memoryStoreID(ctx, field)
 	case "text":
 		return ec.fieldContext_MemoryObservation_text(ctx, field)
 	case "topic":
@@ -12563,6 +12755,8 @@ func (ec *executionContext) childFields_MemoryObservation(ctx context.Context, f
 		return ec.fieldContext_MemoryObservation_updatedAt(ctx, field)
 	case "saidAt":
 		return ec.fieldContext_MemoryObservation_saidAt(ctx, field)
+	case "facts":
+		return ec.fieldContext_MemoryObservation_facts(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MemoryObservation", field.Name)
 }

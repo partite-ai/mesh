@@ -281,8 +281,9 @@ type McpConnectionTool struct {
 
 // One part of the text of a document. A chunk is what a search selects.
 type MemoryChunk struct {
-	ID         string `json:"id"`
-	DocumentID string `json:"documentID"`
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	DocumentID    string                                     `json:"documentID"`
 	// The position of this chunk in its document, from zero.
 	Index    int          `json:"index"`
 	Text     string       `json:"text"`
@@ -348,7 +349,8 @@ type MemoryConversationHistoryInput struct {
 
 // One document of a memory store, as the ingest wrote it. A document never changes.
 type MemoryDocument struct {
-	ID string `json:"id"`
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
 	// The key of this document in the system it was taken from.
 	ExternalID *string `json:"externalID,omitempty"`
 	MediaType  *string `json:"mediaType,omitempty"`
@@ -360,6 +362,12 @@ type MemoryDocument struct {
 	Sequence       int            `json:"sequence"`
 	Speaker        *MemorySpeaker `json:"speaker,omitempty"`
 	Tags           []*MemoryTag   `json:"tags"`
+	// The start of the text of the document, for a list that shows what each one
+	// says. It is cut to a fixed length, and it is empty for a document with no
+	// text. Read the whole of it with memoryDocumentChunks.
+	Preview string `json:"preview"`
+	// True when the document has more text than the preview shows.
+	PreviewTruncated bool `json:"previewTruncated"`
 }
 
 type MemoryDocumentConnection struct {
@@ -388,13 +396,14 @@ type MemoryEffortLevelInput struct {
 
 // One claim in a distilled form, read out of a chunk or written by an agent.
 type MemoryFact struct {
-	ID     string          `json:"id"`
-	Text   string          `json:"text"`
-	Class  MemoryClass     `json:"class"`
-	Origin MemoryOrigin    `json:"origin"`
-	State  MemoryFactState `json:"state"`
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	Text          string                                     `json:"text"`
+	Class         MemoryClass                                `json:"class"`
+	Origin        MemoryOrigin                               `json:"origin"`
+	State         MemoryFactState                            `json:"state"`
 	// The fact that replaced this one, for a fact whose state is MERGED.
-	MergedInto *string `json:"mergedInto,omitempty"`
+	MergedIntoID *string `json:"mergedIntoID,omitempty"`
 	// Why the call that decided a merge decided it.
 	MergedReason *string `json:"mergedReason,omitempty"`
 	// When the content that states this fact was said.
@@ -434,8 +443,9 @@ type MemoryInteractionProfilesConnection struct {
 
 // A claim built from facts. Observations are the long term memory of a store.
 type MemoryObservation struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	Text          string                                     `json:"text"`
 	// The one thing this observation is about.
 	Topic   string      `json:"topic"`
 	Class   MemoryClass `json:"class"`

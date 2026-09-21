@@ -77,6 +77,57 @@ func TestEmbeddingProfileRoundTrip(t *testing.T) {
 	}
 }
 
+// The planning intervals are written on a create and on an update, and an
+// update that names one leaves the other as it was.
+func TestTheIntervalsOfAMemoryStoreAreWritten(t *testing.T) {
+	ctx := context.Background()
+	txDB := setup(t)
+	stores := configuration.NewMemoryStoreQueries(txDB)
+
+	store, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*configuration.MemoryStore, error) {
+		return stores.CreateMemoryStore(ctx, &configuration.MemoryStoreCreateParams{
+			Name:                       "support",
+			ExtractIntervalSeconds:     300,
+			ConsolidateIntervalSeconds: 28800,
+		})
+	})
+	if err != nil {
+		t.Fatalf("CreateMemoryStore: %v", err)
+	}
+	if store.ExtractIntervalSeconds != 300 || store.ConsolidateIntervalSeconds != 28800 {
+		t.Fatalf("intervals = %d/%d, want the 300/28800 the store was written with",
+			store.ExtractIntervalSeconds, store.ConsolidateIntervalSeconds)
+	}
+
+	updated, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*configuration.MemoryStore, error) {
+		return stores.UpdateMemoryStore(ctx, store.ID, &configuration.MemoryStoreUpdateParams{
+			ConsolidateIntervalSeconds: optional.Of(3600),
+		})
+	})
+	if err != nil {
+		t.Fatalf("UpdateMemoryStore: %v", err)
+	}
+	if updated.ConsolidateIntervalSeconds != 3600 {
+		t.Errorf("ConsolidateIntervalSeconds = %d, want the 3600 the update asked for",
+			updated.ConsolidateIntervalSeconds)
+	}
+	if updated.ExtractIntervalSeconds != 300 {
+		t.Errorf("ExtractIntervalSeconds = %d, want the 300 the update left alone",
+			updated.ExtractIntervalSeconds)
+	}
+
+	read, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*configuration.MemoryStore, error) {
+		return stores.GetMemoryStore(ctx, store.ID)
+	})
+	if err != nil {
+		t.Fatalf("GetMemoryStore: %v", err)
+	}
+	if read.ConsolidateIntervalSeconds != 3600 {
+		t.Errorf("the store reads back with %d, want the 3600 that was written",
+			read.ConsolidateIntervalSeconds)
+	}
+}
+
 func TestMemoryStoreAndScopeRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	txDB := setup(t)

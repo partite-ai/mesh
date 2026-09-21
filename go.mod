@@ -17,7 +17,7 @@ require (
 	github.com/google/cel-go v0.29.0
 	github.com/iancoleman/strcase v0.3.0
 	github.com/openai/openai-go v1.12.0
-	github.com/partite-ai/mnemonic v0.0.0-20260921054627-8a2ddeca29a4
+	github.com/partite-ai/mnemonic v0.0.0-20260921103017-c7f76bbe9644
 	github.com/partite-ai/modelg v0.0.0-20260916180855-c64521f3afce
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf

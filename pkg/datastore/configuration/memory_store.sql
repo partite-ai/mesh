@@ -6,6 +6,8 @@ INSERT INTO memory_store (
     index_conversation_messages,
     embedding_profile_id,
     user_name_tag_key,
+    extract_interval_seconds,
+    consolidate_interval_seconds,
     created_at,
     updated_at
 ) VALUES (
@@ -15,6 +17,8 @@ INSERT INTO memory_store (
     :index_conversation_messages,
     :embedding_profile_id,
     :user_name_tag_key,
+    :extract_interval_seconds,
+    :consolidate_interval_seconds,
     NOW(),
     NOW()
 ) RETURNING *;
@@ -46,6 +50,14 @@ SET
 
     --when :user_name_tag_key.IsSet
     , user_name_tag_key = :user_name_tag_key
+    --endwhen
+
+    --when :extract_interval_seconds.IsSet
+    , extract_interval_seconds = :extract_interval_seconds
+    --endwhen
+
+    --when :consolidate_interval_seconds.IsSet
+    , consolidate_interval_seconds = :consolidate_interval_seconds
     --endwhen
 WHERE id = :id
 RETURNING *;

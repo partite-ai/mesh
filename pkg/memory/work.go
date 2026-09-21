@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -168,9 +169,9 @@ func (w *worker) takeAndRun(ctx context.Context, name string, types []mnemonic.W
 		if !ok {
 			id := StoreID(item.Partition)
 			if id == "" {
-				log.Error(ctx, "memory: work of a partition that names no store",
+				log.Error(ctx, "memory: work of a partition that does not name a store",
 					"partition", item.Partition)
-				item.Release(ctx)
+				w.fail(ctx, item, errors.New("the partition of this work does not name a store"))
 				continue
 			}
 			if known, err = w.service.ScopesOf(ctx, id); err != nil {
@@ -178,7 +179,7 @@ func (w *worker) takeAndRun(ctx context.Context, name string, types []mnemonic.W
 					log.Error(ctx, "memory: could not read the scopes of the store of a piece of work",
 						"memoryStoreID", id, "error", err)
 				}
-				item.Release(ctx)
+				w.fail(ctx, item, err)
 				continue
 			}
 			scopes[item.Partition] = known
@@ -195,4 +196,14 @@ func (w *worker) takeAndRun(ctx context.Context, name string, types []mnemonic.W
 	}
 	wg.Wait()
 	return true
+}
+
+// fail reports work this process could not run, so that the engine holds it
+// back for a while. Work given back any other way is ready to run at once, and
+// the next batch takes it and fails the same way.
+func (w *worker) fail(ctx context.Context, item mnemonic.WorkItem, cause error) {
+	if err := item.Fail(ctx, cause); err != nil && ctx.Err() == nil {
+		log.Error(ctx, "memory: could not report work that did not run",
+			"work", item.Type, "partition", item.Partition, "error", err)
+	}
 }

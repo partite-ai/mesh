@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -88,16 +89,24 @@ func memoryTagOf(in *model.MemoryTagInput) optional.Optional[mnemonic.Tag] {
 	return optional.Of(mnemonic.Tag{Key: in.Key, Value: in.Value})
 }
 
-func memoryDocumentOf(d mnemonic.Document) *model.MemoryDocument {
+// documentPreviewChars is how much of a document a list reads to show what it
+// says. It is a constant rather than a field argument, so every document of a
+// page is cut to the same length.
+const documentPreviewChars = 200
+
+func memoryDocumentOf(store configuration.MemoryStoreID, d mnemonic.Document) *model.MemoryDocument {
 	out := &model.MemoryDocument{
-		ID:             memoryRecordID(d.ID),
-		ExternalID:     optionalString(d.ExternalID),
-		MediaType:      optionalString(d.MediaType),
-		Time:           d.Time,
-		IngestedAt:     d.IngestedAt,
-		ConversationID: optionalString(string(d.Conversation)),
-		Sequence:       int(d.Sequence),
-		Tags:           memoryTags(d.Tags),
+		ID:               memoryRecordID(d.ID),
+		MemoryStoreID:    store,
+		ExternalID:       optionalString(d.ExternalID),
+		MediaType:        optionalString(d.MediaType),
+		Time:             d.Time,
+		IngestedAt:       d.IngestedAt,
+		ConversationID:   optionalString(string(d.Conversation)),
+		Sequence:         int(d.Sequence),
+		Tags:             memoryTags(d.Tags),
+		Preview:          d.Preview,
+		PreviewTruncated: d.PreviewTruncated,
 	}
 	if d.Speaker != nil {
 		out.Speaker = &model.MemorySpeaker{Name: d.Speaker.Name, Role: string(d.Speaker.Role)}
@@ -105,57 +114,111 @@ func memoryDocumentOf(d mnemonic.Document) *model.MemoryDocument {
 	return out
 }
 
-func memoryChunkOf(c mnemonic.Chunk) *model.MemoryChunk {
+// readMemoryDocument reads one document of a store, and returns nothing for a
+// document the store no longer holds.
+//
+// A document read on its own has no preview, because only a list of documents
+// reads one, so this reads the first chunk to make it. It is one document at a
+// time, where a list is a page.
+func readMemoryDocument(
+	ctx context.Context,
+	engine *mnemonic.Engine,
+	partition mnemonic.Partition,
+	store configuration.MemoryStoreID,
+	id mnemonic.DocumentID,
+) (*model.MemoryDocument, error) {
+	document, err := engine.Document(ctx, partition, id)
+	if errors.Is(err, mnemonic.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	document.Preview, document.PreviewTruncated, err = documentPreview(ctx, engine, partition, id)
+	if err != nil {
+		return nil, err
+	}
+	return memoryDocumentOf(store, document), nil
+}
+
+// documentPreview is the start of the text of one document, and whether the
+// document has more text than that. It answers what a list answers in SQL: the
+// first chunk cut to the preview length, and more text where that chunk is
+// longer or another chunk follows it.
+func documentPreview(
+	ctx context.Context,
+	engine *mnemonic.Engine,
+	partition mnemonic.Partition,
+	id mnemonic.DocumentID,
+) (string, bool, error) {
+	first, err := engine.DocumentChunks(ctx, partition, id, mnemonic.ChunkSearch{Limit: 1})
+	if err != nil {
+		return "", false, err
+	}
+	if len(first.Records) == 0 {
+		return "", false, nil
+	}
+	text := []rune(first.Records[0].Text)
+	if len(text) > documentPreviewChars {
+		return string(text[:documentPreviewChars]), true, nil
+	}
+	return string(text), !first.Last, nil
+}
+
+func memoryChunkOf(store configuration.MemoryStoreID, c mnemonic.Chunk) *model.MemoryChunk {
 	return &model.MemoryChunk{
-		ID:         memoryRecordID(c.ID),
-		DocumentID: memoryRecordID(c.Document),
-		Index:      c.Index,
-		Text:       c.Text,
-		Sequence:   int(c.Sequence),
-		Time:       c.Time,
-		Tags:       memoryTags(c.Tags),
+		ID:            memoryRecordID(c.ID),
+		MemoryStoreID: store,
+		DocumentID:    memoryRecordID(c.Document),
+		Index:         c.Index,
+		Text:          c.Text,
+		Sequence:      int(c.Sequence),
+		Time:          c.Time,
+		Tags:          memoryTags(c.Tags),
 	}
 }
 
-func memoryFactOf(f mnemonic.Fact) *model.MemoryFact {
+func memoryFactOf(store configuration.MemoryStoreID, f mnemonic.Fact) *model.MemoryFact {
 	entities := make([]string, len(f.Entities))
 	for i, id := range f.Entities {
 		entities[i] = memoryRecordID(id)
 	}
 	return &model.MemoryFact{
-		ID:           memoryRecordID(f.ID),
-		Text:         f.Text,
-		Class:        memoryClassOf(f.Class),
-		Origin:       memoryOriginOf(f.Origin),
-		State:        memoryFactStateOf(f.State),
-		MergedInto:   optionalMemoryRecordID(f.MergedInto),
-		MergedReason: optionalString(f.MergedReason),
-		ObservedAt:   f.ObservedAt,
-		PeriodStart:  optionalTime(f.Period.Start),
-		PeriodEnd:    optionalTime(f.Period.End),
-		ChunkID:      optionalMemoryRecordID(f.Chunk),
-		ScopeID:      optionalScopeID(f.Scope),
-		Tags:         memoryTags(f.Tags),
-		EntityIDs:    entities,
+		ID:            memoryRecordID(f.ID),
+		MemoryStoreID: store,
+		Text:          f.Text,
+		Class:         memoryClassOf(f.Class),
+		Origin:        memoryOriginOf(f.Origin),
+		State:         memoryFactStateOf(f.State),
+		MergedIntoID:  optionalMemoryRecordID(f.MergedInto),
+		MergedReason:  optionalString(f.MergedReason),
+		ObservedAt:    f.ObservedAt,
+		PeriodStart:   optionalTime(f.Period.Start),
+		PeriodEnd:     optionalTime(f.Period.End),
+		ChunkID:       optionalMemoryRecordID(f.Chunk),
+		ScopeID:       optionalScopeID(f.Scope),
+		Tags:          memoryTags(f.Tags),
+		EntityIDs:     entities,
 	}
 }
 
-func memoryObservationOf(o mnemonic.Observation) *model.MemoryObservation {
+func memoryObservationOf(store configuration.MemoryStoreID, o mnemonic.Observation) *model.MemoryObservation {
 	facts := make([]string, len(o.Facts))
 	for i, id := range o.Facts {
 		facts[i] = memoryRecordID(id)
 	}
 	out := &model.MemoryObservation{
-		ID:          memoryRecordID(o.ID),
-		Text:        o.Text,
-		Topic:       o.Topic,
-		Class:       memoryClassOf(o.Class),
-		ScopeID:     optionalScopeID(o.Scope),
-		FactIDs:     facts,
-		PeriodStart: optionalTime(o.Period.Start),
-		PeriodEnd:   optionalTime(o.Period.End),
-		UpdatedAt:   o.UpdatedAt,
-		SaidAt:      optionalTime(o.SaidAt),
+		ID:            memoryRecordID(o.ID),
+		MemoryStoreID: store,
+		Text:          o.Text,
+		Topic:         o.Topic,
+		Class:         memoryClassOf(o.Class),
+		ScopeID:       optionalScopeID(o.Scope),
+		FactIDs:       facts,
+		PeriodStart:   optionalTime(o.Period.Start),
+		PeriodEnd:     optionalTime(o.Period.End),
+		UpdatedAt:     o.UpdatedAt,
+		SaidAt:        optionalTime(o.SaidAt),
 	}
 	if o.ScopeTag.Key != "" {
 		out.ScopeTag = &model.MemoryTag{Key: o.ScopeTag.Key, Value: o.ScopeTag.Value}
