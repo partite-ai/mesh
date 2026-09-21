@@ -18,6 +18,16 @@ const (
 	SpeakerRoleUser SpeakerRole = "user"
 )
 
+// RequestTurnExternalID is the name the turn of one request is recorded under.
+//
+// A recorder keeps each turn under a name of its own, so something that needs
+// to find the turn of a request builds that name the same way. Memory reads it
+// to leave the request an agent is answering out of the conversation it is
+// given to read.
+func RequestTurnExternalID(id RequestID) string {
+	return "request:" + string(id)
+}
+
 // A Turn is one thing said in a conversation: what was said, who said it, and
 // where it sits in the conversation.
 type Turn struct {

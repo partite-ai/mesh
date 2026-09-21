@@ -197,6 +197,19 @@ type ComplexityRoot struct {
 		Message       func(childComplexity int) int
 	}
 
+	ConversationHistoryPart struct {
+		Turns func(childComplexity int) int
+	}
+
+	ConversationTurnPart struct {
+		At       func(childComplexity int) int
+		Content  func(childComplexity int) int
+		Name     func(childComplexity int) int
+		Partial  func(childComplexity int) int
+		Role     func(childComplexity int) int
+		Sequence func(childComplexity int) int
+	}
+
 	CreateApiKeyResult struct {
 		APIKey func(childComplexity int) int
 		Secret func(childComplexity int) int
@@ -574,6 +587,11 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
+	MemoryPart struct {
+		Description func(childComplexity int) int
+		Records     func(childComplexity int) int
+	}
+
 	MemoryQuerySource struct {
 		Kind func(childComplexity int) int
 		Text func(childComplexity int) int
@@ -586,6 +604,55 @@ type ComplexityRoot struct {
 		Selection    func(childComplexity int) int
 		TokenBudget  func(childComplexity int) int
 		ToolName     func(childComplexity int) int
+	}
+
+	MemoryRecallRecord struct {
+		FactCount    func(childComplexity int) int
+		ID           func(childComplexity int) int
+		MeaningRank  func(childComplexity int) int
+		MeaningScore func(childComplexity int) int
+		Recent       func(childComplexity int) int
+		Score        func(childComplexity int) int
+		Tags         func(childComplexity int) int
+		Text         func(childComplexity int) int
+		TextRank     func(childComplexity int) int
+		TextScore    func(childComplexity int) int
+		Tokens       func(childComplexity int) int
+		Topic        func(childComplexity int) int
+		Type         func(childComplexity int) int
+	}
+
+	MemoryRecallResult struct {
+		Budget        func(childComplexity int) int
+		Depth         func(childComplexity int) int
+		Dropped       func(childComplexity int) int
+		EmbedError    func(childComplexity int) int
+		MeaningFound  func(childComplexity int) int
+		MinSimilarity func(childComplexity int) int
+		Records       func(childComplexity int) int
+		Spent         func(childComplexity int) int
+		TextFound     func(childComplexity int) int
+		Took          func(childComplexity int) int
+		Weighed       func(childComplexity int) int
+	}
+
+	MemoryRecallTiming struct {
+		Embed   func(childComplexity int) int
+		Meaning func(childComplexity int) int
+		Read    func(childComplexity int) int
+		Text    func(childComplexity int) int
+		Total   func(childComplexity int) int
+	}
+
+	MemoryRecordPart struct {
+		At      func(childComplexity int) int
+		From    func(childComplexity int) int
+		ID      func(childComplexity int) int
+		Kind    func(childComplexity int) int
+		Speaker func(childComplexity int) int
+		Text    func(childComplexity int) int
+		Topic   func(childComplexity int) int
+		Until   func(childComplexity int) int
 	}
 
 	MemorySelection struct {
@@ -1108,6 +1175,7 @@ type ComplexityRoot struct {
 		MemoryInteractionProfiles         func(childComplexity int, first int, after *string, orderBy model.MemoryInteractionProfileOrderBy, order model.Order, query *string) int
 		MemoryObservation                 func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
 		MemoryObservations                func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) int
+		MemoryRecall                      func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], query *string, conversationID *string, recordTypes []model.MemoryRecordType, tag *model.MemoryTagInput, budget int, omitSources bool, minSimilarity *float64) int
 		MemoryStore                       func(childComplexity int, id common.EntityID[configuration.MemoryStore]) int
 		MemoryStoreByName                 func(childComplexity int, name string) int
 		MemoryStores                      func(childComplexity int, first int, after *string, orderBy model.MemoryStoreOrderBy, order model.Order, query *string) int
@@ -1268,18 +1336,20 @@ type ComplexityRoot struct {
 	}
 
 	TraceMessageParts struct {
-		AgentText              func(childComplexity int) int
-		AgentThinking          func(childComplexity int) int
-		AgentToolUses          func(childComplexity int) int
-		ConversationRequest    func(childComplexity int) int
-		ConversationResponse   func(childComplexity int) int
-		UserArtifacts          func(childComplexity int) int
-		UserIdentity           func(childComplexity int) int
-		UserPrompt             func(childComplexity int) int
-		UserSystemInstructions func(childComplexity int) int
-		UserTaskInstructions   func(childComplexity int) int
-		UserToolDefinitions    func(childComplexity int) int
-		UserToolOutputs        func(childComplexity int) int
+		AgentText               func(childComplexity int) int
+		AgentThinking           func(childComplexity int) int
+		AgentToolUses           func(childComplexity int) int
+		ConversationRequest     func(childComplexity int) int
+		ConversationResponse    func(childComplexity int) int
+		UserArtifacts           func(childComplexity int) int
+		UserConversationHistory func(childComplexity int) int
+		UserIdentity            func(childComplexity int) int
+		UserMemories            func(childComplexity int) int
+		UserPrompt              func(childComplexity int) int
+		UserSystemInstructions  func(childComplexity int) int
+		UserTaskInstructions    func(childComplexity int) int
+		UserToolDefinitions     func(childComplexity int) int
+		UserToolOutputs         func(childComplexity int) int
 	}
 
 	TraceModel struct {
@@ -1952,6 +2022,55 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AuthenticationResult.Message(childComplexity), true
+
+	case "ConversationHistoryPart.turns":
+		if e.ComplexityRoot.ConversationHistoryPart.Turns == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationHistoryPart.Turns(childComplexity), true
+
+	case "ConversationTurnPart.at":
+		if e.ComplexityRoot.ConversationTurnPart.At == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationTurnPart.At(childComplexity), true
+
+	case "ConversationTurnPart.content":
+		if e.ComplexityRoot.ConversationTurnPart.Content == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationTurnPart.Content(childComplexity), true
+
+	case "ConversationTurnPart.name":
+		if e.ComplexityRoot.ConversationTurnPart.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationTurnPart.Name(childComplexity), true
+
+	case "ConversationTurnPart.partial":
+		if e.ComplexityRoot.ConversationTurnPart.Partial == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationTurnPart.Partial(childComplexity), true
+
+	case "ConversationTurnPart.role":
+		if e.ComplexityRoot.ConversationTurnPart.Role == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationTurnPart.Role(childComplexity), true
+
+	case "ConversationTurnPart.sequence":
+		if e.ComplexityRoot.ConversationTurnPart.Sequence == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConversationTurnPart.Sequence(childComplexity), true
 
 	case "CreateApiKeyResult.apiKey":
 		if e.ComplexityRoot.CreateApiKeyResult.APIKey == nil {
@@ -3568,6 +3687,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryObservationEdge.Node(childComplexity), true
 
+	case "MemoryPart.description":
+		if e.ComplexityRoot.MemoryPart.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryPart.Description(childComplexity), true
+
+	case "MemoryPart.records":
+		if e.ComplexityRoot.MemoryPart.Records == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryPart.Records(childComplexity), true
+
 	case "MemoryQuerySource.kind":
 		if e.ComplexityRoot.MemoryQuerySource.Kind == nil {
 			break
@@ -3623,6 +3756,265 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.MemoryQueryTool.ToolName(childComplexity), true
+
+	case "MemoryRecallRecord.factCount":
+		if e.ComplexityRoot.MemoryRecallRecord.FactCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.FactCount(childComplexity), true
+
+	case "MemoryRecallRecord.id":
+		if e.ComplexityRoot.MemoryRecallRecord.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.ID(childComplexity), true
+
+	case "MemoryRecallRecord.meaningRank":
+		if e.ComplexityRoot.MemoryRecallRecord.MeaningRank == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.MeaningRank(childComplexity), true
+
+	case "MemoryRecallRecord.meaningScore":
+		if e.ComplexityRoot.MemoryRecallRecord.MeaningScore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.MeaningScore(childComplexity), true
+
+	case "MemoryRecallRecord.recent":
+		if e.ComplexityRoot.MemoryRecallRecord.Recent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Recent(childComplexity), true
+
+	case "MemoryRecallRecord.score":
+		if e.ComplexityRoot.MemoryRecallRecord.Score == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Score(childComplexity), true
+
+	case "MemoryRecallRecord.tags":
+		if e.ComplexityRoot.MemoryRecallRecord.Tags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Tags(childComplexity), true
+
+	case "MemoryRecallRecord.text":
+		if e.ComplexityRoot.MemoryRecallRecord.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Text(childComplexity), true
+
+	case "MemoryRecallRecord.textRank":
+		if e.ComplexityRoot.MemoryRecallRecord.TextRank == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.TextRank(childComplexity), true
+
+	case "MemoryRecallRecord.textScore":
+		if e.ComplexityRoot.MemoryRecallRecord.TextScore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.TextScore(childComplexity), true
+
+	case "MemoryRecallRecord.tokens":
+		if e.ComplexityRoot.MemoryRecallRecord.Tokens == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Tokens(childComplexity), true
+
+	case "MemoryRecallRecord.topic":
+		if e.ComplexityRoot.MemoryRecallRecord.Topic == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Topic(childComplexity), true
+
+	case "MemoryRecallRecord.type":
+		if e.ComplexityRoot.MemoryRecallRecord.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallRecord.Type(childComplexity), true
+
+	case "MemoryRecallResult.budget":
+		if e.ComplexityRoot.MemoryRecallResult.Budget == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Budget(childComplexity), true
+
+	case "MemoryRecallResult.depth":
+		if e.ComplexityRoot.MemoryRecallResult.Depth == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Depth(childComplexity), true
+
+	case "MemoryRecallResult.dropped":
+		if e.ComplexityRoot.MemoryRecallResult.Dropped == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Dropped(childComplexity), true
+
+	case "MemoryRecallResult.embedError":
+		if e.ComplexityRoot.MemoryRecallResult.EmbedError == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.EmbedError(childComplexity), true
+
+	case "MemoryRecallResult.meaningFound":
+		if e.ComplexityRoot.MemoryRecallResult.MeaningFound == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.MeaningFound(childComplexity), true
+
+	case "MemoryRecallResult.minSimilarity":
+		if e.ComplexityRoot.MemoryRecallResult.MinSimilarity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.MinSimilarity(childComplexity), true
+
+	case "MemoryRecallResult.records":
+		if e.ComplexityRoot.MemoryRecallResult.Records == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Records(childComplexity), true
+
+	case "MemoryRecallResult.spent":
+		if e.ComplexityRoot.MemoryRecallResult.Spent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Spent(childComplexity), true
+
+	case "MemoryRecallResult.textFound":
+		if e.ComplexityRoot.MemoryRecallResult.TextFound == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.TextFound(childComplexity), true
+
+	case "MemoryRecallResult.took":
+		if e.ComplexityRoot.MemoryRecallResult.Took == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Took(childComplexity), true
+
+	case "MemoryRecallResult.weighed":
+		if e.ComplexityRoot.MemoryRecallResult.Weighed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallResult.Weighed(childComplexity), true
+
+	case "MemoryRecallTiming.embed":
+		if e.ComplexityRoot.MemoryRecallTiming.Embed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallTiming.Embed(childComplexity), true
+
+	case "MemoryRecallTiming.meaning":
+		if e.ComplexityRoot.MemoryRecallTiming.Meaning == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallTiming.Meaning(childComplexity), true
+
+	case "MemoryRecallTiming.read":
+		if e.ComplexityRoot.MemoryRecallTiming.Read == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallTiming.Read(childComplexity), true
+
+	case "MemoryRecallTiming.text":
+		if e.ComplexityRoot.MemoryRecallTiming.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallTiming.Text(childComplexity), true
+
+	case "MemoryRecallTiming.total":
+		if e.ComplexityRoot.MemoryRecallTiming.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecallTiming.Total(childComplexity), true
+
+	case "MemoryRecordPart.at":
+		if e.ComplexityRoot.MemoryRecordPart.At == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.At(childComplexity), true
+
+	case "MemoryRecordPart.from":
+		if e.ComplexityRoot.MemoryRecordPart.From == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.From(childComplexity), true
+
+	case "MemoryRecordPart.id":
+		if e.ComplexityRoot.MemoryRecordPart.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.ID(childComplexity), true
+
+	case "MemoryRecordPart.kind":
+		if e.ComplexityRoot.MemoryRecordPart.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.Kind(childComplexity), true
+
+	case "MemoryRecordPart.speaker":
+		if e.ComplexityRoot.MemoryRecordPart.Speaker == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.Speaker(childComplexity), true
+
+	case "MemoryRecordPart.text":
+		if e.ComplexityRoot.MemoryRecordPart.Text == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.Text(childComplexity), true
+
+	case "MemoryRecordPart.topic":
+		if e.ComplexityRoot.MemoryRecordPart.Topic == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.Topic(childComplexity), true
+
+	case "MemoryRecordPart.until":
+		if e.ComplexityRoot.MemoryRecordPart.Until == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryRecordPart.Until(childComplexity), true
 
 	case "MemorySelection.kind":
 		if e.ComplexityRoot.MemorySelection.Kind == nil {
@@ -6579,6 +6971,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.MemoryObservations(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["first"].(int), args["after"].(*string), args["order_by"].(model.MemoryObservationOrderBy), args["order"].(model.Order), args["query"].(*string), args["tag"].(*model.MemoryTagInput), args["class"].(*model.MemoryClass), args["factID"].(*string)), true
 
+	case "Query.memoryRecall":
+		if e.ComplexityRoot.Query.MemoryRecall == nil {
+			break
+		}
+
+		args, err := ec.field_Query_memoryRecall_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MemoryRecall(childComplexity, args["memoryStoreID"].(common.EntityID[configuration.MemoryStore]), args["query"].(*string), args["conversationID"].(*string), args["recordTypes"].([]model.MemoryRecordType), args["tag"].(*model.MemoryTagInput), args["budget"].(int), args["omitSources"].(bool), args["minSimilarity"].(*float64)), true
+
 	case "Query.memoryStore":
 		if e.ComplexityRoot.Query.MemoryStore == nil {
 			break
@@ -7512,12 +7916,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceMessageParts.UserArtifacts(childComplexity), true
 
+	case "TraceMessageParts.userConversationHistory":
+		if e.ComplexityRoot.TraceMessageParts.UserConversationHistory == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceMessageParts.UserConversationHistory(childComplexity), true
+
 	case "TraceMessageParts.userIdentity":
 		if e.ComplexityRoot.TraceMessageParts.UserIdentity == nil {
 			break
 		}
 
 		return e.ComplexityRoot.TraceMessageParts.UserIdentity(childComplexity), true
+
+	case "TraceMessageParts.userMemories":
+		if e.ComplexityRoot.TraceMessageParts.UserMemories == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceMessageParts.UserMemories(childComplexity), true
 
 	case "TraceMessageParts.userPrompt":
 		if e.ComplexityRoot.TraceMessageParts.UserPrompt == nil {
@@ -9065,6 +9483,52 @@ type TraceUserSystemInstructions {
   text: String
 }
 
+"One block of records that memory put in the prompt, as the agent was given it."
+type MemoryPart {
+  """
+  What these memories are, written at the head of the section that holds them.
+  The injection that produced them names it, and it may be empty.
+  """
+  description: String
+  records: [MemoryRecordPart!]!
+}
+
+"One record of a memory block. Only kind and text are always there."
+type MemoryRecordPart {
+  "QUOTE is what was said, FACT is one claim taken from it, SUMMARY is written over many facts."
+  kind: String!
+  text: String!
+  "The identity of the record in the memory store, where the agent was given one."
+  id: String
+  topic: String
+  "Who said the words of a quote. A fact and a summary have none."
+  speaker: String
+  "When a quote was said."
+  at: Time
+  "The stretch a fact or a summary covers. Either end may be absent."
+  from: Time
+  until: Time
+}
+
+"The turns of a conversation that were put in the prompt for the agent to read."
+type ConversationHistoryPart {
+  turns: [ConversationTurnPart!]!
+}
+
+"One turn of a conversation, as the agent was given it."
+type ConversationTurnPart {
+  "user for anyone but the agent, agent for the agent itself."
+  role: String!
+  content: String!
+  "Where this turn sits in the conversation, counted from one. A jump between two turns is a stretch the budget left out."
+  sequence: Int!
+  "Who said it, where the turn was recorded with a name."
+  name: String
+  at: Time
+  "True where the budget covered only part of this turn."
+  partial: Boolean!
+}
+
 type TraceMessageParts {
   conversationRequest: JSON
   conversationResponse: JSON
@@ -9075,6 +9539,10 @@ type TraceMessageParts {
   userToolOutputs: [ToolOutputPart!]
   userArtifacts: [ArtifactPart!]
   userToolDefinitions: [ToolDefinitionPart!]
+  "What memory put in the prompt, one block for each injection that found records."
+  userMemories: [MemoryPart!]
+  "What was said in the conversation, one block for each history that was put in the prompt."
+  userConversationHistory: [ConversationHistoryPart!]
   agentText: [String!]
   agentToolUses: [ToolUsePart!]
   agentThinking: [String!]
@@ -9464,6 +9932,40 @@ type Query {
   memoryChunk(memoryStoreID: MemoryStoreID!, id: ID!): MemoryChunk
   memoryFact(memoryStoreID: MemoryStoreID!, id: ID!): MemoryFact
   memoryObservation(memoryStoreID: MemoryStoreID!, id: ID!): MemoryObservation
+
+  """
+  What one recall of a memory store finds, and what each search made of it.
+
+  It is for working out why a record did or did not come back. A record that a
+  search found and the budget left out is in dropped. A record in neither list
+  is one no search returned: it did not match, or something narrowed it out
+  before the searches ran — an observation under a single fact is left out of
+  every recall, and a record with no embedding is out of reach of the search
+  over meaning.
+
+  It reads the store and writes nothing.
+  """
+  memoryRecall(
+    memoryStoreID: MemoryStoreID!
+    "What to search for. A recall with no query reads the newest turns of the conversation named."
+    query: String
+    "Narrows the chunks to one conversation, and reaches no other kind."
+    conversationID: String
+    "The kinds to search. An empty list searches every kind the store holds."
+    recordTypes: [MemoryRecordType!]
+    tag: MemoryTagInput
+    budget: Int! = 2000
+    "Leaves out a record that another record in the answer was made from, the way a context injection does."
+    omitSources: Boolean! = false
+    """
+    How near a record must be to the query, in cosine similarity from -1 to 1,
+    to come back from the search over meaning. Leave it out to use the floor
+    the engine applies, and pass a number — zero among them — to use that one
+    instead. Lower it to see what the store holds that a recall is passing
+    over, and -1 to see everything the search reached.
+    """
+    minSimilarity: Float
+  ): MemoryRecallResult!
 
   "The chunks of one document, in the order they were cut from its content."
   memoryDocumentChunks(
@@ -11243,6 +11745,81 @@ type MemoryDocument {
   previewTruncated: Boolean!
 }
 
+type MemoryRecallResult {
+  "How many records the searches weighed to choose what came back."
+  weighed: Int!
+  budget: Int!
+  "What the records that came back cost against the budget."
+  spent: Int!
+  "How far into each search the recall reached: how many records it asked each one for."
+  depth: Int!
+  "How many records the search over words returned."
+  textFound: Int!
+  """
+  How many records the search over meaning returned. Zero beside a query that
+  was embedded says every record it reached was further from the query than
+  minSimilarity, or that nothing of these kinds holds a vector in the format
+  the store embeds with now.
+  """
+  meaningFound: Int!
+  "The floor the search over meaning applied: how near a record had to be to come back from it."
+  minSimilarity: Float!
+  "Why the query has no vector, where it has none. Such a recall searches the words alone."
+  embedError: String
+  took: MemoryRecallTiming!
+  records: [MemoryRecallRecord!]!
+  "The records a search found that the budget left out, worst last."
+  dropped: [MemoryRecallRecord!]!
+}
+
+"Where the time of one recall went, in milliseconds."
+type MemoryRecallTiming {
+  total: Int!
+  "Turning the query into a vector, which is a call that leaves the process."
+  embed: Int!
+  meaning: Int!
+  text: Int!
+  "Reading the rows of the records the recall chose from."
+  read: Int!
+}
+
+"One record of a recall, with what each search made of it."
+type MemoryRecallRecord {
+  id: ID!
+  type: MemoryRecordType!
+  text: String!
+  "The one thing an observation is about. It is empty for every other kind."
+  topic: String
+  "What the recall weighed this record at."
+  score: Float!
+  "What this record cost against the budget."
+  tokens: Int!
+  "Its place in the search over words, counting from one. Zero means that search did not return it."
+  textRank: Int!
+  "Its place in the search over meaning, counting from one. Zero means that search did not return it."
+  meaningRank: Int!
+  """
+  What the search over words measured, on the scale of the index that made it.
+  The two indexes do not agree: the built-in text search rises from zero and
+  BM25 falls below it, so read it against the other records of this recall.
+  Zero where that search did not return the record, which textRank tells apart
+  from a record it returned and measured zero.
+  """
+  textScore: Float!
+  """
+  How near this record is to the query, in cosine similarity from -1 to 1. It
+  is what minSimilarity is measured against, so a record a recall passes over
+  reads here as how far it fell short. Zero where the search over meaning did
+  not return it, which meaningRank tells apart.
+  """
+  meaningScore: Float!
+  "How far back the turn holding a chunk is from the head of its conversation, counting the newest as one."
+  recent: Int!
+  "How many facts an observation was built from. It is zero for every other kind."
+  factCount: Int!
+  tags: [MemoryTag!]!
+}
+
 type MemoryDocumentConnection {
   totalCount: Int!
   pageInfo: PageInfo!
@@ -12079,6 +12656,32 @@ func (ec *executionContext) childFields_AuthenticationResult(ctx context.Context
 	return nil, fmt.Errorf("no field named %q was found under type AuthenticationResult", field.Name)
 }
 
+func (ec *executionContext) childFields_ConversationHistoryPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "turns":
+		return ec.fieldContext_ConversationHistoryPart_turns(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ConversationHistoryPart", field.Name)
+}
+
+func (ec *executionContext) childFields_ConversationTurnPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "role":
+		return ec.fieldContext_ConversationTurnPart_role(ctx, field)
+	case "content":
+		return ec.fieldContext_ConversationTurnPart_content(ctx, field)
+	case "sequence":
+		return ec.fieldContext_ConversationTurnPart_sequence(ctx, field)
+	case "name":
+		return ec.fieldContext_ConversationTurnPart_name(ctx, field)
+	case "at":
+		return ec.fieldContext_ConversationTurnPart_at(ctx, field)
+	case "partial":
+		return ec.fieldContext_ConversationTurnPart_partial(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ConversationTurnPart", field.Name)
+}
+
 func (ec *executionContext) childFields_CreateApiKeyResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "apiKey":
@@ -12783,6 +13386,16 @@ func (ec *executionContext) childFields_MemoryObservationEdge(ctx context.Contex
 	return nil, fmt.Errorf("no field named %q was found under type MemoryObservationEdge", field.Name)
 }
 
+func (ec *executionContext) childFields_MemoryPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "description":
+		return ec.fieldContext_MemoryPart_description(ctx, field)
+	case "records":
+		return ec.fieldContext_MemoryPart_records(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryPart", field.Name)
+}
+
 func (ec *executionContext) childFields_MemoryQuerySource(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "kind":
@@ -12809,6 +13422,104 @@ func (ec *executionContext) childFields_MemoryQueryTool(ctx context.Context, fie
 		return ec.fieldContext_MemoryQueryTool_effortLevels(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MemoryQueryTool", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryRecallRecord(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_MemoryRecallRecord_id(ctx, field)
+	case "type":
+		return ec.fieldContext_MemoryRecallRecord_type(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryRecallRecord_text(ctx, field)
+	case "topic":
+		return ec.fieldContext_MemoryRecallRecord_topic(ctx, field)
+	case "score":
+		return ec.fieldContext_MemoryRecallRecord_score(ctx, field)
+	case "tokens":
+		return ec.fieldContext_MemoryRecallRecord_tokens(ctx, field)
+	case "textRank":
+		return ec.fieldContext_MemoryRecallRecord_textRank(ctx, field)
+	case "meaningRank":
+		return ec.fieldContext_MemoryRecallRecord_meaningRank(ctx, field)
+	case "textScore":
+		return ec.fieldContext_MemoryRecallRecord_textScore(ctx, field)
+	case "meaningScore":
+		return ec.fieldContext_MemoryRecallRecord_meaningScore(ctx, field)
+	case "recent":
+		return ec.fieldContext_MemoryRecallRecord_recent(ctx, field)
+	case "factCount":
+		return ec.fieldContext_MemoryRecallRecord_factCount(ctx, field)
+	case "tags":
+		return ec.fieldContext_MemoryRecallRecord_tags(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryRecallRecord", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryRecallResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "weighed":
+		return ec.fieldContext_MemoryRecallResult_weighed(ctx, field)
+	case "budget":
+		return ec.fieldContext_MemoryRecallResult_budget(ctx, field)
+	case "spent":
+		return ec.fieldContext_MemoryRecallResult_spent(ctx, field)
+	case "depth":
+		return ec.fieldContext_MemoryRecallResult_depth(ctx, field)
+	case "textFound":
+		return ec.fieldContext_MemoryRecallResult_textFound(ctx, field)
+	case "meaningFound":
+		return ec.fieldContext_MemoryRecallResult_meaningFound(ctx, field)
+	case "minSimilarity":
+		return ec.fieldContext_MemoryRecallResult_minSimilarity(ctx, field)
+	case "embedError":
+		return ec.fieldContext_MemoryRecallResult_embedError(ctx, field)
+	case "took":
+		return ec.fieldContext_MemoryRecallResult_took(ctx, field)
+	case "records":
+		return ec.fieldContext_MemoryRecallResult_records(ctx, field)
+	case "dropped":
+		return ec.fieldContext_MemoryRecallResult_dropped(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryRecallResult", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryRecallTiming(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "total":
+		return ec.fieldContext_MemoryRecallTiming_total(ctx, field)
+	case "embed":
+		return ec.fieldContext_MemoryRecallTiming_embed(ctx, field)
+	case "meaning":
+		return ec.fieldContext_MemoryRecallTiming_meaning(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryRecallTiming_text(ctx, field)
+	case "read":
+		return ec.fieldContext_MemoryRecallTiming_read(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryRecallTiming", field.Name)
+}
+
+func (ec *executionContext) childFields_MemoryRecordPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "kind":
+		return ec.fieldContext_MemoryRecordPart_kind(ctx, field)
+	case "text":
+		return ec.fieldContext_MemoryRecordPart_text(ctx, field)
+	case "id":
+		return ec.fieldContext_MemoryRecordPart_id(ctx, field)
+	case "topic":
+		return ec.fieldContext_MemoryRecordPart_topic(ctx, field)
+	case "speaker":
+		return ec.fieldContext_MemoryRecordPart_speaker(ctx, field)
+	case "at":
+		return ec.fieldContext_MemoryRecordPart_at(ctx, field)
+	case "from":
+		return ec.fieldContext_MemoryRecordPart_from(ctx, field)
+	case "until":
+		return ec.fieldContext_MemoryRecordPart_until(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MemoryRecordPart", field.Name)
 }
 
 func (ec *executionContext) childFields_MemorySelection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -13807,6 +14518,10 @@ func (ec *executionContext) childFields_TraceMessageParts(ctx context.Context, f
 		return ec.fieldContext_TraceMessageParts_userArtifacts(ctx, field)
 	case "userToolDefinitions":
 		return ec.fieldContext_TraceMessageParts_userToolDefinitions(ctx, field)
+	case "userMemories":
+		return ec.fieldContext_TraceMessageParts_userMemories(ctx, field)
+	case "userConversationHistory":
+		return ec.fieldContext_TraceMessageParts_userConversationHistory(ctx, field)
 	case "agentText":
 		return ec.fieldContext_TraceMessageParts_agentText(ctx, field)
 	case "agentToolUses":

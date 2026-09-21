@@ -5743,6 +5743,54 @@ func (r *queryResolver) MemoryObservation(ctx context.Context, memoryStoreID com
 	return memoryObservationOf(memoryStoreID, observation), nil
 }
 
+// MemoryRecall is the resolver for the memoryRecall field.
+func (r *queryResolver) MemoryRecall(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], query *string, conversationID *string, recordTypes []model.MemoryRecordType, tag *model.MemoryTagInput, budget int, omitSources bool, minSimilarity *float64) (*model.MemoryRecallResult, error) {
+	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	if err != nil {
+		return nil, err
+	}
+	types := make([]mnemonic.RecordType, 0, len(recordTypes))
+	for _, kind := range recordTypes {
+		held, err := memoryRecordTypeOf(kind)
+		if err != nil {
+			return nil, err
+		}
+		types = append(types, mnemonic.RecordType(held))
+	}
+
+	ask := mnemonic.RecallQuery{
+		Query:        stringValue(query),
+		Conversation: mnemonic.ConversationID(stringValue(conversationID)),
+		Types:        types,
+		Budget:       budget,
+		Boosts:       mnemonic.DefaultBoosts(),
+		Sort:         mnemonic.SortScore,
+		OmitSources:  omitSources,
+	}
+	if minSimilarity != nil {
+		// A floor of zero is a floor the caller asked for, so it is set here
+		// rather than left to the engine's own.
+		ask.MinSimilarity = optional.Of(*minSimilarity)
+	}
+	if held := memoryTagOf(tag); held.HasValue() {
+		ask.Tags = []mnemonic.TagMatch{mnemonic.MatchTag(held.Value().Key, held.Value().Value)}
+	}
+	if ask.Conversation != "" {
+		// A read of one conversation weighs a turn by how near the head of it
+		// the turn sits, which is what a history injection does.
+		ask.Boosts = mnemonic.BoostTurns()
+	}
+
+	// The records the budget left out are what says that a search found a
+	// record and the budget was the reason it did not come back.
+	found, err := engine.Recall(ctx, partition, ask, mnemonic.WithDropped())
+	if err != nil {
+		log.Error(ctx, "failed to recall memory", "memoryStoreID", memoryStoreID, "error", err)
+		return nil, err
+	}
+	return memoryRecallResultOf(found), nil
+}
+
 // MemoryDocumentChunks is the resolver for the memoryDocumentChunks field.
 func (r *queryResolver) MemoryDocumentChunks(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) (*model.MemoryChunkConnection, error) {
 	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
@@ -6195,6 +6243,36 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *trace.Trac
 				toolOutputs = append(toolOutputs, toolOutput)
 			}
 			rv.UserToolOutputs = toolOutputs
+		}
+	}
+
+	if v, ok := parts["memories"]; ok {
+		if arr, ok := v.([]any); ok {
+			memories := make([]*model.MemoryPart, 0, len(arr))
+			for _, v := range arr {
+				block, ok := v.(map[string]any)
+				if !ok {
+					// A trace written before memory blocks were kept record by
+					// record holds the text a model was given instead.
+					continue
+				}
+				memories = append(memories, traceMemoryPart(block))
+			}
+			rv.UserMemories = memories
+		}
+	}
+
+	if v, ok := parts["conversation_history"]; ok {
+		if arr, ok := v.([]any); ok {
+			history := make([]*model.ConversationHistoryPart, 0, len(arr))
+			for _, v := range arr {
+				block, ok := v.(map[string]any)
+				if !ok {
+					continue
+				}
+				history = append(history, traceConversationHistoryPart(block))
+			}
+			rv.UserConversationHistory = history
 		}
 	}
 

@@ -145,8 +145,8 @@ github.com/onsi/ginkgo v1.7.0/go.mod h1:lLunBs/Ym6LB5Z9jYTR76FiuTmxDTDusOGeTQH+W
 github.com/onsi/gomega v1.4.3/go.mod h1:ex+gbHU/CVuBBDIJjb2X0qEXbFg53c61hWP/1CpauHY=
 github.com/openai/openai-go v1.12.0 h1:NBQCnXzqOTv5wsgNC36PrFEiskGfO5wccfCWDo9S1U0=
 github.com/openai/openai-go v1.12.0/go.mod h1:g461MYGXEXBVdV5SaR/5tNzNbSfwTBBefwc+LlDCK0Y=
-github.com/partite-ai/mnemonic v0.0.0-20260921103017-c7f76bbe9644 h1:/j6tcHaGtx085XA5MFX/izylz0NeCFSPL8U5KupI0Oo=
-github.com/partite-ai/mnemonic v0.0.0-20260921103017-c7f76bbe9644/go.mod h1:EY9gqXUMNLc3gM+zAdvcTBknBKeyuWjlJQaueusuY7M=
+github.com/partite-ai/mnemonic v0.0.0-20260921225307-a67e62b1b466 h1:fo8hUl1puYDgLtItCrI3zox2d6OLTOvg06sPtjOlorM=
+github.com/partite-ai/mnemonic v0.0.0-20260921225307-a67e62b1b466/go.mod h1:EY9gqXUMNLc3gM+zAdvcTBknBKeyuWjlJQaueusuY7M=
 github.com/partite-ai/modelg v0.0.0-20260916180855-c64521f3afce h1:rvg0Y90wmAiTrL+5BQk1sDDDVvbkm4qvlCW8IjQ5+Lw=
 github.com/partite-ai/modelg v0.0.0-20260916180855-c64521f3afce/go.mod h1:dr/ZnRg1xhzDEPs8tVtYaAGJPR5iGDgTOl6sJFEdKQw=
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85 h1:xMahvnd9CfbBl7K2RpbwI4dhTTyELvhpoCii8jksG0c=

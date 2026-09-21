@@ -50,11 +50,12 @@ func (c *Conversation) AddRequest(ctx context.Context, inputName string, value s
 	// The request is what the participant said, so it is recorded as a turn of
 	// theirs.
 	if err := c.recordTurn(ctx, conversation.Turn{
-		ExternalID: "request:" + req.ID.ExternalRepresentation(),
-		Role:       conversation.SpeakerRoleUser,
-		Tags:       mergeTags(runtimeTags(c.ConversationTags), tags),
-		Content:    value,
-		At:         req.CreatedAt,
+		ExternalID: conversation.RequestTurnExternalID(
+			conversation.RequestID(req.ID.ExternalRepresentation())),
+		Role:    conversation.SpeakerRoleUser,
+		Tags:    mergeTags(runtimeTags(c.ConversationTags), tags),
+		Content: value,
+		At:      req.CreatedAt,
 	}); err != nil {
 		return "", err
 	}

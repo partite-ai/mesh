@@ -828,3 +828,63 @@ func (r *Resolver) runMemoryScopePlan(ctx context.Context,
 	}
 	return nil
 }
+
+// memoryRecallResultOf reads what one recall found, for a caller working out
+// why a record did or did not come back.
+func memoryRecallResultOf(found mnemonic.Recall[mnemonic.Memory]) *model.MemoryRecallResult {
+	out := &model.MemoryRecallResult{
+		Weighed:       found.Weighed,
+		Budget:        found.Budget,
+		Spent:         found.Spent,
+		Depth:         found.Depth,
+		TextFound:     found.TextFound,
+		MeaningFound:  found.MeaningFound,
+		MinSimilarity: found.MinSimilarity,
+		Took: &model.MemoryRecallTiming{
+			Total:   milliseconds(found.Took.Total),
+			Embed:   milliseconds(found.Took.Embed),
+			Meaning: milliseconds(found.Took.Meaning),
+			Text:    milliseconds(found.Took.Text),
+			Read:    milliseconds(found.Took.Read),
+		},
+		Records: memoryRecallRecords(found.Records),
+		Dropped: memoryRecallRecords(found.Dropped),
+	}
+	if found.EmbedError != nil {
+		out.EmbedError = optionalString(found.EmbedError.Error())
+	}
+	return out
+}
+
+func memoryRecallRecords(scored []mnemonic.Scored[mnemonic.Memory]) []*model.MemoryRecallRecord {
+	out := make([]*model.MemoryRecallRecord, 0, len(scored))
+	for _, held := range scored {
+		record := held.Record
+		kind, err := apiMemoryRecordType(memory.RecordType(record.Ref.Type))
+		if err != nil {
+			// A kind this API does not name is left out rather than failing a
+			// read that is for working out what a recall did.
+			continue
+		}
+		out = append(out, &model.MemoryRecallRecord{
+			ID:           memoryRecordID(record.Ref.ID),
+			Type:         kind,
+			Text:         record.Text,
+			Topic:        optionalString(record.Topic),
+			Score:        held.Score,
+			TextScore:    held.Scores.Text,
+			MeaningScore: held.Scores.Meaning,
+			Tokens:       held.Tokens,
+			TextRank:     held.Ranks.Text,
+			MeaningRank:  held.Ranks.Meaning,
+			Recent:       held.Ranks.Recent,
+			FactCount:    len(record.Facts),
+			Tags:         memoryTags(record.Tags),
+		})
+	}
+	return out
+}
+
+func milliseconds(d time.Duration) int {
+	return int(d.Milliseconds())
+}

@@ -149,6 +149,50 @@ func TestAgentProviderPutsTheConversationInThePrompt(t *testing.T) {
 	}
 }
 
+// The turn the agent is answering is the input it was entered with, and that is
+// in the prompt already, so the history leaves it out.
+func TestAgentProviderLeavesOutTheTurnItIsAnswering(t *testing.T) {
+	r, profiles := withHistory(t, 4000,
+		said("request:rreq_1", "where is my order", conversation.SpeakerRoleUser, 1),
+		said("output:1", "it shipped on Tuesday", conversation.SpeakerRoleAgent, 2),
+		said("request:rreq_2", "which courier", conversation.SpeakerRoleUser, 3),
+	)
+
+	history := func(t *testing.T, id string) string {
+		t.Helper()
+		parts, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) ([]model.MessagePart, error) {
+			return r.svc.AgentContextProvider(r.meshID.ExternalRepresentation(), profiles).
+				GetAgentContextParts(ctx, fakeConversation{id: "rcnv_one"}, fakeRequest{id: id}, nil)
+		})
+		if err != nil {
+			t.Fatalf("GetAgentContextParts: %v", err)
+		}
+		_, text := sectionOf(t, parts)
+		return text
+	}
+
+	text := history(t, "rreq_2")
+	if strings.Contains(text, "which courier") {
+		t.Errorf("the history holds the turn the agent is answering:\n%s", text)
+	}
+	if !strings.Contains(text, "where is my order") {
+		t.Errorf("the history does not hold the turns before it:\n%s", text)
+	}
+	if !strings.Contains(text, "it shipped on Tuesday") {
+		t.Errorf("the history does not hold the turns before it:\n%s", text)
+	}
+
+	// The same conversation read for another request holds that turn like any
+	// other, so it is left out for being the one answered and for nothing else.
+	other := history(t, "rreq_1")
+	if !strings.Contains(other, "which courier") {
+		t.Errorf("the history leaves out a turn the agent is not answering:\n%s", other)
+	}
+	if strings.Contains(other, "where is my order") {
+		t.Errorf("the history holds the turn the agent is answering:\n%s", other)
+	}
+}
+
 func TestAgentProviderStatesTheTurnsABudgetLeftOut(t *testing.T) {
 	var turns []conversation.Turn
 	for i := 1; i <= 8; i++ {

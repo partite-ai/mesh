@@ -108,6 +108,25 @@ type BeginParticleOAuthExchangeInput struct {
 	TokenURL graphql.Omittable[*string] `json:"tokenUrl,omitempty"`
 }
 
+// The turns of a conversation that were put in the prompt for the agent to read.
+type ConversationHistoryPart struct {
+	Turns []*ConversationTurnPart `json:"turns"`
+}
+
+// One turn of a conversation, as the agent was given it.
+type ConversationTurnPart struct {
+	// user for anyone but the agent, agent for the agent itself.
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	// Where this turn sits in the conversation, counted from one. A jump between two turns is a stretch the budget left out.
+	Sequence int `json:"sequence"`
+	// Who said it, where the turn was recorded with a name.
+	Name *string    `json:"name,omitempty"`
+	At   *time.Time `json:"at,omitempty"`
+	// True where the budget covered only part of this turn.
+	Partial bool `json:"partial"`
+}
+
 type CreateAPIKeyResult struct {
 	APIKey *configuration.ApiKey `json:"apiKey"`
 	Secret string                `json:"secret"`
@@ -472,6 +491,14 @@ type MemoryObservationEdge struct {
 	Cursor string             `json:"cursor"`
 }
 
+// One block of records that memory put in the prompt, as the agent was given it.
+type MemoryPart struct {
+	// What these memories are, written at the head of the section that holds them.
+	// The injection that produced them names it, and it may be empty.
+	Description *string             `json:"description,omitempty"`
+	Records     []*MemoryRecordPart `json:"records"`
+}
+
 type MemoryQuerySource struct {
 	Kind MemoryQuerySourceKind `json:"kind"`
 	Text *string               `json:"text,omitempty"`
@@ -506,6 +533,92 @@ type MemoryQueryToolInput struct {
 	TokenBudget graphql.Omittable[*int] `json:"tokenBudget,omitempty"`
 	// Give either this or tokenBudget.
 	EffortLevels graphql.Omittable[[]*MemoryEffortLevelInput] `json:"effortLevels,omitempty"`
+}
+
+// One record of a recall, with what each search made of it.
+type MemoryRecallRecord struct {
+	ID   string           `json:"id"`
+	Type MemoryRecordType `json:"type"`
+	Text string           `json:"text"`
+	// The one thing an observation is about. It is empty for every other kind.
+	Topic *string `json:"topic,omitempty"`
+	// What the recall weighed this record at.
+	Score float64 `json:"score"`
+	// What this record cost against the budget.
+	Tokens int `json:"tokens"`
+	// Its place in the search over words, counting from one. Zero means that search did not return it.
+	TextRank int `json:"textRank"`
+	// Its place in the search over meaning, counting from one. Zero means that search did not return it.
+	MeaningRank int `json:"meaningRank"`
+	// What the search over words measured, on the scale of the index that made it.
+	// The two indexes do not agree: the built-in text search rises from zero and
+	// BM25 falls below it, so read it against the other records of this recall.
+	// Zero where that search did not return the record, which textRank tells apart
+	// from a record it returned and measured zero.
+	TextScore float64 `json:"textScore"`
+	// How near this record is to the query, in cosine similarity from -1 to 1. It
+	// is what minSimilarity is measured against, so a record a recall passes over
+	// reads here as how far it fell short. Zero where the search over meaning did
+	// not return it, which meaningRank tells apart.
+	MeaningScore float64 `json:"meaningScore"`
+	// How far back the turn holding a chunk is from the head of its conversation, counting the newest as one.
+	Recent int `json:"recent"`
+	// How many facts an observation was built from. It is zero for every other kind.
+	FactCount int          `json:"factCount"`
+	Tags      []*MemoryTag `json:"tags"`
+}
+
+type MemoryRecallResult struct {
+	// How many records the searches weighed to choose what came back.
+	Weighed int `json:"weighed"`
+	Budget  int `json:"budget"`
+	// What the records that came back cost against the budget.
+	Spent int `json:"spent"`
+	// How far into each search the recall reached: how many records it asked each one for.
+	Depth int `json:"depth"`
+	// How many records the search over words returned.
+	TextFound int `json:"textFound"`
+	// How many records the search over meaning returned. Zero beside a query that
+	// was embedded says every record it reached was further from the query than
+	// minSimilarity, or that nothing of these kinds holds a vector in the format
+	// the store embeds with now.
+	MeaningFound int `json:"meaningFound"`
+	// The floor the search over meaning applied: how near a record had to be to come back from it.
+	MinSimilarity float64 `json:"minSimilarity"`
+	// Why the query has no vector, where it has none. Such a recall searches the words alone.
+	EmbedError *string               `json:"embedError,omitempty"`
+	Took       *MemoryRecallTiming   `json:"took"`
+	Records    []*MemoryRecallRecord `json:"records"`
+	// The records a search found that the budget left out, worst last.
+	Dropped []*MemoryRecallRecord `json:"dropped"`
+}
+
+// Where the time of one recall went, in milliseconds.
+type MemoryRecallTiming struct {
+	Total int `json:"total"`
+	// Turning the query into a vector, which is a call that leaves the process.
+	Embed   int `json:"embed"`
+	Meaning int `json:"meaning"`
+	Text    int `json:"text"`
+	// Reading the rows of the records the recall chose from.
+	Read int `json:"read"`
+}
+
+// One record of a memory block. Only kind and text are always there.
+type MemoryRecordPart struct {
+	// QUOTE is what was said, FACT is one claim taken from it, SUMMARY is written over many facts.
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// The identity of the record in the memory store, where the agent was given one.
+	ID    *string `json:"id,omitempty"`
+	Topic *string `json:"topic,omitempty"`
+	// Who said the words of a quote. A fact and a summary have none.
+	Speaker *string `json:"speaker,omitempty"`
+	// When a quote was said.
+	At *time.Time `json:"at,omitempty"`
+	// The stretch a fact or a summary covers. Either end may be absent.
+	From  *time.Time `json:"from,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
 }
 
 type MemorySelection struct {
@@ -1330,9 +1443,13 @@ type TraceMessageParts struct {
 	UserToolOutputs        []*ToolOutputPart              `json:"userToolOutputs,omitempty"`
 	UserArtifacts          []*ArtifactPart                `json:"userArtifacts,omitempty"`
 	UserToolDefinitions    []*ToolDefinitionPart          `json:"userToolDefinitions,omitempty"`
-	AgentText              []string                       `json:"agentText,omitempty"`
-	AgentToolUses          []*ToolUsePart                 `json:"agentToolUses,omitempty"`
-	AgentThinking          []string                       `json:"agentThinking,omitempty"`
+	// What memory put in the prompt, one block for each injection that found records.
+	UserMemories []*MemoryPart `json:"userMemories,omitempty"`
+	// What was said in the conversation, one block for each history that was put in the prompt.
+	UserConversationHistory []*ConversationHistoryPart `json:"userConversationHistory,omitempty"`
+	AgentText               []string                   `json:"agentText,omitempty"`
+	AgentToolUses           []*ToolUsePart             `json:"agentToolUses,omitempty"`
+	AgentThinking           []string                   `json:"agentThinking,omitempty"`
 }
 
 type TraceUserSystemInstructions struct {

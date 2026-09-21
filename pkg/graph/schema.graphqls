@@ -948,6 +948,52 @@ type TraceUserSystemInstructions {
   text: String
 }
 
+"One block of records that memory put in the prompt, as the agent was given it."
+type MemoryPart {
+  """
+  What these memories are, written at the head of the section that holds them.
+  The injection that produced them names it, and it may be empty.
+  """
+  description: String
+  records: [MemoryRecordPart!]!
+}
+
+"One record of a memory block. Only kind and text are always there."
+type MemoryRecordPart {
+  "QUOTE is what was said, FACT is one claim taken from it, SUMMARY is written over many facts."
+  kind: String!
+  text: String!
+  "The identity of the record in the memory store, where the agent was given one."
+  id: String
+  topic: String
+  "Who said the words of a quote. A fact and a summary have none."
+  speaker: String
+  "When a quote was said."
+  at: Time
+  "The stretch a fact or a summary covers. Either end may be absent."
+  from: Time
+  until: Time
+}
+
+"The turns of a conversation that were put in the prompt for the agent to read."
+type ConversationHistoryPart {
+  turns: [ConversationTurnPart!]!
+}
+
+"One turn of a conversation, as the agent was given it."
+type ConversationTurnPart {
+  "user for anyone but the agent, agent for the agent itself."
+  role: String!
+  content: String!
+  "Where this turn sits in the conversation, counted from one. A jump between two turns is a stretch the budget left out."
+  sequence: Int!
+  "Who said it, where the turn was recorded with a name."
+  name: String
+  at: Time
+  "True where the budget covered only part of this turn."
+  partial: Boolean!
+}
+
 type TraceMessageParts {
   conversationRequest: JSON
   conversationResponse: JSON
@@ -958,6 +1004,10 @@ type TraceMessageParts {
   userToolOutputs: [ToolOutputPart!]
   userArtifacts: [ArtifactPart!]
   userToolDefinitions: [ToolDefinitionPart!]
+  "What memory put in the prompt, one block for each injection that found records."
+  userMemories: [MemoryPart!]
+  "What was said in the conversation, one block for each history that was put in the prompt."
+  userConversationHistory: [ConversationHistoryPart!]
   agentText: [String!]
   agentToolUses: [ToolUsePart!]
   agentThinking: [String!]
@@ -1347,6 +1397,40 @@ type Query {
   memoryChunk(memoryStoreID: MemoryStoreID!, id: ID!): MemoryChunk
   memoryFact(memoryStoreID: MemoryStoreID!, id: ID!): MemoryFact
   memoryObservation(memoryStoreID: MemoryStoreID!, id: ID!): MemoryObservation
+
+  """
+  What one recall of a memory store finds, and what each search made of it.
+
+  It is for working out why a record did or did not come back. A record that a
+  search found and the budget left out is in dropped. A record in neither list
+  is one no search returned: it did not match, or something narrowed it out
+  before the searches ran — an observation under a single fact is left out of
+  every recall, and a record with no embedding is out of reach of the search
+  over meaning.
+
+  It reads the store and writes nothing.
+  """
+  memoryRecall(
+    memoryStoreID: MemoryStoreID!
+    "What to search for. A recall with no query reads the newest turns of the conversation named."
+    query: String
+    "Narrows the chunks to one conversation, and reaches no other kind."
+    conversationID: String
+    "The kinds to search. An empty list searches every kind the store holds."
+    recordTypes: [MemoryRecordType!]
+    tag: MemoryTagInput
+    budget: Int! = 2000
+    "Leaves out a record that another record in the answer was made from, the way a context injection does."
+    omitSources: Boolean! = false
+    """
+    How near a record must be to the query, in cosine similarity from -1 to 1,
+    to come back from the search over meaning. Leave it out to use the floor
+    the engine applies, and pass a number — zero among them — to use that one
+    instead. Lower it to see what the store holds that a recall is passing
+    over, and -1 to see everything the search reached.
+    """
+    minSimilarity: Float
+  ): MemoryRecallResult!
 
   "The chunks of one document, in the order they were cut from its content."
   memoryDocumentChunks(
@@ -3124,6 +3208,81 @@ type MemoryDocument {
   preview: String!
   "True when the document has more text than the preview shows."
   previewTruncated: Boolean!
+}
+
+type MemoryRecallResult {
+  "How many records the searches weighed to choose what came back."
+  weighed: Int!
+  budget: Int!
+  "What the records that came back cost against the budget."
+  spent: Int!
+  "How far into each search the recall reached: how many records it asked each one for."
+  depth: Int!
+  "How many records the search over words returned."
+  textFound: Int!
+  """
+  How many records the search over meaning returned. Zero beside a query that
+  was embedded says every record it reached was further from the query than
+  minSimilarity, or that nothing of these kinds holds a vector in the format
+  the store embeds with now.
+  """
+  meaningFound: Int!
+  "The floor the search over meaning applied: how near a record had to be to come back from it."
+  minSimilarity: Float!
+  "Why the query has no vector, where it has none. Such a recall searches the words alone."
+  embedError: String
+  took: MemoryRecallTiming!
+  records: [MemoryRecallRecord!]!
+  "The records a search found that the budget left out, worst last."
+  dropped: [MemoryRecallRecord!]!
+}
+
+"Where the time of one recall went, in milliseconds."
+type MemoryRecallTiming {
+  total: Int!
+  "Turning the query into a vector, which is a call that leaves the process."
+  embed: Int!
+  meaning: Int!
+  text: Int!
+  "Reading the rows of the records the recall chose from."
+  read: Int!
+}
+
+"One record of a recall, with what each search made of it."
+type MemoryRecallRecord {
+  id: ID!
+  type: MemoryRecordType!
+  text: String!
+  "The one thing an observation is about. It is empty for every other kind."
+  topic: String
+  "What the recall weighed this record at."
+  score: Float!
+  "What this record cost against the budget."
+  tokens: Int!
+  "Its place in the search over words, counting from one. Zero means that search did not return it."
+  textRank: Int!
+  "Its place in the search over meaning, counting from one. Zero means that search did not return it."
+  meaningRank: Int!
+  """
+  What the search over words measured, on the scale of the index that made it.
+  The two indexes do not agree: the built-in text search rises from zero and
+  BM25 falls below it, so read it against the other records of this recall.
+  Zero where that search did not return the record, which textRank tells apart
+  from a record it returned and measured zero.
+  """
+  textScore: Float!
+  """
+  How near this record is to the query, in cosine similarity from -1 to 1. It
+  is what minSimilarity is measured against, so a record a recall passes over
+  reads here as how far it fell short. Zero where the search over meaning did
+  not return it, which meaningRank tells apart.
+  """
+  meaningScore: Float!
+  "How far back the turn holding a chunk is from the head of its conversation, counting the newest as one."
+  recent: Int!
+  "How many facts an observation was built from. It is zero for every other kind."
+  factCount: Int!
+  tags: [MemoryTag!]!
 }
 
 type MemoryDocumentConnection {

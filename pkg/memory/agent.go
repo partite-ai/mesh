@@ -43,7 +43,7 @@ func (p *AgentContextProvider) GetAgentContextParts(
 	var parts []model.MessagePart
 
 	if store.IngestConversations {
-		turns, err := p.history(ctx, store, convo.ID(), input)
+		turns, err := p.history(ctx, store, convo.ID(), request, input)
 		if err != nil {
 			return nil, err
 		}
@@ -108,6 +108,7 @@ func (p *AgentContextProvider) history(
 	ctx context.Context,
 	store *Store,
 	conversationID string,
+	request conversation.Request,
 	input serializable.Value,
 ) ([]turn, error) {
 	history := p.conversationHistory()
@@ -118,6 +119,12 @@ func (p *AgentContextProvider) history(
 		Conversation: mnemonic.ConversationID(conversationID),
 		Types:        []mnemonic.RecordType{mnemonic.RecordChunk},
 		Budget:       history.TokenBudget,
+
+		// The turn the agent is answering is the input it was entered with,
+		// which is in the prompt already, so the history leaves it out. The
+		// engine drops it before it packs the budget, so the budget is spent
+		// on the turns that come back.
+		ExcludeExternalID: answering(request),
 	}
 	if history.Selection == HistorySelectionKindRelevant {
 		text, err := history.Query.text(input)
@@ -168,6 +175,22 @@ func (p *AgentContextProvider) history(
 		return nil, err
 	}
 	return turns, nil
+}
+
+// answering names the turn that holds the request an agent is answering, and is
+// empty where there is no request.
+//
+// The request is recorded as a turn before the agent runs, so a read of the
+// conversation finds it. It is the input the agent was entered with, and that
+// is in the prompt already, so what reads the conversation leaves it out rather
+// than saying it a second time. A relevant history is where this matters most:
+// the query is derived from that input, so the turn that holds it answers best
+// of all.
+func answering(request conversation.Request) string {
+	if request == nil || request.ID() == "" {
+		return ""
+	}
+	return conversation.RequestTurnExternalID(request.ID())
 }
 
 // chunkPage is how many chunks of one turn to read when checking whether the
@@ -275,6 +298,14 @@ func (p *AgentContextProvider) inject(
 		Budget: injection.TokenBudget,
 		Boosts: mnemonic.DefaultBoosts(),
 		Sort:   mnemonic.SortScore,
+
+		// The three kinds of record say the same thing at different distances
+		// from what was said, so an injection that returned all three would
+		// spend its budget on one claim three times.
+		OmitSources: true,
+
+		// The turn the agent is answering is in the prompt already.
+		ExcludeExternalID: answering(request),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("memory: injection %q of store %s: %w",

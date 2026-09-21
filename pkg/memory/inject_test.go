@@ -22,10 +22,12 @@ import (
 // fakeRequest is the little of a request that a context provider reads.
 type fakeRequest struct {
 	conversation.Request
+	id   string
 	tags []*conversation.Tag
 }
 
-func (f fakeRequest) Tags() []*conversation.Tag { return f.tags }
+func (f fakeRequest) ID() conversation.RequestID { return conversation.RequestID(f.id) }
+func (f fakeRequest) Tags() []*conversation.Tag  { return f.tags }
 
 // saidBy is one turn of a conversation, tagged with who it came from.
 func saidBy(id, user, text string, seq int64) conversation.Turn {
