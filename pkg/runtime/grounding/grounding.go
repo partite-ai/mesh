@@ -22,6 +22,7 @@ import (
 var instructions string
 
 var stripNumberRegex = regexp.MustCompile(`[^0-9.]`)
+var stripTextRegex = regexp.MustCompile(`[^\p{L}\p{N}\s]+`)
 
 type GroundingConfigurations struct {
 	MinimumCitationCount int
@@ -208,8 +209,10 @@ func validateTextChunkCitation(c *citation, sources []*source) error {
 func validateTextualMatch(expect serializable.Value, text string) error {
 	switch v := expect.(type) {
 	case serializable.VString:
-		if string(v) != text {
-			return fmt.Errorf("expected %q, got %q", string(v), text)
+		candidate := strings.ToLower(stripTextRegex.ReplaceAllString(text, ""))
+		expected := strings.ToLower(stripTextRegex.ReplaceAllString(string(v), ""))
+		if !strings.Contains(expected, candidate) {
+			return fmt.Errorf("expected an exact substring of %q, got %q", string(v), text)
 		}
 	case serializable.VList:
 		return fmt.Errorf("citing a list is not supported - try setting the json_pointer attribute to indicate the value within the list to cite")
