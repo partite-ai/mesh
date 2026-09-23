@@ -5,36 +5,38 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
+
+	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/runtime/agent"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
-	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
 type MeshProvider struct {
-	meshVersionQueries                   configuration.MeshVersionQueries
-	inputQueries                         configuration.InputQueries
-	agentVersionQueries                  configuration.AgentVersionQueries
-	memorySlotQueries                    configuration.MemorySlotQueries
-	linkQueries                          configuration.LinkQueries
-	mcpConnectionQueries                 configuration.McpConnectionQueries
-	mcpConnectionAgentAssociationQueries configuration.McpConnectionAgentAssociationQueries
-	inputResponseQueries                 configuration.InputResponseQueries
-	linkResponseQueries                  configuration.LinkResponseQueries
-	modelSetRuleQueries                  configuration.ModelSetRuleQueries
+	meshVersionQueries                              configuration.MeshVersionQueries
+	inputQueries                                    configuration.InputQueries
+	agentVersionQueries                             configuration.AgentVersionQueries
+	linkQueries                                     configuration.LinkQueries
+	mcpConnectionQueries                            configuration.McpConnectionQueries
+	mcpConnectionAgentAssociationQueries            configuration.McpConnectionAgentAssociationQueries
+	inputResponseQueries                            configuration.InputResponseQueries
+	linkResponseQueries                             configuration.LinkResponseQueries
+	modelSetRuleQueries                             configuration.ModelSetRuleQueries
+	memoryInteractionProfileAgentAssociationQueries configuration.MemoryInteractionProfileAgentAssociationQueries
+	memoryService                                   AgentMemoryProvider
 
 	actionDispatcherProvider mesh.ActionDispatcherProvider
 	mcpGateway               *mcp.Gateway
@@ -49,36 +51,55 @@ type MeshProvider struct {
 	taskDefinitionQueries configuration.TaskDefinitionQueries
 }
 
+// An AgentMemoryProvider is what one agent contributes to its own turns
+// from the memory its mesh holds.
+//
+// It is the memory engine, named here as the little of it that building a mesh
+// needs. The interface is stated by the caller so that the configuration of a
+// mesh does not depend on the engine that serves it.
+type AgentMemoryProvider interface {
+	AgentContextProvider(
+		meshID string,
+		profiles []*memory.InteractionProfile,
+	) *memory.AgentContextProvider
+
+	// ToolExecutors answer the memory tools that the providers above offer, by
+	// the URL scheme of each one.
+	ToolExecutors() map[string]externaltool.ToolExecutor
+}
+
 func NewMeshProvider(
 	db modelg.DB,
 	mcpGateway *mcp.Gateway,
 	actionDispatcherProvider mesh.ActionDispatcherProvider,
 	eventHooks []eventhooks.EventHook,
 	particleService *particle.Service,
+	memoryService AgentMemoryProvider,
 ) *MeshProvider {
 	meshVersionQueries := configuration.NewMeshVersionQueries(db)
 	inputQueries := configuration.NewInputQueries(db)
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
-	memorySlotQueries := configuration.NewMemorySlotQueries(db)
 	linkQueries := configuration.NewLinkQueries(db)
 	mcpConnectionQueries := configuration.NewMcpConnectionQueries(db)
 	mcpConnectionAgentAssociationQueries := configuration.NewMcpConnectionAgentAssociationQueries(db)
 	inputResponseQueries := configuration.NewInputResponseQueries(db)
 	linkResponseQueries := configuration.NewLinkResponseQueries(db)
 	modelSetRuleQueries := configuration.NewModelSetRuleQueries(db)
+	memoryInteractionProfileAgentAssociationQueries := configuration.NewMemoryInteractionProfileAgentAssociationQueries(db)
 	routeProvider := NewRouteProvider(db)
 
 	return &MeshProvider{
 		meshVersionQueries:                   meshVersionQueries,
 		inputQueries:                         inputQueries,
 		agentVersionQueries:                  agentVersionQueries,
-		memorySlotQueries:                    memorySlotQueries,
 		linkQueries:                          linkQueries,
 		mcpConnectionQueries:                 mcpConnectionQueries,
 		mcpConnectionAgentAssociationQueries: mcpConnectionAgentAssociationQueries,
 		modelSetRuleQueries:                  modelSetRuleQueries,
-		inputResponseQueries:                 inputResponseQueries,
-		linkResponseQueries:                  linkResponseQueries,
+		memoryInteractionProfileAgentAssociationQueries: memoryInteractionProfileAgentAssociationQueries,
+		memoryService:        memoryService,
+		inputResponseQueries: inputResponseQueries,
+		linkResponseQueries:  linkResponseQueries,
 
 		mcpGateway:               mcpGateway,
 		actionDispatcherProvider: actionDispatcherProvider,
@@ -180,62 +201,6 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			return nil, err
 		}
 
-		msInfos, err := m.memorySlotQueries.GetMemorySlotsForAgentVersion(ctx, agentVersionID)
-		if err != nil {
-			return nil, err
-		}
-
-		mss := make([]*agent.MemorySlot, 0, len(msInfos))
-		for _, msInfo := range msInfos {
-			props := make(serializable.TProperties, 0, len(msInfos)-1)
-			for _, otherMS := range msInfos {
-				if otherMS.Name == msInfo.Name {
-					continue
-				}
-
-				props = append(props, serializable.TProperty{
-					Name:        otherMS.Name,
-					Description: otherMS.Description,
-					Type:        otherMS.MemoryType,
-				})
-			}
-
-			var canRead, canWrite binding.Binding[bool]
-
-			if msInfo.CanRead.HasValue() {
-				canRead, err = binding.NewCELBinding[bool](msInfo.CanRead.Value(), &serializable.TMap{
-					Properties: props,
-				})
-
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				canRead = binding.Const(true)
-			}
-
-			if msInfo.CanWrite.HasValue() {
-				canWrite, err = binding.NewCELBinding[bool](msInfo.CanWrite.Value(), &serializable.TMap{
-					Properties: props,
-				})
-
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				canWrite = binding.Const(true)
-			}
-
-			mss = append(mss, &agent.MemorySlot{
-				Name:          msInfo.Name,
-				Scope:         msInfo.Scope,
-				Description:   msInfo.Description,
-				Type:          msInfo.MemoryType,
-				AgentCanRead:  canRead,
-				AgentCanWrite: canWrite,
-			})
-		}
-
 		connectionAssocs, err := m.mcpConnectionAgentAssociationQueries.FindMcpConnectionAgentAssociationsForAgentVersion(ctx, agentVersionID)
 		if err != nil {
 			return nil, err
@@ -246,7 +211,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: connectionAssoc})
 		}
 
-		toolProvider := mesh.MultiToolProvider{
+		contextProvider := mesh.MultiContextProvider{
 			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
 		}
 
@@ -255,7 +220,19 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			return nil, err
 		}
 		if len(particleAssocs) > 0 {
-			toolProvider = append(toolProvider, particle.NewAgentToolsProvider(m.particleLoader, localParticleAssociations(particleAssocs)))
+			contextProvider = append(contextProvider, particle.NewAgentToolsProvider(m.particleLoader, localParticleAssociations(particleAssocs)))
+		}
+
+		if m.memoryService != nil {
+			profiles, err := m.memoryInteractionProfileAgentAssociationQueries.
+				FindMemoryInteractionProfilesForAgentVersion(ctx, agentVersionID)
+			if err != nil {
+				return nil, err
+			}
+			if len(profiles) > 0 {
+				contextProvider = append(contextProvider, m.memoryService.AgentContextProvider(
+					meshVersion.MeshID.ExternalRepresentation(), memoryProfilesOf(profiles)))
+			}
 		}
 
 		taskDefinitions, err := m.taskDefinitionQueries.FindTaskDefinitionsForAgentVersion(ctx, agentVersionID)
@@ -294,7 +271,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		}
 
 		if len(taskDefs) > 0 {
-			toolProvider = append(toolProvider, task.NewConfiguredToolsProvider(taskDefs))
+			contextProvider = append(contextProvider, task.NewConfiguredToolsProvider(taskDefs))
 		}
 
 		tags := make(map[string]string, len(av.Tags))
@@ -304,15 +281,13 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		agent := agent.NewAgent(
 			av.Identity.Value(),
 			av.TaskInstructions,
-			mss,
 			tags,
 			av.ModelComplexity,
 		)
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, agent, toolProvider)
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, agent, contextProvider)
 		b.SetSendThinkingToUser(av.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(av.SendMessagesToUser.Value())
-		b.SetPreserveConversationHistory(av.PreserveConversationHistory.Value())
 
 		agentNodeBuilders[agentVersionID] = b
 		return b, nil
@@ -411,12 +386,16 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 	for _, td := range taskDefUnion {
 		taskDefs = append(taskDefs, td)
 	}
-	toolHandler := externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{
+	toolExecutors := map[string]externaltool.ToolExecutor{
 		"mcp":          m.mcpGateway,
 		"mcp-artifact": m.mcpGateway,
 		"task":         task.NewToolHandler(taskDefs),
 		"particle":     particle.NewToolExecutor(m.particleService),
-	})
+	}
+	if m.memoryService != nil {
+		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
+	}
+	toolHandler := externaltool.NewSchemeToolExecutor(toolExecutors)
 
 	mesh, err := builder.Build(modelSet, toolHandler, m.actionDispatcherProvider, m.eventHooks)
 	if err != nil {
@@ -486,6 +465,16 @@ func localParticleAssociations(in []*configuration.ParticleAgentAssociation) []*
 			InstalledParticleID: particle.ID(a.InstalledParticleID.ExternalRepresentation()),
 			ToolFilter:          a.ToolFilter,
 		})
+	}
+	return out
+}
+
+// memoryProfilesOf turns the profile rows into the ones the memory engine
+// reads.
+func memoryProfilesOf(rows []*configuration.MemoryInteractionProfile) []*memory.InteractionProfile {
+	out := make([]*memory.InteractionProfile, len(rows))
+	for i, row := range rows {
+		out[i] = profileOf(row)
 	}
 	return out
 }

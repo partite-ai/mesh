@@ -8,7 +8,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -21,8 +20,6 @@ type ConversationRequestOutputID = common.EntityID[ConversationRequestOutput]
 type ConversationAttachmentID = common.EntityID[ConversationAttachment]
 type ConversationRequestAttachmentID = common.EntityID[ConversationRequestAttachment]
 type ConversationArtifactID = common.EntityID[ConversationArtifact]
-type MemoryValueID = common.EntityID[MemoryValue]
-type MemorySnapshotID = common.EntityID[MemorySnapshot]
 type CheckpointID = common.EntityID[Checkpoint]
 type CheckpointActionID = common.EntityID[CheckpointAction]
 type ConversationTaskID = common.EntityID[ConversationTask]
@@ -45,8 +42,6 @@ func init() {
 	common.RegisterIDType[ConversationAttachment]("ratc")
 	common.RegisterIDType[ConversationRequestAttachment]("rrat")
 	common.RegisterIDType[ConversationArtifact]("rart")
-	common.RegisterIDType[MemoryValue]("rmem")
-	common.RegisterIDType[MemorySnapshot]("rmsn")
 	common.RegisterIDType[Checkpoint]("rchp")
 	common.RegisterIDType[CheckpointAction]("rcpa")
 	common.RegisterIDType[ConversationTask]("rtsk")
@@ -61,12 +56,19 @@ type Conversation struct {
 	ExternalID            optional.Optional[string]                `modelg:"immutable"`
 	Tags                  []*common.Tag                            `modelg:"immutable,converter:json"`
 	NotificationChannelID optional.Optional[NotificationChannelID] `modelg:"immutable"`
-	CreatedAt             time.Time                                `modelg:"computed"`
-	UpdatedAt             time.Time                                `modelg:"computed"`
+
+	// LastTurnSequence is the sequence of the turn this conversation recorded
+	// last. A recorder allocates the next one from it, so the turns of a
+	// conversation are numbered from one with no gap between them.
+	LastTurnSequence int64 `modelg:"computed"`
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
 }
 
 type conversationQueries interface {
 	GetConversation(ctx context.Context, id ConversationID) (*Conversation, error)
+	IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error)
 	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
 }
 
@@ -182,29 +184,6 @@ type ConversationArtifactOperation struct {
 	Name        string
 	Description string
 	InputSchema map[string]any
-}
-
-type MemoryValue struct {
-	ID             MemoryValueID  `modelg:"pk,computed"`
-	ConversationID ConversationID `modelg:"immutable"`
-	Scope          memory.Scope   `modelg:"immutable"`
-	Key            string         `modelg:"immutable"`
-	Value          serializable.Value
-	CreatedAt      time.Time `modelg:"computed"`
-	UpdatedAt      time.Time `modelg:"computed"`
-}
-
-type memoryValueQueries interface {
-	FindMemoryValueInConversation(ctx context.Context, conversationID ConversationID, scope memory.Scope, key string) (serializable.Value, error)
-	UpsertMemoryValue(ctx context.Context, memoryValue *MemoryValueCreateParams) error
-	ClearMemoryValueInConversation(ctx context.Context, conversationID ConversationID, scope memory.Scope, key string) error
-}
-
-type MemorySnapshot struct {
-	ID        MemorySnapshotID `modelg:"pk,computed"`
-	Data      optional.Optional[string]
-	CreatedAt time.Time `modelg:"computed"`
-	UpdatedAt time.Time `modelg:"computed"`
 }
 
 type Checkpoint struct {

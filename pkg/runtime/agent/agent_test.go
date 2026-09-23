@@ -10,7 +10,6 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -26,12 +25,11 @@ type toolCallSpec struct {
 func TestAgent(t *testing.T) {
 
 	tests := []struct {
-		name          string
-		toolCalls     []*toolCallSpec
-		toolErr       error
-		expectResult  *Response
-		expectedSlots map[string]serializable.Value
-		wantErr       bool
+		name         string
+		toolCalls    []*toolCallSpec
+		toolErr      error
+		expectResult *Response
+		wantErr      bool
 	}{
 
 		{
@@ -66,58 +64,6 @@ func TestAgent(t *testing.T) {
 				},
 			},
 		},
-		{
-			name: "memory-slot-rw",
-			toolCalls: []*toolCallSpec{
-				{
-					toolName: "Memorize_memory-slot-rw",
-					toolArgs: serializable.NewMap(
-						serializable.ObjectProperty{Key: "value", Value: serializable.VString("remember me")},
-					),
-					expectResponse: []serializable.Value{
-						serializable.VString("successfully updated the memory slot"),
-					},
-				},
-				{
-					toolName: "done",
-					toolArgs: serializable.NewMap(),
-				},
-			},
-			expectResult: &Response{
-				SelectedActions: []*Action{
-					{
-						CallID:  "done",
-						ToolURL: makeUrl("link:///done"),
-						Input:   serializable.NewMap(),
-					},
-				},
-				ConversationHistory: []model.MessagePart{
-					model.NewUserMessagePart(serializable.VString("test")),
-					toolCallPart{
-						callID:   "Memorize_memory-slot-rw",
-						toolName: "Memorize_memory-slot-rw",
-						input: serializable.NewMap(
-							serializable.ObjectProperty{Key: "value", Value: serializable.VString("remember me")},
-						),
-					},
-					model.NewToolOutputPart(
-						"Memorize_memory-slot-rw",
-						[]serializable.Value{
-							serializable.VString("successfully updated the memory slot"),
-						},
-						false,
-					),
-					toolCallPart{
-						callID:   "done",
-						toolName: "done",
-						input:    serializable.NewMap(),
-					},
-				},
-			},
-			expectedSlots: map[string]serializable.Value{
-				"memory-slot-rw": serializable.VString("remember me"),
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -125,36 +71,11 @@ func TestAgent(t *testing.T) {
 			agent := NewAgent(
 				"test-agent",
 				"test-task-instructions",
-				[]*MemorySlot{
-					{
-						Name:          "memory-slot-rw",
-						AgentCanRead:  binding.Const(true),
-						AgentCanWrite: binding.Const(true),
-						Scope:         memory.ScopeLocal,
-						Type:          &serializable.TString{},
-					},
-					{
-						Name:          "memory-slot-w",
-						AgentCanRead:  binding.Const(false),
-						AgentCanWrite: binding.Const(true),
-						Scope:         memory.ScopeLocal,
-						Type:          &serializable.TString{},
-					},
-					{
-						Name:          "memory-slot-r",
-						AgentCanRead:  binding.Const(true),
-						AgentCanWrite: binding.Const(false),
-						Scope:         memory.ScopeLocal,
-						Type:          &serializable.TString{},
-					},
-				},
-
 				map[string]string{"tagname": "test-model-hint"},
 				model.ComplexityMedium,
 			)
 
 			var enc mockPartEncoder
-			var store mockMemoryStore
 
 			mm := &mockModel{toolCalls: tt.toolCalls, enc: &enc}
 			req := &Request{
@@ -162,7 +83,6 @@ func TestAgent(t *testing.T) {
 					model.NewUserMessagePart(serializable.VString("test")),
 				},
 				ModelSet: mockModelSet{model: mm},
-				Memory:   &store,
 				Tools: []*externaltool.Definition{
 					{
 						Name: "response",
@@ -206,28 +126,6 @@ func TestAgent(t *testing.T) {
 				t.Errorf("Agent.HandleRequest() result diff: %v", diff)
 			}
 
-			for name, value := range tt.expectedSlots {
-				var slotDef *MemorySlot
-				for _, slot := range agent.memorySlots {
-					if slot.Name == name {
-						slotDef = slot
-						break
-					}
-				}
-
-				if slotDef == nil {
-					panic("test error: slot is not defined")
-				}
-
-				slotValue, err := store.Get(context.Background(), slotDef.Scope, slotDef.Name)
-				if err != nil {
-					t.Errorf("Agent.HandleRequest() error getting memory slot %s: %v", name, err)
-				}
-
-				if diff := deep.Equal(value, slotValue); diff != nil {
-					t.Errorf("Agent.HandleRequest() memory slot %s diff: %v", name, diff)
-				}
-			}
 		})
 	}
 }
@@ -250,8 +148,8 @@ func (mm *mockModel) CountTokens(ctx context.Context, input []model.MessagePart)
 	return 0, fmt.Errorf("not implemented")
 }
 
-func (mm *mockModel) HandleRequest(ctx context.Context, input []model.MessagePart) ([]model.ModelResponsePart, error) {
-	for _, part := range input {
+func (mm *mockModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
+	for _, part := range request.Parts {
 		part.EncodeMessagePart(mm.enc)
 	}
 	defer mm.enc.AfterCall()
@@ -298,11 +196,6 @@ type toolDefinitionPart struct {
 	schema      model.ToolSchema
 }
 
-type memorySlotPart struct {
-	slotName string
-	value    serializable.Value
-}
-
 type toolCallPart struct {
 	callID   string
 	toolName string
@@ -336,8 +229,8 @@ type mockPartEncoder struct {
 	identity           string
 	systemInstructions []systemInstructionsPart
 	taskInstructions   string
-	memorySlots        []memorySlotPart
 	userPrompts        []serializable.Value
+	memories           []string
 	modelResponses     []model.ModelResponsePart
 	toolOutputs        []toolOutputPart
 	artifacts          []*model.Artifact
@@ -362,11 +255,14 @@ func (e *mockPartEncoder) EncodeTaskInstructionsPart(text string) {
 	}
 	e.taskInstructions = text
 }
-func (e *mockPartEncoder) EncodeMemorySlotPart(slotName string, value serializable.Value) {
-	e.memorySlots = append(e.memorySlots, memorySlotPart{slotName, value})
-}
 func (e *mockPartEncoder) EncodeUserPromptPart(data serializable.Value) {
 	e.userPrompts = append(e.userPrompts, data)
+}
+func (e *mockPartEncoder) EncodeMemoryPart(description string, records []model.MemoryRecord) {
+	e.memories = append(e.memories, model.RenderMemoriesXML(description, records))
+}
+func (e *mockPartEncoder) EncodeConversationHistoryPart(turns []model.ConversationTurn) {
+	e.memories = append(e.memories, model.RenderConversationHistoryXML(turns))
 }
 func (e *mockPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	e.modelResponses = append(e.modelResponses, part)
@@ -383,42 +279,10 @@ func (e *mockPartEncoder) AfterCall() {
 	}
 	e.identity = ""
 	e.taskInstructions = ""
-	e.memorySlots = nil
 	e.userPrompts = nil
 	e.modelResponses = nil
 	e.toolOutputs = nil
 	e.artifacts = nil
-}
-
-type mockMemoryStore struct {
-	memory map[memory.Scope]map[string]serializable.Value
-}
-
-var _ memory.Store = &mockMemoryStore{}
-
-func (s *mockMemoryStore) Get(ctx context.Context, scope memory.Scope, name string) (serializable.Value, error) {
-	if scopeMemory, ok := s.memory[scope]; ok {
-		return scopeMemory[name], nil
-	}
-	return nil, nil
-}
-
-func (s *mockMemoryStore) Set(ctx context.Context, scope memory.Scope, name string, value serializable.Value) error {
-	if s.memory == nil {
-		s.memory = make(map[memory.Scope]map[string]serializable.Value)
-	}
-	if s.memory[scope] == nil {
-		s.memory[scope] = make(map[string]serializable.Value)
-	}
-	s.memory[scope][name] = value
-	return nil
-}
-
-func (s *mockMemoryStore) Clear(ctx context.Context, scope memory.Scope, name string) error {
-	if scopeMemory, ok := s.memory[scope]; ok {
-		delete(scopeMemory, name)
-	}
-	return nil
 }
 
 func makeUrl(s string) *url.URL {

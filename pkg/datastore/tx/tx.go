@@ -179,3 +179,132 @@ type txInfo struct {
 func (tx *txInfo) CallAfterCommit(callback func()) {
 	tx.afterCommit = append(tx.afterCommit, callback)
 }
+
+// TxDB returns a handle over this database that runs on the transaction of a
+// context when there is one, and opens its own when there is not.
+//
+// A library that takes a [modelg.TxDB] uses it to read and write inside the
+// application's transaction, so what the library wrote commits with what the
+// application wrote. Commit and Rollback on a transaction it joined do
+// nothing, because that transaction belongs to whoever opened it and [DoTx]
+// ends it. [DB.TransactionCtx] already behaves this way when it finds a
+// transaction to reuse.
+func (p *DB) TxDB() modelg.TxDB { return txDB{db: p} }
+
+// A txDB runs on the transaction of a context. A statement that arrives
+// outside one gets a transaction of its own, so this is usable before the
+// application has opened any.
+type txDB struct {
+	db *DB
+}
+
+func (d txDB) CreateVariablesScope() modelg.QueryVariablesScope {
+	return d.db.CreateVariablesScope()
+}
+
+func (d txDB) Begin(ctx context.Context, opts *modelg.TxOpts) (modelg.Tx, error) {
+	if info, ok := ctx.Value(d.db).(*txInfo); ok {
+		return joinedTx{mu: &info.mu, tx: info.tx}, nil
+	}
+	return d.db.db.BeginTx(ctx, opts)
+}
+
+func (d txDB) Exec(ctx context.Context, query string, args ...any) (modelg.Result, error) {
+	if _, ok := ctx.Value(d.db).(*txInfo); ok {
+		return d.db.Exec(ctx, query, args...)
+	}
+	tx, err := d.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	result, err := tx.Exec(ctx, query, args...)
+	if err != nil {
+		tx.Rollback(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (d txDB) Query(ctx context.Context, query string, args ...any) iter.Seq2[modelg.Row, error] {
+	if _, ok := ctx.Value(d.db).(*txInfo); ok {
+		return d.db.Query(ctx, query, args...)
+	}
+	return func(yield func(modelg.Row, error) bool) {
+		tx, err := d.db.db.BeginTx(ctx, &modelg.TxOpts{ReadOnly: true})
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		// The transaction only read, so it is rolled back either way.
+		defer tx.Rollback(context.WithoutCancel(ctx))
+		for row, err := range tx.Query(ctx, query, args...) {
+			if !yield(row, err) {
+				return
+			}
+		}
+	}
+}
+
+// A joinedTx is the transaction of the context. It takes the same lock as
+// [DB.Query] and [DB.Exec], so the library on it and the application cannot use
+// the connection at the same time.
+type joinedTx struct {
+	mu *sync.Mutex
+	tx modelg.Tx
+}
+
+func (g joinedTx) Exec(ctx context.Context, query string, args ...any) (modelg.Result, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.tx.Exec(ctx, query, args...)
+}
+
+func (g joinedTx) Query(ctx context.Context, query string, args ...any) iter.Seq2[modelg.Row, error] {
+	return func(yield func(modelg.Row, error) bool) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+
+		for rs, err := range g.tx.Query(ctx, query, args...) {
+			if !yield(rs, err) {
+				return
+			}
+		}
+	}
+}
+
+// BeginNested opens a savepoint on this transaction. The caller commits or
+// rolls back what it returns.
+func (g joinedTx) BeginNested(ctx context.Context) (modelg.Tx, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	nested, err := g.tx.BeginNested(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return nestedTx{joinedTx{mu: g.mu, tx: nested}}, nil
+}
+
+// Commit and Rollback do nothing. This transaction belongs to whoever opened
+// it, and [DoTx] ends it.
+func (g joinedTx) Commit(ctx context.Context) error   { return nil }
+func (g joinedTx) Rollback(ctx context.Context) error { return nil }
+
+// A nestedTx is a savepoint that the caller opened, so the caller ends it.
+type nestedTx struct {
+	joinedTx
+}
+
+func (g nestedTx) Commit(ctx context.Context) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.tx.Commit(ctx)
+}
+
+func (g nestedTx) Rollback(ctx context.Context) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.tx.Rollback(ctx)
+}

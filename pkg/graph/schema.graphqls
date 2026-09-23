@@ -84,11 +84,6 @@ scalar LinkResponseID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponseID"
   )
   @jsonSchema(schema: { type: "string" })
-scalar MemorySlotID
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemorySlotID"
-  )
-  @jsonSchema(schema: { type: "string" })
 scalar McpConnectionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionID"
@@ -169,6 +164,26 @@ scalar TaskAgentAssociationID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar EmbeddingProfileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfileID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemoryStoreID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStoreID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemoryStoreScopeID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStoreScopeID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar MemoryInteractionProfileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryInteractionProfileID"
+  )
+  @jsonSchema(schema: { type: "string" })
 
 scalar Upload
 
@@ -239,23 +254,6 @@ enum TaskDefinitionOrderBy {
 enum Order {
   ASC
   DESC
-}
-
-enum MemoryScope {
-  """
-  The memory is accessible to all agents participating in the current conversation.
-  """
-  GLOBAL
-
-  """
-  The memory is accessible only to the agent that created it.
-  """
-  LOCAL
-
-  """
-  The memory is accessible to all agents participating in the current conversation, but only for the duration of the current request.
-  """
-  REQUEST
 }
 
 enum McpAuthFlow {
@@ -377,7 +375,6 @@ type AgentVersion
   sendThinkingToUser: Boolean!
   sendMessagesToUser: Boolean!
   askQuestionsToUser: Boolean!
-  preserveConversationHistory: Boolean!
   ordinal: Int!
   createdAt: Time!
 
@@ -387,7 +384,12 @@ type AgentVersion
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
   tasks: [TaskAgentAssociation!]!
-  memorySlots: [MemorySlot!]!
+
+  """
+  How this agent reads and writes memory. A profile takes effect only where the
+  agent runs in a mesh that has memory stores attached.
+  """
+  memoryInteractionProfiles: [MemoryInteractionProfile!]!
 }
 
 type AgentVersionsConnection {
@@ -481,20 +483,6 @@ type LinkEdge {
   cursor: String!
 }
 
-type MemorySlot
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemorySlot"
-  ) {
-  id: MemorySlotID!
-  name: String!
-  description: String!
-  memoryType: SerializableType!
-  memoryScope: MemoryScope!
-  canRead: String
-  canWrite: String
-  createdAt: Time!
-}
-
 type McpConnectionAgentAssociation
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionAgentAssociation"
@@ -524,6 +512,12 @@ type Mesh
   ): MeshVersionsConnection!
   draftVersion: MeshVersion!
   labels: [String!]!
+
+  """
+  The memory this mesh reads and writes, or null where it holds none. The
+  attachment is not versioned: every version of the mesh reads the same memory.
+  """
+  memoryStore: MemoryStore
 }
 
 type MeshesConnection {
@@ -693,6 +687,11 @@ type ModelProvider
   profiles: [ModelProfile!]!
   createdAt: Time!
   updatedAt: Time!
+
+  "The embedding models of this provider. A provider type that serves none has no profile."
+  embeddingProfiles: [EmbeddingProfile!]!
+  supportsModelProfiles: Boolean!
+  supportsEmbeddingProfiles: Boolean!
 }
 
 union ModelProviderConfig =
@@ -918,11 +917,6 @@ type Trace
   artifacts: [Artifact!]!
 }
 
-type MemorySlotPart {
-  name: String!
-  value: JSON
-}
-
 type ToolDefinitionPart {
   name: String!
   description: String!
@@ -954,6 +948,52 @@ type TraceUserSystemInstructions {
   text: String
 }
 
+"One block of records that memory put in the prompt, as the agent was given it."
+type MemoryPart {
+  """
+  What these memories are, written at the head of the section that holds them.
+  The injection that produced them names it, and it may be empty.
+  """
+  description: String
+  records: [MemoryRecordPart!]!
+}
+
+"One record of a memory block. Only kind and text are always there."
+type MemoryRecordPart {
+  "QUOTE is what was said, FACT is one claim taken from it, SUMMARY is written over many facts."
+  kind: String!
+  text: String!
+  "The identity of the record in the memory store, where the agent was given one."
+  id: String
+  topic: String
+  "Who said the words of a quote. A fact and a summary have none."
+  speaker: String
+  "When a quote was said."
+  at: Time
+  "The stretch a fact or a summary covers. Either end may be absent."
+  from: Time
+  until: Time
+}
+
+"The turns of a conversation that were put in the prompt for the agent to read."
+type ConversationHistoryPart {
+  turns: [ConversationTurnPart!]!
+}
+
+"One turn of a conversation, as the agent was given it."
+type ConversationTurnPart {
+  "user for anyone but the agent, agent for the agent itself."
+  role: String!
+  content: String!
+  "Where this turn sits in the conversation, counted from one. A jump between two turns is a stretch the budget left out."
+  sequence: Int!
+  "Who said it, where the turn was recorded with a name."
+  name: String
+  at: Time
+  "True where the budget covered only part of this turn."
+  partial: Boolean!
+}
+
 type TraceMessageParts {
   conversationRequest: JSON
   conversationResponse: JSON
@@ -963,8 +1003,11 @@ type TraceMessageParts {
   userPrompt: JSON
   userToolOutputs: [ToolOutputPart!]
   userArtifacts: [ArtifactPart!]
-  userMemorySlots: [MemorySlotPart!]
   userToolDefinitions: [ToolDefinitionPart!]
+  "What memory put in the prompt, one block for each injection that found records."
+  userMemories: [MemoryPart!]
+  "What was said in the conversation, one block for each history that was put in the prompt."
+  userConversationHistory: [ConversationHistoryPart!]
   agentText: [String!]
   agentToolUses: [ToolUsePart!]
   agentThinking: [String!]
@@ -1309,6 +1352,131 @@ type Query {
     conversationID: String
     key: String!
   ): String!
+
+  embeddingProfileSummaries(
+    first: Int! = 10
+    after: String
+    order_by: EmbeddingProfileSummaryOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): EmbeddingProfileSummaryConnection!
+  embeddingProfile(id: EmbeddingProfileID!): EmbeddingProfile!
+  embeddingProfileByProviderAndName(
+    providerID: ModelProviderID!
+    name: String!
+  ): EmbeddingProfile!
+
+  memoryStores(
+    first: Int! = 10
+    after: String
+    order_by: MemoryStoreOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): MemoryStoresConnection!
+  memoryStore(id: MemoryStoreID!): MemoryStore
+  memoryStoreByName(name: String!): MemoryStore
+
+  "The documents of one memory store."
+  memoryDocuments(
+    memoryStoreID: MemoryStoreID!
+    first: Int! = 10
+    after: String
+    order_by: MemoryDocumentOrderBy! = TIME
+    order: Order! = DESC
+    query: String
+    conversationID: String
+    tag: MemoryTagInput
+  ): MemoryDocumentConnection!
+
+  """
+  One record of a memory store, by its identity. Each returns null where the
+  store no longer holds that record, which is how a link to a record that was
+  removed reads.
+  """
+  memoryDocument(memoryStoreID: MemoryStoreID!, id: ID!): MemoryDocument
+  memoryChunk(memoryStoreID: MemoryStoreID!, id: ID!): MemoryChunk
+  memoryFact(memoryStoreID: MemoryStoreID!, id: ID!): MemoryFact
+  memoryObservation(memoryStoreID: MemoryStoreID!, id: ID!): MemoryObservation
+
+  """
+  What one recall of a memory store finds, and what each search made of it.
+
+  It is for working out why a record did or did not come back. A record that a
+  search found and the budget left out is in dropped. A record in neither list
+  is one no search returned: it did not match, or something narrowed it out
+  before the searches ran — an observation under a single fact is left out of
+  every recall, and a record with no embedding is out of reach of the search
+  over meaning.
+
+  It reads the store and writes nothing.
+  """
+  memoryRecall(
+    memoryStoreID: MemoryStoreID!
+    "What to search for. A recall with no query reads the newest turns of the conversation named."
+    query: String
+    "Narrows the chunks to one conversation, and reaches no other kind."
+    conversationID: String
+    "The kinds to search. An empty list searches every kind the store holds."
+    recordTypes: [MemoryRecordType!]
+    tag: MemoryTagInput
+    budget: Int! = 2000
+    "Leaves out a record that another record in the answer was made from, the way a context injection does."
+    omitSources: Boolean! = false
+    """
+    How near a record must be to the query, in cosine similarity from -1 to 1,
+    to come back from the search over meaning. Leave it out to use the floor
+    the engine applies, and pass a number — zero among them — to use that one
+    instead. Lower it to see what the store holds that a recall is passing
+    over, and -1 to see everything the search reached.
+    """
+    minSimilarity: Float
+  ): MemoryRecallResult!
+
+  "The chunks of one document, in the order they were cut from its content."
+  memoryDocumentChunks(
+    memoryStoreID: MemoryStoreID!
+    documentID: ID!
+    first: Int! = 100
+    after: String
+  ): MemoryChunkConnection!
+
+  "The facts of one memory store. A list returns merged facts as well."
+  memoryFacts(
+    memoryStoreID: MemoryStoreID!
+    first: Int! = 10
+    after: String
+    order_by: MemoryFactOrderBy! = OBSERVED
+    order: Order! = DESC
+    query: String
+    tag: MemoryTagInput
+    origin: MemoryOrigin
+    state: MemoryFactState
+    documentID: ID
+    conversationID: String
+  ): MemoryFactConnection!
+
+  "The observations of one memory store."
+  memoryObservations(
+    memoryStoreID: MemoryStoreID!
+    first: Int! = 10
+    after: String
+    order_by: MemoryObservationOrderBy! = UPDATED
+    order: Order! = DESC
+    query: String
+    tag: MemoryTagInput
+    class: MemoryClass
+    factID: ID
+  ): MemoryObservationConnection!
+
+  memoryInteractionProfiles(
+    first: Int! = 10
+    after: String
+    order_by: MemoryInteractionProfileOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): MemoryInteractionProfilesConnection!
+  memoryInteractionProfile(id: MemoryInteractionProfileID!): MemoryInteractionProfile
+  memoryInteractionProfileByName(name: String!): MemoryInteractionProfile
 }
 
 input NewMesh {
@@ -1316,6 +1484,63 @@ input NewMesh {
   description: String
   tags: [Tag!]
   modelSetID: ModelSetID!
+
+  """
+  The memory this mesh reads and writes. A mesh created without one has no
+  memory until updateMesh gives it one.
+  """
+  memoryStoreID: MemoryStoreID
+
+  """
+  The agents to create with this mesh. The inputs and links below name them,
+  and an agent no input or link names is created and left unused.
+
+  Two agents of one mesh cannot share a name, because a name is what the
+  inputs and links call them by.
+  """
+  agents: [NewAgent!]
+
+  "The inputs of this mesh: where a request enters it."
+  inputs: [NewMeshInput!]
+
+  "The links of this mesh: what one agent can send to another."
+  links: [NewMeshLink!]
+}
+
+"""
+One input of a mesh created with it. It names the agent a request enters at,
+either one that exists already or one of the agents created with the mesh.
+"""
+input NewMeshInput {
+  name: String!
+  responses: [NewInputResponse!]
+  "An agent that exists. Give this or agentName."
+  agentID: AgentID
+  "An agent created with this mesh, by its name. Give this or agentID."
+  agentName: String
+}
+
+"""
+One link of a mesh created with it. Each end names an agent that exists
+already or one of the agents created with the mesh.
+"""
+input NewMeshLink {
+  name: String!
+  description: String!
+  transfersControl: Boolean!
+  """
+  What the agent at the far end can send back. At least one is required for a
+  link that does not transfer control.
+  """
+  responses: [NewLinkResponse!]
+
+  "The agent the link runs from. Give one of these."
+  fromAgentID: AgentID
+  fromAgentName: String
+
+  "The agent the link runs to. Give one of these."
+  toAgentID: AgentID
+  toAgentName: String
 }
 
 input UpdateMesh {
@@ -1323,6 +1548,13 @@ input UpdateMesh {
   description: String
   tags: [Tag!]
   modelSetID: ModelSetID
+
+  """
+  The memory this mesh reads and writes, in place of whatever it held. A null
+  leaves the mesh with no memory, and leaving the field out leaves what it has.
+  The store and its records stay either way.
+  """
+  memoryStoreID: MemoryStoreID
 }
 
 input NewInput {
@@ -1343,12 +1575,11 @@ input NewAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
   askQuestionsToUser: Boolean
-  preserveConversationHistory: Boolean
 
-  memorySlots: [NewMemorySlot!]
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
 input UpdateMeshAgent {
@@ -1363,11 +1594,10 @@ input UpdateMeshAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
   askQuestionsToUser: Boolean
-  preserveConversationHistory: Boolean
-  memorySlots: [NewMemorySlot!]
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
 input UpdateAgent {
@@ -1381,12 +1611,11 @@ input UpdateAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
   askQuestionsToUser: Boolean
-  preserveConversationHistory: Boolean
 
-  memorySlots: [NewMemorySlot!]
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
 input NewLink {
@@ -1400,38 +1629,6 @@ input NewLink {
   transfersControl: Boolean!
 
   responses: [NewLinkResponse!]
-}
-
-input NewMemorySlot {
-  """
-  The name of the memory slot. Must be unique within the agent.
-  """
-  name: String!
-
-  """
-  The scope of the memory slot. Determines where the memory is accessible.
-  """
-  scope: MemoryScope!
-
-  """
-  A description of the data the memory slot is intended to hold, and when it should be used.
-  """
-  description: String!
-
-  """
-  A JSON schema describing the structure of the data to be stored in the memory slot.
-  """
-  memoryType: SerializableType!
-
-  """
-  An optional expression defining whether this memory slot is currently readable.
-  """
-  canRead: String
-
-  """
-  An optional expression defining whether this memory slot is currently writable.
-  """
-  canWrite: String
 }
 
 input NewMcpConnectionAgentAssociation {
@@ -1676,6 +1873,12 @@ input NewModelProvider {
   providerType: ModelProviderType!
   providerConfig: ModelProviderConfigInput!
   tags: [Tag!]
+
+  "Model profiles to write with this provider."
+  profiles: [NewModelProfile!]
+
+  "Embedding profiles to write with this provider."
+  embeddingProfiles: [NewEmbeddingProfile!]
 }
 
 input UpdateModelProvider {
@@ -1683,6 +1886,42 @@ input UpdateModelProvider {
   description: String
   providerConfig: ModelProviderConfigInput!
   tags: [Tag!]
+
+  "Model profiles to remove with this update."
+  deleteProfileIDs: [ModelProfileID!]
+
+  "Model profiles to change with this update."
+  updateProfiles: [ModelProfileEdit!]
+
+  "Model profiles to write with this update."
+  createProfiles: [NewModelProfile!]
+
+  "Embedding profiles to remove with this update."
+  deleteEmbeddingProfileIDs: [EmbeddingProfileID!]
+
+  "Embedding profiles to change with this update."
+  updateEmbeddingProfiles: [EmbeddingProfileEdit!]
+
+  "Embedding profiles to write with this update."
+  createEmbeddingProfiles: [NewEmbeddingProfile!]
+}
+
+"""
+One model profile of a provider to change, named by its ID. The profile
+belongs to the provider the update names.
+"""
+input ModelProfileEdit {
+  id: ModelProfileID!
+  changes: UpdateModelProfile!
+}
+
+"""
+One embedding profile of a provider to change, named by its ID. The profile
+belongs to the provider the update names.
+"""
+input EmbeddingProfileEdit {
+  id: EmbeddingProfileID!
+  changes: UpdateEmbeddingProfile!
 }
 
 input ModelProviderConfigInput {
@@ -1961,7 +2200,19 @@ type Mutation {
     webhookDestinationIDs: [WebhookDestinationID!]!
   ): DeleteResults!
 
+  """
+  Writes a model provider, with the profiles the input names.
+  """
   createModelProvider(input: NewModelProvider!): ModelProvider!
+  """
+  Changes a model provider, and with it the profiles the input names. The
+  provider and every profile commit together, so a change that needs both is
+  one call.
+
+  The profiles the input removes go first, then the ones it changes, then the
+  ones it writes, so one call can replace a profile that holds a name with
+  another that holds the same name.
+  """
   updateModelProvider(
     id: ModelProviderID!
     input: UpdateModelProvider!
@@ -2074,6 +2325,82 @@ type Mutation {
     conversationID: String
     key: String!
   ): OperationResult!
+
+  createEmbeddingProfile(
+    providerID: ModelProviderID!
+    input: NewEmbeddingProfile!
+  ): EmbeddingProfile!
+  updateEmbeddingProfile(
+    id: EmbeddingProfileID!
+    input: UpdateEmbeddingProfile!
+  ): EmbeddingProfile!
+  deleteEmbeddingProfiles(
+    embeddingProfileIDs: [EmbeddingProfileID!]!
+  ): DeleteResults!
+
+  createMemoryStore(input: NewMemoryStore!): MemoryStore!
+  """
+  Changes a memory store, and with it the scopes the input names. The store and
+  every scope commit together, so a change that needs both is one call: an
+  embedding profile can be cleared in the same update that stops the scopes
+  which needed it.
+
+  The scopes the input removes go first, then the ones it changes, then the
+  ones it writes, so one call can replace a scope that holds a tag key with
+  another that holds the same key.
+  """
+  updateMemoryStore(id: MemoryStoreID!, input: UpdateMemoryStore!): MemoryStore!
+  """
+  Removes memory stores, with every document, fact and observation they hold.
+  """
+  deleteMemoryStores(memoryStoreIDs: [MemoryStoreID!]!): DeleteResults!
+
+  createMemoryStoreScope(
+    memoryStoreID: MemoryStoreID!
+    input: NewMemoryStoreScope!
+  ): MemoryStoreScope!
+  updateMemoryStoreScope(
+    id: MemoryStoreScopeID!
+    input: UpdateMemoryStoreScope!
+  ): MemoryStoreScope!
+  """
+  Removes scopes, with the facts and the observations they produced. The
+  documents the scopes read stay.
+  """
+  deleteMemoryStoreScopes(
+    memoryStoreScopeIDs: [MemoryStoreScopeID!]!
+  ): DeleteResults!
+
+  """
+  Removes documents, with their chunks and the facts extracted from them.
+  """
+  deleteMemoryDocuments(
+    memoryStoreID: MemoryStoreID!
+    documentIDs: [ID!]!
+  ): DeleteResults!
+
+  "Removes facts. The observations that held them are written again."
+  deleteMemoryFacts(
+    memoryStoreID: MemoryStoreID!
+    factIDs: [ID!]!
+  ): DeleteResults!
+
+  "Removes observations. The facts under them go back to be consolidated again."
+  deleteMemoryObservations(
+    memoryStoreID: MemoryStoreID!
+    observationIDs: [ID!]!
+  ): DeleteResults!
+
+  createMemoryInteractionProfile(
+    input: NewMemoryInteractionProfile!
+  ): MemoryInteractionProfile!
+  updateMemoryInteractionProfile(
+    id: MemoryInteractionProfileID!
+    input: UpdateMemoryInteractionProfile!
+  ): MemoryInteractionProfile!
+  deleteMemoryInteractionProfiles(
+    memoryInteractionProfileIDs: [MemoryInteractionProfileID!]!
+  ): DeleteResults!
 }
 
 type ParticleArtifact
@@ -2647,4 +2974,957 @@ input BeginParticleOAuthExchangeInput {
 
   "Token endpoint. Overrides the manifest's tokenUrl. Required when the manifest doesn't declare one."
   tokenUrl: String
+}
+
+# --------------------------------------------------------------------------
+# Memory
+#
+# A memory store is one memory of this mesh. It holds the documents that reach
+# it, the facts distilled from them, and the observations built from those
+# facts. Its configuration states what is ingested and what each scope extracts.
+# --------------------------------------------------------------------------
+
+enum EmbeddingProfileSummaryOrderBy {
+  NAME
+}
+
+enum MemoryStoreOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"""
+How a scope divides the content that it selects.
+"""
+enum MemoryScopeKind {
+  """
+  The scope divides its content by the values of its tag key. A document that
+  holds a tag with that key is processed one time for each value of the key,
+  and each pass writes its own facts. A sliced scope holds no tag value and no
+  match prefix.
+  """
+  SLICED
+
+  """
+  The scope keeps its content whole. It selects each document that its match
+  prefix matches, the document is processed one time, and every record it
+  produces takes the tag key and the tag value of the scope.
+  """
+  UNSLICED
+}
+
+"""
+What a claim is about: the agent itself, or anything else.
+"""
+enum MemoryClass {
+  WORLD
+  EXPERIENCE
+}
+
+"""
+Where a claim came from. A stated claim takes precedence over an inferred one
+where the two disagree.
+"""
+enum MemoryOrigin {
+  STATED
+  INFERRED
+}
+
+"""
+Whether a fact still stands on its own, or another fact replaced it.
+"""
+enum MemoryFactState {
+  ACTIVE
+  MERGED
+}
+
+enum MemoryDocumentOrderBy {
+  "When the content was said."
+  TIME
+  "When the document was stored."
+  INGESTED
+}
+
+enum MemoryFactOrderBy {
+  "When the content that states the fact was said."
+  OBSERVED
+  "When the fact was written."
+  WRITTEN
+}
+
+enum MemoryObservationOrderBy {
+  "When the observation was last written."
+  UPDATED
+  "When the observation was opened."
+  OPENED
+}
+
+union EmbeddingProfileConfig =
+  | EmbeddingProfileConfigOpenAI
+  | EmbeddingProfileConfigGoogle
+
+type EmbeddingProfileConfigOpenAI {
+  model: String!
+  dimensions: Int!
+  sendDimensions: Boolean!
+}
+
+type EmbeddingProfileConfigGoogle {
+  model: String!
+  dimensions: Int!
+  sendDimensions: Boolean!
+  taskType: String
+}
+
+type EmbeddingProfile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfile"
+  ) {
+  id: EmbeddingProfileID!
+  name: String!
+  description: String
+  configuration: EmbeddingProfileConfig!
+  "The size of the vectors this profile produces."
+  dimensions: Int!
+  provider: ModelProvider!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type EmbeddingProfileSummary
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfileSummary"
+  ) {
+  id: EmbeddingProfileID!
+  name: String!
+  description: String
+  providerName: String!
+  providerType: ModelProviderType!
+  dimensions: Int!
+}
+
+type EmbeddingProfileSummaryConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [EmbeddingProfileSummaryEdge!]!
+}
+
+type EmbeddingProfileSummaryEdge {
+  node: EmbeddingProfileSummary!
+  cursor: String!
+}
+
+type MemoryStore
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStore"
+  ) {
+  id: MemoryStoreID!
+  name: String!
+  description: String
+
+  """
+  Whether each request of a conversation, and each output of those requests,
+  is stored as a document of this memory.
+  """
+  ingestConversations: Boolean!
+
+  """
+  Whether the documents of a conversation take an embedding, so that a search
+  by meaning returns a turn. It is read only where ingestConversations is set.
+  """
+  indexConversationMessages: Boolean!
+
+  """
+  The model that the records of this store are embedded with. It is required
+  where the store indexes conversation messages, and where any scope of the
+  store extracts facts.
+  """
+  embeddingProfile: EmbeddingProfile
+
+  """
+  The tag key that holds the name of the person a request came from. Ingest
+  reads the value of that tag and writes it as the speaker of the document, so
+  the memory engine resolves the same person to one entity across
+  conversations.
+
+  A store that names no key writes no speaker, and so does a request that holds
+  no tag with this key. It is read only where ingestConversations is set.
+  """
+  userNameTagKey: String
+
+  """
+  How often the memory engine packs the turns this store has taken into
+  extraction work, in seconds.
+  """
+  extractIntervalSeconds: Int!
+
+  """
+  How often the memory engine queues the facts of this store into consolidation
+  passes, in seconds. It is usually longer than extractIntervalSeconds: a pass
+  reads a set that grows, so running it less often puts more facts in one pass.
+  """
+  consolidateIntervalSeconds: Int!
+
+  scopes: [MemoryStoreScope!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type MemoryStoresConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryStoreEdge!]!
+}
+
+type MemoryStoreEdge {
+  node: MemoryStore!
+  cursor: String!
+}
+
+type MemoryStoreScope
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryStoreScope"
+  ) {
+  id: MemoryStoreScopeID!
+  description: String
+  kind: MemoryScopeKind!
+
+  """
+  The tag key that every record of this scope takes. A record keeps every tag
+  of its source except the ones that hold this key, which the tag of the scope
+  replaces. Two scopes of a store may share a key, as long as the tags they
+  apply differ.
+  """
+  key: String!
+
+  """
+  The tag value that an unsliced scope applies with key. A sliced scope takes
+  the value of each pass from the document, so it holds none.
+  """
+  value: String!
+
+  """
+  The tag key that selects the documents of this scope. A sliced scope states
+  one, and the values that key holds on a document are the passes that document
+  takes. An unsliced scope that states none selects every document of the store.
+  """
+  match: String!
+
+  extractionEnabled: Boolean!
+  "Added to the instructions of the call that extracts facts."
+  extractionPrompt: String
+  extractionModelProfile: ModelProfile
+
+  consolidationEnabled: Boolean!
+  "Added to the instructions of the call that folds facts into observations."
+  consolidationPrompt: String
+  consolidationModelProfile: ModelProfile
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"A key and a value that a memory record carries."
+type MemoryTag {
+  key: String!
+  value: String!
+}
+
+input MemoryTagInput {
+  key: String!
+  value: String!
+}
+
+"Who produced a document."
+type MemorySpeaker {
+  name: String!
+  "Whether the agent or somebody else produced the document."
+  role: String!
+}
+
+"One document of a memory store, as the ingest wrote it. A document never changes."
+type MemoryDocument {
+  id: ID!
+  memoryStoreID: MemoryStoreID!
+  "The key of this document in the system it was taken from."
+  externalID: String
+  mediaType: String
+  "When the content was said."
+  time: Time!
+  "When the document was stored."
+  ingestedAt: Time!
+  conversationID: String
+  sequence: Int!
+  speaker: MemorySpeaker
+  tags: [MemoryTag!]!
+  """
+  The start of the text of the document, for a list that shows what each one
+  says. It is cut to a fixed length, and it is empty for a document with no
+  text. Read the whole of it with memoryDocumentChunks.
+  """
+  preview: String!
+  "True when the document has more text than the preview shows."
+  previewTruncated: Boolean!
+}
+
+type MemoryRecallResult {
+  "How many records the searches weighed to choose what came back."
+  weighed: Int!
+  budget: Int!
+  "What the records that came back cost against the budget."
+  spent: Int!
+  "How far into each search the recall reached: how many records it asked each one for."
+  depth: Int!
+  "How many records the search over words returned."
+  textFound: Int!
+  """
+  How many records the search over meaning returned. Zero beside a query that
+  was embedded says every record it reached was further from the query than
+  minSimilarity, or that nothing of these kinds holds a vector in the format
+  the store embeds with now.
+  """
+  meaningFound: Int!
+  "The floor the search over meaning applied: how near a record had to be to come back from it."
+  minSimilarity: Float!
+  "Why the query has no vector, where it has none. Such a recall searches the words alone."
+  embedError: String
+  took: MemoryRecallTiming!
+  records: [MemoryRecallRecord!]!
+  "The records a search found that the budget left out, worst last."
+  dropped: [MemoryRecallRecord!]!
+}
+
+"Where the time of one recall went, in milliseconds."
+type MemoryRecallTiming {
+  total: Int!
+  "Turning the query into a vector, which is a call that leaves the process."
+  embed: Int!
+  meaning: Int!
+  text: Int!
+  "Reading the rows of the records the recall chose from."
+  read: Int!
+}
+
+"One record of a recall, with what each search made of it."
+type MemoryRecallRecord {
+  id: ID!
+  type: MemoryRecordType!
+  text: String!
+  "The one thing an observation is about. It is empty for every other kind."
+  topic: String
+  "What the recall weighed this record at."
+  score: Float!
+  "What this record cost against the budget."
+  tokens: Int!
+  "Its place in the search over words, counting from one. Zero means that search did not return it."
+  textRank: Int!
+  "Its place in the search over meaning, counting from one. Zero means that search did not return it."
+  meaningRank: Int!
+  """
+  What the search over words measured, on the scale of the index that made it.
+  The two indexes do not agree: the built-in text search rises from zero and
+  BM25 falls below it, so read it against the other records of this recall.
+  Zero where that search did not return the record, which textRank tells apart
+  from a record it returned and measured zero.
+  """
+  textScore: Float!
+  """
+  How near this record is to the query, in cosine similarity from -1 to 1. It
+  is what minSimilarity is measured against, so a record a recall passes over
+  reads here as how far it fell short. Zero where the search over meaning did
+  not return it, which meaningRank tells apart.
+  """
+  meaningScore: Float!
+  "How far back the turn holding a chunk is from the head of its conversation, counting the newest as one."
+  recent: Int!
+  "How many facts an observation was built from. It is zero for every other kind."
+  factCount: Int!
+  tags: [MemoryTag!]!
+}
+
+type MemoryDocumentConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryDocumentEdge!]!
+}
+
+type MemoryDocumentEdge {
+  node: MemoryDocument!
+  cursor: String!
+}
+
+"One part of the text of a document. A chunk is what a search selects."
+type MemoryChunk {
+  id: ID!
+  memoryStoreID: MemoryStoreID!
+  documentID: ID!
+  "The position of this chunk in its document, from zero."
+  index: Int!
+  text: String!
+  sequence: Int!
+  time: Time!
+  tags: [MemoryTag!]!
+  "The document this chunk was cut from, or null if the store no longer holds it."
+  document: MemoryDocument @goField(forceResolver: true)
+}
+
+type MemoryChunkConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryChunkEdge!]!
+}
+
+type MemoryChunkEdge {
+  node: MemoryChunk!
+  cursor: String!
+}
+
+"One claim in a distilled form, read out of a chunk or written by an agent."
+type MemoryFact {
+  id: ID!
+  memoryStoreID: MemoryStoreID!
+  text: String!
+  class: MemoryClass!
+  origin: MemoryOrigin!
+  state: MemoryFactState!
+  "The fact that replaced this one, for a fact whose state is MERGED."
+  mergedIntoID: ID
+  "Why the call that decided a merge decided it."
+  mergedReason: String
+  "When the content that states this fact was said."
+  observedAt: Time!
+  "When the claim holds from, for a claim that holds over a stretch of time."
+  periodStart: Time
+  "When the claim holds until."
+  periodEnd: Time
+  "The chunk this fact was extracted from. It is absent for a written fact."
+  chunkID: ID
+  scopeID: ID
+  tags: [MemoryTag!]!
+  entityIDs: [ID!]!
+  """
+  The chunk this fact was extracted from. It is null for a written fact, and
+  for a chunk the store no longer holds.
+  """
+  chunk: MemoryChunk @goField(forceResolver: true)
+  """
+  The fact that replaced this one. It is null unless the state is MERGED, and
+  for a fact the store no longer holds.
+  """
+  mergedInto: MemoryFact @goField(forceResolver: true)
+}
+
+type MemoryFactConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryFactEdge!]!
+}
+
+type MemoryFactEdge {
+  node: MemoryFact!
+  cursor: String!
+}
+
+"A claim built from facts. Observations are the long term memory of a store."
+type MemoryObservation {
+  id: ID!
+  memoryStoreID: MemoryStoreID!
+  text: String!
+  "The one thing this observation is about."
+  topic: String!
+  class: MemoryClass!
+  scopeID: ID
+  "The only tag an observation holds, which is the tag of its scope."
+  scopeTag: MemoryTag
+  factIDs: [ID!]!
+  periodStart: Time
+  periodEnd: Time
+  "When this observation was last written."
+  updatedAt: Time!
+  "When the newest content under this observation was said."
+  saidAt: Time
+  """
+  The facts this observation was made from, in the order it names them. A fact
+  the store no longer holds is left out.
+  """
+  facts: [MemoryFact!]! @goField(forceResolver: true)
+}
+
+type MemoryObservationConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryObservationEdge!]!
+}
+
+type MemoryObservationEdge {
+  node: MemoryObservation!
+  cursor: String!
+}
+
+input EmbeddingProfileConfigInputOpenAI {
+  model: String!
+  "The size of the vectors this profile produces."
+  dimensions: Int!
+  """
+  Asks the service for that size with each request. Set it for a model that can
+  be asked for fewer dimensions than it produces, such as the third generation
+  of the OpenAI models. Leave it clear for a model with a size of its own.
+  """
+  sendDimensions: Boolean
+}
+
+input EmbeddingProfileConfigInputGoogle {
+  model: String!
+  dimensions: Int!
+  sendDimensions: Boolean
+  "What the embedding is for, such as RETRIEVAL_DOCUMENT."
+  taskType: String
+}
+
+input NewEmbeddingProfile {
+  name: String!
+  description: String
+  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
+  configurationGoogle: EmbeddingProfileConfigInputGoogle
+}
+
+input UpdateEmbeddingProfile {
+  name: String
+  description: String
+  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
+  configurationGoogle: EmbeddingProfileConfigInputGoogle
+}
+
+input NewMemoryStore {
+  name: String!
+  description: String
+  ingestConversations: Boolean! = false
+  indexConversationMessages: Boolean! = false
+  embeddingProfileID: EmbeddingProfileID
+  "The tag key that holds the name of the person a request came from."
+  userNameTagKey: String
+  "How often the turns of this store are packed into extraction work. Zero takes the default."
+  extractIntervalSeconds: Int! = 300
+  "How often the facts of this store are queued into consolidation passes. Zero takes the default."
+  consolidateIntervalSeconds: Int! = 28800
+  scopes: [NewMemoryStoreScope!]
+}
+
+input UpdateMemoryStore {
+  name: String
+  description: String
+  ingestConversations: Boolean
+  indexConversationMessages: Boolean
+  embeddingProfileID: EmbeddingProfileID
+  userNameTagKey: String
+  extractIntervalSeconds: Int
+  consolidateIntervalSeconds: Int
+
+  """
+  Scopes to remove with this update. Removing a scope removes the facts and the
+  observations it produced.
+  """
+  deleteScopeIDs: [MemoryStoreScopeID!]
+
+  """
+  Scopes to change with this update.
+  """
+  updateScopes: [MemoryStoreScopeEdit!]
+
+  """
+  Scopes to write with this update. A scope written here reads the content the
+  store already holds, as one written on its own does.
+  """
+  createScopes: [NewMemoryStoreScope!]
+}
+
+"""
+One scope of a memory store to change, named by its ID. The scope belongs to
+the store the update names.
+"""
+input MemoryStoreScopeEdit {
+  id: MemoryStoreScopeID!
+  changes: UpdateMemoryStoreScope!
+}
+
+input NewMemoryStoreScope {
+  description: String
+  kind: MemoryScopeKind!
+  "The tag key every record of this scope takes."
+  key: String!
+  "Required for an UNSLICED scope, and left out for a SLICED one."
+  value: String
+  """
+  The tag key that selects the documents of this scope. Required for a SLICED
+  scope. An UNSLICED scope that states none selects every document of the store.
+  """
+  match: String
+  extractionEnabled: Boolean! = false
+  extractionPrompt: String
+  "Required where extractionEnabled is set."
+  extractionModelProfileID: ModelProfileID
+  consolidationEnabled: Boolean! = false
+  consolidationPrompt: String
+  "Required where consolidationEnabled is set."
+  consolidationModelProfileID: ModelProfileID
+}
+
+input UpdateMemoryStoreScope {
+  description: String
+  match: String
+  extractionEnabled: Boolean
+  extractionPrompt: String
+  extractionModelProfileID: ModelProfileID
+  consolidationEnabled: Boolean
+  consolidationPrompt: String
+  consolidationModelProfileID: ModelProfileID
+}
+
+# --------------------------------------------------------------------------
+# Memory interaction
+#
+# A memory store is attached to a mesh. A memory interaction profile states how
+# one agent reads and writes that memory: what goes in its prompt, and what
+# tools it holds. A profile takes effect only where the agent runs in a mesh
+# that has memory attached, which is settled when a conversation runs and not
+# when the profile is written.
+# --------------------------------------------------------------------------
+
+enum MemoryInteractionProfileOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"One of the kinds of record that a memory interaction reads."
+enum MemoryRecordType {
+  "One part of the text of a document, which is what holds a turn as it was said."
+  CHUNK
+
+  "One claim in a distilled form."
+  FACT
+
+  "A claim built from facts, which is the long term memory of a store."
+  OBSERVATION
+}
+
+"How a memory interaction narrows the records it reads."
+enum MemorySelectionKind {
+  "Every record of the memory stores the mesh has attached."
+  ALL
+
+  """
+  The records that carry the tags the selection maps. Each mapping is one key,
+  and a record matches when it carries every key with any of the values that
+  mapping produced. So a request tagged team:engineering and team:ui reads
+  either team under one mapping of team, and two mappings read the records that
+  carry both keys. A selection that produces no key reads nothing.
+  """
+  TAGS
+}
+
+"Where the value of one tag of a selection comes from."
+enum MemoryTagSource {
+  "The value the configuration holds."
+  FIXED
+
+  """
+  The values the tags of the request hold under that key, which are
+  alternatives. A request with no tag under that key produces nothing for this
+  mapping.
+  """
+  REQUEST_TAG
+}
+
+"Where the text of a memory search comes from."
+enum MemoryQuerySourceKind {
+  "Text the profile holds, which is the same on every request."
+  FIXED
+
+  "Text derived from the request the agent is answering."
+  DERIVED
+}
+
+"Which turns of a conversation the budget keeps, where it cannot hold them all."
+enum MemoryHistorySelectionKind {
+  """
+  The newest turns. The history walks back from the end of the conversation and
+  stops where the budget runs out, so it holds an unbroken run ending at the
+  newest turn.
+  """
+  RECENT
+
+  """
+  The turns that answer the request best, wherever in the conversation they were
+  said. The prompt states where the stretches it left out fall, so the agent
+  reads the gaps as well as the turns.
+  """
+  RELEVANT
+}
+
+"Where the tags of a memory an agent writes come from."
+enum MemoryTagMappingKind {
+  "Every tag of the request."
+  ALL_FROM_REQUEST
+
+  "The tags of the request whose keys this mapping names."
+  KEYS_FROM_REQUEST
+
+  "One tag that the profile holds."
+  FIXED
+}
+
+"""
+One tag of a request mapped onto one tag of a memory store.
+
+The key a request is tagged by and the key a store is queried by are separate,
+because a scope reads one key and writes another: a scope that matches user and
+is keyed audience produces records tagged audience, and a request that carries
+user:bob queries audience:bob.
+"""
+type MemorySelectionTag {
+  source: MemoryTagSource!
+  "The key this queries the store by."
+  tagKey: String!
+  "The value FIXED queries by."
+  tagValue: String
+  """
+  The key of the request tag that REQUEST_TAG reads the value from. It is absent
+  where the request is tagged by the key the store is queried by.
+  """
+  requestTagKey: String
+}
+
+type MemorySelection {
+  kind: MemorySelectionKind!
+  tags: [MemorySelectionTag!]!
+}
+
+input MemorySelectionTagInput {
+  source: MemoryTagSource!
+  "The key this queries the store by."
+  tagKey: String!
+  "Required for FIXED, and left out for REQUEST_TAG."
+  tagValue: String
+  """
+  The key of the request tag that REQUEST_TAG reads the value from. Leaving it
+  out reads the request under tagKey.
+  """
+  requestTagKey: String
+}
+
+input MemorySelectionInput {
+  kind: MemorySelectionKind!
+  "At least one is required for TAGS, and ALL takes none."
+  tags: [MemorySelectionTagInput!]
+}
+
+type MemoryQuerySource {
+  kind: MemoryQuerySourceKind!
+  text: String
+}
+
+input MemoryQuerySourceInput {
+  kind: MemoryQuerySourceKind!
+  "Required for FIXED, and left out for DERIVED."
+  text: String
+}
+
+"Puts the conversation so far in the prompt of an agent."
+type MemoryConversationHistory {
+  "How many tokens of history the prompt may hold."
+  tokenBudget: Int!
+
+  "Which turns the budget keeps where it cannot hold them all."
+  selection: MemoryHistorySelectionKind!
+
+  """
+  What a RELEVANT selection searches the conversation for. A RECENT selection
+  holds none and states none, and a RELEVANT selection that comes to no text
+  reads as a RECENT one.
+  """
+  query: MemoryQuerySource
+}
+
+input MemoryConversationHistoryInput {
+  tokenBudget: Int!
+  selection: MemoryHistorySelectionKind! = RECENT
+  "Required for a RELEVANT selection, and read by no other."
+  query: MemoryQuerySourceInput
+}
+
+"Puts memory in the prompt of an agent, with no tool call to fetch it."
+type MemoryContextInjection {
+  "Identifies this injection to a person. It is not put in the prompt."
+  name: String!
+
+  """
+  States what these memories are, for the agent that reads them: whose they
+  are, what they cover, how far to trust them. It is written at the head of the
+  section that holds them. An injection with none writes the records alone.
+  """
+  description: String
+
+  tokenBudget: Int!
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelection!
+  query: MemoryQuerySource!
+}
+
+input MemoryContextInjectionInput {
+  name: String!
+  "What these memories are, written at the head of the section that holds them."
+  description: String
+  tokenBudget: Int!
+  "At least one is required."
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelectionInput!
+  query: MemoryQuerySourceInput!
+}
+
+"""
+One amount of memory a query tool can be asked for, named so that a model can
+choose between them.
+"""
+type MemoryEffortLevel {
+  "What the model names this amount, such as \"quick\" or \"deep\"."
+  level: String!
+  tokenBudget: Int!
+}
+
+input MemoryEffortLevelInput {
+  level: String!
+  tokenBudget: Int!
+}
+
+"A tool that an agent calls to search memory itself."
+type MemoryQueryTool {
+  toolName: String!
+  description: String!
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelection!
+  "How many tokens one call returns, for a tool that returns one amount."
+  tokenBudget: Int
+  """
+  An amount for each level instead. The tool then takes a parameter that names
+  the level. A tool holds either this or tokenBudget.
+  """
+  effortLevels: [MemoryEffortLevel!]!
+}
+
+input MemoryQueryToolInput {
+  toolName: String!
+  description: String!
+  "At least one is required."
+  recordTypes: [MemoryRecordType!]!
+  selection: MemorySelectionInput!
+  "Give either this or effortLevels."
+  tokenBudget: Int
+  "Give either this or tokenBudget."
+  effortLevels: [MemoryEffortLevelInput!]
+}
+
+"""
+Tags to put on a memory an agent writes. The tags decide which scopes process
+it, so a write tool that maps none produces a memory no scope reads.
+"""
+type MemoryTagMapping {
+  kind: MemoryTagMappingKind!
+  keys: [String!]!
+  tagKey: String
+  tagValue: String
+}
+
+input MemoryTagMappingInput {
+  kind: MemoryTagMappingKind!
+  "At least one is required for KEYS_FROM_REQUEST."
+  keys: [String!]
+  "Required for FIXED."
+  tagKey: String
+  "Required for FIXED."
+  tagValue: String
+}
+
+"A tool that an agent calls to write a memory."
+type MemoryWriteTool {
+  toolName: String!
+  description: String!
+  """
+  The tags to put on what this tool writes. They apply in the order given, and
+  a later mapping replaces the value of a key an earlier one set.
+  """
+  tagMappings: [MemoryTagMapping!]!
+}
+
+input MemoryWriteToolInput {
+  toolName: String!
+  description: String!
+  tagMappings: [MemoryTagMappingInput!]
+}
+
+type MemoryInteractionProfile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryInteractionProfile"
+  ) {
+  id: MemoryInteractionProfileID!
+  name: String!
+  description: String
+
+  "Puts the conversation so far in the prompt. Absent for a profile that does not."
+  conversationHistory: MemoryConversationHistory
+
+  contextInjections: [MemoryContextInjection!]!
+  queryTools: [MemoryQueryTool!]!
+  writeTools: [MemoryWriteTool!]!
+
+  """
+  Gives the agent tools to read further around what an injection or a query
+  tool returned: the chunks near a chunk, the facts under an observation, and
+  the chunks a fact came from. Each of those tools is present only where the
+  records it expands can reach the agent.
+  """
+  allowExpansion: Boolean!
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type MemoryInteractionProfilesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [MemoryInteractionProfileEdge!]!
+}
+
+type MemoryInteractionProfileEdge {
+  node: MemoryInteractionProfile!
+  cursor: String!
+}
+
+input NewMemoryInteractionProfile {
+  name: String!
+  description: String
+  conversationHistory: MemoryConversationHistoryInput
+  contextInjections: [MemoryContextInjectionInput!]
+  queryTools: [MemoryQueryToolInput!]
+  writeTools: [MemoryWriteToolInput!]
+  """
+  Set only for a profile that holds a context injection or a query tool,
+  because a profile with neither returns nothing to expand.
+  """
+  allowExpansion: Boolean! = false
+}
+
+input UpdateMemoryInteractionProfile {
+  name: String
+  description: String
+  "Each list given replaces the whole list the profile held."
+  conversationHistory: MemoryConversationHistoryInput
+  contextInjections: [MemoryContextInjectionInput!]
+  queryTools: [MemoryQueryToolInput!]
+  writeTools: [MemoryWriteToolInput!]
+  allowExpansion: Boolean
+}
+
+input NewMemoryInteractionProfileAgentAssociation {
+  "The ID of the memory interaction profile to give this agent version."
+  memoryInteractionProfileID: MemoryInteractionProfileID!
 }

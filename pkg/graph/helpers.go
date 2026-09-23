@@ -16,7 +16,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
 	"github.com/partite-ai/mesh/pkg/runtime/model/google"
 	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
@@ -59,19 +58,6 @@ func routeSegmentsFromInput(input []*model.NewRouteSegment) ([]configuration.Rou
 		})
 	}
 	return segments, nil
-}
-
-func translateMemoryScope(input model.MemoryScope) memory.Scope {
-	var scope memory.Scope
-	switch input {
-	case model.MemoryScopeRequest:
-		scope = memory.ScopeRequest
-	case model.MemoryScopeGlobal:
-		scope = memory.ScopeGlobal
-	case model.MemoryScopeLocal:
-		scope = memory.ScopeLocal
-	}
-	return scope
 }
 
 func parseParticleToolFilter(assoc *model.NewParticleAgentAssociation) (*configuration.InstalledParticleToolFilterSpec, error) {

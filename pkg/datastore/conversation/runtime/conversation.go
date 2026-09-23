@@ -13,7 +13,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -21,14 +20,14 @@ import (
 )
 
 type Conversation struct {
-	InternalID    convdb.ConversationID
-	MeshID        mesh.ID
-	MeshVersionID mesh.VersionID
+	InternalID       convdb.ConversationID
+	MeshID           mesh.ID
+	MeshVersionID    mesh.VersionID
+	ConversationTags []*common.Tag
 
 	NotificationChannelID optional.Optional[convdb.NotificationChannelID]
 
-	memoryValueQueries convdb.MemoryValueQueries
-	conversationStore  *ConversationStore
+	conversationStore *ConversationStore
 }
 
 var _ conversation.Conversation = (*Conversation)(nil)
@@ -37,27 +36,125 @@ func (c *Conversation) ID() string {
 	return c.InternalID.ExternalRepresentation()
 }
 
-func (c *Conversation) Memory(requestID conversation.RequestID, nodeID string) memory.Store {
-	return &memoryStore{
-		db:        c.conversationStore.db,
-		convID:    c.InternalID,
-		requestID: requestID,
-		nodeID:    nodeID,
-		q:         c.memoryValueQueries,
-	}
-}
-
 func (c *Conversation) GetRequests(ctx context.Context) ([]*convdb.ConversationRequest, error) {
 	return c.conversationStore.GetConversationRequests(ctx, c.InternalID)
 }
 
 func (c *Conversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, opts ...conversation.RequestOption) (conversation.RequestID, error) {
-	req, err := c.conversationStore.AddRequest(ctx, c.InternalID, value, conversation.ApplyRequestOptions(opts...).Tags)
+	tags := conversation.ApplyRequestOptions(opts...).Tags
+	req, err := c.conversationStore.AddRequest(ctx, c.InternalID, value, storedTags(tags))
 	if err != nil {
 		return "", err
 	}
 
+	// The request is what the participant said, so it is recorded as a turn of
+	// theirs.
+	if err := c.recordTurn(ctx, conversation.Turn{
+		ExternalID: conversation.RequestTurnExternalID(
+			conversation.RequestID(req.ID.ExternalRepresentation())),
+		Role:    conversation.SpeakerRoleUser,
+		Tags:    mergeTags(runtimeTags(c.ConversationTags), tags),
+		Content: value,
+		At:      req.CreatedAt,
+	}); err != nil {
+		return "", err
+	}
+
 	return conversation.RequestID(req.ID.ExternalRepresentation()), nil
+}
+
+// recordTurn passes one turn to the store's recorder. If the store has no
+// recorder, nothing happens and the sequence counter is not incremented.
+//
+// The conversation, mesh and sequence are filled in here, so a caller sets only
+// the fields specific to its turn. The sequence comes from a counter on the
+// conversation, so turns are numbered from one with no gaps. The counter is
+// incremented in the transaction that writes the turn, which stops two writers
+// on one conversation from taking the same number.
+func (c *Conversation) recordTurn(ctx context.Context, turn conversation.Turn) error {
+	if c.conversationStore.recorder == nil {
+		return nil
+	}
+	sequence, err := c.conversationStore.conversationQueries.IncrementConversationLastTurnSequence(ctx, c.InternalID)
+	if err != nil {
+		return err
+	}
+	turn.ConversationID = c.ID()
+	turn.MeshID = string(c.MeshID)
+	turn.Sequence = sequence
+	return c.conversationStore.recorder.RecordTurn(ctx, turn)
+}
+
+// mergeTags returns the tags of a conversation and of a request together, in
+// that order.
+//
+// Tags are a list of pairs, not a map, so one key can have several values: a
+// request tagged team:ui on a conversation tagged team:platform has both.
+// Only an exact duplicate is dropped, which is a pair whose key and value both
+// appeared before.
+func mergeTags(conversationTags, requestTags []*conversation.Tag) []*conversation.Tag {
+	out := make([]*conversation.Tag, 0, len(conversationTags)+len(requestTags))
+	held := make(map[conversation.Tag]bool, len(conversationTags)+len(requestTags))
+	for _, tag := range append(append([]*conversation.Tag{}, conversationTags...), requestTags...) {
+		if tag == nil || held[*tag] {
+			continue
+		}
+		held[*tag] = true
+		out = append(out, tag)
+	}
+	return out
+}
+
+// storedTags and RequestTags convert between the tags of a request as the
+// runtime names them and as the database stores them. They are one pair of
+// strings under two names: the runtime holds its own, so that nothing in it
+// depends on the database.
+func storedTags(held []*conversation.Tag) []*common.Tag {
+	if held == nil {
+		return nil
+	}
+	out := make([]*common.Tag, 0, len(held))
+	for _, tag := range held {
+		if tag == nil {
+			continue
+		}
+		out = append(out, &common.Tag{Name: tag.Name, Value: tag.Value})
+	}
+	return out
+}
+
+func runtimeTags(held []*common.Tag) []*conversation.Tag {
+	if held == nil {
+		return nil
+	}
+	out := make([]*conversation.Tag, 0, len(held))
+	for _, tag := range held {
+		if tag == nil {
+			continue
+		}
+		out = append(out, &conversation.Tag{Name: tag.Name, Value: tag.Value})
+	}
+	return out
+}
+
+// RequestTags reads the tags of one request. It needs no lock: the tags of a
+// request are written one time, when the request is written.
+// Tags are the tags of this conversation, as the runtime reads them.
+func (c *Conversation) Tags() []*conversation.Tag {
+	return runtimeTags(c.ConversationTags)
+}
+
+func (c *Conversation) RequestTags(ctx context.Context, requestID conversation.RequestID) ([]*conversation.Tag, error) {
+	parsedReqID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
+	if err != nil {
+		return nil, err
+	}
+	held, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(
+		ctx, c.InternalID, parsedReqID, convdb.LockModeNone)
+	if err != nil {
+		return nil, err
+	}
+	return runtimeTags(held.Tags), nil
 }
 
 func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation.RequestID, updater conversation.RequestUpdater) error {
@@ -77,6 +174,8 @@ func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation
 		id:                    parsedReqID,
 		externalID:            requestID,
 		convID:                c.InternalID,
+		conv:                  c,
+		tags:                  runtimeTags(cr.Tags),
 		notificationChannelID: c.NotificationChannelID,
 		store:                 c.conversationStore,
 	})
@@ -150,9 +249,12 @@ func (c *Conversation) UpdateRequestAttachment(ctx context.Context, requestID co
 }
 
 type conversationRequest struct {
-	id                    convdb.ConversationRequestID
-	externalID            conversation.RequestID
-	convID                convdb.ConversationID
+	id         convdb.ConversationRequestID
+	externalID conversation.RequestID
+	convID     convdb.ConversationID
+	conv       *Conversation
+	tags       []*conversation.Tag
+
 	notificationChannelID optional.Optional[convdb.NotificationChannelID]
 	store                 *ConversationStore
 }
@@ -161,6 +263,10 @@ var _ conversation.Request = (*conversationRequest)(nil)
 
 func (r *conversationRequest) ID() conversation.RequestID {
 	return r.externalID
+}
+
+func (r *conversationRequest) Tags() []*conversation.Tag {
+	return r.tags
 }
 
 func (r *conversationRequest) AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error {
@@ -191,7 +297,43 @@ func (r *conversationRequest) addOutput(ctx context.Context, itemType conversati
 	if inReplyTo.HasValue() {
 		parsedInReplyTo = optional.Of(convdb.ConversationRequestOutputID(inReplyTo.Value()))
 	}
-	return r.store.AddRequestOutput(ctx, r.convID, r.id, r.notificationChannelID, itemType, data, resumeToken, parsedInReplyTo)
+	output, err := r.store.AddRequestOutput(ctx, r.convID, r.id, r.notificationChannelID, itemType, data, resumeToken, parsedInReplyTo)
+	if err != nil {
+		return err
+	}
+
+	role, recorded := recordedOutput(itemType)
+	if !recorded || r.conv == nil {
+		return nil
+	}
+	return r.conv.recordTurn(ctx, conversation.Turn{
+		ExternalID: "output:" + output.ID.ExternalRepresentation(),
+		Role:       role,
+		Tags:       mergeTags(runtimeTags(r.conv.ConversationTags), r.tags),
+		Content:    data,
+		At:         output.CreatedAt,
+	})
+}
+
+// recordedOutput reports whether one kind of output is part of the conversation
+// that is recorded outside it, and who produced it.
+//
+// What is recorded is what the agent and the participant said to each other: a
+// response, a message, a task the agent sent, and the answer the participant
+// gave it. Thinking is the reasoning of the agent rather than something it
+// said, and an error or a cancellation is what became of a turn rather than a
+// turn, so neither is recorded.
+func recordedOutput(itemType conversation.RequestOutputType) (conversation.SpeakerRole, bool) {
+	switch itemType {
+	case conversation.RequestOutputTypeResponse,
+		conversation.RequestOutputTypeMessage,
+		conversation.RequestOutputTypeTask:
+		return conversation.SpeakerRoleAgent, true
+	case conversation.RequestOutputTypeTaskResponse:
+		return conversation.SpeakerRoleUser, true
+	default:
+		return "", false
+	}
 }
 
 type ConversationStore struct {
@@ -201,7 +343,6 @@ type ConversationStore struct {
 	conversationRequestQueries           convdb.ConversationRequestQueries
 	conversationRequestOutputQueries     convdb.ConversationRequestOutputQueries
 	conversationArtifactQueries          convdb.ConversationArtifactQueries
-	memoryValueQueries                   convdb.MemoryValueQueries
 	checkpointQueries                    convdb.CheckpointQueries
 	checkpointActionQueries              convdb.CheckpointActionQueries
 	assetQueries                         convdb.AssetQueries
@@ -209,17 +350,30 @@ type ConversationStore struct {
 	conversationRequestAttachmentQueries convdb.ConversationRequestAttachmentQueries
 	notificationChannelQueries           convdb.NotificationChannelQueries
 	notificationChannelQueueQueries      convdb.NotificationChannelQueueQueries
+
+	// recorder is told about each turn of a conversation as it is written. It
+	// is nil for a store that records nothing outside the conversation.
+	recorder conversation.Recorder
 }
 
-func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier) *ConversationStore {
-	return &ConversationStore{
+// A ConversationStoreOption sets an optional attribute of a conversation store.
+type ConversationStoreOption func(*ConversationStore)
+
+// WithRecorder gives a store a recorder, which is told about each turn of a
+// conversation as it is written. A store with no recorder records nothing
+// outside the conversation.
+func WithRecorder(recorder conversation.Recorder) ConversationStoreOption {
+	return func(cs *ConversationStore) { cs.recorder = recorder }
+}
+
+func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier, opts ...ConversationStoreOption) *ConversationStore {
+	cs := &ConversationStore{
 		db:                                   db,
 		changeNotifier:                       changeNotifier,
 		conversationQueries:                  convdb.NewConversationQueries(db),
 		conversationRequestQueries:           convdb.NewConversationRequestQueries(db),
 		conversationRequestOutputQueries:     convdb.NewConversationRequestOutputQueries(db),
 		conversationArtifactQueries:          convdb.NewConversationArtifactQueries(db),
-		memoryValueQueries:                   convdb.NewMemoryValueQueries(db),
 		checkpointQueries:                    convdb.NewCheckpointQueries(db),
 		checkpointActionQueries:              convdb.NewCheckpointActionQueries(db),
 		assetQueries:                         convdb.NewAssetQueries(db),
@@ -228,6 +382,10 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 		notificationChannelQueries:           convdb.NewNotificationChannelQueries(db),
 		notificationChannelQueueQueries:      convdb.NewNotificationChannelQueueQueries(db),
 	}
+	for _, opt := range opts {
+		opt(cs)
+	}
+	return cs
 }
 
 // ConversationOption sets optional fields on a new conversation.
@@ -272,8 +430,8 @@ func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID
 		InternalID:            c.ID,
 		MeshID:                mesh.ID(c.MeshID),
 		MeshVersionID:         mesh.VersionID(c.MeshVersionID),
+		ConversationTags:      c.Tags,
 		NotificationChannelID: c.NotificationChannelID,
-		memoryValueQueries:    cs.memoryValueQueries,
 		conversationStore:     cs,
 	}, nil
 }
@@ -291,8 +449,8 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 		InternalID:            c.ID,
 		MeshID:                mesh.ID(c.MeshID),
 		MeshVersionID:         mesh.VersionID(c.MeshVersionID),
+		ConversationTags:      c.Tags,
 		NotificationChannelID: c.NotificationChannelID,
-		memoryValueQueries:    cs.memoryValueQueries,
 		conversationStore:     cs,
 	}, nil
 }
@@ -479,15 +637,15 @@ func (cs *ConversationStore) CancelRequest(ctx context.Context, conversationID c
 	return cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusCancelled)
 }
 
-func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, notificationChannelID optional.Optional[convdb.NotificationChannelID], itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[convdb.ConversationRequestOutputID]) error {
+func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, notificationChannelID optional.Optional[convdb.NotificationChannelID], itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[convdb.ConversationRequestOutputID]) (*convdb.ConversationRequestOutput, error) {
 	output, err := cs.conversationRequestOutputQueries.CreateConversationRequestOutput(ctx, conversationID, requestID, itemType, data, resumeToken, inReplyTo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if notificationChannelID.HasValue() {
 		if err := cs.queueNotification(ctx, notificationChannelID.Value(), output.ID); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
@@ -495,19 +653,23 @@ func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationI
 	case conversation.RequestOutputTypeCancelled, conversation.RequestOutputTypeError:
 		_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeForUpdate)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusCancelled)
+		if err := cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusCancelled); err != nil {
+			return nil, err
+		}
 	case conversation.RequestOutputTypeResponse:
 		_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeForUpdate)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestComplete)
+		if err := cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestComplete); err != nil {
+			return nil, err
+		}
 	default:
 		// No status change
 	}
-	return nil
+	return output, nil
 }
 
 // queueNotification allocates the next channel offset and inserts the queue entry, in the caller's transaction.

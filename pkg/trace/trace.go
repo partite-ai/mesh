@@ -380,24 +380,31 @@ func addTraceMessage(ctx context.Context, role trace.TraceRole, parts serializab
 type userPartEncoder struct {
 	model.NullMessagePartEncoder
 	systemInstructions []serializable.VMap
-	prompt             serializable.Value
-	toolOutput         []serializable.VMap
-	artifacts          []serializable.VMap
-	identity           serializable.VString
-	taskInstructions   serializable.VString
-	toolDefinitions    []serializable.VMap
-	memorySlots        []serializable.VMap
+
+	// memories holds each block of records that memory put in the prompt, and
+	// history holds the turns of the conversation the agent was given to read.
+	// Both are kept as the records and turns themselves rather than as the text
+	// a model was given, so that a trace can be read record by record.
+	memories         []serializable.VMap
+	history          []serializable.VMap
+	prompt           serializable.Value
+	toolOutput       []serializable.VMap
+	artifacts        []serializable.VMap
+	identity         serializable.VString
+	taskInstructions serializable.VString
+	toolDefinitions  []serializable.VMap
 }
 
 func (e *userPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	e.systemInstructions = nil
+	e.memories = nil
+	e.history = nil
 	e.prompt = nil
 	e.toolOutput = nil
 	e.artifacts = nil
 	e.identity = ""
 	e.taskInstructions = ""
 	e.toolDefinitions = nil
-	e.memorySlots = nil
 }
 
 func (e *userPartEncoder) EncodeIdentityPart(id string) {
@@ -411,17 +418,59 @@ func (e *userPartEncoder) EncodeUserPromptPart(data serializable.Value) {
 	e.prompt = data
 }
 
-func (e *userPartEncoder) EncodeMemorySlotPart(slotName string, value serializable.Value) {
-	e.memorySlots = append(e.memorySlots, serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "name",
-			Value: serializable.VString(slotName),
-		},
-		serializable.ObjectProperty{
-			Key:   "value",
-			Value: value,
-		},
+// EncodeConversationHistoryPart records the conversation the agent was given,
+// so that a trace shows the whole of what the model was given.
+func (e *userPartEncoder) EncodeConversationHistoryPart(turns []model.ConversationTurn) {
+	if len(turns) == 0 {
+		return
+	}
+	held := make([]serializable.VMap, 0, len(turns))
+	for _, turn := range turns {
+		held = append(held, serializable.NewMap(
+			serializable.ObjectProperty{Key: "role", Value: serializable.VString(string(turn.Role))},
+			serializable.ObjectProperty{Key: "content", Value: serializable.VString(turn.Content)},
+			serializable.ObjectProperty{Key: "sequence", Value: serializable.VInt(turn.Sequence)},
+			serializable.ObjectProperty{Key: "name", Value: serializable.VString(turn.Name)},
+			serializable.ObjectProperty{Key: "at", Value: serializable.VString(traceTime(turn.At))},
+			serializable.ObjectProperty{Key: "partial", Value: serializable.VBool(turn.Partial)},
+		))
+	}
+	e.history = append(e.history, serializable.NewMap(
+		serializable.ObjectProperty{Key: "turns", Value: serializable.NewList(held...)},
 	))
+}
+
+// EncodeMemoryPart records what a recall put in the prompt, so that a trace
+// shows the whole of what the model was given.
+func (e *userPartEncoder) EncodeMemoryPart(description string, records []model.MemoryRecord) {
+	if len(records) == 0 {
+		return
+	}
+	held := make([]serializable.VMap, 0, len(records))
+	for _, record := range records {
+		held = append(held, serializable.NewMap(
+			serializable.ObjectProperty{Key: "kind", Value: serializable.VString(string(record.Kind))},
+			serializable.ObjectProperty{Key: "text", Value: serializable.VString(record.Text)},
+			serializable.ObjectProperty{Key: "id", Value: serializable.VString(record.ID)},
+			serializable.ObjectProperty{Key: "topic", Value: serializable.VString(record.Topic)},
+			serializable.ObjectProperty{Key: "speaker", Value: serializable.VString(record.Speaker)},
+			serializable.ObjectProperty{Key: "at", Value: serializable.VString(traceTime(record.At))},
+			serializable.ObjectProperty{Key: "from", Value: serializable.VString(traceTime(record.From))},
+			serializable.ObjectProperty{Key: "until", Value: serializable.VString(traceTime(record.Until))},
+		))
+	}
+	e.memories = append(e.memories, serializable.NewMap(
+		serializable.ObjectProperty{Key: "description", Value: serializable.VString(description)},
+		serializable.ObjectProperty{Key: "records", Value: serializable.NewList(held...)},
+	))
+}
+
+// traceTime writes a time, or nothing where it is unset.
+func traceTime(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339)
 }
 
 func (e *userPartEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
@@ -524,6 +573,14 @@ func (e *userPartEncoder) value() serializable.Value {
 			Value: e.taskInstructions,
 		},
 		serializable.ObjectProperty{
+			Key:   "memories",
+			Value: serializable.NewList(e.memories...),
+		},
+		serializable.ObjectProperty{
+			Key:   "conversation_history",
+			Value: serializable.NewList(e.history...),
+		},
+		serializable.ObjectProperty{
 			Key:   "prompt",
 			Value: e.prompt,
 		},
@@ -542,10 +599,6 @@ func (e *userPartEncoder) value() serializable.Value {
 		serializable.ObjectProperty{
 			Key:   "tool_definitions",
 			Value: serializable.NewList(e.toolDefinitions...),
-		},
-		serializable.ObjectProperty{
-			Key:   "memory_slots",
-			Value: serializable.NewList(e.memorySlots...),
 		},
 	)
 }

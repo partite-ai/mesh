@@ -11,6 +11,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
 	prt "github.com/partite-ai/particles/runtime"
 )
 
@@ -38,7 +40,7 @@ func NewAgentToolsProvider(
 }
 
 func (p *AgentToolsProvider) GetAgentToolDefinitions(
-	ctx context.Context, _ conversation.Conversation,
+	ctx context.Context, _ conversation.Conversation, _ conversation.Request,
 ) ([]*externaltool.Definition, error) {
 	out := make([]*externaltool.Definition, 0)
 	for _, a := range p.associations {
@@ -125,3 +127,8 @@ func toolInputSchema(tool prt.ManifestTool) (map[string]any, error) {
 	return m, nil
 }
 
+// GetAgentContextParts contributes nothing to an agent's prompt. This
+// provider contributes tools alone.
+func (*AgentToolsProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
+	return nil, nil
+}

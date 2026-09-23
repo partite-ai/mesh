@@ -17,6 +17,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
+type EmbeddingProfileConfig interface {
+	IsEmbeddingProfileConfig()
+}
+
 type ModelProfileConfig interface {
 	IsModelProfileConfig()
 }
@@ -104,6 +108,25 @@ type BeginParticleOAuthExchangeInput struct {
 	TokenURL graphql.Omittable[*string] `json:"tokenUrl,omitempty"`
 }
 
+// The turns of a conversation that were put in the prompt for the agent to read.
+type ConversationHistoryPart struct {
+	Turns []*ConversationTurnPart `json:"turns"`
+}
+
+// One turn of a conversation, as the agent was given it.
+type ConversationTurnPart struct {
+	// user for anyone but the agent, agent for the agent itself.
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	// Where this turn sits in the conversation, counted from one. A jump between two turns is a stretch the budget left out.
+	Sequence int `json:"sequence"`
+	// Who said it, where the turn was recorded with a name.
+	Name *string    `json:"name,omitempty"`
+	At   *time.Time `json:"at,omitempty"`
+	// True where the budget covered only part of this turn.
+	Partial bool `json:"partial"`
+}
+
 type CreateAPIKeyResult struct {
 	APIKey *configuration.ApiKey `json:"apiKey"`
 	Secret string                `json:"secret"`
@@ -136,6 +159,59 @@ type DeleteResult struct {
 
 type DeleteResults struct {
 	Ids []string `json:"ids"`
+}
+
+type EmbeddingProfileConfigGoogle struct {
+	Model          string  `json:"model"`
+	Dimensions     int     `json:"dimensions"`
+	SendDimensions bool    `json:"sendDimensions"`
+	TaskType       *string `json:"taskType,omitempty"`
+}
+
+func (EmbeddingProfileConfigGoogle) IsEmbeddingProfileConfig() {}
+
+type EmbeddingProfileConfigInputGoogle struct {
+	Model          string                   `json:"model"`
+	Dimensions     int                      `json:"dimensions"`
+	SendDimensions graphql.Omittable[*bool] `json:"sendDimensions,omitempty"`
+	// What the embedding is for, such as RETRIEVAL_DOCUMENT.
+	TaskType graphql.Omittable[*string] `json:"taskType,omitempty"`
+}
+
+type EmbeddingProfileConfigInputOpenAi struct {
+	Model string `json:"model"`
+	// The size of the vectors this profile produces.
+	Dimensions int `json:"dimensions"`
+	// Asks the service for that size with each request. Set it for a model that can
+	// be asked for fewer dimensions than it produces, such as the third generation
+	// of the OpenAI models. Leave it clear for a model with a size of its own.
+	SendDimensions graphql.Omittable[*bool] `json:"sendDimensions,omitempty"`
+}
+
+type EmbeddingProfileConfigOpenAi struct {
+	Model          string `json:"model"`
+	Dimensions     int    `json:"dimensions"`
+	SendDimensions bool   `json:"sendDimensions"`
+}
+
+func (EmbeddingProfileConfigOpenAi) IsEmbeddingProfileConfig() {}
+
+// One embedding profile of a provider to change, named by its ID. The profile
+// belongs to the provider the update names.
+type EmbeddingProfileEdit struct {
+	ID      common.EntityID[configuration.EmbeddingProfile] `json:"id"`
+	Changes *UpdateEmbeddingProfile                         `json:"changes"`
+}
+
+type EmbeddingProfileSummaryConnection struct {
+	TotalCount int                            `json:"totalCount"`
+	PageInfo   *PageInfo                      `json:"pageInfo"`
+	Edges      []*EmbeddingProfileSummaryEdge `json:"edges"`
+}
+
+type EmbeddingProfileSummaryEdge struct {
+	Node   *configuration.EmbeddingProfileSummary `json:"node"`
+	Cursor string                                 `json:"cursor"`
 }
 
 type HTTPMcpTransport struct {
@@ -222,9 +298,436 @@ type McpConnectionTool struct {
 	Name string `json:"name"`
 }
 
-type MemorySlotPart struct {
-	Name  string `json:"name"`
-	Value any    `json:"value,omitempty"`
+// One part of the text of a document. A chunk is what a search selects.
+type MemoryChunk struct {
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	DocumentID    string                                     `json:"documentID"`
+	// The position of this chunk in its document, from zero.
+	Index    int          `json:"index"`
+	Text     string       `json:"text"`
+	Sequence int          `json:"sequence"`
+	Time     time.Time    `json:"time"`
+	Tags     []*MemoryTag `json:"tags"`
+}
+
+type MemoryChunkConnection struct {
+	TotalCount int                `json:"totalCount"`
+	PageInfo   *PageInfo          `json:"pageInfo"`
+	Edges      []*MemoryChunkEdge `json:"edges"`
+}
+
+type MemoryChunkEdge struct {
+	Node   *MemoryChunk `json:"node"`
+	Cursor string       `json:"cursor"`
+}
+
+// Puts memory in the prompt of an agent, with no tool call to fetch it.
+type MemoryContextInjection struct {
+	// Identifies this injection to a person. It is not put in the prompt.
+	Name string `json:"name"`
+	// States what these memories are, for the agent that reads them: whose they
+	// are, what they cover, how far to trust them. It is written at the head of the
+	// section that holds them. An injection with none writes the records alone.
+	Description *string            `json:"description,omitempty"`
+	TokenBudget int                `json:"tokenBudget"`
+	RecordTypes []MemoryRecordType `json:"recordTypes"`
+	Selection   *MemorySelection   `json:"selection"`
+	Query       *MemoryQuerySource `json:"query"`
+}
+
+type MemoryContextInjectionInput struct {
+	Name string `json:"name"`
+	// What these memories are, written at the head of the section that holds them.
+	Description graphql.Omittable[*string] `json:"description,omitempty"`
+	TokenBudget int                        `json:"tokenBudget"`
+	// At least one is required.
+	RecordTypes []MemoryRecordType      `json:"recordTypes"`
+	Selection   *MemorySelectionInput   `json:"selection"`
+	Query       *MemoryQuerySourceInput `json:"query"`
+}
+
+// Puts the conversation so far in the prompt of an agent.
+type MemoryConversationHistory struct {
+	// How many tokens of history the prompt may hold.
+	TokenBudget int `json:"tokenBudget"`
+	// Which turns the budget keeps where it cannot hold them all.
+	Selection MemoryHistorySelectionKind `json:"selection"`
+	// What a RELEVANT selection searches the conversation for. A RECENT selection
+	// holds none and states none, and a RELEVANT selection that comes to no text
+	// reads as a RECENT one.
+	Query *MemoryQuerySource `json:"query,omitempty"`
+}
+
+type MemoryConversationHistoryInput struct {
+	TokenBudget int                        `json:"tokenBudget"`
+	Selection   MemoryHistorySelectionKind `json:"selection"`
+	// Required for a RELEVANT selection, and read by no other.
+	Query graphql.Omittable[*MemoryQuerySourceInput] `json:"query,omitempty"`
+}
+
+// One document of a memory store, as the ingest wrote it. A document never changes.
+type MemoryDocument struct {
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	// The key of this document in the system it was taken from.
+	ExternalID *string `json:"externalID,omitempty"`
+	MediaType  *string `json:"mediaType,omitempty"`
+	// When the content was said.
+	Time time.Time `json:"time"`
+	// When the document was stored.
+	IngestedAt     time.Time      `json:"ingestedAt"`
+	ConversationID *string        `json:"conversationID,omitempty"`
+	Sequence       int            `json:"sequence"`
+	Speaker        *MemorySpeaker `json:"speaker,omitempty"`
+	Tags           []*MemoryTag   `json:"tags"`
+	// The start of the text of the document, for a list that shows what each one
+	// says. It is cut to a fixed length, and it is empty for a document with no
+	// text. Read the whole of it with memoryDocumentChunks.
+	Preview string `json:"preview"`
+	// True when the document has more text than the preview shows.
+	PreviewTruncated bool `json:"previewTruncated"`
+}
+
+type MemoryDocumentConnection struct {
+	TotalCount int                   `json:"totalCount"`
+	PageInfo   *PageInfo             `json:"pageInfo"`
+	Edges      []*MemoryDocumentEdge `json:"edges"`
+}
+
+type MemoryDocumentEdge struct {
+	Node   *MemoryDocument `json:"node"`
+	Cursor string          `json:"cursor"`
+}
+
+// One amount of memory a query tool can be asked for, named so that a model can
+// choose between them.
+type MemoryEffortLevel struct {
+	// What the model names this amount, such as "quick" or "deep".
+	Level       string `json:"level"`
+	TokenBudget int    `json:"tokenBudget"`
+}
+
+type MemoryEffortLevelInput struct {
+	Level       string `json:"level"`
+	TokenBudget int    `json:"tokenBudget"`
+}
+
+// One claim in a distilled form, read out of a chunk or written by an agent.
+type MemoryFact struct {
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	Text          string                                     `json:"text"`
+	Class         MemoryClass                                `json:"class"`
+	Origin        MemoryOrigin                               `json:"origin"`
+	State         MemoryFactState                            `json:"state"`
+	// The fact that replaced this one, for a fact whose state is MERGED.
+	MergedIntoID *string `json:"mergedIntoID,omitempty"`
+	// Why the call that decided a merge decided it.
+	MergedReason *string `json:"mergedReason,omitempty"`
+	// When the content that states this fact was said.
+	ObservedAt time.Time `json:"observedAt"`
+	// When the claim holds from, for a claim that holds over a stretch of time.
+	PeriodStart *time.Time `json:"periodStart,omitempty"`
+	// When the claim holds until.
+	PeriodEnd *time.Time `json:"periodEnd,omitempty"`
+	// The chunk this fact was extracted from. It is absent for a written fact.
+	ChunkID   *string      `json:"chunkID,omitempty"`
+	ScopeID   *string      `json:"scopeID,omitempty"`
+	Tags      []*MemoryTag `json:"tags"`
+	EntityIDs []string     `json:"entityIDs"`
+}
+
+type MemoryFactConnection struct {
+	TotalCount int               `json:"totalCount"`
+	PageInfo   *PageInfo         `json:"pageInfo"`
+	Edges      []*MemoryFactEdge `json:"edges"`
+}
+
+type MemoryFactEdge struct {
+	Node   *MemoryFact `json:"node"`
+	Cursor string      `json:"cursor"`
+}
+
+type MemoryInteractionProfileEdge struct {
+	Node   *configuration.MemoryInteractionProfile `json:"node"`
+	Cursor string                                  `json:"cursor"`
+}
+
+type MemoryInteractionProfilesConnection struct {
+	TotalCount int                             `json:"totalCount"`
+	PageInfo   *PageInfo                       `json:"pageInfo"`
+	Edges      []*MemoryInteractionProfileEdge `json:"edges"`
+}
+
+// A claim built from facts. Observations are the long term memory of a store.
+type MemoryObservation struct {
+	ID            string                                     `json:"id"`
+	MemoryStoreID common.EntityID[configuration.MemoryStore] `json:"memoryStoreID"`
+	Text          string                                     `json:"text"`
+	// The one thing this observation is about.
+	Topic   string      `json:"topic"`
+	Class   MemoryClass `json:"class"`
+	ScopeID *string     `json:"scopeID,omitempty"`
+	// The only tag an observation holds, which is the tag of its scope.
+	ScopeTag    *MemoryTag `json:"scopeTag,omitempty"`
+	FactIDs     []string   `json:"factIDs"`
+	PeriodStart *time.Time `json:"periodStart,omitempty"`
+	PeriodEnd   *time.Time `json:"periodEnd,omitempty"`
+	// When this observation was last written.
+	UpdatedAt time.Time `json:"updatedAt"`
+	// When the newest content under this observation was said.
+	SaidAt *time.Time `json:"saidAt,omitempty"`
+}
+
+type MemoryObservationConnection struct {
+	TotalCount int                      `json:"totalCount"`
+	PageInfo   *PageInfo                `json:"pageInfo"`
+	Edges      []*MemoryObservationEdge `json:"edges"`
+}
+
+type MemoryObservationEdge struct {
+	Node   *MemoryObservation `json:"node"`
+	Cursor string             `json:"cursor"`
+}
+
+// One block of records that memory put in the prompt, as the agent was given it.
+type MemoryPart struct {
+	// What these memories are, written at the head of the section that holds them.
+	// The injection that produced them names it, and it may be empty.
+	Description *string             `json:"description,omitempty"`
+	Records     []*MemoryRecordPart `json:"records"`
+}
+
+type MemoryQuerySource struct {
+	Kind MemoryQuerySourceKind `json:"kind"`
+	Text *string               `json:"text,omitempty"`
+}
+
+type MemoryQuerySourceInput struct {
+	Kind MemoryQuerySourceKind `json:"kind"`
+	// Required for FIXED, and left out for DERIVED.
+	Text graphql.Omittable[*string] `json:"text,omitempty"`
+}
+
+// A tool that an agent calls to search memory itself.
+type MemoryQueryTool struct {
+	ToolName    string             `json:"toolName"`
+	Description string             `json:"description"`
+	RecordTypes []MemoryRecordType `json:"recordTypes"`
+	Selection   *MemorySelection   `json:"selection"`
+	// How many tokens one call returns, for a tool that returns one amount.
+	TokenBudget *int `json:"tokenBudget,omitempty"`
+	// An amount for each level instead. The tool then takes a parameter that names
+	// the level. A tool holds either this or tokenBudget.
+	EffortLevels []*MemoryEffortLevel `json:"effortLevels"`
+}
+
+type MemoryQueryToolInput struct {
+	ToolName    string `json:"toolName"`
+	Description string `json:"description"`
+	// At least one is required.
+	RecordTypes []MemoryRecordType    `json:"recordTypes"`
+	Selection   *MemorySelectionInput `json:"selection"`
+	// Give either this or effortLevels.
+	TokenBudget graphql.Omittable[*int] `json:"tokenBudget,omitempty"`
+	// Give either this or tokenBudget.
+	EffortLevels graphql.Omittable[[]*MemoryEffortLevelInput] `json:"effortLevels,omitempty"`
+}
+
+// One record of a recall, with what each search made of it.
+type MemoryRecallRecord struct {
+	ID   string           `json:"id"`
+	Type MemoryRecordType `json:"type"`
+	Text string           `json:"text"`
+	// The one thing an observation is about. It is empty for every other kind.
+	Topic *string `json:"topic,omitempty"`
+	// What the recall weighed this record at.
+	Score float64 `json:"score"`
+	// What this record cost against the budget.
+	Tokens int `json:"tokens"`
+	// Its place in the search over words, counting from one. Zero means that search did not return it.
+	TextRank int `json:"textRank"`
+	// Its place in the search over meaning, counting from one. Zero means that search did not return it.
+	MeaningRank int `json:"meaningRank"`
+	// What the search over words measured, on the scale of the index that made it.
+	// The two indexes do not agree: the built-in text search rises from zero and
+	// BM25 falls below it, so read it against the other records of this recall.
+	// Zero where that search did not return the record, which textRank tells apart
+	// from a record it returned and measured zero.
+	TextScore float64 `json:"textScore"`
+	// How near this record is to the query, in cosine similarity from -1 to 1. It
+	// is what minSimilarity is measured against, so a record a recall passes over
+	// reads here as how far it fell short. Zero where the search over meaning did
+	// not return it, which meaningRank tells apart.
+	MeaningScore float64 `json:"meaningScore"`
+	// How far back the turn holding a chunk is from the head of its conversation, counting the newest as one.
+	Recent int `json:"recent"`
+	// How many facts an observation was built from. It is zero for every other kind.
+	FactCount int          `json:"factCount"`
+	Tags      []*MemoryTag `json:"tags"`
+}
+
+type MemoryRecallResult struct {
+	// How many records the searches weighed to choose what came back.
+	Weighed int `json:"weighed"`
+	Budget  int `json:"budget"`
+	// What the records that came back cost against the budget.
+	Spent int `json:"spent"`
+	// How far into each search the recall reached: how many records it asked each one for.
+	Depth int `json:"depth"`
+	// How many records the search over words returned.
+	TextFound int `json:"textFound"`
+	// How many records the search over meaning returned. Zero beside a query that
+	// was embedded says every record it reached was further from the query than
+	// minSimilarity, or that nothing of these kinds holds a vector in the format
+	// the store embeds with now.
+	MeaningFound int `json:"meaningFound"`
+	// The floor the search over meaning applied: how near a record had to be to come back from it.
+	MinSimilarity float64 `json:"minSimilarity"`
+	// Why the query has no vector, where it has none. Such a recall searches the words alone.
+	EmbedError *string               `json:"embedError,omitempty"`
+	Took       *MemoryRecallTiming   `json:"took"`
+	Records    []*MemoryRecallRecord `json:"records"`
+	// The records a search found that the budget left out, worst last.
+	Dropped []*MemoryRecallRecord `json:"dropped"`
+}
+
+// Where the time of one recall went, in milliseconds.
+type MemoryRecallTiming struct {
+	Total int `json:"total"`
+	// Turning the query into a vector, which is a call that leaves the process.
+	Embed   int `json:"embed"`
+	Meaning int `json:"meaning"`
+	Text    int `json:"text"`
+	// Reading the rows of the records the recall chose from.
+	Read int `json:"read"`
+}
+
+// One record of a memory block. Only kind and text are always there.
+type MemoryRecordPart struct {
+	// QUOTE is what was said, FACT is one claim taken from it, SUMMARY is written over many facts.
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// The identity of the record in the memory store, where the agent was given one.
+	ID    *string `json:"id,omitempty"`
+	Topic *string `json:"topic,omitempty"`
+	// Who said the words of a quote. A fact and a summary have none.
+	Speaker *string `json:"speaker,omitempty"`
+	// When a quote was said.
+	At *time.Time `json:"at,omitempty"`
+	// The stretch a fact or a summary covers. Either end may be absent.
+	From  *time.Time `json:"from,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+type MemorySelection struct {
+	Kind MemorySelectionKind   `json:"kind"`
+	Tags []*MemorySelectionTag `json:"tags"`
+}
+
+type MemorySelectionInput struct {
+	Kind MemorySelectionKind `json:"kind"`
+	// At least one is required for TAGS, and ALL takes none.
+	Tags graphql.Omittable[[]*MemorySelectionTagInput] `json:"tags,omitempty"`
+}
+
+// One tag of a request mapped onto one tag of a memory store.
+//
+// The key a request is tagged by and the key a store is queried by are separate,
+// because a scope reads one key and writes another: a scope that matches user and
+// is keyed audience produces records tagged audience, and a request that carries
+// user:bob queries audience:bob.
+type MemorySelectionTag struct {
+	Source MemoryTagSource `json:"source"`
+	// The key this queries the store by.
+	TagKey string `json:"tagKey"`
+	// The value FIXED queries by.
+	TagValue *string `json:"tagValue,omitempty"`
+	// The key of the request tag that REQUEST_TAG reads the value from. It is absent
+	// where the request is tagged by the key the store is queried by.
+	RequestTagKey *string `json:"requestTagKey,omitempty"`
+}
+
+type MemorySelectionTagInput struct {
+	Source MemoryTagSource `json:"source"`
+	// The key this queries the store by.
+	TagKey string `json:"tagKey"`
+	// Required for FIXED, and left out for REQUEST_TAG.
+	TagValue graphql.Omittable[*string] `json:"tagValue,omitempty"`
+	// The key of the request tag that REQUEST_TAG reads the value from. Leaving it
+	// out reads the request under tagKey.
+	RequestTagKey graphql.Omittable[*string] `json:"requestTagKey,omitempty"`
+}
+
+// Who produced a document.
+type MemorySpeaker struct {
+	Name string `json:"name"`
+	// Whether the agent or somebody else produced the document.
+	Role string `json:"role"`
+}
+
+type MemoryStoreEdge struct {
+	Node   *configuration.MemoryStore `json:"node"`
+	Cursor string                     `json:"cursor"`
+}
+
+// One scope of a memory store to change, named by its ID. The scope belongs to
+// the store the update names.
+type MemoryStoreScopeEdit struct {
+	ID      common.EntityID[configuration.MemoryStoreScope] `json:"id"`
+	Changes *UpdateMemoryStoreScope                         `json:"changes"`
+}
+
+type MemoryStoresConnection struct {
+	TotalCount int                `json:"totalCount"`
+	PageInfo   *PageInfo          `json:"pageInfo"`
+	Edges      []*MemoryStoreEdge `json:"edges"`
+}
+
+// A key and a value that a memory record carries.
+type MemoryTag struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+type MemoryTagInput struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// Tags to put on a memory an agent writes. The tags decide which scopes process
+// it, so a write tool that maps none produces a memory no scope reads.
+type MemoryTagMapping struct {
+	Kind     MemoryTagMappingKind `json:"kind"`
+	Keys     []string             `json:"keys"`
+	TagKey   *string              `json:"tagKey,omitempty"`
+	TagValue *string              `json:"tagValue,omitempty"`
+}
+
+type MemoryTagMappingInput struct {
+	Kind MemoryTagMappingKind `json:"kind"`
+	// At least one is required for KEYS_FROM_REQUEST.
+	Keys graphql.Omittable[[]string] `json:"keys,omitempty"`
+	// Required for FIXED.
+	TagKey graphql.Omittable[*string] `json:"tagKey,omitempty"`
+	// Required for FIXED.
+	TagValue graphql.Omittable[*string] `json:"tagValue,omitempty"`
+}
+
+// A tool that an agent calls to write a memory.
+type MemoryWriteTool struct {
+	ToolName    string `json:"toolName"`
+	Description string `json:"description"`
+	// The tags to put on what this tool writes. They apply in the order given, and
+	// a later mapping replaces the value of a key an earlier one set.
+	TagMappings []*MemoryTagMapping `json:"tagMappings"`
+}
+
+type MemoryWriteToolInput struct {
+	ToolName    string                                      `json:"toolName"`
+	Description string                                      `json:"description"`
+	TagMappings graphql.Omittable[[]*MemoryTagMappingInput] `json:"tagMappings,omitempty"`
 }
 
 type MeshEdge struct {
@@ -306,6 +809,13 @@ type ModelProfileConfigOpenAi struct {
 }
 
 func (ModelProfileConfigOpenAi) IsModelProfileConfig() {}
+
+// One model profile of a provider to change, named by its ID. The profile
+// belongs to the provider the update names.
+type ModelProfileEdit struct {
+	ID      common.EntityID[configuration.ModelProfile] `json:"id"`
+	Changes *UpdateModelProfile                         `json:"changes"`
+}
 
 type ModelProfileSummaryConnection struct {
 	TotalCount int                        `json:"totalCount"`
@@ -418,21 +928,27 @@ type ModelSetsConnection struct {
 }
 
 type NewAgent struct {
-	Name                        string                                                 `json:"name"`
-	Description                 graphql.Omittable[*string]                             `json:"description,omitempty"`
-	Tags                        graphql.Omittable[[]*common.Tag]                       `json:"tags,omitempty"`
-	Identity                    graphql.Omittable[*string]                             `json:"identity,omitempty"`
-	TaskInstructions            string                                                 `json:"taskInstructions"`
-	ModelComplexity             model.Complexity                                       `json:"modelComplexity"`
-	InputMessageType            *serializable.TMap                                     `json:"inputMessageType"`
-	SendThinkingToUser          graphql.Omittable[*bool]                               `json:"sendThinkingToUser,omitempty"`
-	SendMessagesToUser          graphql.Omittable[*bool]                               `json:"sendMessagesToUser,omitempty"`
-	AskQuestionsToUser          graphql.Omittable[*bool]                               `json:"askQuestionsToUser,omitempty"`
-	PreserveConversationHistory graphql.Omittable[*bool]                               `json:"preserveConversationHistory,omitempty"`
-	MemorySlots                 graphql.Omittable[[]*NewMemorySlot]                    `json:"memorySlots,omitempty"`
-	McpConnections              graphql.Omittable[[]*NewMcpConnectionAgentAssociation] `json:"mcpConnections,omitempty"`
-	Particles                   graphql.Omittable[[]*NewParticleAgentAssociation]      `json:"particles,omitempty"`
-	Tasks                       graphql.Omittable[[]*NewTaskAgentAssociation]          `json:"tasks,omitempty"`
+	Name                      string                                                            `json:"name"`
+	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
+	Tags                      graphql.Omittable[[]*common.Tag]                                  `json:"tags,omitempty"`
+	Identity                  graphql.Omittable[*string]                                        `json:"identity,omitempty"`
+	TaskInstructions          string                                                            `json:"taskInstructions"`
+	ModelComplexity           model.Complexity                                                  `json:"modelComplexity"`
+	InputMessageType          *serializable.TMap                                                `json:"inputMessageType"`
+	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
+	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
+	AskQuestionsToUser        graphql.Omittable[*bool]                                          `json:"askQuestionsToUser,omitempty"`
+	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
+	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
+	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+type NewEmbeddingProfile struct {
+	Name                string                                                `json:"name"`
+	Description         graphql.Omittable[*string]                            `json:"description,omitempty"`
+	ConfigurationOpenAi graphql.Omittable[*EmbeddingProfileConfigInputOpenAi] `json:"configurationOpenAI,omitempty"`
+	ConfigurationGoogle graphql.Omittable[*EmbeddingProfileConfigInputGoogle] `json:"configurationGoogle,omitempty"`
 }
 
 type NewInput struct {
@@ -503,19 +1019,56 @@ type NewMcpConnectionAgentAssociation struct {
 	ToolNamePattern graphql.Omittable[*string] `json:"toolNamePattern,omitempty"`
 }
 
-type NewMemorySlot struct {
-	// The name of the memory slot. Must be unique within the agent.
-	Name string `json:"name"`
-	// The scope of the memory slot. Determines where the memory is accessible.
-	Scope MemoryScope `json:"scope"`
-	// A description of the data the memory slot is intended to hold, and when it should be used.
-	Description string `json:"description"`
-	// A JSON schema describing the structure of the data to be stored in the memory slot.
-	MemoryType serializable.Type `json:"memoryType"`
-	// An optional expression defining whether this memory slot is currently readable.
-	CanRead graphql.Omittable[*string] `json:"canRead,omitempty"`
-	// An optional expression defining whether this memory slot is currently writable.
-	CanWrite graphql.Omittable[*string] `json:"canWrite,omitempty"`
+type NewMemoryInteractionProfile struct {
+	Name                string                                             `json:"name"`
+	Description         graphql.Omittable[*string]                         `json:"description,omitempty"`
+	ConversationHistory graphql.Omittable[*MemoryConversationHistoryInput] `json:"conversationHistory,omitempty"`
+	ContextInjections   graphql.Omittable[[]*MemoryContextInjectionInput]  `json:"contextInjections,omitempty"`
+	QueryTools          graphql.Omittable[[]*MemoryQueryToolInput]         `json:"queryTools,omitempty"`
+	WriteTools          graphql.Omittable[[]*MemoryWriteToolInput]         `json:"writeTools,omitempty"`
+	// Set only for a profile that holds a context injection or a query tool,
+	// because a profile with neither returns nothing to expand.
+	AllowExpansion bool `json:"allowExpansion"`
+}
+
+type NewMemoryInteractionProfileAgentAssociation struct {
+	// The ID of the memory interaction profile to give this agent version.
+	MemoryInteractionProfileID common.EntityID[configuration.MemoryInteractionProfile] `json:"memoryInteractionProfileID"`
+}
+
+type NewMemoryStore struct {
+	Name                      string                                                              `json:"name"`
+	Description               graphql.Omittable[*string]                                          `json:"description,omitempty"`
+	IngestConversations       bool                                                                `json:"ingestConversations"`
+	IndexConversationMessages bool                                                                `json:"indexConversationMessages"`
+	EmbeddingProfileID        graphql.Omittable[*common.EntityID[configuration.EmbeddingProfile]] `json:"embeddingProfileID,omitempty"`
+	// The tag key that holds the name of the person a request came from.
+	UserNameTagKey graphql.Omittable[*string] `json:"userNameTagKey,omitempty"`
+	// How often the turns of this store are packed into extraction work. Zero takes the default.
+	ExtractIntervalSeconds int `json:"extractIntervalSeconds"`
+	// How often the facts of this store are queued into consolidation passes. Zero takes the default.
+	ConsolidateIntervalSeconds int                                       `json:"consolidateIntervalSeconds"`
+	Scopes                     graphql.Omittable[[]*NewMemoryStoreScope] `json:"scopes,omitempty"`
+}
+
+type NewMemoryStoreScope struct {
+	Description graphql.Omittable[*string] `json:"description,omitempty"`
+	Kind        MemoryScopeKind            `json:"kind"`
+	// The tag key every record of this scope takes.
+	Key string `json:"key"`
+	// Required for an UNSLICED scope, and left out for a SLICED one.
+	Value graphql.Omittable[*string] `json:"value,omitempty"`
+	// The tag key that selects the documents of this scope. Required for a SLICED
+	// scope. An UNSLICED scope that states none selects every document of the store.
+	Match             graphql.Omittable[*string] `json:"match,omitempty"`
+	ExtractionEnabled bool                       `json:"extractionEnabled"`
+	ExtractionPrompt  graphql.Omittable[*string] `json:"extractionPrompt,omitempty"`
+	// Required where extractionEnabled is set.
+	ExtractionModelProfileID graphql.Omittable[*common.EntityID[configuration.ModelProfile]] `json:"extractionModelProfileID,omitempty"`
+	ConsolidationEnabled     bool                                                            `json:"consolidationEnabled"`
+	ConsolidationPrompt      graphql.Omittable[*string]                                      `json:"consolidationPrompt,omitempty"`
+	// Required where consolidationEnabled is set.
+	ConsolidationModelProfileID graphql.Omittable[*common.EntityID[configuration.ModelProfile]] `json:"consolidationModelProfileID,omitempty"`
 }
 
 type NewMesh struct {
@@ -523,6 +1076,19 @@ type NewMesh struct {
 	Description graphql.Omittable[*string]              `json:"description,omitempty"`
 	Tags        graphql.Omittable[[]*common.Tag]        `json:"tags,omitempty"`
 	ModelSetID  common.EntityID[configuration.ModelSet] `json:"modelSetID"`
+	// The memory this mesh reads and writes. A mesh created without one has no
+	// memory until updateMesh gives it one.
+	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
+	// The agents to create with this mesh. The inputs and links below name them,
+	// and an agent no input or link names is created and left unused.
+	//
+	// Two agents of one mesh cannot share a name, because a name is what the
+	// inputs and links call them by.
+	Agents graphql.Omittable[[]*NewAgent] `json:"agents,omitempty"`
+	// The inputs of this mesh: where a request enters it.
+	Inputs graphql.Omittable[[]*NewMeshInput] `json:"inputs,omitempty"`
+	// The links of this mesh: what one agent can send to another.
+	Links graphql.Omittable[[]*NewMeshLink] `json:"links,omitempty"`
 }
 
 type NewMeshAgent struct {
@@ -530,6 +1096,34 @@ type NewMeshAgent struct {
 	TaskInstructions string             `json:"taskInstructions"`
 	ModelComplexity  model.Complexity   `json:"modelComplexity"`
 	InputMessageType *serializable.TMap `json:"inputMessageType"`
+}
+
+// One input of a mesh created with it. It names the agent a request enters at,
+// either one that exists already or one of the agents created with the mesh.
+type NewMeshInput struct {
+	Name      string                                 `json:"name"`
+	Responses graphql.Omittable[[]*NewInputResponse] `json:"responses,omitempty"`
+	// An agent that exists. Give this or agentName.
+	AgentID graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"agentID,omitempty"`
+	// An agent created with this mesh, by its name. Give this or agentID.
+	AgentName graphql.Omittable[*string] `json:"agentName,omitempty"`
+}
+
+// One link of a mesh created with it. Each end names an agent that exists
+// already or one of the agents created with the mesh.
+type NewMeshLink struct {
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	TransfersControl bool   `json:"transfersControl"`
+	// What the agent at the far end can send back. At least one is required for a
+	// link that does not transfer control.
+	Responses graphql.Omittable[[]*NewLinkResponse] `json:"responses,omitempty"`
+	// The agent the link runs from. Give one of these.
+	FromAgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"fromAgentID,omitempty"`
+	FromAgentName graphql.Omittable[*string]                               `json:"fromAgentName,omitempty"`
+	// The agent the link runs to. Give one of these.
+	ToAgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"toAgentID,omitempty"`
+	ToAgentName graphql.Omittable[*string]                               `json:"toAgentName,omitempty"`
 }
 
 type NewModelProfile struct {
@@ -547,6 +1141,10 @@ type NewModelProvider struct {
 	ProviderType   ModelProviderType                `json:"providerType"`
 	ProviderConfig *ModelProviderConfigInput        `json:"providerConfig"`
 	Tags           graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	// Model profiles to write with this provider.
+	Profiles graphql.Omittable[[]*NewModelProfile] `json:"profiles,omitempty"`
+	// Embedding profiles to write with this provider.
+	EmbeddingProfiles graphql.Omittable[[]*NewEmbeddingProfile] `json:"embeddingProfiles,omitempty"`
 }
 
 type NewModelSet struct {
@@ -885,11 +1483,14 @@ type TraceMessageParts struct {
 	UserPrompt             any                            `json:"userPrompt,omitempty"`
 	UserToolOutputs        []*ToolOutputPart              `json:"userToolOutputs,omitempty"`
 	UserArtifacts          []*ArtifactPart                `json:"userArtifacts,omitempty"`
-	UserMemorySlots        []*MemorySlotPart              `json:"userMemorySlots,omitempty"`
 	UserToolDefinitions    []*ToolDefinitionPart          `json:"userToolDefinitions,omitempty"`
-	AgentText              []string                       `json:"agentText,omitempty"`
-	AgentToolUses          []*ToolUsePart                 `json:"agentToolUses,omitempty"`
-	AgentThinking          []string                       `json:"agentThinking,omitempty"`
+	// What memory put in the prompt, one block for each injection that found records.
+	UserMemories []*MemoryPart `json:"userMemories,omitempty"`
+	// What was said in the conversation, one block for each history that was put in the prompt.
+	UserConversationHistory []*ConversationHistoryPart `json:"userConversationHistory,omitempty"`
+	AgentText               []string                   `json:"agentText,omitempty"`
+	AgentToolUses           []*ToolUsePart             `json:"agentToolUses,omitempty"`
+	AgentThinking           []string                   `json:"agentThinking,omitempty"`
 }
 
 type TraceUserSystemInstructions struct {
@@ -898,21 +1499,27 @@ type TraceUserSystemInstructions struct {
 }
 
 type UpdateAgent struct {
-	Name                        graphql.Omittable[*string]                             `json:"name,omitempty"`
-	Description                 graphql.Omittable[*string]                             `json:"description,omitempty"`
-	Tags                        graphql.Omittable[[]*common.Tag]                       `json:"tags,omitempty"`
-	Identity                    graphql.Omittable[*string]                             `json:"identity,omitempty"`
-	TaskInstructions            graphql.Omittable[*string]                             `json:"taskInstructions,omitempty"`
-	ModelComplexity             graphql.Omittable[*model.Complexity]                   `json:"modelComplexity,omitempty"`
-	InputMessageType            graphql.Omittable[*serializable.TMap]                  `json:"inputMessageType,omitempty"`
-	SendThinkingToUser          graphql.Omittable[*bool]                               `json:"sendThinkingToUser,omitempty"`
-	SendMessagesToUser          graphql.Omittable[*bool]                               `json:"sendMessagesToUser,omitempty"`
-	AskQuestionsToUser          graphql.Omittable[*bool]                               `json:"askQuestionsToUser,omitempty"`
-	PreserveConversationHistory graphql.Omittable[*bool]                               `json:"preserveConversationHistory,omitempty"`
-	MemorySlots                 graphql.Omittable[[]*NewMemorySlot]                    `json:"memorySlots,omitempty"`
-	McpConnections              graphql.Omittable[[]*NewMcpConnectionAgentAssociation] `json:"mcpConnections,omitempty"`
-	Particles                   graphql.Omittable[[]*NewParticleAgentAssociation]      `json:"particles,omitempty"`
-	Tasks                       graphql.Omittable[[]*NewTaskAgentAssociation]          `json:"tasks,omitempty"`
+	Name                      graphql.Omittable[*string]                                        `json:"name,omitempty"`
+	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
+	Tags                      graphql.Omittable[[]*common.Tag]                                  `json:"tags,omitempty"`
+	Identity                  graphql.Omittable[*string]                                        `json:"identity,omitempty"`
+	TaskInstructions          graphql.Omittable[*string]                                        `json:"taskInstructions,omitempty"`
+	ModelComplexity           graphql.Omittable[*model.Complexity]                              `json:"modelComplexity,omitempty"`
+	InputMessageType          graphql.Omittable[*serializable.TMap]                             `json:"inputMessageType,omitempty"`
+	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
+	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
+	AskQuestionsToUser        graphql.Omittable[*bool]                                          `json:"askQuestionsToUser,omitempty"`
+	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
+	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
+	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+type UpdateEmbeddingProfile struct {
+	Name                graphql.Omittable[*string]                            `json:"name,omitempty"`
+	Description         graphql.Omittable[*string]                            `json:"description,omitempty"`
+	ConfigurationOpenAi graphql.Omittable[*EmbeddingProfileConfigInputOpenAi] `json:"configurationOpenAI,omitempty"`
+	ConfigurationGoogle graphql.Omittable[*EmbeddingProfileConfigInputGoogle] `json:"configurationGoogle,omitempty"`
 }
 
 type UpdateInput struct {
@@ -983,29 +1590,73 @@ type UpdateMcpConnection struct {
 	HeaderCredentials                 graphql.Omittable[*McpConnectionHeaderCredentials]                 `json:"headerCredentials,omitempty"`
 }
 
+type UpdateMemoryInteractionProfile struct {
+	Name        graphql.Omittable[*string] `json:"name,omitempty"`
+	Description graphql.Omittable[*string] `json:"description,omitempty"`
+	// Each list given replaces the whole list the profile held.
+	ConversationHistory graphql.Omittable[*MemoryConversationHistoryInput] `json:"conversationHistory,omitempty"`
+	ContextInjections   graphql.Omittable[[]*MemoryContextInjectionInput]  `json:"contextInjections,omitempty"`
+	QueryTools          graphql.Omittable[[]*MemoryQueryToolInput]         `json:"queryTools,omitempty"`
+	WriteTools          graphql.Omittable[[]*MemoryWriteToolInput]         `json:"writeTools,omitempty"`
+	AllowExpansion      graphql.Omittable[*bool]                           `json:"allowExpansion,omitempty"`
+}
+
+type UpdateMemoryStore struct {
+	Name                       graphql.Omittable[*string]                                          `json:"name,omitempty"`
+	Description                graphql.Omittable[*string]                                          `json:"description,omitempty"`
+	IngestConversations        graphql.Omittable[*bool]                                            `json:"ingestConversations,omitempty"`
+	IndexConversationMessages  graphql.Omittable[*bool]                                            `json:"indexConversationMessages,omitempty"`
+	EmbeddingProfileID         graphql.Omittable[*common.EntityID[configuration.EmbeddingProfile]] `json:"embeddingProfileID,omitempty"`
+	UserNameTagKey             graphql.Omittable[*string]                                          `json:"userNameTagKey,omitempty"`
+	ExtractIntervalSeconds     graphql.Omittable[*int]                                             `json:"extractIntervalSeconds,omitempty"`
+	ConsolidateIntervalSeconds graphql.Omittable[*int]                                             `json:"consolidateIntervalSeconds,omitempty"`
+	// Scopes to remove with this update. Removing a scope removes the facts and the
+	// observations it produced.
+	DeleteScopeIDs graphql.Omittable[[]common.EntityID[configuration.MemoryStoreScope]] `json:"deleteScopeIDs,omitempty"`
+	// Scopes to change with this update.
+	UpdateScopes graphql.Omittable[[]*MemoryStoreScopeEdit] `json:"updateScopes,omitempty"`
+	// Scopes to write with this update. A scope written here reads the content the
+	// store already holds, as one written on its own does.
+	CreateScopes graphql.Omittable[[]*NewMemoryStoreScope] `json:"createScopes,omitempty"`
+}
+
+type UpdateMemoryStoreScope struct {
+	Description                 graphql.Omittable[*string]                                      `json:"description,omitempty"`
+	Match                       graphql.Omittable[*string]                                      `json:"match,omitempty"`
+	ExtractionEnabled           graphql.Omittable[*bool]                                        `json:"extractionEnabled,omitempty"`
+	ExtractionPrompt            graphql.Omittable[*string]                                      `json:"extractionPrompt,omitempty"`
+	ExtractionModelProfileID    graphql.Omittable[*common.EntityID[configuration.ModelProfile]] `json:"extractionModelProfileID,omitempty"`
+	ConsolidationEnabled        graphql.Omittable[*bool]                                        `json:"consolidationEnabled,omitempty"`
+	ConsolidationPrompt         graphql.Omittable[*string]                                      `json:"consolidationPrompt,omitempty"`
+	ConsolidationModelProfileID graphql.Omittable[*common.EntityID[configuration.ModelProfile]] `json:"consolidationModelProfileID,omitempty"`
+}
+
 type UpdateMesh struct {
 	Name        graphql.Omittable[*string]                                  `json:"name,omitempty"`
 	Description graphql.Omittable[*string]                                  `json:"description,omitempty"`
 	Tags        graphql.Omittable[[]*common.Tag]                            `json:"tags,omitempty"`
 	ModelSetID  graphql.Omittable[*common.EntityID[configuration.ModelSet]] `json:"modelSetID,omitempty"`
+	// The memory this mesh reads and writes, in place of whatever it held. A null
+	// leaves the mesh with no memory, and leaving the field out leaves what it has.
+	// The store and its records stay either way.
+	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
 }
 
 type UpdateMeshAgent struct {
-	Name                        graphql.Omittable[*string]                             `json:"name,omitempty"`
-	Description                 graphql.Omittable[*string]                             `json:"description,omitempty"`
-	Tags                        graphql.Omittable[[]*common.Tag]                       `json:"tags,omitempty"`
-	Identity                    graphql.Omittable[*string]                             `json:"identity,omitempty"`
-	TaskInstructions            graphql.Omittable[*string]                             `json:"taskInstructions,omitempty"`
-	ModelComplexity             graphql.Omittable[*model.Complexity]                   `json:"modelComplexity,omitempty"`
-	InputMessageType            graphql.Omittable[*serializable.TMap]                  `json:"inputMessageType,omitempty"`
-	SendThinkingToUser          graphql.Omittable[*bool]                               `json:"sendThinkingToUser,omitempty"`
-	SendMessagesToUser          graphql.Omittable[*bool]                               `json:"sendMessagesToUser,omitempty"`
-	AskQuestionsToUser          graphql.Omittable[*bool]                               `json:"askQuestionsToUser,omitempty"`
-	PreserveConversationHistory graphql.Omittable[*bool]                               `json:"preserveConversationHistory,omitempty"`
-	MemorySlots                 graphql.Omittable[[]*NewMemorySlot]                    `json:"memorySlots,omitempty"`
-	McpConnections              graphql.Omittable[[]*NewMcpConnectionAgentAssociation] `json:"mcpConnections,omitempty"`
-	Particles                   graphql.Omittable[[]*NewParticleAgentAssociation]      `json:"particles,omitempty"`
-	Tasks                       graphql.Omittable[[]*NewTaskAgentAssociation]          `json:"tasks,omitempty"`
+	Name                      graphql.Omittable[*string]                                        `json:"name,omitempty"`
+	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
+	Tags                      graphql.Omittable[[]*common.Tag]                                  `json:"tags,omitempty"`
+	Identity                  graphql.Omittable[*string]                                        `json:"identity,omitempty"`
+	TaskInstructions          graphql.Omittable[*string]                                        `json:"taskInstructions,omitempty"`
+	ModelComplexity           graphql.Omittable[*model.Complexity]                              `json:"modelComplexity,omitempty"`
+	InputMessageType          graphql.Omittable[*serializable.TMap]                             `json:"inputMessageType,omitempty"`
+	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
+	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
+	AskQuestionsToUser        graphql.Omittable[*bool]                                          `json:"askQuestionsToUser,omitempty"`
+	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
+	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
+	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
 
 type UpdateModelProfile struct {
@@ -1022,6 +1673,18 @@ type UpdateModelProvider struct {
 	Description    graphql.Omittable[*string]       `json:"description,omitempty"`
 	ProviderConfig *ModelProviderConfigInput        `json:"providerConfig"`
 	Tags           graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	// Model profiles to remove with this update.
+	DeleteProfileIDs graphql.Omittable[[]common.EntityID[configuration.ModelProfile]] `json:"deleteProfileIDs,omitempty"`
+	// Model profiles to change with this update.
+	UpdateProfiles graphql.Omittable[[]*ModelProfileEdit] `json:"updateProfiles,omitempty"`
+	// Model profiles to write with this update.
+	CreateProfiles graphql.Omittable[[]*NewModelProfile] `json:"createProfiles,omitempty"`
+	// Embedding profiles to remove with this update.
+	DeleteEmbeddingProfileIDs graphql.Omittable[[]common.EntityID[configuration.EmbeddingProfile]] `json:"deleteEmbeddingProfileIDs,omitempty"`
+	// Embedding profiles to change with this update.
+	UpdateEmbeddingProfiles graphql.Omittable[[]*EmbeddingProfileEdit] `json:"updateEmbeddingProfiles,omitempty"`
+	// Embedding profiles to write with this update.
+	CreateEmbeddingProfiles graphql.Omittable[[]*NewEmbeddingProfile] `json:"createEmbeddingProfiles,omitempty"`
 }
 
 type UpdateModelSet struct {
@@ -1223,6 +1886,59 @@ func (e *APIKeyOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e APIKeyOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type EmbeddingProfileSummaryOrderBy string
+
+const (
+	EmbeddingProfileSummaryOrderByName EmbeddingProfileSummaryOrderBy = "NAME"
+)
+
+var AllEmbeddingProfileSummaryOrderBy = []EmbeddingProfileSummaryOrderBy{
+	EmbeddingProfileSummaryOrderByName,
+}
+
+func (e EmbeddingProfileSummaryOrderBy) IsValid() bool {
+	switch e {
+	case EmbeddingProfileSummaryOrderByName:
+		return true
+	}
+	return false
+}
+
+func (e EmbeddingProfileSummaryOrderBy) String() string {
+	return string(e)
+}
+
+func (e *EmbeddingProfileSummaryOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = EmbeddingProfileSummaryOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid EmbeddingProfileSummaryOrderBy", str)
+	}
+	return nil
+}
+
+func (e EmbeddingProfileSummaryOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *EmbeddingProfileSummaryOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e EmbeddingProfileSummaryOrderBy) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -1456,53 +2172,49 @@ func (e McpTransport) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-type MemoryScope string
+// What a claim is about: the agent itself, or anything else.
+type MemoryClass string
 
 const (
-	// The memory is accessible to all agents participating in the current conversation.
-	MemoryScopeGlobal MemoryScope = "GLOBAL"
-	// The memory is accessible only to the agent that created it.
-	MemoryScopeLocal MemoryScope = "LOCAL"
-	// The memory is accessible to all agents participating in the current conversation, but only for the duration of the current request.
-	MemoryScopeRequest MemoryScope = "REQUEST"
+	MemoryClassWorld      MemoryClass = "WORLD"
+	MemoryClassExperience MemoryClass = "EXPERIENCE"
 )
 
-var AllMemoryScope = []MemoryScope{
-	MemoryScopeGlobal,
-	MemoryScopeLocal,
-	MemoryScopeRequest,
+var AllMemoryClass = []MemoryClass{
+	MemoryClassWorld,
+	MemoryClassExperience,
 }
 
-func (e MemoryScope) IsValid() bool {
+func (e MemoryClass) IsValid() bool {
 	switch e {
-	case MemoryScopeGlobal, MemoryScopeLocal, MemoryScopeRequest:
+	case MemoryClassWorld, MemoryClassExperience:
 		return true
 	}
 	return false
 }
 
-func (e MemoryScope) String() string {
+func (e MemoryClass) String() string {
 	return string(e)
 }
 
-func (e *MemoryScope) UnmarshalGQL(v any) error {
+func (e *MemoryClass) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = MemoryScope(str)
+	*e = MemoryClass(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid MemoryScope", str)
+		return fmt.Errorf("%s is not a valid MemoryClass", str)
 	}
 	return nil
 }
 
-func (e MemoryScope) MarshalGQL(w io.Writer) {
+func (e MemoryClass) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *MemoryScope) UnmarshalJSON(b []byte) error {
+func (e *MemoryClass) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -1510,7 +2222,828 @@ func (e *MemoryScope) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e MemoryScope) MarshalJSON() ([]byte, error) {
+func (e MemoryClass) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type MemoryDocumentOrderBy string
+
+const (
+	// When the content was said.
+	MemoryDocumentOrderByTime MemoryDocumentOrderBy = "TIME"
+	// When the document was stored.
+	MemoryDocumentOrderByIngested MemoryDocumentOrderBy = "INGESTED"
+)
+
+var AllMemoryDocumentOrderBy = []MemoryDocumentOrderBy{
+	MemoryDocumentOrderByTime,
+	MemoryDocumentOrderByIngested,
+}
+
+func (e MemoryDocumentOrderBy) IsValid() bool {
+	switch e {
+	case MemoryDocumentOrderByTime, MemoryDocumentOrderByIngested:
+		return true
+	}
+	return false
+}
+
+func (e MemoryDocumentOrderBy) String() string {
+	return string(e)
+}
+
+func (e *MemoryDocumentOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryDocumentOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryDocumentOrderBy", str)
+	}
+	return nil
+}
+
+func (e MemoryDocumentOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryDocumentOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryDocumentOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type MemoryFactOrderBy string
+
+const (
+	// When the content that states the fact was said.
+	MemoryFactOrderByObserved MemoryFactOrderBy = "OBSERVED"
+	// When the fact was written.
+	MemoryFactOrderByWritten MemoryFactOrderBy = "WRITTEN"
+)
+
+var AllMemoryFactOrderBy = []MemoryFactOrderBy{
+	MemoryFactOrderByObserved,
+	MemoryFactOrderByWritten,
+}
+
+func (e MemoryFactOrderBy) IsValid() bool {
+	switch e {
+	case MemoryFactOrderByObserved, MemoryFactOrderByWritten:
+		return true
+	}
+	return false
+}
+
+func (e MemoryFactOrderBy) String() string {
+	return string(e)
+}
+
+func (e *MemoryFactOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryFactOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryFactOrderBy", str)
+	}
+	return nil
+}
+
+func (e MemoryFactOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryFactOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryFactOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Whether a fact still stands on its own, or another fact replaced it.
+type MemoryFactState string
+
+const (
+	MemoryFactStateActive MemoryFactState = "ACTIVE"
+	MemoryFactStateMerged MemoryFactState = "MERGED"
+)
+
+var AllMemoryFactState = []MemoryFactState{
+	MemoryFactStateActive,
+	MemoryFactStateMerged,
+}
+
+func (e MemoryFactState) IsValid() bool {
+	switch e {
+	case MemoryFactStateActive, MemoryFactStateMerged:
+		return true
+	}
+	return false
+}
+
+func (e MemoryFactState) String() string {
+	return string(e)
+}
+
+func (e *MemoryFactState) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryFactState(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryFactState", str)
+	}
+	return nil
+}
+
+func (e MemoryFactState) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryFactState) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryFactState) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Which turns of a conversation the budget keeps, where it cannot hold them all.
+type MemoryHistorySelectionKind string
+
+const (
+	// The newest turns. The history walks back from the end of the conversation and
+	// stops where the budget runs out, so it holds an unbroken run ending at the
+	// newest turn.
+	MemoryHistorySelectionKindRecent MemoryHistorySelectionKind = "RECENT"
+	// The turns that answer the request best, wherever in the conversation they were
+	// said. The prompt states where the stretches it left out fall, so the agent
+	// reads the gaps as well as the turns.
+	MemoryHistorySelectionKindRelevant MemoryHistorySelectionKind = "RELEVANT"
+)
+
+var AllMemoryHistorySelectionKind = []MemoryHistorySelectionKind{
+	MemoryHistorySelectionKindRecent,
+	MemoryHistorySelectionKindRelevant,
+}
+
+func (e MemoryHistorySelectionKind) IsValid() bool {
+	switch e {
+	case MemoryHistorySelectionKindRecent, MemoryHistorySelectionKindRelevant:
+		return true
+	}
+	return false
+}
+
+func (e MemoryHistorySelectionKind) String() string {
+	return string(e)
+}
+
+func (e *MemoryHistorySelectionKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryHistorySelectionKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryHistorySelectionKind", str)
+	}
+	return nil
+}
+
+func (e MemoryHistorySelectionKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryHistorySelectionKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryHistorySelectionKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type MemoryInteractionProfileOrderBy string
+
+const (
+	MemoryInteractionProfileOrderByName      MemoryInteractionProfileOrderBy = "NAME"
+	MemoryInteractionProfileOrderByCreatedAt MemoryInteractionProfileOrderBy = "CREATED_AT"
+)
+
+var AllMemoryInteractionProfileOrderBy = []MemoryInteractionProfileOrderBy{
+	MemoryInteractionProfileOrderByName,
+	MemoryInteractionProfileOrderByCreatedAt,
+}
+
+func (e MemoryInteractionProfileOrderBy) IsValid() bool {
+	switch e {
+	case MemoryInteractionProfileOrderByName, MemoryInteractionProfileOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e MemoryInteractionProfileOrderBy) String() string {
+	return string(e)
+}
+
+func (e *MemoryInteractionProfileOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryInteractionProfileOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryInteractionProfileOrderBy", str)
+	}
+	return nil
+}
+
+func (e MemoryInteractionProfileOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryInteractionProfileOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryInteractionProfileOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type MemoryObservationOrderBy string
+
+const (
+	// When the observation was last written.
+	MemoryObservationOrderByUpdated MemoryObservationOrderBy = "UPDATED"
+	// When the observation was opened.
+	MemoryObservationOrderByOpened MemoryObservationOrderBy = "OPENED"
+)
+
+var AllMemoryObservationOrderBy = []MemoryObservationOrderBy{
+	MemoryObservationOrderByUpdated,
+	MemoryObservationOrderByOpened,
+}
+
+func (e MemoryObservationOrderBy) IsValid() bool {
+	switch e {
+	case MemoryObservationOrderByUpdated, MemoryObservationOrderByOpened:
+		return true
+	}
+	return false
+}
+
+func (e MemoryObservationOrderBy) String() string {
+	return string(e)
+}
+
+func (e *MemoryObservationOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryObservationOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryObservationOrderBy", str)
+	}
+	return nil
+}
+
+func (e MemoryObservationOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryObservationOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryObservationOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Where a claim came from. A stated claim takes precedence over an inferred one
+// where the two disagree.
+type MemoryOrigin string
+
+const (
+	MemoryOriginStated   MemoryOrigin = "STATED"
+	MemoryOriginInferred MemoryOrigin = "INFERRED"
+)
+
+var AllMemoryOrigin = []MemoryOrigin{
+	MemoryOriginStated,
+	MemoryOriginInferred,
+}
+
+func (e MemoryOrigin) IsValid() bool {
+	switch e {
+	case MemoryOriginStated, MemoryOriginInferred:
+		return true
+	}
+	return false
+}
+
+func (e MemoryOrigin) String() string {
+	return string(e)
+}
+
+func (e *MemoryOrigin) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryOrigin(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryOrigin", str)
+	}
+	return nil
+}
+
+func (e MemoryOrigin) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryOrigin) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryOrigin) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Where the text of a memory search comes from.
+type MemoryQuerySourceKind string
+
+const (
+	// Text the profile holds, which is the same on every request.
+	MemoryQuerySourceKindFixed MemoryQuerySourceKind = "FIXED"
+	// Text derived from the request the agent is answering.
+	MemoryQuerySourceKindDerived MemoryQuerySourceKind = "DERIVED"
+)
+
+var AllMemoryQuerySourceKind = []MemoryQuerySourceKind{
+	MemoryQuerySourceKindFixed,
+	MemoryQuerySourceKindDerived,
+}
+
+func (e MemoryQuerySourceKind) IsValid() bool {
+	switch e {
+	case MemoryQuerySourceKindFixed, MemoryQuerySourceKindDerived:
+		return true
+	}
+	return false
+}
+
+func (e MemoryQuerySourceKind) String() string {
+	return string(e)
+}
+
+func (e *MemoryQuerySourceKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryQuerySourceKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryQuerySourceKind", str)
+	}
+	return nil
+}
+
+func (e MemoryQuerySourceKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryQuerySourceKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryQuerySourceKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// One of the kinds of record that a memory interaction reads.
+type MemoryRecordType string
+
+const (
+	// One part of the text of a document, which is what holds a turn as it was said.
+	MemoryRecordTypeChunk MemoryRecordType = "CHUNK"
+	// One claim in a distilled form.
+	MemoryRecordTypeFact MemoryRecordType = "FACT"
+	// A claim built from facts, which is the long term memory of a store.
+	MemoryRecordTypeObservation MemoryRecordType = "OBSERVATION"
+)
+
+var AllMemoryRecordType = []MemoryRecordType{
+	MemoryRecordTypeChunk,
+	MemoryRecordTypeFact,
+	MemoryRecordTypeObservation,
+}
+
+func (e MemoryRecordType) IsValid() bool {
+	switch e {
+	case MemoryRecordTypeChunk, MemoryRecordTypeFact, MemoryRecordTypeObservation:
+		return true
+	}
+	return false
+}
+
+func (e MemoryRecordType) String() string {
+	return string(e)
+}
+
+func (e *MemoryRecordType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryRecordType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryRecordType", str)
+	}
+	return nil
+}
+
+func (e MemoryRecordType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryRecordType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryRecordType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How a scope divides the content that it selects.
+type MemoryScopeKind string
+
+const (
+	// The scope divides its content by the values of its tag key. A document that
+	// holds a tag with that key is processed one time for each value of the key,
+	// and each pass writes its own facts. A sliced scope holds no tag value and no
+	// match prefix.
+	MemoryScopeKindSliced MemoryScopeKind = "SLICED"
+	// The scope keeps its content whole. It selects each document that its match
+	// prefix matches, the document is processed one time, and every record it
+	// produces takes the tag key and the tag value of the scope.
+	MemoryScopeKindUnsliced MemoryScopeKind = "UNSLICED"
+)
+
+var AllMemoryScopeKind = []MemoryScopeKind{
+	MemoryScopeKindSliced,
+	MemoryScopeKindUnsliced,
+}
+
+func (e MemoryScopeKind) IsValid() bool {
+	switch e {
+	case MemoryScopeKindSliced, MemoryScopeKindUnsliced:
+		return true
+	}
+	return false
+}
+
+func (e MemoryScopeKind) String() string {
+	return string(e)
+}
+
+func (e *MemoryScopeKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryScopeKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryScopeKind", str)
+	}
+	return nil
+}
+
+func (e MemoryScopeKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryScopeKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryScopeKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How a memory interaction narrows the records it reads.
+type MemorySelectionKind string
+
+const (
+	// Every record of the memory stores the mesh has attached.
+	MemorySelectionKindAll MemorySelectionKind = "ALL"
+	// The records that carry the tags the selection maps. Each mapping is one key,
+	// and a record matches when it carries every key with any of the values that
+	// mapping produced. So a request tagged team:engineering and team:ui reads
+	// either team under one mapping of team, and two mappings read the records that
+	// carry both keys. A selection that produces no key reads nothing.
+	MemorySelectionKindTags MemorySelectionKind = "TAGS"
+)
+
+var AllMemorySelectionKind = []MemorySelectionKind{
+	MemorySelectionKindAll,
+	MemorySelectionKindTags,
+}
+
+func (e MemorySelectionKind) IsValid() bool {
+	switch e {
+	case MemorySelectionKindAll, MemorySelectionKindTags:
+		return true
+	}
+	return false
+}
+
+func (e MemorySelectionKind) String() string {
+	return string(e)
+}
+
+func (e *MemorySelectionKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemorySelectionKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemorySelectionKind", str)
+	}
+	return nil
+}
+
+func (e MemorySelectionKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemorySelectionKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemorySelectionKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type MemoryStoreOrderBy string
+
+const (
+	MemoryStoreOrderByName      MemoryStoreOrderBy = "NAME"
+	MemoryStoreOrderByCreatedAt MemoryStoreOrderBy = "CREATED_AT"
+)
+
+var AllMemoryStoreOrderBy = []MemoryStoreOrderBy{
+	MemoryStoreOrderByName,
+	MemoryStoreOrderByCreatedAt,
+}
+
+func (e MemoryStoreOrderBy) IsValid() bool {
+	switch e {
+	case MemoryStoreOrderByName, MemoryStoreOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e MemoryStoreOrderBy) String() string {
+	return string(e)
+}
+
+func (e *MemoryStoreOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryStoreOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryStoreOrderBy", str)
+	}
+	return nil
+}
+
+func (e MemoryStoreOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryStoreOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryStoreOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Where the tags of a memory an agent writes come from.
+type MemoryTagMappingKind string
+
+const (
+	// Every tag of the request.
+	MemoryTagMappingKindAllFromRequest MemoryTagMappingKind = "ALL_FROM_REQUEST"
+	// The tags of the request whose keys this mapping names.
+	MemoryTagMappingKindKeysFromRequest MemoryTagMappingKind = "KEYS_FROM_REQUEST"
+	// One tag that the profile holds.
+	MemoryTagMappingKindFixed MemoryTagMappingKind = "FIXED"
+)
+
+var AllMemoryTagMappingKind = []MemoryTagMappingKind{
+	MemoryTagMappingKindAllFromRequest,
+	MemoryTagMappingKindKeysFromRequest,
+	MemoryTagMappingKindFixed,
+}
+
+func (e MemoryTagMappingKind) IsValid() bool {
+	switch e {
+	case MemoryTagMappingKindAllFromRequest, MemoryTagMappingKindKeysFromRequest, MemoryTagMappingKindFixed:
+		return true
+	}
+	return false
+}
+
+func (e MemoryTagMappingKind) String() string {
+	return string(e)
+}
+
+func (e *MemoryTagMappingKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryTagMappingKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryTagMappingKind", str)
+	}
+	return nil
+}
+
+func (e MemoryTagMappingKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryTagMappingKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryTagMappingKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Where the value of one tag of a selection comes from.
+type MemoryTagSource string
+
+const (
+	// The value the configuration holds.
+	MemoryTagSourceFixed MemoryTagSource = "FIXED"
+	// The values the tags of the request hold under that key, which are
+	// alternatives. A request with no tag under that key produces nothing for this
+	// mapping.
+	MemoryTagSourceRequestTag MemoryTagSource = "REQUEST_TAG"
+)
+
+var AllMemoryTagSource = []MemoryTagSource{
+	MemoryTagSourceFixed,
+	MemoryTagSourceRequestTag,
+}
+
+func (e MemoryTagSource) IsValid() bool {
+	switch e {
+	case MemoryTagSourceFixed, MemoryTagSourceRequestTag:
+		return true
+	}
+	return false
+}
+
+func (e MemoryTagSource) String() string {
+	return string(e)
+}
+
+func (e *MemoryTagSource) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = MemoryTagSource(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid MemoryTagSource", str)
+	}
+	return nil
+}
+
+func (e MemoryTagSource) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *MemoryTagSource) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e MemoryTagSource) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

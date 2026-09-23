@@ -63,9 +63,9 @@ func (m *OpenAIModel) CountTokens(ctx context.Context, input []model.MessagePart
 	return encoder.count, nil
 }
 
-func (m *OpenAIModel) HandleRequest(ctx context.Context, input []model.MessagePart) ([]model.ModelResponsePart, error) {
+func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
 	var encoder partEncoder
-	for _, part := range input {
+	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}
 	reqInput, err := encoder.CreateRequest(ctx)
@@ -95,6 +95,25 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, input []model.MessagePa
 
 	req.ParallelToolCalls = param.NewOpt(true)
 
+	// A service that speaks the OpenAI API holds a model to a shape through the
+	// response format. The answer is then one JSON document and no tool call.
+	if request.OutputSchema != nil {
+		jsonSchema, err := model.JSONSchemaMap(request.OutputSchema)
+		if err != nil {
+			return nil, err
+		}
+		req.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
+			OfJSONSchema: &shared.ResponseFormatJSONSchemaParam{
+				JSONSchema: shared.ResponseFormatJSONSchemaJSONSchemaParam{
+					Name:   structuredOutputName,
+					Schema: jsonSchema,
+				},
+			},
+		}
+		req.Tools = nil
+		req.ParallelToolCalls = param.Opt[bool]{}
+	}
+
 	resp, err := m.client.Chat.Completions.New(ctx, req)
 	if err != nil {
 		var aerr *openai.Error
@@ -116,6 +135,17 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, input []model.MessagePa
 			}
 		}
 		return nil, err
+	}
+
+	if request.OutputSchema != nil {
+		if len(resp.Choices) == 0 {
+			return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
+		}
+		value, err := serializable.ReadJSON(strings.NewReader(resp.Choices[0].Message.Content))
+		if err != nil {
+			return nil, fmt.Errorf("error reading structured output: %w", err)
+		}
+		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
 
 	var response []model.ModelResponsePart
@@ -146,3 +176,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, input []model.MessagePa
 
 	return response, nil
 }
+
+// structuredOutputName names the response format of a request with an output
+// schema. The API requires a name and does nothing else with it.
+const structuredOutputName = "response"

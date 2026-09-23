@@ -16,7 +16,6 @@ type partEncoder struct {
 	identityParts              []string
 	taskInstructionsParts      []string
 	systemInstructionsParts    []systemInstructionsPart
-	memorySlotParts            []memorySlotPart
 	artifacts                  []*model.Artifact
 	currentInputMessage        *genai.Content
 	currentOutputMessage       *genai.Content
@@ -47,11 +46,26 @@ func (e *partEncoder) EncodeTaskInstructionsPart(text string) {
 	e.taskInstructionsParts = append(e.taskInstructionsParts, text)
 }
 
-func (e *partEncoder) EncodeMemorySlotPart(slotName string, value serializable.Value) {
-	e.memorySlotParts = append(e.memorySlotParts, memorySlotPart{
-		SlotName: slotName,
-		Value:    value,
-	})
+// EncodeConversationHistoryPart writes what was said in the conversation as a
+// block of the user message that holds the input. A turn is what was said to
+// the agent, so it enters the prompt at the standing of what was said.
+func (e *partEncoder) EncodeConversationHistoryPart(turns []model.ConversationTurn) {
+	if len(turns) == 0 {
+		return
+	}
+	e.EncodeUserPromptPart(serializable.VString(
+		model.RenderConversationHistoryXML(turns)))
+}
+
+// EncodeMemoryPart writes what a recall found as a block of the user message
+// that holds the input it was recalled for. A record is distilled from what was
+// said to the agent, so it enters the prompt at the standing of what was said
+// and not at the standing of an instruction.
+func (e *partEncoder) EncodeMemoryPart(description string, records []model.MemoryRecord) {
+	if len(records) == 0 {
+		return
+	}
+	e.EncodeUserPromptPart(serializable.VString(model.RenderMemoriesXML(description, records)))
 }
 
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
@@ -197,32 +211,6 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]*genai.Content, *gen
 		system = append(system, genai.NewPartFromText(sb.String()))
 	}
 
-	if len(e.memorySlotParts) > 0 {
-		var sb strings.Builder
-
-		sb.WriteString("<memorized_data>\n")
-		for _, part := range e.memorySlotParts {
-			sb.WriteString("\t<")
-			sb.WriteString(part.SlotName)
-			sb.WriteString(">")
-
-			var de dataEncoder
-			part.Value.Encode(&de)
-			if de.err != nil {
-				return nil, nil, de.err
-			}
-
-			sb.WriteString(de.value)
-
-			sb.WriteString("</")
-			sb.WriteString(part.SlotName)
-			sb.WriteString(">\n")
-		}
-		sb.WriteString("</memorized_data>\n")
-
-		system = append(system, genai.NewPartFromText(sb.String()))
-	}
-
 	if len(e.taskInstructionsParts) > 0 {
 		var sb strings.Builder
 		sb.WriteString("<task_instructions>\n")
@@ -288,11 +276,6 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]*genai.Content, *gen
 	return e.messages, &genai.Content{
 		Parts: system,
 	}, nil
-}
-
-type memorySlotPart struct {
-	SlotName string
-	Value    serializable.Value
 }
 
 type systemInstructionsPart struct {

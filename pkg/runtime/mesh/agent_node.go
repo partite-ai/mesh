@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/agent"
@@ -23,16 +24,34 @@ type AgentNodeHandler interface {
 	HandleRequest(ctx context.Context, request *agent.Request) (*agent.Response, error)
 }
 
-type AgentToolProvider interface {
-	GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation) ([]*externaltool.Definition, error)
+// An AgentContextProvider contributes what an agent gets for one turn: the
+// tools it can call, and the parts that go in its prompt.
+//
+// It is the extension point for anything an agent reads or acts on that the
+// mesh does not provide itself. A provider returns runtime types, so the
+// runtime can pass message parts along without reading them or knowing where
+// they came from.
+//
+// Both methods are called once per turn, with the conversation and request the
+// turn belongs to and the input the agent was entered with. A provider with
+// nothing of one kind returns an empty slice for it.
+//
+// A turn covers every call the agent makes to the model, including the ones to
+// read a tool's output. What a provider returns is built when the agent is
+// entered and kept for the whole turn, so the second call to the model starts
+// with the same bytes as the first.
+type AgentContextProvider interface {
+	GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, request conversation.Request) ([]*externaltool.Definition, error)
+	GetAgentContextParts(ctx context.Context, conversation conversation.Conversation, request conversation.Request, input serializable.Value) ([]model.MessagePart, error)
 }
 
-type MultiToolProvider []AgentToolProvider
+// A MultiContextProvider is one agent's providers, read as one.
+type MultiContextProvider []AgentContextProvider
 
-func (mtp MultiToolProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation) ([]*externaltool.Definition, error) {
+func (mtp MultiContextProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, request conversation.Request) ([]*externaltool.Definition, error) {
 	var tools []*externaltool.Definition
 	for _, provider := range mtp {
-		providerTools, err := provider.GetAgentToolDefinitions(ctx, conversation)
+		providerTools, err := provider.GetAgentToolDefinitions(ctx, conversation, request)
 		if err != nil {
 			return nil, err
 		}
@@ -41,15 +60,26 @@ func (mtp MultiToolProvider) GetAgentToolDefinitions(ctx context.Context, conver
 	return tools, nil
 }
 
+func (mtp MultiContextProvider) GetAgentContextParts(ctx context.Context, conversation conversation.Conversation, request conversation.Request, input serializable.Value) ([]model.MessagePart, error) {
+	var parts []model.MessagePart
+	for _, provider := range mtp {
+		providerParts, err := provider.GetAgentContextParts(ctx, conversation, request, input)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, providerParts...)
+	}
+	return parts, nil
+}
+
 type agentNode struct {
-	id                         NodeID
-	mesh                       *Mesh
-	agent                      AgentNodeHandler
-	toolProvider               AgentToolProvider
-	links                      []*link
-	sendThinkingToUser         bool
-	sendMessagesToUser         bool
-	includeConversationHistory bool
+	id                 NodeID
+	mesh               *Mesh
+	agent              AgentNodeHandler
+	contextProvider    AgentContextProvider
+	links              []*link
+	sendThinkingToUser bool
+	sendMessagesToUser bool
 }
 
 var _ Node = &agentNode{}
@@ -60,48 +90,22 @@ func (n *agentNode) nodeID() NodeID {
 
 func (n *agentNode) enter(ctx context.Context, convo conversation.Conversation, request conversation.Request, responseLinks []*checkpoint.ResponseLink, input serializable.Value) (serializable.Value, []nodeAction, error) {
 	log.Debug(ctx, "entering agent node", "id", n.id)
-	var convoState []model.MessagePart
-	if n.includeConversationHistory {
-		histData, err := convo.GetAttachment(ctx, fmt.Sprintf("conversation_history_%s", n.id))
-		if err != nil {
-			log.Error(ctx, "failed to get conversation history", "error", err)
-			return nil, nil, fmt.Errorf("failed to get conversation history: %w", err)
-		}
-		if histData != nil {
-			history, err := restoreMessageParts(histData)
-			if err != nil {
-				log.Error(ctx, "failed to restore message parts", "error", err)
-				return nil, nil, fmt.Errorf("failed to restore message parts: %w", err)
-			}
-			convoState = append(convoState, history...)
-
-			// A bit tricky: the conversation history will end with a tool call that
-			// transmits the output to the user. We need to add a response to that tool
-			// call to the model sees a sensible history.
-			unfinishedCalls := make(map[string]struct{})
-			var completeCallsEnc completeToolCallsEncoder
-			completeCallsEnc.uncompletedCalls = unfinishedCalls
-			for _, part := range history {
-				switch part := part.(type) {
-				case model.ModelResponsePartToolUse:
-					unfinishedCalls[part.GetToolCallID()] = struct{}{}
-				default:
-					part.EncodeMessagePart(&completeCallsEnc)
-				}
-			}
-
-			for callID := range unfinishedCalls {
-				convoState = append(convoState, model.NewToolOutputPart(callID, []serializable.Value{
-					serializable.VString("<status>ok</status>"),
-				}, false))
-			}
-		}
-		convoState = append(convoState, model.NewUserMessagePart(input))
-	} else {
-		convoState = []model.MessagePart{
-			model.NewUserMessagePart(input),
-		}
+	// What the providers put in this turn's prompt, such as what the agent
+	// remembers. The runtime passes the parts along without reading them.
+	//
+	// They go before the input they were recalled for, and in the conversation
+	// rather than the system prompt: a record distilled from what was said
+	// should carry no more weight than what was said. They are built once,
+	// here, and kept in the node state for every later call of the turn. A
+	// provider that read memory again between two tool calls would produce a
+	// different prompt each time.
+	contextParts, err := n.contextProvider.GetAgentContextParts(ctx, convo, request, input)
+	if err != nil {
+		log.Error(ctx, "failed to get agent context parts", "error", err)
+		return nil, nil, err
 	}
+
+	convoState := append(contextParts, model.NewUserMessagePart(input))
 	return n.callAgent(ctx, request, convo, convoState, responseLinks)
 }
 func (n *agentNode) resume(ctx context.Context, conversation conversation.Conversation, request conversation.Request, responseLinks []*checkpoint.ResponseLink, state serializable.Value, results []nodeActionResult) (serializable.Value, []nodeAction, error) {
@@ -132,7 +136,7 @@ func (n *agentNode) callAgent(ctx context.Context, request conversation.Request,
 	log.Debug(ctx, "calling agent", "id", n.id)
 	var requestTools []*externaltool.Definition
 
-	toolDefs, err := n.toolProvider.GetAgentToolDefinitions(ctx, convo)
+	toolDefs, err := n.contextProvider.GetAgentToolDefinitions(ctx, convo, request)
 	if err != nil {
 		log.Error(ctx, "failed to get agent tool definitions", "error", err)
 		return nil, nil, err
@@ -197,12 +201,21 @@ func (n *agentNode) callAgent(ctx context.Context, request conversation.Request,
 		}
 	}
 
+	// The agent's bindings read the tags of this request and of its
+	// conversation. A tool call answered later looks its request's tags up
+	// again, because the call carries the request ID rather than the request.
+	requestTags, err := convo.RequestTags(ctx, request.ID())
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the tags of a request: %w", err)
+	}
+
 	agentReq := &agent.Request{
 		ModelSet:            n.mesh.modelSet,
 		ConversationHistory: convoState,
-		Memory:              convo.Memory(request.ID(), string(n.id)),
 		Tools:               requestTools,
 		Artifacts:           visibleArtifactHandles,
+		ConversationTags:    convo.Tags(),
+		RequestTags:         requestTags,
 		Interactor: &conversationInteractor{
 			req:  request,
 			node: n,
@@ -284,16 +297,6 @@ retryGrounding:
 		actions = append(actions, action)
 	}
 
-	if n.includeConversationHistory {
-		err := convo.UpdateAttachment(ctx, fmt.Sprintf("conversation_history_%s", n.id), func(ctx context.Context, data serializable.Value) (serializable.Value, error) {
-			return serializable.NewList(enc.vals...), nil
-		})
-		if err != nil {
-			log.Error(ctx, "failed to update conversation history", "error", err)
-			return nil, nil, err
-		}
-	}
-
 	return serializable.NewMap(
 		serializable.ObjectProperty{
 			Key:   "conversation",
@@ -363,6 +366,81 @@ func restoreMessageParts(v serializable.Value) ([]model.MessagePart, error) {
 				return nil, fmt.Errorf("missing data field in user_prompt item")
 			}
 			parts = append(parts, model.NewUserMessagePart(data))
+		case "memory":
+			data, ok := serializable.GetMapValue[serializable.VMap](m, "data")
+			if !ok {
+				return nil, fmt.Errorf("missing data field in memory item")
+			}
+			description, _ := serializable.GetMapValue[string](data, "description")
+			held, ok := serializable.GetMapValue[serializable.VList](data, "records")
+			if !ok {
+				return nil, fmt.Errorf("missing records field in memory item")
+			}
+			records := make([]model.MemoryRecord, 0, held.LengthHint())
+			var recordErr error
+			for j, item := range held.Items(&recordErr) {
+				r, ok := item.(serializable.VMap)
+				if !ok {
+					return nil, fmt.Errorf("expected map at record %d, got %T", j, item)
+				}
+				kind, _ := serializable.GetMapValue[string](r, "kind")
+				text, _ := serializable.GetMapValue[string](r, "text")
+				id, _ := serializable.GetMapValue[string](r, "id")
+				topic, _ := serializable.GetMapValue[string](r, "topic")
+				speaker, _ := serializable.GetMapValue[string](r, "speaker")
+				at, _ := serializable.GetMapValue[string](r, "at")
+				from, _ := serializable.GetMapValue[string](r, "from")
+				until, _ := serializable.GetMapValue[string](r, "until")
+				records = append(records, model.MemoryRecord{
+					Kind:    model.MemoryKind(kind),
+					Text:    text,
+					ID:      id,
+					Topic:   topic,
+					Speaker: speaker,
+					At:      restoreTime(at),
+					From:    restoreTime(from),
+					Until:   restoreTime(until),
+				})
+			}
+			if recordErr != nil {
+				return nil, recordErr
+			}
+			parts = append(parts, model.NewMemoryPart(description, records))
+		case "conversation_history":
+			data, ok := serializable.GetMapValue[serializable.VMap](m, "data")
+			if !ok {
+				return nil, fmt.Errorf("missing data field in conversation_history item")
+			}
+			held, ok := serializable.GetMapValue[serializable.VList](data, "turns")
+			if !ok {
+				return nil, fmt.Errorf("missing turns field in conversation_history item")
+			}
+			turns := make([]model.ConversationTurn, 0, held.LengthHint())
+			var turnErr error
+			for j, item := range held.Items(&turnErr) {
+				r, ok := item.(serializable.VMap)
+				if !ok {
+					return nil, fmt.Errorf("expected map at turn %d, got %T", j, item)
+				}
+				role, _ := serializable.GetMapValue[string](r, "role")
+				content, _ := serializable.GetMapValue[string](r, "content")
+				sequence, _ := serializable.GetMapValue[int64](r, "sequence")
+				name, _ := serializable.GetMapValue[string](r, "name")
+				at, _ := serializable.GetMapValue[string](r, "at")
+				partial, _ := serializable.GetMapValue[bool](r, "partial")
+				turns = append(turns, model.ConversationTurn{
+					Role:     model.SpeakerRole(role),
+					Content:  content,
+					Sequence: sequence,
+					Name:     name,
+					At:       restoreTime(at),
+					Partial:  partial,
+				})
+			}
+			if turnErr != nil {
+				return nil, turnErr
+			}
+			parts = append(parts, model.NewConversationHistoryPart(turns))
 		case "model_response":
 			data, ok := serializable.GetMapValue[serializable.Value](m, "data")
 			if !ok {
@@ -405,15 +483,6 @@ func restoreMessageParts(v serializable.Value) ([]model.MessagePart, error) {
 	return parts, nil
 }
 
-type completeToolCallsEncoder struct {
-	model.NullMessagePartEncoder
-	uncompletedCalls map[string]struct{}
-}
-
-func (e *completeToolCallsEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	delete(e.uncompletedCalls, callID)
-}
-
 type messageStateEncoder struct {
 	model.NullMessagePartEncoder
 	err  error
@@ -431,6 +500,86 @@ func (e *messageStateEncoder) EncodeUserPromptPart(data serializable.Value) {
 			Value: data,
 		},
 	))
+}
+
+// EncodeMemoryPart saves what a recall found in the node state, so every call
+// of the turn gets the same records. On resume the part is rebuilt from this
+// without asking any provider again.
+func (e *messageStateEncoder) EncodeMemoryPart(description string, records []model.MemoryRecord) {
+	held := make([]serializable.Value, 0, len(records))
+	for _, record := range records {
+		held = append(held, serializable.NewMap(
+			serializable.ObjectProperty{Key: "kind", Value: serializable.VString(string(record.Kind))},
+			serializable.ObjectProperty{Key: "text", Value: serializable.VString(record.Text)},
+			serializable.ObjectProperty{Key: "id", Value: serializable.VString(record.ID)},
+			serializable.ObjectProperty{Key: "topic", Value: serializable.VString(record.Topic)},
+			serializable.ObjectProperty{Key: "speaker", Value: serializable.VString(record.Speaker)},
+			serializable.ObjectProperty{Key: "at", Value: serializable.VString(storeTime(record.At))},
+			serializable.ObjectProperty{Key: "from", Value: serializable.VString(storeTime(record.From))},
+			serializable.ObjectProperty{Key: "until", Value: serializable.VString(storeTime(record.Until))},
+		))
+	}
+	e.vals = append(e.vals, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "type",
+			Value: serializable.VString("memory"),
+		},
+		serializable.ObjectProperty{
+			Key: "data",
+			Value: serializable.NewMap(
+				serializable.ObjectProperty{Key: "description", Value: serializable.VString(description)},
+				serializable.ObjectProperty{Key: "records", Value: serializable.NewList(held...)},
+			),
+		},
+	))
+}
+
+// EncodeConversationHistoryPart saves what was said in the node state, the same
+// way as the memory part above.
+func (e *messageStateEncoder) EncodeConversationHistoryPart(turns []model.ConversationTurn) {
+	held := make([]serializable.Value, 0, len(turns))
+	for _, turn := range turns {
+		held = append(held, serializable.NewMap(
+			serializable.ObjectProperty{Key: "role", Value: serializable.VString(string(turn.Role))},
+			serializable.ObjectProperty{Key: "content", Value: serializable.VString(turn.Content)},
+			serializable.ObjectProperty{Key: "sequence", Value: serializable.VInt(turn.Sequence)},
+			serializable.ObjectProperty{Key: "name", Value: serializable.VString(turn.Name)},
+			serializable.ObjectProperty{Key: "at", Value: serializable.VString(storeTime(turn.At))},
+			serializable.ObjectProperty{Key: "partial", Value: serializable.VBool(turn.Partial)},
+		))
+	}
+	e.vals = append(e.vals, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "type",
+			Value: serializable.VString("conversation_history"),
+		},
+		serializable.ObjectProperty{
+			Key: "data",
+			Value: serializable.NewMap(
+				serializable.ObjectProperty{Key: "turns", Value: serializable.NewList(held...)},
+			),
+		},
+	))
+}
+
+// storeTime writes a time, or nothing if it is unset.
+func storeTime(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339)
+}
+
+// restoreTime reads back what storeTime wrote.
+func restoreTime(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	at, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
 
 func (e *messageStateEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {

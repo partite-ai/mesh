@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"io"
 	"strings"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -24,7 +24,6 @@ type InputID = common.EntityID[Input]
 type InputResponseID = common.EntityID[InputResponse]
 type LinkID = common.EntityID[Link]
 type LinkResponseID = common.EntityID[LinkResponse]
-type MemorySlotID = common.EntityID[MemorySlot]
 type MeshID = common.EntityID[Mesh]
 type MeshVersionID = common.EntityID[MeshVersion]
 type McpConnectionID = common.EntityID[McpConnection]
@@ -33,6 +32,11 @@ type WebhookDestinationID = common.EntityID[WebhookDestination]
 type WebhookHandlerID = common.EntityID[WebhookHandler]
 type ModelProviderID = common.EntityID[ModelProvider]
 type ModelProfileID = common.EntityID[ModelProfile]
+type EmbeddingProfileID = common.EntityID[EmbeddingProfile]
+type MemoryStoreID = common.EntityID[MemoryStore]
+type MemoryStoreScopeID = common.EntityID[MemoryStoreScope]
+type MemoryInteractionProfileID = common.EntityID[MemoryInteractionProfile]
+type MemoryInteractionProfileAgentAssociationID = common.EntityID[MemoryInteractionProfileAgentAssociation]
 type ModelSetID = common.EntityID[ModelSet]
 type ModelSetRuleID = common.EntityID[ModelSetRule]
 type InstalledParticleID = common.EntityID[InstalledParticle]
@@ -74,7 +78,6 @@ func init() {
 	common.RegisterIDType[InputResponse]("cinr")
 	common.RegisterIDType[Link]("clnk")
 	common.RegisterIDType[LinkResponse]("clnr")
-	common.RegisterIDType[MemorySlot]("cmem")
 	common.RegisterIDType[Mesh]("cmsh")
 	common.RegisterIDType[MeshVersion]("cmsv")
 	common.RegisterIDType[McpConnection]("cmco")
@@ -82,6 +85,11 @@ func init() {
 	common.RegisterIDType[WebhookDestination]("chkd")
 	common.RegisterIDType[ModelProvider]("cmpo")
 	common.RegisterIDType[ModelProfile]("cmpr")
+	common.RegisterIDType[EmbeddingProfile]("cemp")
+	common.RegisterIDType[MemoryStore]("cmst")
+	common.RegisterIDType[MemoryStoreScope]("cmss")
+	common.RegisterIDType[MemoryInteractionProfile]("cmip")
+	common.RegisterIDType[MemoryInteractionProfileAgentAssociation]("cmia")
 	common.RegisterIDType[ModelSet]("cmds")
 	common.RegisterIDType[ModelSetRule]("cmsr")
 	common.RegisterIDType[InstalledParticle]("cipa")
@@ -114,34 +122,32 @@ type agentQueries interface {
 }
 
 type AgentVersion struct {
-	ID                          AgentVersionID `modelg:"pk,computed"`
-	AgentID                     AgentID        `modelg:"immutable"`
-	IsLatest                    bool           `modelg:"computed"`
-	Ordinal                     int            `modelg:"computed"`
-	Label                       optional.Optional[string]
-	Identity                    optional.Optional[string]
-	TaskInstructions            string
-	Tags                        []*common.Tag `modelg:"computed,converter:json"`
-	ModelComplexity             model.Complexity
-	InputMessageType            *serializable.TMap
-	SendThinkingToUser          optional.Optional[bool]
-	SendMessagesToUser          optional.Optional[bool]
-	AskQuestionsToUser          optional.Optional[bool] // FUTURE: We should allow defining arbitrary tasks the agents can send to users, each with a tool name and schema.
-	PreserveConversationHistory optional.Optional[bool]
-	CreatedAt                   time.Time `modelg:"computed"`
+	ID                 AgentVersionID `modelg:"pk,computed"`
+	AgentID            AgentID        `modelg:"immutable"`
+	IsLatest           bool           `modelg:"computed"`
+	Ordinal            int            `modelg:"computed"`
+	Label              optional.Optional[string]
+	Identity           optional.Optional[string]
+	TaskInstructions   string
+	Tags               []*common.Tag `modelg:"computed,converter:json"`
+	ModelComplexity    model.Complexity
+	InputMessageType   *serializable.TMap
+	SendThinkingToUser optional.Optional[bool]
+	SendMessagesToUser optional.Optional[bool]
+	AskQuestionsToUser optional.Optional[bool] // FUTURE: We should allow defining arbitrary tasks the agents can send to users, each with a tool name and schema.
+	CreatedAt          time.Time               `modelg:"computed"`
 }
 
 type AgentVersionCreateParams struct {
-	AgentID                     AgentID `modelg:"immutable"`
-	Label                       optional.Optional[string]
-	Identity                    optional.Optional[string]
-	TaskInstructions            optional.Optional[string]
-	ModelComplexity             optional.Optional[model.Complexity]
-	InputMessageType            optional.Optional[*serializable.TMap]
-	SendThinkingToUser          optional.Optional[bool]
-	SendMessagesToUser          optional.Optional[bool]
-	AskQuestionsToUser          optional.Optional[bool]
-	PreserveConversationHistory optional.Optional[bool]
+	AgentID            AgentID `modelg:"immutable"`
+	Label              optional.Optional[string]
+	Identity           optional.Optional[string]
+	TaskInstructions   optional.Optional[string]
+	ModelComplexity    optional.Optional[model.Complexity]
+	InputMessageType   optional.Optional[*serializable.TMap]
+	SendThinkingToUser optional.Optional[bool]
+	SendMessagesToUser optional.Optional[bool]
+	AskQuestionsToUser optional.Optional[bool]
 }
 
 type agentVersionQueries interface {
@@ -297,59 +303,23 @@ type linkResponseQueries interface {
 	FindResponsesForLink(ctx context.Context, linkID LinkID) ([]*LinkResponse, error)
 }
 
-type MemorySlot struct {
-	ID             MemorySlotID   `modelg:"pk,computed"`
-	AgentVersionID AgentVersionID `modelg:"immutable"`
-	Name           string
-	Scope          memory.Scope
-	Description    string
-	MemoryType     serializable.Type
-	CanRead        optional.Optional[string]
-	CanWrite       optional.Optional[string]
-	CreatedAt      time.Time `modelg:"computed"`
-	UpdatedAt      time.Time `modelg:"computed"`
-}
-
-type MemorySlotCreateParams struct {
-	Name        string
-	Scope       memory.Scope
-	Description string
-	MemoryType  serializable.Type
-	CanRead     optional.Optional[string]
-	CanWrite    optional.Optional[string]
-}
-
-type MemorySlotUpdateParams struct {
-	Name        optional.Optional[string]
-	Scope       optional.Optional[memory.Scope]
-	Description optional.Optional[string]
-	MemoryType  optional.Optional[serializable.Type]
-	CanRead     optional.Optional[string]
-	CanWrite    optional.Optional[string]
-}
-
-type memorySlotQueries interface {
-	copyLatestAgentVersion(ctx context.Context, agentID AgentID) (*AgentVersion, error)
-	createMemorySlotForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, params *MemorySlotCreateParams) (*MemorySlot, error)
-	GetMemorySlotsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*MemorySlot, error)
-	deleteMemorySlotForAgentVersion(ctx context.Context, agentVersionID AgentVersionID, name string) error
-	updateMemorySlot(ctx context.Context, id MemorySlotID, params *MemorySlotCreateParams) (*MemorySlot, error)
-}
-
 type Mesh struct {
-	ID          MeshID `modelg:"pk,computed"`
-	Name        string
-	Description optional.Optional[string]
-	Tags        []*common.Tag `modelg:"converter:json"`
-	CreatedAt   time.Time     `modelg:"computed"`
-	UpdatedAt   time.Time     `modelg:"computed"`
+	ID            MeshID `modelg:"pk,computed"`
+	Name          string
+	Description   optional.Optional[string]
+	MemoryStoreID optional.Optional[MemoryStoreID]
+
+	Tags      []*common.Tag `modelg:"converter:json"`
+	CreatedAt time.Time     `modelg:"computed"`
+	UpdatedAt time.Time     `modelg:"computed"`
 }
 
 type MeshCreateParams struct {
-	Name        string
-	Description optional.Optional[string]
-	Tags        []*common.Tag `modelg:"converter:json"`
-	ModelSetID  ModelSetID
+	Name          string
+	Description   optional.Optional[string]
+	Tags          []*common.Tag `modelg:"converter:json"`
+	ModelSetID    ModelSetID
+	MemoryStoreID optional.Optional[MemoryStoreID]
 }
 
 type meshQueries interface {
@@ -691,6 +661,79 @@ type modelProfileQueries interface {
 	FindAllModelProfileSummariesCount(ctx context.Context, query optional.Optional[string]) (int, error)
 }
 
+// SupportsModelProfiles reports whether a provider of this type serves a model
+// that an agent runs on.
+func (t ModelProviderType) SupportsModelProfiles() bool {
+	return true
+}
+
+// SupportsEmbeddingProfiles reports whether a provider of this type serves an
+// embedding model. A provider can hold profiles of either kind, or both.
+func (t ModelProviderType) SupportsEmbeddingProfiles() bool {
+	switch t {
+	case ModelProviderTypeOpenAI, ModelProviderTypeGoogleGenAI:
+		return true
+	default:
+		return false
+	}
+}
+
+// An EmbeddingProfile names an embedding model of a provider, with the settings
+// of a call to it. A memory store names one to embed with.
+type EmbeddingProfile struct {
+	ID             EmbeddingProfileID `modelg:"pk,computed"`
+	Name           string
+	Description    optional.Optional[string]
+	ProviderID     ModelProviderID   `modelg:"immutable"`
+	ProviderName   string            `modelg:"computed"`
+	ProviderType   ModelProviderType `modelg:"computed"`
+	ProviderConfig json.RawMessage   `modelg:"computed,converter:json"`
+	ProfileConfig  json.RawMessage   `modelg:"converter:json"`
+
+	// Dimensions is the size of the vectors this profile produces. It sits
+	// beside the configuration so that a reader need not parse a document that
+	// differs for each provider type.
+	Dimensions int
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+// An EmbeddingProfileSummary is what a list of embedding profiles returns. It
+// leaves out the two configurations, which hold the credentials of the
+// provider.
+type EmbeddingProfileSummary struct {
+	ID           EmbeddingProfileID
+	Name         string
+	Description  optional.Optional[string]
+	ProviderName string
+	ProviderType ModelProviderType
+	Dimensions   int
+}
+
+type EmbeddingProfileSortColumn int
+
+const (
+	EmbeddingProfileSortColumnName EmbeddingProfileSortColumn = iota + 1
+)
+
+func (o EmbeddingProfileSortColumn) SQLText(mode string) string {
+	switch o {
+	case EmbeddingProfileSortColumnName:
+		return "(CONCAT(m.name, ':', ep.name, ':', CAST(ep.id AS varchar)))"
+	default:
+		return "ep.id"
+	}
+}
+
+type embeddingProfileQueries interface {
+	GetEmbeddingProfile(ctx context.Context, id EmbeddingProfileID) (*EmbeddingProfile, error)
+	GetEmbeddingProfilesByProvider(ctx context.Context, providerID ModelProviderID) ([]*EmbeddingProfile, error)
+	GetEmbeddingProfileByProviderAndName(ctx context.Context, providerID ModelProviderID, name string) (*EmbeddingProfile, error)
+	FindAllEmbeddingProfileSummaries(ctx context.Context, params *common.OrderByPageSearchParameters[string, EmbeddingProfileSortColumn]) (common.PagedRowSet[EmbeddingProfileSummary, string], error)
+	FindAllEmbeddingProfileSummariesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+}
+
 type ModelSet struct {
 	ID                    ModelSetID `modelg:"pk,computed"`
 	Name                  string
@@ -726,6 +769,155 @@ type modelSetRuleQueries interface {
 	GetEditableModelSetRulesByModelSet(ctx context.Context, modelSetID ModelSetID) ([]*ModelSetRule, error)
 	GetAllModelSetRulesByModelSet(ctx context.Context, modelSetID ModelSetID) ([]*ModelSetRule, error)
 	DeleteModelSetRulesByModelSet(ctx context.Context, modelSetID ModelSetID) error
+}
+
+// A MemoryStore is one memory of a workspace. It maps onto one partition of the
+// memory engine.
+//
+// A store that ingests conversations takes each request, and each output of a
+// request, as a document. A store that does not is written by the agents of a
+// mesh and by nothing else.
+type MemoryStore struct {
+	ID          MemoryStoreID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+
+	IngestConversations bool
+
+	// IndexConversationMessages is read only where IngestConversations is set.
+	IndexConversationMessages bool
+
+	// EmbeddingProfileID is required where the store indexes conversation
+	// messages, or where any scope of it extracts or consolidates.
+	EmbeddingProfileID optional.Optional[EmbeddingProfileID]
+
+	// UserNameTagKey is the request tag whose value ingest writes as the
+	// speaker of a document. When unspecified, the speaker is unset.
+	UserNameTagKey optional.Optional[string]
+
+	// ExtractIntervalSeconds and ConsolidateIntervalSeconds are how often each
+	// layer of this store is planned. Zero or less takes the default.
+	ExtractIntervalSeconds     int
+	ConsolidateIntervalSeconds int
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type memoryStoreQueries interface {
+	GetMemoryStore(ctx context.Context, id MemoryStoreID) (*MemoryStore, error)
+	GetMemoryStoreByName(ctx context.Context, name string) (*MemoryStore, error)
+	GetMemoryStoreForMesh(ctx context.Context, meshID MeshID) (*MemoryStore, error)
+	FindAllMemoryStores(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[MemoryStore, string], error)
+	FindAllMemoryStoresCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	DeleteMemoryStore(ctx context.Context, id MemoryStoreID) error
+}
+
+// A MemoryStoreScopeKind is how a scope divides the content that it selects.
+type MemoryStoreScopeKind int
+
+const (
+	// MemoryStoreScopeKindSliced processes a document one time for each value
+	// its match key holds, and tags what it produces with that value.
+	MemoryStoreScopeKindSliced MemoryStoreScopeKind = iota + 1
+
+	// MemoryStoreScopeKindUnsliced processes a document one time and tags what
+	// it produces with Value.
+	MemoryStoreScopeKindUnsliced
+)
+
+// A MemoryStoreScope selects part of a memory store's content and describes
+// what is extracted from it. It maps onto one scope of the memory engine.
+type MemoryStoreScope struct {
+	ID            MemoryStoreScopeID `modelg:"pk,computed"`
+	MemoryStoreID MemoryStoreID      `modelg:"immutable"`
+	Description   optional.Optional[string]
+
+	// Key is the tag key that every record of this scope takes. Value is what
+	// an unsliced scope writes under it; a sliced scope takes each value from
+	// the document instead.
+	Kind  MemoryStoreScopeKind `modelg:"immutable"`
+	Key   string               `modelg:"immutable"`
+	Value string               `modelg:"immutable"`
+
+	// Match is the tag key that selects the documents of this scope. A sliced
+	// scope must have one. An unsliced scope without a Match set matches every
+	// document.
+	Match string
+
+	// ExtractionModelProfileID is required where ExtractionEnabled is set, and
+	// ExtractionPrompt adds to the instructions of the call.
+	ExtractionEnabled        bool
+	ExtractionPrompt         optional.Optional[string]
+	ExtractionModelProfileID optional.Optional[ModelProfileID]
+
+	// ConsolidationModelProfileID is required where ConsolidationEnabled is
+	// set, and ConsolidationPrompt adds to the instructions of the call.
+	ConsolidationEnabled        bool
+	ConsolidationPrompt         optional.Optional[string]
+	ConsolidationModelProfileID optional.Optional[ModelProfileID]
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type memoryStoreScopeQueries interface {
+	GetMemoryStoreScope(ctx context.Context, id MemoryStoreScopeID) (*MemoryStoreScope, error)
+	FindMemoryStoreScopes(ctx context.Context, memoryStoreID MemoryStoreID) ([]*MemoryStoreScope, error)
+	DeleteMemoryStoreScope(ctx context.Context, id MemoryStoreScopeID) error
+	DeleteMemoryStoreScopesByStore(ctx context.Context, memoryStoreID MemoryStoreID) error
+}
+
+// A MemoryInteractionProfile describes how one agent reads and writes memory: what
+// goes in its prompt, and what tools it holds.
+//
+// A profile takes effect only where the agent runs in a mesh that has memory
+// attached. An agent in a mesh with none holds the profile and nothing comes of
+// it, so the same agent serves both.
+type MemoryInteractionProfile struct {
+	ID          MemoryInteractionProfileID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+
+	// ConversationHistory is nil for a profile that puts none in the prompt.
+	ConversationHistory *memory.ConversationHistoryInjection `modelg:"converter:json"`
+
+	ContextInjections []memory.ContextInjection `modelg:"converter:json"`
+	QueryTools        []memory.QueryTool        `modelg:"converter:json"`
+	WriteTools        []memory.WriteTool        `modelg:"converter:json"`
+
+	// AllowExpansion gives the agent tools to read further around what an
+	// injection or a query tool returned. A profile with neither has nothing
+	// to expand, so it cannot set this.
+	AllowExpansion bool
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type memoryInteractionProfileQueries interface {
+	GetMemoryInteractionProfile(ctx context.Context, id MemoryInteractionProfileID) (*MemoryInteractionProfile, error)
+	GetMemoryInteractionProfileByName(ctx context.Context, name string) (*MemoryInteractionProfile, error)
+	FindAllMemoryInteractionProfiles(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[MemoryInteractionProfile, string], error)
+	FindAllMemoryInteractionProfilesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	DeleteMemoryInteractionProfile(ctx context.Context, id MemoryInteractionProfileID) error
+}
+
+// A MemoryInteractionProfileAgentAssociation gives one agent version one memory
+// interaction profile. An agent holds any number of them.
+type MemoryInteractionProfileAgentAssociation struct {
+	ID                         MemoryInteractionProfileAgentAssociationID `modelg:"pk,computed"`
+	AgentVersionID             AgentVersionID                             `modelg:"immutable"`
+	MemoryInteractionProfileID MemoryInteractionProfileID                 `modelg:"immutable"`
+	CreatedAt                  time.Time                                  `modelg:"computed"`
+	UpdatedAt                  time.Time                                  `modelg:"computed"`
+}
+
+type memoryInteractionProfileAgentAssociationQueries interface {
+	FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*MemoryInteractionProfileAgentAssociation, error)
+	FindMemoryInteractionProfilesForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*MemoryInteractionProfile, error)
+	DeleteMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) error
+	DeleteMemoryInteractionProfileAgentAssociationsByProfile(ctx context.Context, memoryInteractionProfileID MemoryInteractionProfileID) error
 }
 
 type SortColumn int

@@ -61,11 +61,11 @@ func (m *AnthropicModel) CountTokens(ctx context.Context, input []model.MessageP
 	return int(resp.InputTokens), nil
 }
 
-func (m *AnthropicModel) HandleRequest(ctx context.Context, input []model.MessagePart) ([]model.ModelResponsePart, error) {
+func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
 	trace.SetModelConfig(ctx, configuration.ModelProviderTypeAnthropic, m.conf)
 
 	var encoder partEncoder
-	for _, part := range input {
+	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}
 	req, err := encoder.CreateRequest(ctx)
@@ -74,6 +74,22 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, input []model.Messag
 	}
 	req.Model = anthropic.Model(m.conf.Model)
 	req.MaxTokens = int64(m.conf.MaxTokens)
+
+	// The Anthropic API holds a model to a shape through a tool it must call.
+	// The one tool is the answer, so the request offers no other tool and the
+	// choice names it.
+	if request.OutputSchema != nil {
+		tool, err := structuredOutputTool(request.OutputSchema)
+		if err != nil {
+			return nil, err
+		}
+		req.Tools = []anthropic.ToolUnionParam{tool}
+		req.ToolChoice = anthropic.ToolChoiceUnionParam{
+			OfTool: &anthropic.ToolChoiceToolParam{Name: structuredOutputToolName},
+		}
+		// Thinking and a forced tool choice cannot both be set.
+		req.Thinking = anthropic.ThinkingConfigParamUnion{}
+	}
 
 	if m.conf.Temperature.HasValue() {
 		req.Temperature = param.NewOpt(m.conf.Temperature.Value())
@@ -84,7 +100,7 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, input []model.Messag
 	if m.conf.TopK.HasValue() {
 		req.TopK = param.NewOpt(int64(m.conf.TopK.Value()))
 	}
-	if m.conf.ThinkingBudgetTokens.HasValue() {
+	if m.conf.ThinkingBudgetTokens.HasValue() && request.OutputSchema == nil {
 		req.Thinking = anthropic.ThinkingConfigParamUnion{
 			OfEnabled: &anthropic.ThinkingConfigEnabledParam{
 				BudgetTokens: int64(m.conf.ThinkingBudgetTokens.Value()),
@@ -129,6 +145,15 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, input []model.Messag
 		return nil, fmt.Errorf("error streaming response: %w", err)
 	}
 
+	if request.OutputSchema != nil {
+		part, err := structuredOutputOf(message)
+		if err != nil {
+			return nil, err
+		}
+		trace.SetModelUsage(ctx, message.Usage.InputTokens, message.Usage.OutputTokens, string(message.Model), message.Usage)
+		return []model.ModelResponsePart{part}, nil
+	}
+
 	var response []model.ModelResponsePart
 	for _, content := range message.Content {
 		contentParam := content.ToParam()
@@ -169,4 +194,69 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, input []model.Messag
 	trace.SetModelUsage(ctx, message.Usage.InputTokens, message.Usage.OutputTokens, string(message.Model), message.Usage)
 
 	return response, nil
+}
+
+// structuredOutputToolName is the tool that carries an answer in the shape a
+// request asked for. The name is of no consequence to the caller: the answer
+// comes back as a structured part.
+const structuredOutputToolName = "respond"
+
+// structuredOutputTool returns the one tool that a request with an output
+// schema offers.
+func structuredOutputTool(schema model.ToolSchema) (anthropic.ToolUnionParam, error) {
+	jsonSchema, err := model.JSONSchemaMap(schema)
+	if err != nil {
+		return anthropic.ToolUnionParam{}, err
+	}
+	var input anthropic.ToolInputSchemaParam
+	input.Properties = jsonSchema["properties"]
+	if required, ok := jsonSchema["required"].([]any); ok {
+		names := make([]string, 0, len(required))
+		for _, r := range required {
+			if name, ok := r.(string); ok {
+				names = append(names, name)
+			}
+		}
+		input.Required = names
+	}
+	// Every other keyword of the schema, such as the description of the object
+	// and additionalProperties, goes through as it is.
+	extra := make(map[string]any, len(jsonSchema))
+	for k, v := range jsonSchema {
+		switch k {
+		case "type", "properties", "required":
+			continue
+		}
+		extra[k] = v
+	}
+	if len(extra) > 0 {
+		input.ExtraFields = extra
+	}
+	return anthropic.ToolUnionParam{
+		OfTool: &anthropic.ToolParam{
+			Name:        structuredOutputToolName,
+			Description: param.NewOpt("Return the answer in the shape this tool describes."),
+			InputSchema: input,
+		},
+	}, nil
+}
+
+// structuredOutputOf reads the answer of a request that named an output schema.
+// The model was held to one tool, so a message that calls none did not answer.
+func structuredOutputOf(message anthropic.Message) (model.ModelResponsePart, error) {
+	for _, content := range message.Content {
+		contentParam := content.ToParam()
+		if contentParam.OfToolUse == nil {
+			continue
+		}
+		if contentParam.OfToolUse.Input == nil {
+			return model.NewStructuredOutputPart(serializable.NewMap()), nil
+		}
+		v, err := serializable.ReadDeserializedJSON(contentParam.OfToolUse.Input)
+		if err != nil {
+			return nil, fmt.Errorf("error reading structured output: %w", err)
+		}
+		return model.NewStructuredOutputPart(v), nil
+	}
+	return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
 }

@@ -3,10 +3,10 @@ package remotestore
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/mesh/pkg/runtime/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/optional"
 )
@@ -85,20 +85,37 @@ type MeshVersionInfo struct {
 }
 
 type AgentVersionInfo struct {
-	AgentVersionID              string                          `json:"agent_version_id"`
-	Identity                    string                          `json:"identity"`
-	TaskInstructions            string                          `json:"task_instructions"`
-	MemorySlots                 []*MemorySlotInfo               `json:"memory_slots"`
-	Tags                        map[string]string               `json:"tags"`
-	ModelComplexity             ModelComplexityType             `json:"model_complexity"`
-	InputMessageType            json.RawMessage                 `json:"input_message_type"`
-	McpConnections              []*McpConnectionAssociationInfo `json:"mcp_connections"`
-	Particles                   []*ParticleAgentAssociationInfo `json:"particles"`
-	Tasks                       []*TaskDefinitionInfo           `json:"tasks"`
-	SendThinkingToUser          optional.Optional[bool]         `json:"send_thinking_to_user"`
-	SendMessagesToUser          optional.Optional[bool]         `json:"send_messages_to_user"`
-	AskQuestionsToUser          optional.Optional[bool]         `json:"ask_questions_to_user"`
-	PreserveConversationHistory optional.Optional[bool]         `json:"preserve_conversation_history"`
+	AgentVersionID     string                          `json:"agent_version_id"`
+	Identity           string                          `json:"identity"`
+	TaskInstructions   string                          `json:"task_instructions"`
+	Tags               map[string]string               `json:"tags"`
+	ModelComplexity    ModelComplexityType             `json:"model_complexity"`
+	InputMessageType   json.RawMessage                 `json:"input_message_type"`
+	McpConnections     []*McpConnectionAssociationInfo `json:"mcp_connections"`
+	Particles          []*ParticleAgentAssociationInfo `json:"particles"`
+	Tasks              []*TaskDefinitionInfo           `json:"tasks"`
+	SendThinkingToUser optional.Optional[bool]         `json:"send_thinking_to_user"`
+	SendMessagesToUser optional.Optional[bool]         `json:"send_messages_to_user"`
+	AskQuestionsToUser optional.Optional[bool]         `json:"ask_questions_to_user"`
+
+	// MemoryProfiles are the memory interaction profiles for this agent. They
+	// apply where the mesh has a memory store attached, and contribute nothing
+	// where it has none.
+	MemoryProfiles []*MemoryInteractionProfileInfo `json:"memory_profiles,omitempty"`
+}
+
+// MemoryInteractionProfileInfo is one memory interaction profile of an agent,
+// as the cloud returns it. The nested documents are the same ones the
+// configuration database holds, so they pass through unchanged.
+type MemoryInteractionProfileInfo struct {
+	MemoryInteractionProfileID string `json:"memory_interaction_profile_id"`
+	Name                       string `json:"name"`
+
+	ConversationHistory *memory.ConversationHistoryInjection `json:"conversation_history,omitempty"`
+	ContextInjections   []memory.ContextInjection   `json:"context_injections,omitempty"`
+	QueryTools          []memory.QueryTool          `json:"query_tools,omitempty"`
+	WriteTools          []memory.WriteTool          `json:"write_tools,omitempty"`
+	AllowExpansion      bool                        `json:"allow_expansion"`
 }
 
 type TaskDefinitionInfo struct {
@@ -280,68 +297,6 @@ type WorkspaceInfo struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Scope int    `json:"scope"`
-}
-
-type MemorySlotInfo struct {
-	Name        string          `json:"name"`
-	Scope       MemoryScopeType `json:"scope"`
-	Description string          `json:"description"`
-	MessageType json.RawMessage `json:"message_type"`
-	CanRead     string          `json:"agent_can_read"`
-	CanWrite    string          `json:"agent_can_write"`
-}
-
-type MemoryScopeType string
-
-const (
-	MemoryScopeTypeGlobal  MemoryScopeType = "global"
-	MemoryScopeTypeLocal   MemoryScopeType = "local"
-	MemoryScopeTypeRequest MemoryScopeType = "request"
-)
-
-func FromMemoryScope(scope memory.Scope) MemoryScopeType {
-	switch scope {
-	case memory.ScopeGlobal:
-		return MemoryScopeTypeGlobal
-	case memory.ScopeLocal:
-		return MemoryScopeTypeLocal
-	case memory.ScopeRequest:
-		return MemoryScopeTypeRequest
-	default:
-		return "" // Invalid scope, return empty string
-	}
-}
-
-func (s MemoryScopeType) ToMemoryScope() memory.Scope {
-	switch s {
-	case MemoryScopeTypeGlobal:
-		return memory.ScopeGlobal
-	case MemoryScopeTypeLocal:
-		return memory.ScopeLocal
-	case MemoryScopeTypeRequest:
-		return memory.ScopeRequest
-	default:
-		return 0 // Invalid scope type, return zero value
-	}
-}
-
-func (s *MemoryScopeType) UnmarshalJSON(data []byte) error {
-	var scope string
-	if err := json.Unmarshal(data, &scope); err != nil {
-		return err
-	}
-
-	switch scope {
-	case "global":
-		*s = MemoryScopeTypeGlobal
-	case "local":
-		*s = MemoryScopeTypeLocal
-	case "request":
-		*s = MemoryScopeTypeRequest
-	default:
-		return fmt.Errorf("invalid memory scope type: %s", scope)
-	}
-	return nil
 }
 
 type InputInfo struct {
@@ -552,4 +507,91 @@ type CreateModelTraceRequest struct {
 	ModelName      optional.Optional[string] `json:"model_name"`
 	Config         json.RawMessage           `json:"config,omitempty"`
 	Usage          json.RawMessage           `json:"usage,omitempty"`
+}
+
+// MemoryStoreInfo is one memory store of a mesh, as the cloud returns it. The
+// records of that memory stay on the mesh; this is the configuration of it.
+type MemoryStoreInfo struct {
+	MemoryStoreID             string `json:"memory_store_id"`
+	Name                      string `json:"name"`
+	IngestConversations       bool   `json:"ingest_conversations"`
+	IndexConversationMessages bool   `json:"index_conversation_messages"`
+	EmbeddingProfileID        string `json:"embedding_profile_id,omitempty"`
+	UserNameTagKey            string `json:"user_name_tag_key,omitempty"`
+
+	// ExtractIntervalSeconds and ConsolidateIntervalSeconds are how often the
+	// mesh plans each layer of this store, in seconds. A value of zero or less
+	// takes the default of that layer, so a cloud that sets neither leaves
+	// the mesh at its defaults.
+	ExtractIntervalSeconds     int `json:"extract_interval_seconds"`
+	ConsolidateIntervalSeconds int `json:"consolidate_interval_seconds"`
+
+	Scopes []*MemoryScopeInfo `json:"scopes"`
+}
+
+// MemoryScopeInfo is one scope of a memory store.
+type MemoryScopeInfo struct {
+	// MemoryStoreScopeID and MemoryStoreID name the scope and the store it
+	// belongs to. Both are set whether the scope is read on its own or with its
+	// store.
+	MemoryStoreScopeID string `json:"memory_store_scope_id"`
+	MemoryStoreID      string `json:"memory_store_id,omitempty"`
+
+	Description string `json:"description,omitempty"`
+
+	// Kind is "sliced" or "unsliced".
+	Kind string `json:"kind"`
+
+	// Key is the tag key every record of this scope takes, and it names the
+	// scope. Value is what an unsliced scope applies with it. Match is the tag
+	// key that selects the documents of the scope.
+	Key   string `json:"key"`
+	Value string `json:"value,omitempty"`
+	Match string `json:"match,omitempty"`
+
+	ExtractionEnabled        bool   `json:"extraction_enabled"`
+	ExtractionPrompt         string `json:"extraction_prompt,omitempty"`
+	ExtractionModelProfileID string `json:"extraction_model_profile_id,omitempty"`
+
+	ConsolidationEnabled        bool   `json:"consolidation_enabled"`
+	ConsolidationPrompt         string `json:"consolidation_prompt,omitempty"`
+	ConsolidationModelProfileID string `json:"consolidation_model_profile_id,omitempty"`
+}
+
+// MemoryStoresInfo is every memory store in the cloud, or the ones one mesh
+// has attached.
+type MemoryStoresInfo struct {
+	Stores []*MemoryStoreInfo `json:"stores"`
+}
+
+// MeshInfo is what a mesh is called. The agent of a conversation speaks under
+// that name.
+type MeshInfo struct {
+	MeshID string `json:"mesh_id"`
+	Name   string `json:"name"`
+
+	// MemoryStore is the memory this mesh holds, and it is absent for a mesh
+	// with none.
+	MemoryStore *MemoryStoreInfo `json:"memory_store,omitempty"`
+}
+
+// ModelProfileInfo is one model profile with the provider that serves it, which
+// is what building a model needs.
+type ModelProfileInfo struct {
+	ModelProfileID string            `json:"model_profile_id"`
+	Name           string            `json:"name"`
+	ProviderType   ModelProviderType `json:"provider_type"`
+	ProviderConfig json.RawMessage   `json:"provider_config"`
+	ProfileConfig  json.RawMessage   `json:"profile_config"`
+}
+
+// EmbeddingProfileInfo is one embedding profile with the provider that serves
+// it.
+type EmbeddingProfileInfo struct {
+	EmbeddingProfileID string            `json:"embedding_profile_id"`
+	Name               string            `json:"name"`
+	ProviderType       ModelProviderType `json:"provider_type"`
+	ProviderConfig     json.RawMessage   `json:"provider_config"`
+	ProfileConfig      json.RawMessage   `json:"profile_config"`
+	Dimensions         int               `json:"dimensions"`
 }

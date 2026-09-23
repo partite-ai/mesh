@@ -13,58 +13,6 @@ type agentToolHandler interface {
 	handle(ctx context.Context, req *Request, callID string, args serializable.VMap) (any, error)
 }
 
-type memorizeSlotHandler struct {
-	slot *MemorySlot
-}
-
-func (h memorizeSlotHandler) handle(ctx context.Context, req *Request, callID string, args serializable.VMap) (any, error) {
-	var value serializable.Value
-	if _, ok := h.slot.Type.(*serializable.TMap); ok {
-		converted, err := h.slot.Type.Validate(args)
-		if err != nil {
-			return nil, fmt.Errorf("invalid value for memory slot %s: %w", h.slot.Name, err)
-		}
-		value = converted.(serializable.VMap)
-	} else {
-		schema := &serializable.TMap{
-			Properties: serializable.TProperties{
-				{
-					Name:        "value",
-					Type:        h.slot.Type,
-					Description: "The value to memorize",
-					Required:    true,
-				},
-			},
-		}
-		converted, err := schema.Validate(args)
-		if err != nil {
-			return nil, fmt.Errorf("invalid value for memory slot %s: %w", h.slot.Name, err)
-		}
-		value, _ = converted.(serializable.VMap).Get("value")
-	}
-
-	if err := req.Memory.Set(ctx, h.slot.Scope, h.slot.Name, value); err != nil {
-		return nil, fmt.Errorf("failed to memorize value in memory slot %s: %w", h.slot.Name, err)
-	}
-
-	return []serializable.Value{
-		serializable.VString("successfully updated the memory slot"),
-	}, nil
-}
-
-type forgetSlotHandler struct {
-	slot *MemorySlot
-}
-
-func (h forgetSlotHandler) handle(ctx context.Context, req *Request, callID string, args serializable.VMap) (any, error) {
-	if err := req.Memory.Clear(ctx, h.slot.Scope, h.slot.Name); err != nil {
-		return nil, fmt.Errorf("failed to forget value in memory slot %s: %w", h.slot.Name, err)
-	}
-	return []serializable.Value{
-		serializable.VString("successfully updated the memory slot"),
-	}, nil
-}
-
 type externalToolHandler struct {
 	def *externaltool.Definition
 }

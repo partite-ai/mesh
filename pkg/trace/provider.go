@@ -64,7 +64,6 @@ type dbTraceProvider struct {
 	inputResponseQueries configuration.InputResponseQueries
 	linkQueries          configuration.LinkQueries
 	linkResponseQueries  configuration.LinkResponseQueries
-	memorySlotQueries    configuration.MemorySlotQueries
 	agentVersionQueries  configuration.AgentVersionQueries
 	agentQueries         configuration.AgentQueries
 	meshQueries          configuration.MeshQueries
@@ -96,7 +95,6 @@ func newDBProvider(db *tx.DB) *dbTraceProvider {
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
 	inputResponseQueries := configuration.NewInputResponseQueries(db)
 	linkResponseQueries := configuration.NewLinkResponseQueries(db)
-	memorySlotQueries := configuration.NewMemorySlotQueries(db)
 	linkQueries := configuration.NewLinkQueries(db)
 	meshQueries := configuration.NewMeshQueries(db)
 	meshVersionQueries := configuration.NewMeshVersionQueries(db)
@@ -115,7 +113,6 @@ func newDBProvider(db *tx.DB) *dbTraceProvider {
 		inputResponseQueries: inputResponseQueries,
 		linkQueries:          linkQueries,
 		linkResponseQueries:  linkResponseQueries,
-		memorySlotQueries:    memorySlotQueries,
 		agentVersionQueries:  agentVersionQueries,
 		agentQueries:         agentQueries,
 		meshQueries:          meshQueries,

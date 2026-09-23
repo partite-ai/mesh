@@ -108,10 +108,10 @@ func TestDiskBlobCache_ValidateHash(t *testing.T) {
 	for _, bad := range []string{
 		"",
 		"short",
-		strings.Repeat("g", 64),     // hex digits only
-		strings.Repeat("A", 64),     // lowercase only
-		strings.Repeat("a", 63),     // wrong length
-		strings.Repeat("a", 65),     // wrong length
+		strings.Repeat("g", 64), // hex digits only
+		strings.Repeat("A", 64), // lowercase only
+		strings.Repeat("a", 63), // wrong length
+		strings.Repeat("a", 65), // wrong length
 		"/etc/passwd" + strings.Repeat("a", 53),
 	} {
 		t.Run(bad, func(t *testing.T) {

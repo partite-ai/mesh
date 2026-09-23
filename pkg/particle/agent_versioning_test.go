@@ -30,8 +30,8 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 	assocQueries := configuration.NewParticleAgentAssociationQueries(txDB)
 
 	type fixture struct {
-		v1ID                  configuration.AgentVersionID
-		v2ID                  configuration.AgentVersionID
+		v1ID                   configuration.AgentVersionID
+		v2ID                   configuration.AgentVersionID
 		install1ID, install2ID configuration.InstalledParticleID
 	}
 

@@ -27,3 +27,24 @@ type ModelProfileConfig struct {
 	TopK                 optional.Optional[int]     `json:"topK,omitzero"`
 	ThinkingBudgetTokens optional.Optional[int]     `json:"thinkingBudgetTokens,omitzero"`
 }
+
+// EmbeddingProfileConfig is what an embedding profile of a Google provider
+// holds.
+type EmbeddingProfileConfig struct {
+	// Model is the name the service knows the embedding model by, such as
+	// gemini-embedding-001.
+	Model string `json:"model"`
+
+	// Dimensions is the size of the vectors this profile produces.
+	Dimensions int `json:"dimensions"`
+
+	// SendDimensions asks the service for Dimensions with each request, through
+	// the output dimensionality of the call. Leave it clear for a model with a
+	// size of its own, and state that size in Dimensions.
+	SendDimensions bool `json:"sendDimensions,omitempty"`
+
+	// TaskType tells the service what the embedding is for, such as
+	// RETRIEVAL_DOCUMENT or SEMANTIC_SIMILARITY. It is optional, and the
+	// service chooses when it is empty.
+	TaskType string `json:"taskType,omitempty"`
+}

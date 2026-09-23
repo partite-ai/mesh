@@ -8,6 +8,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
 	"github.com/partite-ai/mesh/pkg/rest"
@@ -23,6 +24,36 @@ type remoteConfigProvider struct {
 
 	particleService *particle.Service
 	particleLoader  particle.Loader
+	memoryService   *memory.Service
+}
+
+func newRemoteConfigProvider(
+	ctx context.Context,
+	db *tx.DB,
+	serverURL *url.URL,
+	apiKeyID, apiKeySecret string,
+	particleService *particle.Service,
+	particleLoader particle.Loader,
+	memorySettings memorySettings,
+) (*remoteConfigProvider, error) {
+	held, err := memorySettings.openMemory(ctx,
+		remoteruntime.NewMemoryConfiguration(serverURL, apiKeyID, apiKeySecret))
+	if err != nil {
+		return nil, err
+	}
+	return &remoteConfigProvider{
+		db:              db,
+		serverURL:       serverURL,
+		apiKeyID:        apiKeyID,
+		apiKeySecret:    apiKeySecret,
+		particleService: particleService,
+		particleLoader:  particleLoader,
+		memoryService:   held,
+	}, nil
+}
+
+func (p *remoteConfigProvider) MemoryService() *memory.Service {
+	return p.memoryService
 }
 
 func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore {
@@ -47,6 +78,7 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 		eventHooks,
 		p.particleService,
 		p.particleLoader,
+		p.memoryService,
 	)
 }
 
@@ -70,5 +102,5 @@ func (p *remoteConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeCheck
 }
 
 func (p *remoteConfigProvider) Close() {
-
+	p.memoryService.Close()
 }

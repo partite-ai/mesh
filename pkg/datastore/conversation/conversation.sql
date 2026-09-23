@@ -9,3 +9,9 @@ SELECT * FROM conversation WHERE id = :id;
 
 -- name: GetConversationByExternalID
 SELECT * FROM conversation WHERE external_id = :external_id;
+
+-- name: IncrementConversationLastTurnSequence
+UPDATE conversation
+SET last_turn_sequence = last_turn_sequence + 1
+WHERE id = :id
+RETURNING last_turn_sequence;

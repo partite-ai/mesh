@@ -52,75 +52,68 @@ type ModelSetOverrideRule struct {
 }
 
 func modelFromProfile(ctx context.Context, rule *remotestore.ModelSelectionRule) model.Model {
+	held, err := modelFor(ctx, rule.ProviderType, rule.ProviderConfig, rule.ProfileConfig)
+	if err != nil {
+		return &errorModel{e: err}
+	}
+	return held
+}
 
-	switch rule.ProviderType {
+// modelFor builds the model of one provider type from the configuration of the
+// provider and of the profile, as the cloud stated them.
+func modelFor(
+	ctx context.Context,
+	providerType remotestore.ModelProviderType,
+	rawProviderConfig json.RawMessage,
+	rawProfileConfig json.RawMessage,
+) (model.Model, error) {
+	switch providerType {
 	case remotestore.ModelProviderTypeAnthropic:
 		var providerConfig anthropic.ModelProviderConfig
-		if err := json.Unmarshal(rule.ProviderConfig, &providerConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal provider config: %w", err),
-			}
+		if err := json.Unmarshal(rawProviderConfig, &providerConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
 		}
 		var profileConfig anthropic.ModelProfileConfig
-		if err := json.Unmarshal(rule.ProfileConfig, &profileConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal profile config: %w", err),
-			}
+		if err := json.Unmarshal(rawProfileConfig, &profileConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal profile config: %w", err)
 		}
-		return anthropic.NewModel(&providerConfig, &profileConfig)
+		return anthropic.NewModel(&providerConfig, &profileConfig), nil
 	case remotestore.ModelProviderTypeOpenAI:
 		var providerConfig openai.ModelProviderConfig
-		if err := json.Unmarshal(rule.ProviderConfig, &providerConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal provider config: %w", err),
-			}
+		if err := json.Unmarshal(rawProviderConfig, &providerConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
 		}
 		var profileConfig openai.ModelProfileConfig
-		if err := json.Unmarshal(rule.ProfileConfig, &profileConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal profile config: %w", err),
-			}
+		if err := json.Unmarshal(rawProfileConfig, &profileConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal profile config: %w", err)
 		}
-		return openai.NewModel(&providerConfig, &profileConfig)
+		return openai.NewModel(&providerConfig, &profileConfig), nil
 	case remotestore.ModelProviderTypeOpenAICompatible:
 		var providerConfig openaicompatible.ModelProviderConfig
-		if err := json.Unmarshal(rule.ProviderConfig, &providerConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal provider config: %w", err),
-			}
+		if err := json.Unmarshal(rawProviderConfig, &providerConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
 		}
 		var profileConfig openai.ModelProfileConfig
-		if err := json.Unmarshal(rule.ProfileConfig, &profileConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal profile config: %w", err),
-			}
+		if err := json.Unmarshal(rawProfileConfig, &profileConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal profile config: %w", err)
 		}
-		return openaicompatible.NewModel(&providerConfig, &profileConfig)
+		return openaicompatible.NewModel(&providerConfig, &profileConfig), nil
 	case remotestore.ModelProviderTypeGoogleGenAI:
 		var providerConfig google.ModelProviderConfig
-		if err := json.Unmarshal(rule.ProviderConfig, &providerConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal provider config: %w", err),
-			}
+		if err := json.Unmarshal(rawProviderConfig, &providerConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
 		}
 		var profileConfig google.ModelProfileConfig
-		if err := json.Unmarshal(rule.ProfileConfig, &profileConfig); err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to unmarshal profile config: %w", err),
-			}
+		if err := json.Unmarshal(rawProfileConfig, &profileConfig); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal profile config: %w", err)
 		}
-		m, err := google.NewModel(ctx, &providerConfig, &profileConfig)
+		held, err := google.NewModel(ctx, &providerConfig, &profileConfig)
 		if err != nil {
-			return &errorModel{
-				e: fmt.Errorf("failed to create Google GenAI model: %w", err),
-			}
+			return nil, fmt.Errorf("failed to create Google GenAI model: %w", err)
 		}
-		return m
+		return held, nil
 	}
-
-	return &errorModel{
-		e: fmt.Errorf("unsupported model provider type: %v", rule.ProviderType),
-	}
+	return nil, fmt.Errorf("unsupported model provider type: %v", providerType)
 }
 
 type errorModel struct {
@@ -131,6 +124,6 @@ func (e *errorModel) CountTokens(ctx context.Context, input []model.MessagePart)
 	return 0, e.e
 }
 
-func (e *errorModel) HandleRequest(ctx context.Context, input []model.MessagePart) ([]model.ModelResponsePart, error) {
+func (e *errorModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
 	return nil, e.e
 }

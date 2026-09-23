@@ -23,12 +23,12 @@ func (b *Builder) AddInput(id, name string, node NodeBuilder, resp *ResponseDesc
 	return ib
 }
 
-func (b *Builder) AddAgentNode(id string, schema *serializable.TMap, agent AgentNodeHandler, toolProvider AgentToolProvider) *AgentNodeBuilder {
+func (b *Builder) AddAgentNode(id string, schema *serializable.TMap, agent AgentNodeHandler, contextProvider AgentContextProvider) *AgentNodeBuilder {
 	ab := &AgentNodeBuilder{
 		id:                 id,
 		inputContentSchema: schema,
 		agent:              agent,
-		toolProvider:       toolProvider,
+		contextProvider:    contextProvider,
 	}
 	b.agents = append(b.agents, ab)
 	return ab
@@ -49,14 +49,13 @@ func (b *Builder) Build(
 
 	for _, ab := range b.agents {
 		an := &agentNode{
-			id:                         NodeID(ab.id),
-			mesh:                       &mesh,
-			agent:                      ab.agent,
-			links:                      make([]*link, 0, len(ab.links)),
-			toolProvider:               ab.toolProvider,
-			sendThinkingToUser:         ab.sendThinkingToUser,
-			sendMessagesToUser:         ab.sendMessagesToUser,
-			includeConversationHistory: ab.preserveConversationHistory,
+			id:                 NodeID(ab.id),
+			mesh:               &mesh,
+			agent:              ab.agent,
+			links:              make([]*link, 0, len(ab.links)),
+			contextProvider:    ab.contextProvider,
+			sendThinkingToUser: ab.sendThinkingToUser,
+			sendMessagesToUser: ab.sendMessagesToUser,
 		}
 		nodesByBuilder[ab] = an
 		nodesByID[an.id] = an
@@ -138,14 +137,13 @@ func (b *InputLinkBuilder) responseMap() map[string]*ResponseDescription {
 }
 
 type AgentNodeBuilder struct {
-	id                          string
-	agent                       AgentNodeHandler
-	inputContentSchema          *serializable.TMap
-	links                       []*LinkBuilder
-	toolProvider                AgentToolProvider
-	sendThinkingToUser          bool
-	sendMessagesToUser          bool
-	preserveConversationHistory bool
+	id                 string
+	agent              AgentNodeHandler
+	inputContentSchema *serializable.TMap
+	links              []*LinkBuilder
+	contextProvider    AgentContextProvider
+	sendThinkingToUser bool
+	sendMessagesToUser bool
 }
 
 func (b *AgentNodeBuilder) AddTransferLink(id, name, description string, to *AgentNodeBuilder) *LinkBuilder {
@@ -182,10 +180,6 @@ func (b *AgentNodeBuilder) SetSendThinkingToUser(send bool) {
 
 func (b *AgentNodeBuilder) SetSendMessagesToUser(send bool) {
 	b.sendMessagesToUser = send
-}
-
-func (b *AgentNodeBuilder) SetPreserveConversationHistory(preserve bool) {
-	b.preserveConversationHistory = preserve
 }
 
 func (b *AgentNodeBuilder) getMessageType() *serializable.TMap {

@@ -17,7 +17,7 @@ import (
 type Definition struct {
 	URL *url.URL
 
-	// Name is the name of the tool as it should be exposed to the LLM. This is not necessarily
+	// Name is the tool name as it should be exposed to the LLM. This is not necessarily
 	// the same as the URL, and is used to provide a more user-friendly name for the tool.
 	Name string
 

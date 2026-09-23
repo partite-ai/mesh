@@ -19,7 +19,6 @@ INSERT INTO agent_version (
     send_thinking_to_user,
     send_messages_to_user,
     ask_questions_to_user,
-    preserve_conversation_history,
     created_at
 ) VALUES (
     :agent_id,
@@ -33,7 +32,6 @@ INSERT INTO agent_version (
     CASE WHEN :send_thinking_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :send_thinking_to_user ELSE (SELECT send_thinking_to_user FROM old_version) END,
     CASE WHEN :send_messages_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :send_messages_to_user ELSE (SELECT send_messages_to_user FROM old_version) END,
     CASE WHEN :ask_questions_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :ask_questions_to_user ELSE (SELECT ask_questions_to_user FROM old_version) END,
-    CASE WHEN :preserve_conversation_history.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :preserve_conversation_history ELSE (SELECT preserve_conversation_history FROM old_version) END,
     NOW()
 ) RETURNING *;
 

@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/graph"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/rest"
@@ -70,6 +71,32 @@ type localConfigProvider struct {
 	particleService    *particle.Service
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
+	memoryService      *memory.Service
+}
+
+func newLocalConfigProvider(
+	ctx context.Context,
+	db *tx.DB,
+	particleService *particle.Service,
+	workspaceRegistry *workspace.Registry,
+	downloadLinkTTL time.Duration,
+	memorySettings memorySettings,
+) (*localConfigProvider, error) {
+	held, err := memorySettings.openMemory(ctx, confruntime.NewMemoryConfiguration(db))
+	if err != nil {
+		return nil, err
+	}
+	return &localConfigProvider{
+		db:                db,
+		particleService:   particleService,
+		workspaceRegistry: workspaceRegistry,
+		downloadLinkTTL:   downloadLinkTTL,
+		memoryService:     held,
+	}, nil
+}
+
+func (p *localConfigProvider) MemoryService() *memory.Service {
+	return p.memoryService
 }
 
 func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore {
@@ -88,6 +115,7 @@ func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.
 		mesh.SimpleDispatcherProvider(newTxDispatcherWrapper(ctx, p.db)),
 		eventHooks,
 		p.particleService,
+		p.memoryService,
 	)
 }
 
@@ -133,6 +161,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.particleService,
 		p.workspaceRegistry,
 		download.NewIssuer(downloadGrants, p.downloadLinkTTL),
+		p.memoryService,
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{
@@ -203,7 +232,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	// Deliberately outside RequireScopeMiddleware: the download token in
 	// the URL is the whole credential, because the process redeeming it
-	// holds no API key of its own.
+	// has no API key of its own.
 	mux.Handle(fsdownload.NewHandler(downloadGrants))
 }
 
@@ -211,4 +240,5 @@ func (p *localConfigProvider) Close() {
 	if p.oauthExchangeStore != nil {
 		p.oauthExchangeStore.Close()
 	}
+	p.memoryService.Close()
 }
