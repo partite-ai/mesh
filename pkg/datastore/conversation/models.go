@@ -90,16 +90,9 @@ type ConversationRequest struct {
 	UpdatedAt      time.Time     `modelg:"computed"`
 }
 
-type DailyMeshVersionRequestCount struct {
-	MeshVersionID string
-	Day           time.Time
-	RequestCount  int
-}
-
 type conversationRequestQueries interface {
 	FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error)
 	getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error)
-	ListDailyMeshVersionRequestCounts(ctx context.Context, meshID string, start time.Time, end time.Time) ([]*DailyMeshVersionRequestCount, error)
 	SetRequestStatus(ctx context.Context, requestID ConversationRequestID, status ConversationRequestStatus) error
 }
 
