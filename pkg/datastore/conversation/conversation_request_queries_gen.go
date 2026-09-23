@@ -9,7 +9,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
 	"strings"
-	"time"
 )
 
 // sometimes required, sometimes not, avoid a compile error
@@ -349,96 +348,6 @@ func (q *generatedConversationRequestQueries) GetConversationRequest(ctx context
 	}
 
 	return &result__, sql.ErrNoRows
-
-}
-
-func (q *generatedConversationRequestQueries) ListDailyMeshVersionRequestCounts(ctx context.Context, meshID string, start time.Time, end time.Time) ([]*DailyMeshVersionRequestCount, error) {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "SELECT "
-	sqlText__ += "conversation.mesh_version_id AS mesh_version_id, "
-	sqlText__ += "date_trunc( 'day' , conversation_request.created_at AT TIME ZONE 'UTC' ) AS day, "
-	sqlText__ += "COUNT(DISTINCT conversation_request.id) AS request_count "
-	sqlText__ += "FROM conversation "
-	sqlText__ += "JOIN conversation_request ON conversation_request.conversation_id = conversation.id "
-	sqlText__ += "WHERE conversation.mesh_id = "
-	sqlText__ += vars__.CreatePlaceholder("mesh_id", meshID)
-	sqlText__ += " "
-	sqlText__ += "AND conversation_request.created_at >= "
-	sqlText__ += vars__.CreatePlaceholder("start", start)
-	sqlText__ += " "
-	sqlText__ += "AND conversation_request.created_at < "
-	sqlText__ += vars__.CreatePlaceholder("end", end)
-	sqlText__ += " "
-	sqlText__ += "GROUP BY conversation.mesh_version_id, date_trunc( 'day' , conversation_request.created_at AT TIME ZONE 'UTC' ); "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return nil, buildErr
-	}
-
-	var allRows__ []*DailyMeshVersionRequestCount
-
-	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
-
-	var targets__ []any
-	for row__, err__ := range rowItr__ {
-		if err__ != nil {
-			return nil, err__
-		}
-
-		cols__, err__ := row__.Columns()
-		if err__ != nil {
-			return nil, err__
-		}
-		if targets__ == nil {
-			targets__ = make([]any, len(cols__))
-		}
-
-		var result__ DailyMeshVersionRequestCount
-
-		for i__, colName__ := range cols__ {
-			switch colName__ {
-
-			case "mesh_version_id":
-				targets__[i__] = &result__.MeshVersionID
-
-			case "day":
-				targets__[i__] = &result__.Day
-
-			case "request_count":
-				targets__[i__] = &result__.RequestCount
-
-			default:
-				if !strings.HasPrefix(colName__, "$$") {
-					return nil, fmt.Errorf("unexpected column %s", colName__)
-				}
-				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
-				if contextVarTarget__ == nil {
-					var dummy any
-					contextVarTarget__ = &dummy
-				}
-				targets__[i__] = contextVarTarget__
-			}
-		}
-
-		if err := row__.Scan(targets__...); err != nil {
-			return nil, err
-		}
-
-		allRows__ = append(allRows__, &result__)
-
-	}
-
-	return allRows__, nil
 
 }
 
