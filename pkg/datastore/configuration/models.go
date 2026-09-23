@@ -315,10 +315,11 @@ type Mesh struct {
 }
 
 type MeshCreateParams struct {
-	Name        string
-	Description optional.Optional[string]
-	Tags        []*common.Tag `modelg:"converter:json"`
-	ModelSetID  ModelSetID
+	Name          string
+	Description   optional.Optional[string]
+	Tags          []*common.Tag `modelg:"converter:json"`
+	ModelSetID    ModelSetID
+	MemoryStoreID optional.Optional[MemoryStoreID]
 }
 
 type meshQueries interface {

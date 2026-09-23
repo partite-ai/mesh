@@ -1753,20 +1753,163 @@ func (r *mutationResolver) CopyMesh(ctx context.Context, meshID common.EntityID[
 
 // CreateMesh is the resolver for the createMesh field.
 func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) (*configuration.MeshVersion, error) {
+	// The whole of what was asked for is read before anything is written, so a
+	// mesh whose links name an agent that is not there writes nothing.
+	if err := checkNewMesh(input); err != nil {
+		return nil, err
+	}
+
 	mesh, err := r.meshQueries.CreateMesh(ctx, &configuration.MeshCreateParams{
-		Name:        input.Name,
-		Description: OptOfOmittable(input.Description),
-		Tags:        input.Tags.Value(),
-		ModelSetID:  input.ModelSetID,
+		Name:          input.Name,
+		Description:   OptOfOmittable(input.Description),
+		Tags:          input.Tags.Value(),
+		ModelSetID:    input.ModelSetID,
+		MemoryStoreID: OptOfOmittable(input.MemoryStoreID),
 	})
 	if err != nil {
 		log.Error(ctx, "failed to create mesh", "error", err)
 		return nil, err
 	}
 
+	// The agents come first, because the inputs and the links name them.
+	agents := make(map[string]meshAgent, len(input.Agents.Value()))
+	for _, held := range input.Agents.Value() {
+		version, err := r.CreateAgent(ctx, *held)
+		if err != nil {
+			log.Error(ctx, "failed to create the agent of a mesh",
+				"mesh", mesh.ID, "agent", held.Name, "error", err)
+			return nil, err
+		}
+		agents[held.Name] = meshAgent{id: version.AgentID, version: version.ID}
+	}
+
+	for _, held := range input.Inputs.Value() {
+		agentID, err := meshAgentOf(agents, held.AgentID, held.AgentName, "input "+held.Name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := r.AddMeshInput(ctx, mesh.ID, model.NewInput{
+			Name:      held.Name,
+			Responses: held.Responses,
+			AgentID:   graphql.OmittableOf(&agentID.id),
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, held := range input.Links.Value() {
+		from, err := meshAgentOf(agents, held.FromAgentID, held.FromAgentName, "link "+held.Name)
+		if err != nil {
+			return nil, err
+		}
+		to, err := meshAgentOf(agents, held.ToAgentID, held.ToAgentName, "link "+held.Name)
+		if err != nil {
+			return nil, err
+		}
+		link := model.NewLink{
+			Name:             held.Name,
+			Description:      held.Description,
+			TransfersControl: held.TransfersControl,
+			Responses:        held.Responses,
+			FromAgentID:      from.id,
+			ToAgentID:        graphql.OmittableOf(&to.id),
+		}
+		// An agent this mesh created is linked at the version it was created
+		// with. One that was named by identity takes the version it is on.
+		if from.version != 0 {
+			link.FromAgentVersionID = graphql.OmittableOf(&from.version)
+		}
+		if to.version != 0 {
+			link.ToAgentVersionID = graphql.OmittableOf(&to.version)
+		}
+		if _, err := r.AddMeshLink(ctx, mesh.ID, link); err != nil {
+			return nil, err
+		}
+	}
+
 	return log.Check(
 		r.meshVersionQueries.GetDraftMeshVersion(ctx, mesh.ID),
 	).LogError(ctx, "failed to get draft mesh version")
+}
+
+// checkNewMesh reads the whole of a new mesh and reports the first thing wrong
+// with it: a name two agents share, an end of a link that names no agent or
+// names two, or a name that no agent of the mesh holds.
+//
+// An agent named by identity is not checked here. It belongs to the workspace
+// rather than to this mesh, and the write that names it says whether it is
+// there.
+func checkNewMesh(input model.NewMesh) error {
+	named := make(map[string]bool, len(input.Agents.Value()))
+	for _, held := range input.Agents.Value() {
+		if named[held.Name] {
+			return fmt.Errorf("two agents of this mesh are named %q", held.Name)
+		}
+		named[held.Name] = true
+	}
+
+	for _, held := range input.Inputs.Value() {
+		if err := checkMeshAgentRef(named, held.AgentID, held.AgentName, "input "+held.Name); err != nil {
+			return err
+		}
+	}
+	for _, held := range input.Links.Value() {
+		if err := checkMeshAgentRef(named, held.FromAgentID, held.FromAgentName, "link "+held.Name); err != nil {
+			return err
+		}
+		if err := checkMeshAgentRef(named, held.ToAgentID, held.ToAgentName, "link "+held.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkMeshAgentRef reports whether one end of an input or a link names one
+// agent of the mesh.
+func checkMeshAgentRef(
+	named map[string]bool,
+	id graphql.Omittable[*common.EntityID[configuration.Agent]],
+	name graphql.Omittable[*string],
+	where string,
+) error {
+	byID := id.IsSet() && id.Value() != nil
+	byName := name.IsSet() && name.Value() != nil && *name.Value() != ""
+	switch {
+	case byID && byName:
+		return fmt.Errorf("the %s names an agent by identity and by name, and takes one of them", where)
+	case !byID && !byName:
+		return fmt.Errorf("the %s names no agent", where)
+	case byName && !named[*name.Value()]:
+		return fmt.Errorf("the %s names the agent %q, which this mesh does not create",
+			where, *name.Value())
+	}
+	return nil
+}
+
+// A meshAgent is an agent an input or a link of a new mesh names. The version
+// is zero for an agent that was named by identity rather than created here.
+type meshAgent struct {
+	id      common.EntityID[configuration.Agent]
+	version common.EntityID[configuration.AgentVersion]
+}
+
+// meshAgentOf is the agent one end of an input or a link names, by identity or
+// by the name of an agent created with the mesh.
+func meshAgentOf(
+	agents map[string]meshAgent,
+	id graphql.Omittable[*common.EntityID[configuration.Agent]],
+	name graphql.Omittable[*string],
+	where string,
+) (meshAgent, error) {
+	if id.IsSet() && id.Value() != nil {
+		return meshAgent{id: *id.Value()}, nil
+	}
+	if name.IsSet() && name.Value() != nil {
+		if held, ok := agents[*name.Value()]; ok {
+			return held, nil
+		}
+	}
+	return meshAgent{}, fmt.Errorf("the %s names no agent of this mesh", where)
 }
 
 // UpdateMesh is the resolver for the updateMesh field.
@@ -1872,9 +2015,13 @@ func (r *mutationResolver) AddMeshLink(ctx context.Context, meshID common.Entity
 	var toAgentID common.EntityID[configuration.Agent]
 	var toAgentVersionID *common.EntityID[configuration.AgentVersion]
 
-	if newLink.ToAgentID.IsSet() && newLink.ToAgentVersionID.IsSet() {
+	if newLink.ToAgentID.IsSet() && newLink.ToAgentID.Value() != nil {
+		// A version is optional, as it is for the near end of the link: a link
+		// that names none takes the version the agent is on.
 		toAgentID = *newLink.ToAgentID.Value()
-		toAgentVersionID = newLink.ToAgentVersionID.Value()
+		if newLink.ToAgentVersionID.IsSet() {
+			toAgentVersionID = newLink.ToAgentVersionID.Value()
+		}
 	} else if newLink.ToAgent.IsSet() {
 		av, err := r.CreateAgent(ctx, model.NewAgent{
 			Name:             newLink.ToAgent.Value().Name,

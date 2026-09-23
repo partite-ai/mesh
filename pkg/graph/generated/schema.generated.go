@@ -31675,7 +31675,7 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "agents", "inputs", "links"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -31710,6 +31710,34 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 				return it, err
 			}
 			it.ModelSetID = data
+		case "memoryStoreID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryStoreID"))
+			data, err := ec.unmarshalOMemoryStoreID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryStoreID = graphql.OmittableOf(data)
+		case "agents":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agents"))
+			data, err := ec.unmarshalONewAgent2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgentᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Agents = graphql.OmittableOf(data)
+		case "inputs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("inputs"))
+			data, err := ec.unmarshalONewMeshInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Inputs = graphql.OmittableOf(data)
+		case "links":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("links"))
+			data, err := ec.unmarshalONewMeshLink2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLinkᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Links = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -31761,6 +31789,136 @@ func (ec *executionContext) unmarshalInputNewMeshAgent(ctx context.Context, obj 
 				return it, err
 			}
 			it.InputMessageType = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMeshInput(ctx context.Context, obj any) (model.NewMeshInput, error) {
+	var it model.NewMeshInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "responses", "agentID", "agentName"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "responses":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
+			data, err := ec.unmarshalONewInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponseᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Responses = graphql.OmittableOf(data)
+		case "agentID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentID"))
+			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AgentID = graphql.OmittableOf(data)
+		case "agentName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentName"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AgentName = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMeshLink(ctx context.Context, obj any) (model.NewMeshLink, error) {
+	var it model.NewMeshLink
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "transfersControl", "responses", "fromAgentID", "fromAgentName", "toAgentID", "toAgentName"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = data
+		case "transfersControl":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("transfersControl"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TransfersControl = data
+		case "responses":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
+			data, err := ec.unmarshalONewLinkResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponseᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Responses = graphql.OmittableOf(data)
+		case "fromAgentID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentID"))
+			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.FromAgentID = graphql.OmittableOf(data)
+		case "fromAgentName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentName"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.FromAgentName = graphql.OmittableOf(data)
+		case "toAgentID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentID"))
+			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ToAgentID = graphql.OmittableOf(data)
+		case "toAgentName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentName"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ToAgentName = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -51003,6 +51161,11 @@ func (ec *executionContext) unmarshalNNewAgent2githubᚗcomᚋpartiteᚑaiᚋmes
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNNewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx context.Context, v any) (*model.NewAgent, error) {
+	res, err := ec.unmarshalInputNewAgent(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNNewEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfile(ctx context.Context, v any) (model.NewEmbeddingProfile, error) {
 	res, err := ec.unmarshalInputNewEmbeddingProfile(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -51101,6 +51264,16 @@ func (ec *executionContext) unmarshalNNewMemoryStoreScope2ᚖgithubᚗcomᚋpart
 func (ec *executionContext) unmarshalNNewMesh2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMesh(ctx context.Context, v any) (model.NewMesh, error) {
 	res, err := ec.unmarshalInputNewMesh(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMeshInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInput(ctx context.Context, v any) (*model.NewMeshInput, error) {
+	res, err := ec.unmarshalInputNewMeshInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMeshLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLink(ctx context.Context, v any) (*model.NewMeshLink, error) {
+	res, err := ec.unmarshalInputNewMeshLink(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNNewModelProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfile(ctx context.Context, v any) (model.NewModelProfile, error) {
@@ -53602,6 +53775,24 @@ func (ec *executionContext) unmarshalOModelSetRuleInput2ᚕᚖgithubᚗcomᚋpar
 	return res, nil
 }
 
+func (ec *executionContext) unmarshalONewAgent2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgentᚄ(ctx context.Context, v any) ([]*model.NewAgent, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewAgent, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
 func (ec *executionContext) unmarshalONewEmbeddingProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewEmbeddingProfileᚄ(ctx context.Context, v any) ([]*model.NewEmbeddingProfile, error) {
 	if v == nil {
 		return nil, nil
@@ -53734,6 +53925,42 @@ func (ec *executionContext) unmarshalONewMeshAgent2ᚖgithubᚗcomᚋpartiteᚑa
 	}
 	res, err := ec.unmarshalInputNewMeshAgent(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalONewMeshInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInputᚄ(ctx context.Context, v any) ([]*model.NewMeshInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewMeshInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewMeshInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalONewMeshLink2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLinkᚄ(ctx context.Context, v any) ([]*model.NewMeshLink, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewMeshLink, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewMeshLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLink(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalONewModelProfile2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfileᚄ(ctx context.Context, v any) ([]*model.NewModelProfile, error) {

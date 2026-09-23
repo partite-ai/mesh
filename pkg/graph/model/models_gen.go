@@ -1076,6 +1076,19 @@ type NewMesh struct {
 	Description graphql.Omittable[*string]              `json:"description,omitempty"`
 	Tags        graphql.Omittable[[]*common.Tag]        `json:"tags,omitempty"`
 	ModelSetID  common.EntityID[configuration.ModelSet] `json:"modelSetID"`
+	// The memory this mesh reads and writes. A mesh created without one has no
+	// memory until updateMesh gives it one.
+	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
+	// The agents to create with this mesh. The inputs and links below name them,
+	// and an agent no input or link names is created and left unused.
+	//
+	// Two agents of one mesh cannot share a name, because a name is what the
+	// inputs and links call them by.
+	Agents graphql.Omittable[[]*NewAgent] `json:"agents,omitempty"`
+	// The inputs of this mesh: where a request enters it.
+	Inputs graphql.Omittable[[]*NewMeshInput] `json:"inputs,omitempty"`
+	// The links of this mesh: what one agent can send to another.
+	Links graphql.Omittable[[]*NewMeshLink] `json:"links,omitempty"`
 }
 
 type NewMeshAgent struct {
@@ -1083,6 +1096,34 @@ type NewMeshAgent struct {
 	TaskInstructions string             `json:"taskInstructions"`
 	ModelComplexity  model.Complexity   `json:"modelComplexity"`
 	InputMessageType *serializable.TMap `json:"inputMessageType"`
+}
+
+// One input of a mesh created with it. It names the agent a request enters at,
+// either one that exists already or one of the agents created with the mesh.
+type NewMeshInput struct {
+	Name      string                                 `json:"name"`
+	Responses graphql.Omittable[[]*NewInputResponse] `json:"responses,omitempty"`
+	// An agent that exists. Give this or agentName.
+	AgentID graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"agentID,omitempty"`
+	// An agent created with this mesh, by its name. Give this or agentID.
+	AgentName graphql.Omittable[*string] `json:"agentName,omitempty"`
+}
+
+// One link of a mesh created with it. Each end names an agent that exists
+// already or one of the agents created with the mesh.
+type NewMeshLink struct {
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	TransfersControl bool   `json:"transfersControl"`
+	// What the agent at the far end can send back. At least one is required for a
+	// link that does not transfer control.
+	Responses graphql.Omittable[[]*NewLinkResponse] `json:"responses,omitempty"`
+	// The agent the link runs from. Give one of these.
+	FromAgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"fromAgentID,omitempty"`
+	FromAgentName graphql.Omittable[*string]                               `json:"fromAgentName,omitempty"`
+	// The agent the link runs to. Give one of these.
+	ToAgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"toAgentID,omitempty"`
+	ToAgentName graphql.Omittable[*string]                               `json:"toAgentName,omitempty"`
 }
 
 type NewModelProfile struct {

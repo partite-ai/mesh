@@ -1484,6 +1484,63 @@ input NewMesh {
   description: String
   tags: [Tag!]
   modelSetID: ModelSetID!
+
+  """
+  The memory this mesh reads and writes. A mesh created without one has no
+  memory until updateMesh gives it one.
+  """
+  memoryStoreID: MemoryStoreID
+
+  """
+  The agents to create with this mesh. The inputs and links below name them,
+  and an agent no input or link names is created and left unused.
+
+  Two agents of one mesh cannot share a name, because a name is what the
+  inputs and links call them by.
+  """
+  agents: [NewAgent!]
+
+  "The inputs of this mesh: where a request enters it."
+  inputs: [NewMeshInput!]
+
+  "The links of this mesh: what one agent can send to another."
+  links: [NewMeshLink!]
+}
+
+"""
+One input of a mesh created with it. It names the agent a request enters at,
+either one that exists already or one of the agents created with the mesh.
+"""
+input NewMeshInput {
+  name: String!
+  responses: [NewInputResponse!]
+  "An agent that exists. Give this or agentName."
+  agentID: AgentID
+  "An agent created with this mesh, by its name. Give this or agentID."
+  agentName: String
+}
+
+"""
+One link of a mesh created with it. Each end names an agent that exists
+already or one of the agents created with the mesh.
+"""
+input NewMeshLink {
+  name: String!
+  description: String!
+  transfersControl: Boolean!
+  """
+  What the agent at the far end can send back. At least one is required for a
+  link that does not transfer control.
+  """
+  responses: [NewLinkResponse!]
+
+  "The agent the link runs from. Give one of these."
+  fromAgentID: AgentID
+  fromAgentName: String
+
+  "The agent the link runs to. Give one of these."
+  toAgentID: AgentID
+  toAgentName: String
 }
 
 input UpdateMesh {

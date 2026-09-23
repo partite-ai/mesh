@@ -741,6 +741,7 @@ func (q *generatedMeshQueries) createMesh(ctx context.Context, params *MeshCreat
 	sqlText__ += "name, "
 	sqlText__ += "description, "
 	sqlText__ += "tags, "
+	sqlText__ += "memory_store_id, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
@@ -753,6 +754,11 @@ func (q *generatedMeshQueries) createMesh(ctx context.Context, params *MeshCreat
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("memory_store_id", converters.OptionalValuer(params.MemoryStoreID, func(src__ MemoryStoreID) driver.Valuer {
+		return converters.EntityIDValuer(src__)
+	}))
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "NOW(), "

@@ -3,12 +3,14 @@ INSERT INTO mesh (
     name,
     description,
     tags,
+    memory_store_id,
     created_at,
     updated_at
 ) VALUES (
     :name,
     :description,
     :tags,
+    :memory_store_id,
     NOW(),
     NOW()
 ) RETURNING *;
