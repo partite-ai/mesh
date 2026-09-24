@@ -17,14 +17,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-type EmbeddingProfileConfig interface {
-	IsEmbeddingProfileConfig()
-}
-
-type ModelProfileConfig interface {
-	IsModelProfileConfig()
-}
-
 type ModelProviderConfig interface {
 	IsModelProviderConfig()
 }
@@ -161,40 +153,25 @@ type DeleteResults struct {
 	Ids []string `json:"ids"`
 }
 
-type EmbeddingProfileConfigGoogle struct {
+// What an embedding profile holds. taskType is accepted by Google only.
+type EmbeddingProfileConfig struct {
 	Model          string  `json:"model"`
 	Dimensions     int     `json:"dimensions"`
 	SendDimensions bool    `json:"sendDimensions"`
 	TaskType       *string `json:"taskType,omitempty"`
 }
 
-func (EmbeddingProfileConfigGoogle) IsEmbeddingProfileConfig() {}
-
-type EmbeddingProfileConfigInputGoogle struct {
-	Model          string                   `json:"model"`
-	Dimensions     int                      `json:"dimensions"`
-	SendDimensions graphql.Omittable[*bool] `json:"sendDimensions,omitempty"`
-	// What the embedding is for, such as RETRIEVAL_DOCUMENT.
-	TaskType graphql.Omittable[*string] `json:"taskType,omitempty"`
-}
-
-type EmbeddingProfileConfigInputOpenAi struct {
+type EmbeddingProfileConfigInput struct {
 	Model string `json:"model"`
 	// The size of the vectors this profile produces.
 	Dimensions int `json:"dimensions"`
 	// Asks the service for that size with each request. Set it for a model that can
-	// be asked for fewer dimensions than it produces, such as the third generation
-	// of the OpenAI models. Leave it clear for a model with a size of its own.
+	// be asked for fewer dimensions than it produces. Leave it clear for a model
+	// with a size of its own.
 	SendDimensions graphql.Omittable[*bool] `json:"sendDimensions,omitempty"`
+	// What the embedding is for, such as RETRIEVAL_DOCUMENT. Google only.
+	TaskType graphql.Omittable[*string] `json:"taskType,omitempty"`
 }
-
-type EmbeddingProfileConfigOpenAi struct {
-	Model          string `json:"model"`
-	Dimensions     int    `json:"dimensions"`
-	SendDimensions bool   `json:"sendDimensions"`
-}
-
-func (EmbeddingProfileConfigOpenAi) IsEmbeddingProfileConfig() {}
 
 // One embedding profile of a provider to change, named by its ID. The profile
 // belongs to the provider the update names.
@@ -752,63 +729,45 @@ type MeshesConnection struct {
 	Edges      []*MeshEdge `json:"edges"`
 }
 
-type ModelProfileConfigAnthropic struct {
-	Model                string   `json:"model"`
-	MaxTokens            *int     `json:"maxTokens,omitempty"`
-	Temperature          *float64 `json:"temperature,omitempty"`
-	TopP                 *float64 `json:"topP,omitempty"`
-	TopK                 *int     `json:"topK,omitempty"`
-	ThinkingBudgetTokens *int     `json:"thinkingBudgetTokens,omitempty"`
+// One model a provider serves, as the vendor lists it.
+type ModelInfo struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	// Null when the vendor does not distinguish per model.
+	SupportedParameters []ProfileParameter          `json:"supportedParameters,omitempty"`
+	Defaults            *ModelProfileConfigDefaults `json:"defaults"`
 }
 
-func (ModelProfileConfigAnthropic) IsModelProfileConfig() {}
-
-type ModelProfileConfigGoogle struct {
-	Model                string   `json:"model"`
-	MaxTokens            *int     `json:"maxTokens,omitempty"`
-	Temperature          *float64 `json:"temperature,omitempty"`
-	TopP                 *float64 `json:"topP,omitempty"`
-	TopK                 *int     `json:"topK,omitempty"`
-	ThinkingBudgetTokens *int     `json:"thinkingBudgetTokens,omitempty"`
+// What a model profile holds. The same fields for every provider; a provider accepts a subset.
+type ModelProfileConfig struct {
+	Model                string           `json:"model"`
+	MaxTokens            *int             `json:"maxTokens,omitempty"`
+	Temperature          *float64         `json:"temperature,omitempty"`
+	TopP                 *float64         `json:"topP,omitempty"`
+	TopK                 *int             `json:"topK,omitempty"`
+	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
+	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
 }
 
-func (ModelProfileConfigGoogle) IsModelProfileConfig() {}
-
-type ModelProfileConfigInputAnthropic struct {
-	Model                string                      `json:"model"`
-	MaxTokens            int                         `json:"maxTokens"`
-	Temperature          graphql.Omittable[*float64] `json:"temperature,omitempty"`
-	TopP                 graphql.Omittable[*float64] `json:"topP,omitempty"`
-	TopK                 graphql.Omittable[*int]     `json:"topK,omitempty"`
-	ThinkingBudgetTokens graphql.Omittable[*int]     `json:"thinkingBudgetTokens,omitempty"`
+// Vendor-suggested values to prefill a new profile with.
+type ModelProfileConfigDefaults struct {
+	MaxTokens            *int             `json:"maxTokens,omitempty"`
+	Temperature          *float64         `json:"temperature,omitempty"`
+	TopP                 *float64         `json:"topP,omitempty"`
+	TopK                 *int             `json:"topK,omitempty"`
+	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
+	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
 }
 
-type ModelProfileConfigInputGoogle struct {
-	Model                string                      `json:"model"`
-	MaxTokens            graphql.Omittable[*int]     `json:"maxTokens,omitempty"`
-	Temperature          graphql.Omittable[*float64] `json:"temperature,omitempty"`
-	TopP                 graphql.Omittable[*float64] `json:"topP,omitempty"`
-	TopK                 graphql.Omittable[*int]     `json:"topK,omitempty"`
-	ThinkingBudgetTokens graphql.Omittable[*int]     `json:"thinkingBudgetTokens,omitempty"`
+type ModelProfileConfigInput struct {
+	Model                string                              `json:"model"`
+	MaxTokens            graphql.Omittable[*int]             `json:"maxTokens,omitempty"`
+	Temperature          graphql.Omittable[*float64]         `json:"temperature,omitempty"`
+	TopP                 graphql.Omittable[*float64]         `json:"topP,omitempty"`
+	TopK                 graphql.Omittable[*int]             `json:"topK,omitempty"`
+	ThinkingBudgetTokens graphql.Omittable[*int]             `json:"thinkingBudgetTokens,omitempty"`
+	ReasoningEffort      graphql.Omittable[*ReasoningEffort] `json:"reasoningEffort,omitempty"`
 }
-
-type ModelProfileConfigInputOpenAi struct {
-	Model           string                                    `json:"model"`
-	MaxTokens       graphql.Omittable[*int]                   `json:"maxTokens,omitempty"`
-	Temperature     graphql.Omittable[*float64]               `json:"temperature,omitempty"`
-	TopP            graphql.Omittable[*float64]               `json:"topP,omitempty"`
-	ReasoningEffort graphql.Omittable[*OpenAIReasoningEffort] `json:"reasoningEffort,omitempty"`
-}
-
-type ModelProfileConfigOpenAi struct {
-	Model           string                 `json:"model"`
-	MaxTokens       *int                   `json:"maxTokens,omitempty"`
-	Temperature     *float64               `json:"temperature,omitempty"`
-	TopP            *float64               `json:"topP,omitempty"`
-	ReasoningEffort *OpenAIReasoningEffort `json:"reasoningEffort,omitempty"`
-}
-
-func (ModelProfileConfigOpenAi) IsModelProfileConfig() {}
 
 // One model profile of a provider to change, named by its ID. The profile
 // belongs to the provider the update names.
@@ -834,6 +793,20 @@ type ModelProviderConfigAnthropic struct {
 
 func (ModelProviderConfigAnthropic) IsModelProviderConfig() {}
 
+type ModelProviderConfigCerebras struct {
+	APIKey string `json:"apiKey"`
+}
+
+func (ModelProviderConfigCerebras) IsModelProviderConfig() {}
+
+type ModelProviderConfigFireworks struct {
+	APIKey string `json:"apiKey"`
+	// Fireworks account id. When set, the model list includes this account's models.
+	AccountID *string `json:"accountID,omitempty"`
+}
+
+func (ModelProviderConfigFireworks) IsModelProviderConfig() {}
+
 type ModelProviderConfigGoogleGenAi struct {
 	Gemini *ModelProviderConfigGoogleGenAIGeminiAPI `json:"gemini,omitempty"`
 	Vertex *ModelProviderConfigGoogleGenAIVertex    `json:"vertex,omitempty"`
@@ -856,10 +829,21 @@ type ModelProviderConfigInput struct {
 	OpenAi           graphql.Omittable[*ModelProviderConfigInputOpenAi]           `json:"openAI,omitempty"`
 	GoogleGenAi      graphql.Omittable[*ModelProviderConfigInputGoogleGenAi]      `json:"googleGenAI,omitempty"`
 	OpenAICompatible graphql.Omittable[*ModelProviderConfigInputOpenAICompatible] `json:"openAICompatible,omitempty"`
+	Fireworks        graphql.Omittable[*ModelProviderConfigInputFireworks]        `json:"fireworks,omitempty"`
+	Cerebras         graphql.Omittable[*ModelProviderConfigInputCerebras]         `json:"cerebras,omitempty"`
 }
 
 type ModelProviderConfigInputAnthropic struct {
 	APIKey string `json:"apiKey"`
+}
+
+type ModelProviderConfigInputCerebras struct {
+	APIKey string `json:"apiKey"`
+}
+
+type ModelProviderConfigInputFireworks struct {
+	APIKey    string                     `json:"apiKey"`
+	AccountID graphql.Omittable[*string] `json:"accountID,omitempty"`
 }
 
 type ModelProviderConfigInputGoogleGenAi struct {
@@ -945,10 +929,9 @@ type NewAgent struct {
 }
 
 type NewEmbeddingProfile struct {
-	Name                string                                                `json:"name"`
-	Description         graphql.Omittable[*string]                            `json:"description,omitempty"`
-	ConfigurationOpenAi graphql.Omittable[*EmbeddingProfileConfigInputOpenAi] `json:"configurationOpenAI,omitempty"`
-	ConfigurationGoogle graphql.Omittable[*EmbeddingProfileConfigInputGoogle] `json:"configurationGoogle,omitempty"`
+	Name          string                       `json:"name"`
+	Description   graphql.Omittable[*string]   `json:"description,omitempty"`
+	Configuration *EmbeddingProfileConfigInput `json:"configuration"`
 }
 
 type NewInput struct {
@@ -1127,12 +1110,10 @@ type NewMeshLink struct {
 }
 
 type NewModelProfile struct {
-	Name                   string                                               `json:"name"`
-	Description            graphql.Omittable[*string]                           `json:"description,omitempty"`
-	ConfigurationAnthropic graphql.Omittable[*ModelProfileConfigInputAnthropic] `json:"configurationAnthropic,omitempty"`
-	ConfigurationOpenAi    graphql.Omittable[*ModelProfileConfigInputOpenAi]    `json:"configurationOpenAI,omitempty"`
-	ConfigurationGoogle    graphql.Omittable[*ModelProfileConfigInputGoogle]    `json:"configurationGoogle,omitempty"`
-	Tags                   graphql.Omittable[[]*common.Tag]                     `json:"tags,omitempty"`
+	Name          string                           `json:"name"`
+	Description   graphql.Omittable[*string]       `json:"description,omitempty"`
+	Configuration *ModelProfileConfigInput         `json:"configuration"`
+	Tags          graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
 }
 
 type NewModelProvider struct {
@@ -1518,10 +1499,9 @@ type UpdateAgent struct {
 }
 
 type UpdateEmbeddingProfile struct {
-	Name                graphql.Omittable[*string]                            `json:"name,omitempty"`
-	Description         graphql.Omittable[*string]                            `json:"description,omitempty"`
-	ConfigurationOpenAi graphql.Omittable[*EmbeddingProfileConfigInputOpenAi] `json:"configurationOpenAI,omitempty"`
-	ConfigurationGoogle graphql.Omittable[*EmbeddingProfileConfigInputGoogle] `json:"configurationGoogle,omitempty"`
+	Name          graphql.Omittable[*string]                      `json:"name,omitempty"`
+	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
+	Configuration graphql.Omittable[*EmbeddingProfileConfigInput] `json:"configuration,omitempty"`
 }
 
 type UpdateInput struct {
@@ -1662,12 +1642,10 @@ type UpdateMeshAgent struct {
 }
 
 type UpdateModelProfile struct {
-	Name                   graphql.Omittable[*string]                           `json:"name,omitempty"`
-	Description            graphql.Omittable[*string]                           `json:"description,omitempty"`
-	ConfigurationAnthropic graphql.Omittable[*ModelProfileConfigInputAnthropic] `json:"configurationAnthropic,omitempty"`
-	ConfigurationOpenAi    graphql.Omittable[*ModelProfileConfigInputOpenAi]    `json:"configurationOpenAI,omitempty"`
-	ConfigurationGoogle    graphql.Omittable[*ModelProfileConfigInputGoogle]    `json:"configurationGoogle,omitempty"`
-	Tags                   graphql.Omittable[[]*common.Tag]                     `json:"tags,omitempty"`
+	Name          graphql.Omittable[*string]                  `json:"name,omitempty"`
+	Description   graphql.Omittable[*string]                  `json:"description,omitempty"`
+	Configuration graphql.Omittable[*ModelProfileConfigInput] `json:"configuration,omitempty"`
+	Tags          graphql.Omittable[[]*common.Tag]            `json:"tags,omitempty"`
 }
 
 type UpdateModelProvider struct {
@@ -3221,6 +3199,8 @@ const (
 	ModelProviderTypeOpenAi           ModelProviderType = "OPEN_AI"
 	ModelProviderTypeGoogleGenAi      ModelProviderType = "GOOGLE_GEN_AI"
 	ModelProviderTypeOpenAiCompatible ModelProviderType = "OPEN_AI_COMPATIBLE"
+	ModelProviderTypeFireworks        ModelProviderType = "FIREWORKS"
+	ModelProviderTypeCerebras         ModelProviderType = "CEREBRAS"
 )
 
 var AllModelProviderType = []ModelProviderType{
@@ -3228,11 +3208,13 @@ var AllModelProviderType = []ModelProviderType{
 	ModelProviderTypeOpenAi,
 	ModelProviderTypeGoogleGenAi,
 	ModelProviderTypeOpenAiCompatible,
+	ModelProviderTypeFireworks,
+	ModelProviderTypeCerebras,
 }
 
 func (e ModelProviderType) IsValid() bool {
 	switch e {
-	case ModelProviderTypeAnthropic, ModelProviderTypeOpenAi, ModelProviderTypeGoogleGenAi, ModelProviderTypeOpenAiCompatible:
+	case ModelProviderTypeAnthropic, ModelProviderTypeOpenAi, ModelProviderTypeGoogleGenAi, ModelProviderTypeOpenAiCompatible, ModelProviderTypeFireworks, ModelProviderTypeCerebras:
 		return true
 	}
 	return false
@@ -3323,63 +3305,6 @@ func (e *ModelSetOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e ModelSetOrderBy) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type OpenAIReasoningEffort string
-
-const (
-	OpenAIReasoningEffortLow    OpenAIReasoningEffort = "LOW"
-	OpenAIReasoningEffortMedium OpenAIReasoningEffort = "MEDIUM"
-	OpenAIReasoningEffortHigh   OpenAIReasoningEffort = "HIGH"
-)
-
-var AllOpenAIReasoningEffort = []OpenAIReasoningEffort{
-	OpenAIReasoningEffortLow,
-	OpenAIReasoningEffortMedium,
-	OpenAIReasoningEffortHigh,
-}
-
-func (e OpenAIReasoningEffort) IsValid() bool {
-	switch e {
-	case OpenAIReasoningEffortLow, OpenAIReasoningEffortMedium, OpenAIReasoningEffortHigh:
-		return true
-	}
-	return false
-}
-
-func (e OpenAIReasoningEffort) String() string {
-	return string(e)
-}
-
-func (e *OpenAIReasoningEffort) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = OpenAIReasoningEffort(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid OpenAIReasoningEffort", str)
-	}
-	return nil
-}
-
-func (e OpenAIReasoningEffort) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *OpenAIReasoningEffort) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e OpenAIReasoningEffort) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -3840,6 +3765,136 @@ func (e *ParticlePingStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e ParticlePingStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// One inference setting of a model profile.
+type ProfileParameter string
+
+const (
+	ProfileParameterMaxTokens            ProfileParameter = "MAX_TOKENS"
+	ProfileParameterTemperature          ProfileParameter = "TEMPERATURE"
+	ProfileParameterTopP                 ProfileParameter = "TOP_P"
+	ProfileParameterTopK                 ProfileParameter = "TOP_K"
+	ProfileParameterThinkingBudgetTokens ProfileParameter = "THINKING_BUDGET_TOKENS"
+	ProfileParameterReasoningEffort      ProfileParameter = "REASONING_EFFORT"
+)
+
+var AllProfileParameter = []ProfileParameter{
+	ProfileParameterMaxTokens,
+	ProfileParameterTemperature,
+	ProfileParameterTopP,
+	ProfileParameterTopK,
+	ProfileParameterThinkingBudgetTokens,
+	ProfileParameterReasoningEffort,
+}
+
+func (e ProfileParameter) IsValid() bool {
+	switch e {
+	case ProfileParameterMaxTokens, ProfileParameterTemperature, ProfileParameterTopP, ProfileParameterTopK, ProfileParameterThinkingBudgetTokens, ProfileParameterReasoningEffort:
+		return true
+	}
+	return false
+}
+
+func (e ProfileParameter) String() string {
+	return string(e)
+}
+
+func (e *ProfileParameter) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ProfileParameter(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ProfileParameter", str)
+	}
+	return nil
+}
+
+func (e ProfileParameter) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ProfileParameter) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ProfileParameter) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The effort a reasoning model spends. Each provider accepts its own subset.
+type ReasoningEffort string
+
+const (
+	ReasoningEffortNone    ReasoningEffort = "NONE"
+	ReasoningEffortMinimal ReasoningEffort = "MINIMAL"
+	ReasoningEffortLow     ReasoningEffort = "LOW"
+	ReasoningEffortMedium  ReasoningEffort = "MEDIUM"
+	ReasoningEffortHigh    ReasoningEffort = "HIGH"
+	ReasoningEffortXhigh   ReasoningEffort = "XHIGH"
+	ReasoningEffortMax     ReasoningEffort = "MAX"
+)
+
+var AllReasoningEffort = []ReasoningEffort{
+	ReasoningEffortNone,
+	ReasoningEffortMinimal,
+	ReasoningEffortLow,
+	ReasoningEffortMedium,
+	ReasoningEffortHigh,
+	ReasoningEffortXhigh,
+	ReasoningEffortMax,
+}
+
+func (e ReasoningEffort) IsValid() bool {
+	switch e {
+	case ReasoningEffortNone, ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXhigh, ReasoningEffortMax:
+		return true
+	}
+	return false
+}
+
+func (e ReasoningEffort) String() string {
+	return string(e)
+}
+
+func (e *ReasoningEffort) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ReasoningEffort(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ReasoningEffort", str)
+	}
+	return nil
+}
+
+func (e ReasoningEffort) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ReasoningEffort) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ReasoningEffort) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -323,53 +323,12 @@ type ResponseMessageType struct {
 }
 
 type ModelSelectionRule struct {
-	Complexity     optional.Optional[ModelComplexityType] `json:"complexity"`
-	MatchTags      map[string]string                      `json:"match_tags"`
-	ProviderType   ModelProviderType                      `json:"provider_type"`
-	ProviderConfig json.RawMessage                        `json:"provider_config"`
-	ProfileConfig  json.RawMessage                        `json:"profile_config"`
-}
-
-type ModelProviderType string
-
-const (
-	ModelProviderTypeAnthropic        ModelProviderType = "anthropic"
-	ModelProviderTypeOpenAI           ModelProviderType = "openai"
-	ModelProviderTypeGoogleGenAI      ModelProviderType = "googlegenai"
-	ModelProviderTypeOpenAICompatible ModelProviderType = "openai_compatible"
-)
-
-// FromModelProviderType maps configuration's int-keyed enum to the wire's
-// string-keyed enum. Returns the empty string for unknown values; callers
-// that need to reject invalid inputs should check explicitly.
-func FromModelProviderType(t configuration.ModelProviderType) ModelProviderType {
-	switch t {
-	case configuration.ModelProviderTypeAnthropic:
-		return ModelProviderTypeAnthropic
-	case configuration.ModelProviderTypeOpenAI:
-		return ModelProviderTypeOpenAI
-	case configuration.ModelProviderTypeGoogleGenAI:
-		return ModelProviderTypeGoogleGenAI
-	case configuration.ModelProviderTypeOpenAICompatible:
-		return ModelProviderTypeOpenAICompatible
-	}
-	return ""
-}
-
-// ToModelProviderType maps a wire-string enum to configuration's int-keyed
-// enum. Returns zero for unknown values.
-func (t ModelProviderType) ToModelProviderType() configuration.ModelProviderType {
-	switch t {
-	case ModelProviderTypeAnthropic:
-		return configuration.ModelProviderTypeAnthropic
-	case ModelProviderTypeOpenAI:
-		return configuration.ModelProviderTypeOpenAI
-	case ModelProviderTypeGoogleGenAI:
-		return configuration.ModelProviderTypeGoogleGenAI
-	case ModelProviderTypeOpenAICompatible:
-		return configuration.ModelProviderTypeOpenAICompatible
-	}
-	return 0
+	Complexity optional.Optional[ModelComplexityType] `json:"complexity"`
+	MatchTags  map[string]string                      `json:"match_tags"`
+	// ProviderType is model.ProviderType.Key().
+	ProviderType   string          `json:"provider_type"`
+	ProviderConfig json.RawMessage `json:"provider_config"`
+	ProfileConfig  json.RawMessage `json:"profile_config"`
 }
 
 type APIKeyInfo struct {
@@ -442,7 +401,7 @@ type TraceMessageInfo struct {
 type TraceModelInfo struct {
 	ID             string                    `json:"id"`
 	TraceMessageID string                    `json:"trace_message_id"`
-	ProviderType   ModelProviderType         `json:"provider_type"`
+	ProviderType   string                    `json:"provider_type"`
 	TimeStart      time.Time                 `json:"time_start"`
 	TimeEnd        time.Time                 `json:"time_end"`
 	TokensIn       optional.Optional[int]    `json:"tokens_in"`
@@ -499,7 +458,7 @@ type CreateTraceMessageRequest struct {
 // CreateModelTraceRequest is the body for POST /trace/models.
 type CreateModelTraceRequest struct {
 	TraceMessageID string                    `json:"trace_message_id"`
-	ProviderType   ModelProviderType         `json:"provider_type"`
+	ProviderType   string                    `json:"provider_type"`
 	TimeStart      time.Time                 `json:"time_start"`
 	TimeEnd        time.Time                 `json:"time_end"`
 	TokensIn       optional.Optional[int]    `json:"tokens_in"`
@@ -578,20 +537,20 @@ type MeshInfo struct {
 // ModelProfileInfo is one model profile with the provider that serves it, which
 // is what building a model needs.
 type ModelProfileInfo struct {
-	ModelProfileID string            `json:"model_profile_id"`
-	Name           string            `json:"name"`
-	ProviderType   ModelProviderType `json:"provider_type"`
-	ProviderConfig json.RawMessage   `json:"provider_config"`
-	ProfileConfig  json.RawMessage   `json:"profile_config"`
+	ModelProfileID string          `json:"model_profile_id"`
+	Name           string          `json:"name"`
+	ProviderType   string          `json:"provider_type"`
+	ProviderConfig json.RawMessage `json:"provider_config"`
+	ProfileConfig  json.RawMessage `json:"profile_config"`
 }
 
 // EmbeddingProfileInfo is one embedding profile with the provider that serves
 // it.
 type EmbeddingProfileInfo struct {
-	EmbeddingProfileID string            `json:"embedding_profile_id"`
-	Name               string            `json:"name"`
-	ProviderType       ModelProviderType `json:"provider_type"`
-	ProviderConfig     json.RawMessage   `json:"provider_config"`
-	ProfileConfig      json.RawMessage   `json:"profile_config"`
-	Dimensions         int               `json:"dimensions"`
+	EmbeddingProfileID string          `json:"embedding_profile_id"`
+	Name               string          `json:"name"`
+	ProviderType       string          `json:"provider_type"`
+	ProviderConfig     json.RawMessage `json:"provider_config"`
+	ProfileConfig      json.RawMessage `json:"profile_config"`
+	Dimensions         int             `json:"dimensions"`
 }

@@ -2,6 +2,7 @@ package openaicompatible
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,31 +17,44 @@ import (
 	"github.com/tiktoken-go/tokenizer"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	base "github.com/partite-ai/mesh/pkg/runtime/model/openai"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 type OpenAIModel struct {
-	client openai.Client
-	conf   *base.ModelProfileConfig
+	client   openai.Client
+	conf     *model.ProfileConfig
+	sendTopK bool
 }
 
-func NewModel(
-	provider *ModelProviderConfig,
-	profile *base.ModelProfileConfig,
-) *OpenAIModel {
-	var opts []option.RequestOption
-	if provider.ApiToken.HasValue() {
-		opts = append(opts, option.WithAPIKey(provider.ApiToken.Value()))
-	}
-	opts = append(opts, option.WithBaseURL(provider.URL))
-	client := openai.NewClient(
-		opts...,
-	)
+// NewChatModel returns a model over the chat completions protocol at baseURL.
+// An empty apiKey sends no Authorization header. sendTopK controls whether a
+// set TopK goes out as the top_k extension field, which not every service
+// accepts.
+func NewChatModel(baseURL, apiKey string, sendTopK bool, profile *model.ProfileConfig) model.Model {
 	return &OpenAIModel{
-		client: client,
-		conf:   profile,
+		client:   openai.NewClient(clientOptions(baseURL, apiKey)...),
+		conf:     profile,
+		sendTopK: sendTopK,
 	}
+}
+
+// clientOptions builds the options for a client at baseURL. openai.NewClient
+// first applies defaults read from OPENAI_API_KEY, OPENAI_ORG_ID,
+// OPENAI_PROJECT_ID, and OPENAI_BASE_URL. Those values belong to the real
+// OpenAI account, not to a user-configured endpoint. The options run after the
+// defaults, so they delete the headers the defaults set and replace the base
+// URL. An empty apiKey sends no Authorization header.
+func clientOptions(baseURL, apiKey string) []option.RequestOption {
+	opts := []option.RequestOption{
+		option.WithHeaderDel("Authorization"),
+		option.WithHeaderDel("OpenAI-Organization"),
+		option.WithHeaderDel("OpenAI-Project"),
+		option.WithBaseURL(baseURL),
+	}
+	if apiKey != "" {
+		opts = append(opts, option.WithAPIKey(apiKey))
+	}
+	return opts
 }
 
 func (m *OpenAIModel) GetConfig() any {
@@ -90,7 +104,12 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	}
 
 	if m.conf.ReasoningEffort.HasValue() {
-		req.ReasoningEffort = shared.ReasoningEffort(m.conf.ReasoningEffort.Value())
+		req.ReasoningEffort = shared.ReasoningEffort(string(m.conf.ReasoningEffort.Value()))
+	}
+
+	var reqOpts []option.RequestOption
+	if m.sendTopK && m.conf.TopK.HasValue() {
+		reqOpts = append(reqOpts, option.WithJSONSet("top_k", m.conf.TopK.Value()))
 	}
 
 	req.ParallelToolCalls = param.NewOpt(true)
@@ -114,7 +133,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		req.ParallelToolCalls = param.Opt[bool]{}
 	}
 
-	resp, err := m.client.Chat.Completions.New(ctx, req)
+	resp, err := m.client.Chat.Completions.New(ctx, req, reqOpts...)
 	if err != nil {
 		var aerr *openai.Error
 		if errors.As(err, &aerr) {
@@ -149,6 +168,9 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	}
 
 	var response []model.ModelResponsePart
+	if thinking, ok := reasoningOf(resp.Choices[0].Message); ok {
+		response = append(response, thinking)
+	}
 	if resp.Choices[0].Message.Content != "" {
 		response = append(response, modelResponseText{
 			part: resp.Choices[0].Message,
@@ -180,3 +202,24 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 // structuredOutputName names the response format of a request with an output
 // schema. The API requires a name and does nothing else with it.
 const structuredOutputName = "response"
+
+// reasoningFields are the JSON members compatible services use for the
+// reasoning of an answer. Fireworks writes the first, Cerebras the second.
+var reasoningFields = []string{"reasoning_content", "reasoning"}
+
+// reasoningOf reads the reasoning member of an answer, if the service sent
+// one with text in it. A null or empty member is no reasoning.
+func reasoningOf(msg openai.ChatCompletionMessage) (modelResponseThinking, bool) {
+	for _, field := range reasoningFields {
+		raw, ok := msg.JSON.ExtraFields[field]
+		if !ok {
+			continue
+		}
+		var text string
+		if err := json.Unmarshal([]byte(raw.Raw()), &text); err != nil || text == "" {
+			continue
+		}
+		return modelResponseThinking{field: field, text: text}, true
+	}
+	return modelResponseThinking{}, false
+}

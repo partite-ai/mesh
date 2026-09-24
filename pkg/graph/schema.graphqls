@@ -275,12 +275,29 @@ enum ModelProviderType {
   OPEN_AI
   GOOGLE_GEN_AI
   OPEN_AI_COMPATIBLE
+  FIREWORKS
+  CEREBRAS
 }
 
-enum OpenAIReasoningEffort {
+"The effort a reasoning model spends. Each provider accepts its own subset."
+enum ReasoningEffort {
+  NONE
+  MINIMAL
   LOW
   MEDIUM
   HIGH
+  XHIGH
+  MAX
+}
+
+"One inference setting of a model profile."
+enum ProfileParameter {
+  MAX_TOKENS
+  TEMPERATURE
+  TOP_P
+  TOP_K
+  THINKING_BUDGET_TOKENS
+  REASONING_EFFORT
 }
 
 enum TraceRole {
@@ -691,6 +708,9 @@ type ModelProvider
   embeddingProfiles: [EmbeddingProfile!]!
   supportsModelProfiles: Boolean!
   supportsEmbeddingProfiles: Boolean!
+
+  "The parameters a model profile of this provider may set."
+  supportedParameters: [ProfileParameter!]!
 }
 
 union ModelProviderConfig =
@@ -698,6 +718,8 @@ union ModelProviderConfig =
   | ModelProviderConfigOpenAI
   | ModelProviderConfigGoogleGenAI
   | ModelProviderConfigOpenAICompatible
+  | ModelProviderConfigFireworks
+  | ModelProviderConfigCerebras
 
 type ModelProviderConfigAnthropic {
   apiKey: String!
@@ -725,6 +747,16 @@ type ModelProviderConfigGoogleGenAIVertex {
 type ModelProviderConfigOpenAICompatible {
   url: String!
   apiToken: String
+}
+
+type ModelProviderConfigFireworks {
+  apiKey: String!
+  "Fireworks account id. When set, the model list includes this account's models."
+  accountID: String
+}
+
+type ModelProviderConfigCerebras {
+  apiKey: String!
 }
 
 type ModelProviderConnection {
@@ -1012,35 +1044,34 @@ type TraceMessageParts {
   agentThinking: [String!]
 }
 
-union ModelProfileConfig =
-  | ModelProfileConfigAnthropic
-  | ModelProfileConfigOpenAI
-  | ModelProfileConfigGoogle
-
-type ModelProfileConfigAnthropic {
-  model: String!
-  maxTokens: Int # Note: will always be set
-  temperature: Float
-  topP: Float
-  topK: Int
-  thinkingBudgetTokens: Int
-}
-
-type ModelProfileConfigOpenAI {
-  model: String!
-  maxTokens: Int
-  temperature: Float
-  topP: Float
-  reasoningEffort: OpenAIReasoningEffort
-}
-
-type ModelProfileConfigGoogle {
+"What a model profile holds. The same fields for every provider; a provider accepts a subset."
+type ModelProfileConfig {
   model: String!
   maxTokens: Int
   temperature: Float
   topP: Float
   topK: Int
   thinkingBudgetTokens: Int
+  reasoningEffort: ReasoningEffort
+}
+
+"Vendor-suggested values to prefill a new profile with."
+type ModelProfileConfigDefaults {
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+  reasoningEffort: ReasoningEffort
+}
+
+"One model a provider serves, as the vendor lists it."
+type ModelInfo {
+  id: String!
+  displayName: String!
+  "Null when the vendor does not distinguish per model."
+  supportedParameters: [ProfileParameter!]
+  defaults: ModelProfileConfigDefaults!
 }
 
 type ModelProfileSummaryConnection {
@@ -1241,6 +1272,10 @@ type Query {
   ): ModelProfileSummaryConnection!
 
   modelProfile(id: ModelProfileID!): ModelProfile!
+  "The models a provider serves, read from the vendor on each call."
+  modelProviderModels(providerID: ModelProviderID!): [ModelInfo!]!
+  "The embedding models a provider serves. Empty for a provider that does not embed."
+  modelProviderEmbeddingModels(providerID: ModelProviderID!): [ModelInfo!]!
   modelProfileByProviderAndName(
     providerID: ModelProviderID!
     name: String!
@@ -1934,6 +1969,8 @@ input ModelProviderConfigInput {
   openAI: ModelProviderConfigInputOpenAI
   googleGenAI: ModelProviderConfigInputGoogleGenAI
   openAICompatible: ModelProviderConfigInputOpenAICompatible
+  fireworks: ModelProviderConfigInputFireworks
+  cerebras: ModelProviderConfigInputCerebras
 }
 
 input ModelProviderConfigInputAnthropic {
@@ -1964,48 +2001,37 @@ input ModelProviderConfigInputOpenAICompatible {
   apiToken: String
 }
 
+input ModelProviderConfigInputFireworks {
+  apiKey: String!
+  accountID: String
+}
+
+input ModelProviderConfigInputCerebras {
+  apiKey: String!
+}
+
+input ModelProfileConfigInput {
+  model: String!
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+  reasoningEffort: ReasoningEffort
+}
+
 input NewModelProfile {
   name: String!
   description: String
-  configurationAnthropic: ModelProfileConfigInputAnthropic
-  configurationOpenAI: ModelProfileConfigInputOpenAI
-  configurationGoogle: ModelProfileConfigInputGoogle
+  configuration: ModelProfileConfigInput!
   tags: [Tag!]
 }
 
 input UpdateModelProfile {
   name: String
   description: String
-  configurationAnthropic: ModelProfileConfigInputAnthropic
-  configurationOpenAI: ModelProfileConfigInputOpenAI
-  configurationGoogle: ModelProfileConfigInputGoogle
+  configuration: ModelProfileConfigInput
   tags: [Tag!]
-}
-
-input ModelProfileConfigInputAnthropic {
-  model: String!
-  maxTokens: Int!
-  temperature: Float
-  topP: Float
-  topK: Int
-  thinkingBudgetTokens: Int
-}
-
-input ModelProfileConfigInputOpenAI {
-  model: String!
-  maxTokens: Int
-  temperature: Float
-  topP: Float
-  reasoningEffort: OpenAIReasoningEffort
-}
-
-input ModelProfileConfigInputGoogle {
-  model: String!
-  maxTokens: Int
-  temperature: Float
-  topP: Float
-  topK: Int
-  thinkingBudgetTokens: Int
 }
 
 input NewModelSet {
@@ -3064,17 +3090,8 @@ enum MemoryObservationOrderBy {
   OPENED
 }
 
-union EmbeddingProfileConfig =
-  | EmbeddingProfileConfigOpenAI
-  | EmbeddingProfileConfigGoogle
-
-type EmbeddingProfileConfigOpenAI {
-  model: String!
-  dimensions: Int!
-  sendDimensions: Boolean!
-}
-
-type EmbeddingProfileConfigGoogle {
+"What an embedding profile holds. taskType is accepted by Google only."
+type EmbeddingProfileConfig {
   model: String!
   dimensions: Int!
   sendDimensions: Boolean!
@@ -3466,38 +3483,30 @@ type MemoryObservationEdge {
   cursor: String!
 }
 
-input EmbeddingProfileConfigInputOpenAI {
+input EmbeddingProfileConfigInput {
   model: String!
   "The size of the vectors this profile produces."
   dimensions: Int!
   """
   Asks the service for that size with each request. Set it for a model that can
-  be asked for fewer dimensions than it produces, such as the third generation
-  of the OpenAI models. Leave it clear for a model with a size of its own.
+  be asked for fewer dimensions than it produces. Leave it clear for a model
+  with a size of its own.
   """
   sendDimensions: Boolean
-}
-
-input EmbeddingProfileConfigInputGoogle {
-  model: String!
-  dimensions: Int!
-  sendDimensions: Boolean
-  "What the embedding is for, such as RETRIEVAL_DOCUMENT."
+  "What the embedding is for, such as RETRIEVAL_DOCUMENT. Google only."
   taskType: String
 }
 
 input NewEmbeddingProfile {
   name: String!
   description: String
-  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
-  configurationGoogle: EmbeddingProfileConfigInputGoogle
+  configuration: EmbeddingProfileConfigInput!
 }
 
 input UpdateEmbeddingProfile {
   name: String
   description: String
-  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
-  configurationGoogle: EmbeddingProfileConfigInputGoogle
+  configuration: EmbeddingProfileConfigInput
 }
 
 input NewMemoryStore {

@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	tracesvc "github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/optional"
@@ -170,7 +171,7 @@ func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID trace.
 func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
 	body := remotestore.CreateModelTraceRequest{
 		TraceMessageID: traceMessageID.ExternalRepresentation(),
-		ProviderType:   remotestore.FromModelProviderType(providerType),
+		ProviderType:   providerType.Key(),
 		TimeStart:      timeStart,
 		TimeEnd:        timeEnd,
 		TokensIn:       tokensIn,
@@ -312,10 +313,13 @@ func decodeTraceModelInfo(info *remotestore.TraceModelInfo) (*trace.TraceModel, 
 	if len(info.Usage) > 0 {
 		usage = optional.Of(info.Usage)
 	}
+	// The cloud echoes the provider type this mesh sent. An unknown key
+	// keeps the zero value, as before; the create call already succeeded.
+	providerType, _ := model.ParseProviderType(info.ProviderType)
 	return &trace.TraceModel{
 		ID:             id,
 		TraceMessageID: msgID,
-		ProviderType:   info.ProviderType.ToModelProviderType(),
+		ProviderType:   providerType,
 		TimeStart:      info.TimeStart,
 		TimeEnd:        info.TimeEnd,
 		TokensIn:       info.TokensIn,

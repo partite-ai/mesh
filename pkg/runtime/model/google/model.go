@@ -9,7 +9,6 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -17,13 +16,13 @@ import (
 
 type GoogleModel struct {
 	client *genai.Client
-	conf   *ModelProfileConfig
+	conf   *model.ProfileConfig
 }
 
-func NewModel(
+func newModel(
 	ctx context.Context,
 	provider *ModelProviderConfig,
-	profile *ModelProfileConfig,
+	profile *model.ProfileConfig,
 ) (*GoogleModel, error) {
 	client, err := newClient(ctx, provider)
 	if err != nil {
@@ -56,8 +55,6 @@ func (m *GoogleModel) CountTokens(ctx context.Context, input []model.MessagePart
 }
 
 func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	trace.SetModelConfig(ctx, configuration.ModelProviderTypeGoogleGenAI, m.conf)
-
 	var encoder partEncoder
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)

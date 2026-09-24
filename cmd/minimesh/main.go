@@ -17,6 +17,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/agent"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 

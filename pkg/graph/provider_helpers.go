@@ -11,119 +11,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
-	"github.com/partite-ai/mesh/pkg/runtime/model/google"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
-
-// anthropicProfileConfig reads a model's configuration profile of an
-// Anthropic provider.
-func anthropicProfileConfig(in *model.ModelProfileConfigInputAnthropic) any {
-	return &anthropic.ModelProfileConfig{
-		Model:                in.Model,
-		MaxTokens:            in.MaxTokens,
-		Temperature:          OptOfOmittable(in.Temperature),
-		TopP:                 OptOfOmittable(in.TopP),
-		TopK:                 OptOfOmittable(in.TopK),
-		ThinkingBudgetTokens: OptOfOmittable(in.ThinkingBudgetTokens),
-	}
-}
-
-// openAIProfileConfig reads a model's configuration profile of an OpenAI
-// provider, or of one that answers like it.
-func openAIProfileConfig(in *model.ModelProfileConfigInputOpenAi) (any, error) {
-	var reasoningEffort optional.Optional[string]
-	if in.ReasoningEffort.IsSet() && in.ReasoningEffort.Value() != nil {
-		switch *in.ReasoningEffort.Value() {
-		case model.OpenAIReasoningEffortLow:
-			reasoningEffort = optional.Of("low")
-		case model.OpenAIReasoningEffortMedium:
-			reasoningEffort = optional.Of("medium")
-		case model.OpenAIReasoningEffortHigh:
-			reasoningEffort = optional.Of("high")
-		default:
-			return nil, fmt.Errorf("unknown reasoning effort: %s", in.ReasoningEffort.Value())
-		}
-	}
-	return &openai.ModelProfileConfig{
-		Model:           in.Model,
-		Temperature:     OptOfOmittable(in.Temperature),
-		MaxTokens:       OptOfOmittable(in.MaxTokens),
-		TopP:            OptOfOmittable(in.TopP),
-		ReasoningEffort: reasoningEffort,
-	}, nil
-}
-
-// googleProfileConfig reads a model's configuration profile of a Google
-// provider.
-func googleProfileConfig(in *model.ModelProfileConfigInputGoogle) any {
-	return &google.ModelProfileConfig{
-		Model:                in.Model,
-		Temperature:          OptOfOmittable(in.Temperature),
-		MaxTokens:            OptOfOmittable(in.MaxTokens),
-		TopP:                 OptOfOmittable(in.TopP),
-		TopK:                 OptOfOmittable(in.TopK),
-		ThinkingBudgetTokens: OptOfOmittable(in.ThinkingBudgetTokens),
-	}
-}
-
-// newModelProfileConfig reads the configuration a new model profile needs for
-// one provider type. Each type has its own shape, so the input must give the
-// one its provider uses.
-func newModelProfileConfig(providerType configuration.ModelProviderType,
-	in *model.NewModelProfile,
-) (json.RawMessage, error) {
-	var conf any
-	switch providerType {
-	case configuration.ModelProviderTypeAnthropic:
-		if !in.ConfigurationAnthropic.IsSet() || in.ConfigurationAnthropic.Value() == nil {
-			return nil, fmt.Errorf("Anthropic profile configuration is required")
-		}
-		conf = anthropicProfileConfig(in.ConfigurationAnthropic.Value())
-	case configuration.ModelProviderTypeOpenAI, configuration.ModelProviderTypeOpenAICompatible:
-		if !in.ConfigurationOpenAi.IsSet() || in.ConfigurationOpenAi.Value() == nil {
-			return nil, fmt.Errorf("OpenAI profile configuration is required")
-		}
-		held, err := openAIProfileConfig(in.ConfigurationOpenAi.Value())
-		if err != nil {
-			return nil, err
-		}
-		conf = held
-	case configuration.ModelProviderTypeGoogleGenAI:
-		if !in.ConfigurationGoogle.IsSet() || in.ConfigurationGoogle.Value() == nil {
-			return nil, fmt.Errorf("Google profile configuration is required")
-		}
-		conf = googleProfileConfig(in.ConfigurationGoogle.Value())
-	default:
-		return nil, fmt.Errorf("a model profile of provider type %v", providerType)
-	}
-	return encodeProfileConfig(conf, "model profile")
-}
-
-// modelProfileConfigChange reads the configuration an update gives. It returns
-// nothing when the update omits it, which leaves the stored one alone.
-func modelProfileConfigChange(in model.UpdateModelProfile) (optional.Optional[json.RawMessage], error) {
-	var conf any
-	switch {
-	case in.ConfigurationAnthropic.IsSet() && in.ConfigurationAnthropic.Value() != nil:
-		conf = anthropicProfileConfig(in.ConfigurationAnthropic.Value())
-	case in.ConfigurationOpenAi.IsSet() && in.ConfigurationOpenAi.Value() != nil:
-		held, err := openAIProfileConfig(in.ConfigurationOpenAi.Value())
-		if err != nil {
-			return optional.Uninitialized[json.RawMessage](), err
-		}
-		conf = held
-	case in.ConfigurationGoogle.IsSet() && in.ConfigurationGoogle.Value() != nil:
-		conf = googleProfileConfig(in.ConfigurationGoogle.Value())
-	default:
-		return optional.Uninitialized[json.RawMessage](), nil
-	}
-	encoded, err := encodeProfileConfig(conf, "model profile")
-	if err != nil {
-		return optional.Uninitialized[json.RawMessage](), err
-	}
-	return optional.Of(encoded), nil
-}
 
 // encodeProfileConfig writes a configuration as the document that a profile
 // holds.
@@ -144,15 +33,27 @@ func tagsOfOmittable[T any](in graphql.Omittable[[]T]) optional.Optional[[]T] {
 	return optional.Of(in.Value())
 }
 
+// validatedProfileConfig reads a profile input and applies the provider's
+// rules to it.
+func validatedProfileConfig(providerType configuration.ModelProviderType,
+	in *model.ModelProfileConfigInput,
+) (json.RawMessage, error) {
+	if in == nil {
+		return nil, fmt.Errorf("a model profile needs a configuration")
+	}
+	conf := profileConfigFromInput(in)
+	if err := provider.ValidateProfileConfig(providerType, conf); err != nil {
+		return nil, err
+	}
+	return encodeProfileConfig(conf, "model profile")
+}
+
 // modelProfileCreateParams turns what a caller gave into the model profile to
 // write.
 func modelProfileCreateParams(providerID configuration.ModelProviderID,
 	providerType configuration.ModelProviderType, in *model.NewModelProfile,
 ) (*configuration.ModelProfileCreateParams, error) {
-	if !providerType.SupportsModelProfiles() {
-		return nil, fmt.Errorf("this model provider serves no model profile")
-	}
-	conf, err := newModelProfileConfig(providerType, in)
+	conf, err := validatedProfileConfig(providerType, in.Configuration)
 	if err != nil {
 		return nil, err
 	}
@@ -166,57 +67,83 @@ func modelProfileCreateParams(providerID configuration.ModelProviderID,
 }
 
 // modelProfileUpdateParams turns what a caller gave into the change to write.
-func modelProfileUpdateParams(in model.UpdateModelProfile) (*configuration.ModelProfileUpdateParams, error) {
-	conf, err := modelProfileConfigChange(in)
-	if err != nil {
-		return nil, err
+// An update that omits the configuration leaves the stored one.
+func modelProfileUpdateParams(providerType configuration.ModelProviderType,
+	in model.UpdateModelProfile,
+) (*configuration.ModelProfileUpdateParams, error) {
+	params := &configuration.ModelProfileUpdateParams{
+		Name:        OptOfOmittable(in.Name),
+		Description: OptOfOmittable(in.Description),
+		Tags:        tagsOfOmittable(in.Tags),
 	}
-	return &configuration.ModelProfileUpdateParams{
-		Name:          OptOfOmittable(in.Name),
-		Description:   OptOfOmittable(in.Description),
-		ProfileConfig: conf,
-		Tags:          tagsOfOmittable(in.Tags),
-	}, nil
+	if in.Configuration.IsSet() && in.Configuration.Value() != nil {
+		conf, err := validatedProfileConfig(providerType, in.Configuration.Value())
+		if err != nil {
+			return nil, err
+		}
+		params.ProfileConfig = optional.Of(conf)
+	}
+	return params, nil
+}
+
+// validatedEmbeddingConfig reads an embedding profile input and asks the
+// provider to build an embedder over it, which applies the vendor's rules.
+// The embedder is discarded.
+func validatedEmbeddingConfig(ctx context.Context, modelProvider *configuration.ModelProvider,
+	in *model.EmbeddingProfileConfigInput,
+) (json.RawMessage, int, error) {
+	if in == nil {
+		return nil, 0, fmt.Errorf("an embedding profile needs a configuration")
+	}
+	if !provider.SupportsEmbeddings(modelProvider.ProviderType) {
+		return nil, 0, fmt.Errorf("model provider type %s serves no embedding model", modelProvider.ProviderType)
+	}
+	conf := embeddingConfigFromInput(in)
+	if _, err := provider.NewEmbedder(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, conf); err != nil {
+		return nil, 0, err
+	}
+	encoded, err := encodeProfileConfig(conf, "embedding profile")
+	if err != nil {
+		return nil, 0, err
+	}
+	return encoded, conf.Dimensions, nil
 }
 
 // embeddingProfileCreateParams turns what a caller gave into the embedding
 // profile to write.
-func embeddingProfileCreateParams(providerID configuration.ModelProviderID,
-	providerType configuration.ModelProviderType, in *model.NewEmbeddingProfile,
+func embeddingProfileCreateParams(ctx context.Context, modelProvider *configuration.ModelProvider,
+	in *model.NewEmbeddingProfile,
 ) (*configuration.EmbeddingProfileCreateParams, error) {
-	if !providerType.SupportsEmbeddingProfiles() {
-		return nil, fmt.Errorf("this model provider serves no embedding model")
-	}
-	conf, err := readEmbeddingProfileConfig(providerType, in.ConfigurationOpenAi, in.ConfigurationGoogle)
+	conf, dimensions, err := validatedEmbeddingConfig(ctx, modelProvider, in.Configuration)
 	if err != nil {
 		return nil, err
 	}
 	return &configuration.EmbeddingProfileCreateParams{
 		Name:          in.Name,
 		Description:   OptOfOmittable(in.Description),
-		ProviderID:    providerID,
-		ProfileConfig: conf.config,
-		Dimensions:    conf.dimensions,
+		ProviderID:    modelProvider.ID,
+		ProfileConfig: conf,
+		Dimensions:    dimensions,
 	}, nil
 }
 
 // embeddingProfileUpdateParams turns what a caller gave into the change to
 // write. The width of the vectors comes with the configuration, so a change of
 // one is a change of both.
-func embeddingProfileUpdateParams(providerType configuration.ModelProviderType,
+func embeddingProfileUpdateParams(ctx context.Context, modelProvider *configuration.ModelProvider,
 	in model.UpdateEmbeddingProfile,
 ) (*configuration.EmbeddingProfileUpdateParams, error) {
 	params := &configuration.EmbeddingProfileUpdateParams{
 		Name:        OptOfOmittable(in.Name),
 		Description: OptOfOmittable(in.Description),
 	}
-	if in.ConfigurationOpenAi.IsSet() || in.ConfigurationGoogle.IsSet() {
-		conf, err := readEmbeddingProfileConfig(providerType, in.ConfigurationOpenAi, in.ConfigurationGoogle)
+	if in.Configuration.IsSet() && in.Configuration.Value() != nil {
+		conf, dimensions, err := validatedEmbeddingConfig(ctx, modelProvider, in.Configuration.Value())
 		if err != nil {
 			return nil, err
 		}
-		params.ProfileConfig = optional.Of(conf.config)
-		params.Dimensions = optional.Of(conf.dimensions)
+		params.ProfileConfig = optional.Of(conf)
+		params.Dimensions = optional.Of(dimensions)
 	}
 	return params, nil
 }
@@ -255,10 +182,20 @@ type modelProviderPlan struct {
 //
 // models and embeddings are the provider's current profiles. Every ID in the
 // input must be one of them, and may appear only once.
-func planModelProviderProfiles(provider *configuration.ModelProvider,
+//
+// updatedConfig is the provider config the same update writes, if it writes
+// one. The nested profiles are checked against it, because that is the
+// config they will run under.
+func planModelProviderProfiles(ctx context.Context, modelProvider *configuration.ModelProvider,
+	updatedConfig optional.Optional[json.RawMessage],
 	models []*configuration.ModelProfile, embeddings []*configuration.EmbeddingProfile,
 	in model.UpdateModelProvider,
 ) (*modelProviderPlan, error) {
+	if updatedConfig.HasValue() {
+		effective := *modelProvider
+		effective.ProviderConfig = updatedConfig.Value()
+		modelProvider = &effective
+	}
 	out := &modelProviderPlan{}
 
 	standingModels := make(map[configuration.ModelProfileID]bool, len(models))
@@ -292,17 +229,17 @@ func planModelProviderProfiles(provider *configuration.ModelProvider,
 		if err := claimModel(edit.ID); err != nil {
 			return nil, err
 		}
-		params, err := modelProfileUpdateParams(*edit.Changes)
+		params, err := modelProfileUpdateParams(modelProvider.ProviderType, *edit.Changes)
 		if err != nil {
 			return nil, err
 		}
 		out.changeModels = append(out.changeModels, modelProfileChange{id: edit.ID, params: params})
 	}
-	for _, held := range in.CreateProfiles.Value() {
-		if held == nil {
+	for _, profileIn := range in.CreateProfiles.Value() {
+		if profileIn == nil {
 			return nil, fmt.Errorf("a model profile to write with no fields")
 		}
-		params, err := modelProfileCreateParams(provider.ID, provider.ProviderType, held)
+		params, err := modelProfileCreateParams(modelProvider.ID, modelProvider.ProviderType, profileIn)
 		if err != nil {
 			return nil, err
 		}
@@ -340,18 +277,18 @@ func planModelProviderProfiles(provider *configuration.ModelProvider,
 		if err := claimEmbedding(edit.ID); err != nil {
 			return nil, err
 		}
-		params, err := embeddingProfileUpdateParams(provider.ProviderType, *edit.Changes)
+		params, err := embeddingProfileUpdateParams(ctx, modelProvider, *edit.Changes)
 		if err != nil {
 			return nil, err
 		}
 		out.changeEmbeddings = append(out.changeEmbeddings,
 			embeddingProfileChange{id: edit.ID, params: params})
 	}
-	for _, held := range in.CreateEmbeddingProfiles.Value() {
-		if held == nil {
+	for _, profileIn := range in.CreateEmbeddingProfiles.Value() {
+		if profileIn == nil {
 			return nil, fmt.Errorf("an embedding profile to write with no fields")
 		}
-		params, err := embeddingProfileCreateParams(provider.ID, provider.ProviderType, held)
+		params, err := embeddingProfileCreateParams(ctx, modelProvider, profileIn)
 		if err != nil {
 			return nil, err
 		}

@@ -378,9 +378,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		return nil, err
 	}
 
-	modelSet := &ModelSet{
-		rules: rules,
-	}
+	modelSet := NewModelSet(rules)
 
 	taskDefs := make([]task.TaskDefinition, 0, len(taskDefUnion))
 	for _, td := range taskDefUnion {

@@ -1,0 +1,53 @@
+package cerebras
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+)
+
+const defaultBase = "https://api.cerebras.ai/v1"
+
+// cerebrasProvider speaks the chat completions protocol. Cerebras documents
+// no top_k, so the provider omits that parameter.
+type cerebrasProvider struct {
+	base string
+}
+
+var _ provider.Provider[*ModelProviderConfig] = cerebrasProvider{}
+
+func init() {
+	provider.Register[*ModelProviderConfig](cerebrasProvider{base: defaultBase})
+}
+
+var supportedParameters = []model.Parameter{
+	model.ParameterMaxTokens,
+	model.ParameterTemperature,
+	model.ParameterTopP,
+	model.ParameterReasoningEffort,
+}
+
+var acceptedEfforts = []model.ReasoningEffort{"none", "low", "medium", "high"}
+
+func (cerebrasProvider) Type() model.ProviderType               { return model.ProviderTypeCerebras }
+func (cerebrasProvider) SupportedParameters() []model.Parameter { return supportedParameters }
+func (cerebrasProvider) SecretFields() []string                 { return []string{"apiKey"} }
+
+func (cerebrasProvider) ValidateProfile(profile *model.ProfileConfig) error {
+	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
+		return fmt.Errorf("Cerebras does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
+	}
+	return nil
+}
+
+func (p cerebrasProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
+	return openaicompatible.NewChatModel(p.base, c.ApiKey, false, profile), nil
+}
+
+func (p cerebrasProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+	return openaicompatible.ListChatModels(ctx, p.base, c.ApiKey)
+}

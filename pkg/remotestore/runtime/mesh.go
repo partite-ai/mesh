@@ -20,6 +20,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -280,7 +281,7 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 	}
 	toolHandler := externaltool.NewSchemeToolExecutor(toolExecutors)
 
-	mesh, err := builder.Build(&modelSet{meshVersionInfo.ModelSelectionRules}, toolHandler, m.actionDispatcherProvider, m.eventHooks)
+	mesh, err := builder.Build(provider.NewRuleSet(rulesOf(meshVersionInfo.ModelSelectionRules)), toolHandler, m.actionDispatcherProvider, m.eventHooks)
 	if err != nil {
 		return nil, err
 	}

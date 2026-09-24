@@ -18,26 +18,23 @@ import (
 // OpenAIEmbedder turns text into vectors through the OpenAI API.
 type OpenAIEmbedder struct {
 	client openai.Client
-	conf   *EmbeddingProfileConfig
+	conf   *model.EmbeddingProfileConfig
 }
 
 var _ model.Embedder = (*OpenAIEmbedder)(nil)
 
-// NewEmbedder returns an embedder over the model an embedding profile names.
-func NewEmbedder(
-	provider *ModelProviderConfig,
-	profile *EmbeddingProfileConfig,
-) (*OpenAIEmbedder, error) {
+// newEmbedder returns an embedder over the model an embedding profile names.
+func newEmbedder(profile *model.EmbeddingProfileConfig, opts ...option.RequestOption) (*OpenAIEmbedder, error) {
 	if profile.Model == "" {
 		return nil, fmt.Errorf("embedding profile has no model")
 	}
 	if profile.Dimensions <= 0 {
 		return nil, fmt.Errorf("embedding profile has %d dimensions, want a positive number", profile.Dimensions)
 	}
-	client := openai.NewClient(
-		option.WithAPIKey(provider.ApiKey),
-	)
-	return &OpenAIEmbedder{client: client, conf: profile}, nil
+	if profile.TaskType != "" {
+		return nil, fmt.Errorf("an OpenAI embedding profile does not accept taskType")
+	}
+	return &OpenAIEmbedder{client: openai.NewClient(opts...), conf: profile}, nil
 }
 
 func (e *OpenAIEmbedder) GetConfig() any {

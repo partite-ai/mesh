@@ -12,8 +12,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/model/google"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/optional"
 )
 
@@ -239,34 +238,19 @@ func profileOf(row *configuration.MemoryInteractionProfile) *memory.InteractionP
 }
 
 func modelFromProfile(ctx context.Context, profile *configuration.ModelProfile) (model.Model, error) {
-	return modelFor(ctx, profile.ProviderType, profile.ProviderConfig, profile.ProfileConfig)
+	var conf model.ProfileConfig
+	if err := json.Unmarshal(profile.ProfileConfig, &conf); err != nil {
+		return nil, fmt.Errorf("read profile config: %w", err)
+	}
+	return provider.NewModel(ctx, profile.ProviderType, profile.ProviderConfig, &conf)
 }
 
 func embedderFromProfile(ctx context.Context, profile *configuration.EmbeddingProfile) (model.Embedder, error) {
-	switch profile.ProviderType {
-	case configuration.ModelProviderTypeOpenAI:
-		var providerConfig openai.ModelProviderConfig
-		if err := json.Unmarshal(profile.ProviderConfig, &providerConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
-		}
-		var profileConfig openai.EmbeddingProfileConfig
-		if err := json.Unmarshal(profile.ProfileConfig, &profileConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal embedding profile config: %w", err)
-		}
-		return openai.NewEmbedder(&providerConfig, &profileConfig)
-	case configuration.ModelProviderTypeGoogleGenAI:
-		var providerConfig google.ModelProviderConfig
-		if err := json.Unmarshal(profile.ProviderConfig, &providerConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
-		}
-		var profileConfig google.EmbeddingProfileConfig
-		if err := json.Unmarshal(profile.ProfileConfig, &profileConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal embedding profile config: %w", err)
-		}
-		return google.NewEmbedder(ctx, &providerConfig, &profileConfig)
-	default:
-		return nil, fmt.Errorf("model provider type %v serves no embedding model", profile.ProviderType)
+	var conf model.EmbeddingProfileConfig
+	if err := json.Unmarshal(profile.ProfileConfig, &conf); err != nil {
+		return nil, fmt.Errorf("read embedding profile config: %w", err)
 	}
+	return provider.NewEmbedder(ctx, profile.ProviderType, profile.ProviderConfig, &conf)
 }
 
 // stringOf is what a nullable column holds, and an empty string for null.

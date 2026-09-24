@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/model/google"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // A MemoryConfiguration reads the configuration of memory from the cloud. It is
@@ -118,7 +116,15 @@ func (c *MemoryConfiguration) Model(ctx context.Context, id string) (model.Model
 	}); err != nil {
 		return nil, err
 	}
-	return modelFor(ctx, info.ProviderType, info.ProviderConfig, info.ProfileConfig)
+	providerType, err := model.ParseProviderType(info.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	var conf model.ProfileConfig
+	if err := json.Unmarshal(info.ProfileConfig, &conf); err != nil {
+		return nil, fmt.Errorf("read profile config: %w", err)
+	}
+	return provider.NewModel(ctx, providerType, info.ProviderConfig, &conf)
 }
 
 func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Embedder, error) {
@@ -129,43 +135,15 @@ func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Em
 	}); err != nil {
 		return nil, err
 	}
-	providerType, err := providerTypeOf(info.ProviderType)
+	providerType, err := model.ParseProviderType(info.ProviderType)
 	if err != nil {
 		return nil, err
 	}
-	switch providerType {
-	case configuration.ModelProviderTypeOpenAI:
-		var providerConfig openai.ModelProviderConfig
-		if err := json.Unmarshal(info.ProviderConfig, &providerConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
-		}
-		var profileConfig openai.EmbeddingProfileConfig
-		if err := json.Unmarshal(info.ProfileConfig, &profileConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal embedding profile config: %w", err)
-		}
-		return openai.NewEmbedder(&providerConfig, &profileConfig)
-	case configuration.ModelProviderTypeGoogleGenAI:
-		var providerConfig google.ModelProviderConfig
-		if err := json.Unmarshal(info.ProviderConfig, &providerConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal provider config: %w", err)
-		}
-		var profileConfig google.EmbeddingProfileConfig
-		if err := json.Unmarshal(info.ProfileConfig, &profileConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal embedding profile config: %w", err)
-		}
-		return google.NewEmbedder(ctx, &providerConfig, &profileConfig)
-	default:
-		return nil, fmt.Errorf("model provider type %v serves no embedding model", providerType)
+	var conf model.EmbeddingProfileConfig
+	if err := json.Unmarshal(info.ProfileConfig, &conf); err != nil {
+		return nil, fmt.Errorf("read embedding profile config: %w", err)
 	}
-}
-
-// providerTypeOf reads the provider type the cloud stated.
-func providerTypeOf(t remotestore.ModelProviderType) (configuration.ModelProviderType, error) {
-	held := t.ToModelProviderType()
-	if held == 0 {
-		return 0, fmt.Errorf("invalid model provider type: %q", t)
-	}
-	return held, nil
+	return provider.NewEmbedder(ctx, providerType, info.ProviderConfig, &conf)
 }
 
 // memoryStoresOf turns what the cloud stated into the stores a mesh reads.

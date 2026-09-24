@@ -15,7 +15,6 @@ import (
 	"github.com/openai/openai-go/shared"
 	"github.com/tiktoken-go/tokenizer"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -24,18 +23,12 @@ import (
 
 type OpenAIModel struct {
 	client openai.Client
-	conf   *ModelProfileConfig
+	conf   *model.ProfileConfig
 }
 
-func NewModel(
-	provider *ModelProviderConfig,
-	profile *ModelProfileConfig,
-) *OpenAIModel {
-	client := openai.NewClient(
-		option.WithAPIKey(provider.ApiKey),
-	)
+func newModel(profile *model.ProfileConfig, opts ...option.RequestOption) *OpenAIModel {
 	return &OpenAIModel{
-		client: client,
+		client: openai.NewClient(opts...),
 		conf:   profile,
 	}
 }
@@ -64,8 +57,6 @@ func (m *OpenAIModel) CountTokens(ctx context.Context, input []model.MessagePart
 }
 
 func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	trace.SetModelConfig(ctx, configuration.ModelProviderTypeOpenAI, m.conf)
-
 	var encoder partEncoder
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
@@ -92,7 +83,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	}
 
 	if m.conf.ReasoningEffort.HasValue() {
-		req.Reasoning.Effort = shared.ReasoningEffort(m.conf.ReasoningEffort.Value())
+		req.Reasoning.Effort = shared.ReasoningEffort(string(m.conf.ReasoningEffort.Value()))
 	}
 
 	req.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{

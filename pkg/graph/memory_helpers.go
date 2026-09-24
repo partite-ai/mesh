@@ -2,7 +2,6 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,8 +18,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/memory"
-	"github.com/partite-ai/mesh/pkg/runtime/model/google"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
 )
 
 // memoryRecordID renders the identity of a memory record. The engine assigns
@@ -351,113 +348,6 @@ func memoryConnection[T any, E any](
 		info.StartCursor = &start
 	}
 	return total, info, edges, nil
-}
-
-// embeddingProfileConfigOf reads the configuration of an embedding profile into
-// what the API returns, which differs for each provider type.
-func embeddingProfileConfigOf(providerType configuration.ModelProviderType, raw json.RawMessage) (model.EmbeddingProfileConfig, error) {
-	switch providerType {
-	case configuration.ModelProviderTypeOpenAI:
-		var conf openai.EmbeddingProfileConfig
-		if err := json.Unmarshal(raw, &conf); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal openai embedding profile config: %w", err)
-		}
-		return &model.EmbeddingProfileConfigOpenAi{
-			Model:          conf.Model,
-			Dimensions:     conf.Dimensions,
-			SendDimensions: conf.SendDimensions,
-		}, nil
-	case configuration.ModelProviderTypeGoogleGenAI:
-		var conf google.EmbeddingProfileConfig
-		if err := json.Unmarshal(raw, &conf); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal google embedding profile config: %w", err)
-		}
-		return &model.EmbeddingProfileConfigGoogle{
-			Model:          conf.Model,
-			Dimensions:     conf.Dimensions,
-			SendDimensions: conf.SendDimensions,
-			TaskType:       optionalString(conf.TaskType),
-		}, nil
-	default:
-		return nil, fmt.Errorf("model provider type %v serves no embedding model", providerType)
-	}
-}
-
-// embeddingProfileInput is what a create or an update of an embedding profile
-// gives: the configuration document to write, and the size of the vectors it
-// produces.
-type embeddingProfileInput struct {
-	config     json.RawMessage
-	dimensions int
-}
-
-// readEmbeddingProfileConfig reads the single configuration in an input. The
-// input must give exactly one, matching the type of its provider.
-func readEmbeddingProfileConfig(
-	providerType configuration.ModelProviderType,
-	openAI graphql.Omittable[*model.EmbeddingProfileConfigInputOpenAi],
-	googleAI graphql.Omittable[*model.EmbeddingProfileConfigInputGoogle],
-) (embeddingProfileInput, error) {
-	var out embeddingProfileInput
-	held := 0
-	if openAI.IsSet() && openAI.Value() != nil {
-		held++
-	}
-	if googleAI.IsSet() && googleAI.Value() != nil {
-		held++
-	}
-	if held != 1 {
-		return out, fmt.Errorf("an embedding profile takes one configuration, and this one names %d", held)
-	}
-
-	switch providerType {
-	case configuration.ModelProviderTypeOpenAI:
-		in := openAI.Value()
-		if in == nil {
-			return out, fmt.Errorf("an embedding profile of an OpenAI provider needs configurationOpenAI")
-		}
-		if in.Dimensions <= 0 {
-			return out, fmt.Errorf("an embedding profile of %d dimensions, want a positive number", in.Dimensions)
-		}
-		conf := openai.EmbeddingProfileConfig{
-			Model:          in.Model,
-			Dimensions:     in.Dimensions,
-			SendDimensions: boolOf(in.SendDimensions),
-		}
-		encoded, err := json.Marshal(conf)
-		if err != nil {
-			return out, err
-		}
-		return embeddingProfileInput{config: encoded, dimensions: in.Dimensions}, nil
-	case configuration.ModelProviderTypeGoogleGenAI:
-		in := googleAI.Value()
-		if in == nil {
-			return out, fmt.Errorf("an embedding profile of a Google provider needs configurationGoogle")
-		}
-		if in.Dimensions <= 0 {
-			return out, fmt.Errorf("an embedding profile of %d dimensions, want a positive number", in.Dimensions)
-		}
-		conf := google.EmbeddingProfileConfig{
-			Model:          in.Model,
-			Dimensions:     in.Dimensions,
-			SendDimensions: boolOf(in.SendDimensions),
-			TaskType:       stringOf(googleAI.Value().TaskType),
-		}
-		encoded, err := json.Marshal(conf)
-		if err != nil {
-			return out, err
-		}
-		return embeddingProfileInput{config: encoded, dimensions: in.Dimensions}, nil
-	default:
-		return out, fmt.Errorf("model provider type %v serves no embedding model", providerType)
-	}
-}
-
-func boolOf(v graphql.Omittable[*bool]) bool {
-	if !v.IsSet() || v.Value() == nil {
-		return false
-	}
-	return *v.Value()
 }
 
 func stringOf(v graphql.Omittable[*string]) string {
