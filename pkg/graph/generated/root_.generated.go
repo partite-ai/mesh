@@ -1205,6 +1205,7 @@ type ComplexityRoot struct {
 		WebhookDestination                func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
 		WebhookDestinations               func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
 		Workspace                         func(childComplexity int, id common.EntityID[configuration.Workspace]) int
+		WorkspaceByName                   func(childComplexity int, name string) int
 		WorkspaceFileDownload             func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		WorkspaceFiles                    func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, fileType *model.WorkspaceFileType, first int, after *string) int
 		WorkspaceKeyNames                 func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, prefix string) int
@@ -7331,6 +7332,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Workspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace])), true
 
+	case "Query.workspaceByName":
+		if e.ComplexityRoot.Query.WorkspaceByName == nil {
+			break
+		}
+
+		args, err := ec.field_Query_workspaceByName_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceByName(childComplexity, args["name"].(string)), true
+
 	case "Query.workspaceFileDownload":
 		if e.ComplexityRoot.Query.WorkspaceFileDownload == nil {
 			break
@@ -9853,6 +9866,8 @@ type Query {
     query: String
   ): WorkspacesConnection!
   workspace(id: WorkspaceID!): Workspace
+  "A workspace by the name it was created with. Names are unique. Null when no workspace has that name."
+  workspaceByName(name: String!): Workspace
 
   workspaceFiles(
     workspaceID: WorkspaceID!

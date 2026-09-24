@@ -1316,6 +1316,8 @@ type Query {
     query: String
   ): WorkspacesConnection!
   workspace(id: WorkspaceID!): Workspace
+  "A workspace by the name it was created with. Names are unique. Null when no workspace has that name."
+  workspaceByName(name: String!): Workspace
 
   workspaceFiles(
     workspaceID: WorkspaceID!
