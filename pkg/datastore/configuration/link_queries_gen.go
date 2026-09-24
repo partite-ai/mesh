@@ -291,7 +291,8 @@ func (q *generatedLinkQueries) DeleteLinkByStableID(ctx context.Context, stableI
 	sqlText__ += ") "
 	sqlText__ += "DELETE FROM link "
 	sqlText__ += "WHERE "
-	sqlText__ += "id IN (SELECT id FROM link_to_delete); "
+	sqlText__ += "id IN (SELECT id FROM link_to_delete) "
+	sqlText__ += "RETURNING *; "
 
 	var result__ Link
 

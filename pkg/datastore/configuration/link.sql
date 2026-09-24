@@ -49,7 +49,8 @@ WITH link_to_delete AS (
 )
 DELETE FROM link
 WHERE
-    id IN (SELECT id FROM link_to_delete);
+    id IN (SELECT id FROM link_to_delete)
+RETURNING *;
 
 -- name: FindLinksForMeshVersion
 SELECT * FROM link WHERE mesh_version_id = :mesh_version_id;
