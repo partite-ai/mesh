@@ -337,7 +337,6 @@ type Agent
   id: AgentID! @goField(name: "ID")
   name: String!
   description: String
-  tags: [Tag!]! @goField(name: "Tags")
   createdAt: Time!
   updatedAt: Time!
 
@@ -1605,6 +1604,10 @@ input UpdateMeshAgent {
 input UpdateAgent {
   name: String
   description: String
+  """
+  The tags of the agent. They pick the model it runs on, so a change to them
+  makes a new version.
+  """
   tags: [Tag!]
   identity: String
   taskInstructions: String

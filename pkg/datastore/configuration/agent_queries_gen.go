@@ -53,7 +53,6 @@ func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCr
 	sqlText__ += "INSERT INTO agent( "
 	sqlText__ += "name, "
 	sqlText__ += "description, "
-	sqlText__ += "tags, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") "
@@ -64,9 +63,6 @@ func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCr
 	sqlText__ += vars__.CreatePlaceholder("description", converters.OptionalValuer(params.Description, func(src__ string) driver.Valuer {
 		return basicValuer{src: src__}
 	}))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
 	sqlText__ += " "
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
@@ -85,8 +81,6 @@ func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCr
 	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
-
-	cvt__3 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -114,9 +108,6 @@ func (q *generatedAgentQueries) CreateAgent(ctx context.Context, params *AgentCr
 
 				case "description":
 					targets__[i__] = cvt__2
-
-				case "tags":
-					targets__[i__] = cvt__3
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -285,8 +276,6 @@ func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__6 := converters.JSONScanner(&result__.Row.Tags)
-
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -298,9 +287,6 @@ func (q *generatedAgentQueries) FindAllAgents(ctx context.Context, page *common.
 
 			case "description":
 				targets__[i__] = cvt__5
-
-			case "tags":
-				targets__[i__] = cvt__6
 
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
@@ -506,8 +492,6 @@ func (q *generatedAgentQueries) GetAgent(ctx context.Context, id AgentID) (*Agen
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.JSONScanner(&result__.Tags)
-
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -534,9 +518,6 @@ func (q *generatedAgentQueries) GetAgent(ctx context.Context, id AgentID) (*Agen
 
 				case "description":
 					targets__[i__] = cvt__2
-
-				case "tags":
-					targets__[i__] = cvt__3
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -597,11 +578,6 @@ func (q *generatedAgentQueries) UpdateAgent(ctx context.Context, id AgentID, par
 		}))
 		sqlText__ += " "
 	}
-	if params.Tags.IsSet() {
-		sqlText__ += ",tags = "
-		sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
-		sqlText__ += " "
-	}
 	sqlText__ += "WHERE "
 	sqlText__ += "id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -623,8 +599,6 @@ func (q *generatedAgentQueries) UpdateAgent(ctx context.Context, id AgentID, par
 	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
-
-	cvt__3 := converters.JSONScanner(&result__.Tags)
 
 	var targets__ []any
 
@@ -652,9 +626,6 @@ func (q *generatedAgentQueries) UpdateAgent(ctx context.Context, id AgentID, par
 
 				case "description":
 					targets__[i__] = cvt__2
-
-				case "tags":
-					targets__[i__] = cvt__3
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

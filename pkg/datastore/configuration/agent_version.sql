@@ -14,6 +14,7 @@ INSERT INTO agent_version (
     label, 
     identity, 
     task_instructions, 
+    tags,
     model_complexity,
     input_message_type, 
     send_thinking_to_user,
@@ -27,6 +28,7 @@ INSERT INTO agent_version (
     :label,
     CASE WHEN :identity.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :identity ELSE (SELECT identity FROM old_version) END,
     CASE WHEN :task_instructions.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :task_instructions ELSE (SELECT task_instructions FROM old_version) END,
+    CASE WHEN :tags.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :tags ELSE (SELECT tags FROM old_version) END,
     CASE WHEN :model_complexity.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN COALESCE(:model_complexity, 0) ELSE (SELECT model_complexity FROM old_version) END,
     CASE WHEN :input_message_type.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :input_message_type ELSE (SELECT input_message_type FROM old_version) END,
     CASE WHEN :send_thinking_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :send_thinking_to_user ELSE (SELECT send_thinking_to_user FROM old_version) END,
@@ -37,36 +39,27 @@ INSERT INTO agent_version (
 
 -- name: GetAgentVersion
 SELECT 
-    av.*,
-    a.tags AS tags
+    *
 FROM
-    agent_version av
-INNER JOIN
-    agent a ON av.agent_id = a.id
+    agent_version
 WHERE
-    av.id = :id;
+    id = :id;
 
 -- name: GetLatestAgentVersion
 SELECT 
-    av.*,
-    a.tags AS tags
+    *
 FROM
-    agent_version av
-INNER JOIN
-    agent a ON av.agent_id = a.id
+    agent_version
 WHERE
     agent_id = :agent_id AND is_latest = true;
 
 -- name: FindAllAgentVersions
 SELECT *, lead(id) OVER (ORDER BY __cursor :order!)  IS NULL AS __last FROM (
     SELECT
-        av.*,
-        a.tags AS tags,
+        *,
         ordinal as __cursor
     FROM
-        agent_version av
-    INNER JOIN
-        agent a ON av.agent_id = a.id
+        agent_version
     WHERE
         agent_id = :agent_id
 ) av

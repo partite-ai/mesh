@@ -2,11 +2,10 @@
 INSERT INTO agent(
     name, 
     description,
-    tags,
     created_at,
     updated_at
 )
-VALUES (:name, :description, :tags, NOW(), NOW()) RETURNING *;
+VALUES (:name, :description, NOW(), NOW()) RETURNING *;
 
 -- name: UpdateAgent
 UPDATE agent SET 
@@ -18,10 +17,6 @@ UPDATE agent SET
 
     --when :description.IsSet
     ,description = :description
-    --endwhen
-
-    --when :tags.IsSet
-    ,tags = :tags
     --endwhen
 WHERE 
     id = :id

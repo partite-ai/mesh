@@ -994,7 +994,6 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 	agent, err := log.Check(r.agentQueries.CreateAgent(ctx, &configuration.AgentCreateParams{
 		Name:        input.Name,
 		Description: OptOfOmittable(input.Description),
-		Tags:        input.Tags.Value(),
 	})).LogError(ctx, "failed to create agent")
 
 	if err != nil {
@@ -1005,6 +1004,7 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 		AgentID:            agent.ID,
 		Identity:           OptOfOmittable(input.Identity),
 		TaskInstructions:   optional.Of(input.TaskInstructions),
+		Tags:               tagsOfOmittable(input.Tags),
 		ModelComplexity:    optional.Of(input.ModelComplexity),
 		InputMessageType:   optional.Of(input.InputMessageType),
 		SendThinkingToUser: OptOfOmittable(input.SendThinkingToUser),
@@ -1121,15 +1121,10 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 
 // UpdateAgent is the resolver for the updateAgent field.
 func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) (*configuration.AgentVersion, error) {
-	if input.Name.IsSet() || input.Description.IsSet() || input.Tags.IsSet() {
-		var tags optional.Optional[[]*common.Tag]
-		if input.Tags.IsSet() {
-			tags = optional.Of(input.Tags.Value())
-		}
+	if input.Name.IsSet() || input.Description.IsSet() {
 		_, err := r.agentQueries.UpdateAgent(ctx, agentID, &configuration.AgentUpdateParams{
 			Name:        OptOfOmittable(input.Name),
 			Description: OptOfOmittable(input.Description),
-			Tags:        tags,
 		})
 		if err != nil {
 			log.Error(ctx, "failed to update agent", "agent", agentID, "error", err)
@@ -1139,6 +1134,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 
 	if !(input.Identity.IsSet() ||
 		input.TaskInstructions.IsSet() ||
+		input.Tags.IsSet() ||
 		input.ModelComplexity.IsSet() ||
 		input.InputMessageType.IsSet() ||
 		input.SendThinkingToUser.IsSet() ||
@@ -1161,6 +1157,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		AgentID:            agentID,
 		Identity:           OptOfOmittable(input.Identity),
 		TaskInstructions:   OptOfOmittable(input.TaskInstructions),
+		Tags:               tagsOfOmittable(input.Tags),
 		ModelComplexity:    OptOfOmittable(input.ModelComplexity),
 		InputMessageType:   OptOfOmittablePtr(input.InputMessageType),
 		SendThinkingToUser: OptOfOmittable(input.SendThinkingToUser),
@@ -1523,7 +1520,7 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 
 	input := model.NewAgent{
 		Description:        graphql.OmittableOf(descPtr),
-		Tags:               graphql.OmittableOf(agent.Tags),
+		Tags:               graphql.OmittableOf(av.Tags),
 		Identity:           graphql.OmittableOf(identityPtr),
 		TaskInstructions:   av.TaskInstructions,
 		ModelComplexity:    av.ModelComplexity,
@@ -2093,7 +2090,7 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 		if input.Tags.IsSet() {
 			updateAgent.Tags = input.Tags
 		} else {
-			updateAgent.Tags = graphql.OmittableOf(agent.Tags)
+			updateAgent.Tags = graphql.OmittableOf(av.Tags)
 		}
 	}
 

@@ -1499,8 +1499,10 @@ type TraceUserSystemInstructions struct {
 }
 
 type UpdateAgent struct {
-	Name                      graphql.Omittable[*string]                                        `json:"name,omitempty"`
-	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
+	Name        graphql.Omittable[*string] `json:"name,omitempty"`
+	Description graphql.Omittable[*string] `json:"description,omitempty"`
+	// The tags of the agent. They pick the model it runs on, so a change to them
+	// makes a new version.
 	Tags                      graphql.Omittable[[]*common.Tag]                                  `json:"tags,omitempty"`
 	Identity                  graphql.Omittable[*string]                                        `json:"identity,omitempty"`
 	TaskInstructions          graphql.Omittable[*string]                                        `json:"taskInstructions,omitempty"`

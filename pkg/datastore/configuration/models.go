@@ -109,9 +109,8 @@ type Agent struct {
 	ID          AgentID `modelg:"pk,computed"`
 	Name        string
 	Description optional.Optional[string]
-	Tags        []*common.Tag `modelg:"converter:json"`
-	CreatedAt   time.Time     `modelg:"computed"`
-	UpdatedAt   time.Time     `modelg:"computed"`
+	CreatedAt   time.Time `modelg:"computed"`
+	UpdatedAt   time.Time `modelg:"computed"`
 }
 
 type agentQueries interface {
@@ -129,7 +128,7 @@ type AgentVersion struct {
 	Label              optional.Optional[string]
 	Identity           optional.Optional[string]
 	TaskInstructions   string
-	Tags               []*common.Tag `modelg:"computed,converter:json"`
+	Tags               []*common.Tag `modelg:"converter:json"`
 	ModelComplexity    model.Complexity
 	InputMessageType   *serializable.TMap
 	SendThinkingToUser optional.Optional[bool]
@@ -143,6 +142,7 @@ type AgentVersionCreateParams struct {
 	Label              optional.Optional[string]
 	Identity           optional.Optional[string]
 	TaskInstructions   optional.Optional[string]
+	Tags               optional.Optional[[]*common.Tag] `modelg:"converter:json"`
 	ModelComplexity    optional.Optional[model.Complexity]
 	InputMessageType   optional.Optional[*serializable.TMap]
 	SendThinkingToUser optional.Optional[bool]

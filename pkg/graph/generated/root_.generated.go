@@ -82,7 +82,6 @@ type ComplexityRoot struct {
 		ID            func(childComplexity int) int
 		LatestVersion func(childComplexity int) int
 		Name          func(childComplexity int) int
-		Tags          func(childComplexity int) int
 		UpdatedAt     func(childComplexity int) int
 		Versions      func(childComplexity int, first int, after *string, order model.Order, query *string) int
 	}
@@ -1500,13 +1499,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Agent.Name(childComplexity), true
-
-	case "Agent.tags":
-		if e.ComplexityRoot.Agent.Tags == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Agent.Tags(childComplexity), true
 
 	case "Agent.updatedAt":
 		if e.ComplexityRoot.Agent.UpdatedAt == nil {
@@ -8887,7 +8879,6 @@ type Agent
   id: AgentID! @goField(name: "ID")
   name: String!
   description: String
-  tags: [Tag!]! @goField(name: "Tags")
   createdAt: Time!
   updatedAt: Time!
 
@@ -10155,6 +10146,10 @@ input UpdateMeshAgent {
 input UpdateAgent {
   name: String
   description: String
+  """
+  The tags of the agent. They pick the model it runs on, so a change to them
+  makes a new version.
+  """
   tags: [Tag!]
   identity: String
   taskInstructions: String
@@ -12496,8 +12491,6 @@ func (ec *executionContext) childFields_Agent(ctx context.Context, field graphql
 		return ec.fieldContext_Agent_name(ctx, field)
 	case "description":
 		return ec.fieldContext_Agent_description(ctx, field)
-	case "tags":
-		return ec.fieldContext_Agent_tags(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_Agent_createdAt(ctx, field)
 	case "updatedAt":

@@ -70,6 +70,7 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 	sqlText__ += "label, "
 	sqlText__ += "identity, "
 	sqlText__ += "task_instructions, "
+	sqlText__ += "tags, "
 	sqlText__ += "model_complexity, "
 	sqlText__ += "input_message_type, "
 	sqlText__ += "send_thinking_to_user, "
@@ -108,6 +109,13 @@ func (q *generatedAgentVersionQueries) CreateAgentVersion(ctx context.Context, p
 	}))
 	sqlText__ += " "
 	sqlText__ += "ELSE (SELECT task_instructions FROM old_version) END, "
+	sqlText__ += "CASE WHEN "
+	sqlText__ += vars__.CreatePlaceholder("tags.IsSet", params.Tags.IsSet())
+	sqlText__ += " "
+	sqlText__ += "OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN "
+	sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
+	sqlText__ += " "
+	sqlText__ += "ELSE (SELECT tags FROM old_version) END, "
 	sqlText__ += "CASE WHEN "
 	sqlText__ += vars__.CreatePlaceholder("model_complexity.IsSet", params.ModelComplexity.IsSet())
 	sqlText__ += " "
@@ -324,13 +332,10 @@ func (q *generatedAgentVersionQueries) FindAllAgentVersions(ctx context.Context,
 	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return page.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += ") IS NULL AS __last FROM ( "
 	sqlText__ += "SELECT "
-	sqlText__ += "av.*, "
-	sqlText__ += "a.tags AS tags, "
+	sqlText__ += "*, "
 	sqlText__ += "ordinal as __cursor "
 	sqlText__ += "FROM "
-	sqlText__ += "agent_version av "
-	sqlText__ += "INNER JOIN "
-	sqlText__ += "agent a ON av.agent_id = a.id "
+	sqlText__ += "agent_version "
 	sqlText__ += "WHERE "
 	sqlText__ += "agent_id = "
 	sqlText__ += vars__.CreatePlaceholder("agent_id", converters.EntityIDValuer(agentID))
@@ -598,14 +603,11 @@ func (q *generatedAgentVersionQueries) GetAgentVersion(ctx context.Context, id A
 	_ = collectErr__
 
 	sqlText__ += "SELECT "
-	sqlText__ += "av.*, "
-	sqlText__ += "a.tags AS tags "
+	sqlText__ += "* "
 	sqlText__ += "FROM "
-	sqlText__ += "agent_version av "
-	sqlText__ += "INNER JOIN "
-	sqlText__ += "agent a ON av.agent_id = a.id "
+	sqlText__ += "agent_version "
 	sqlText__ += "WHERE "
-	sqlText__ += "av.id = "
+	sqlText__ += "id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
@@ -748,12 +750,9 @@ func (q *generatedAgentVersionQueries) GetLatestAgentVersion(ctx context.Context
 	_ = collectErr__
 
 	sqlText__ += "SELECT "
-	sqlText__ += "av.*, "
-	sqlText__ += "a.tags AS tags "
+	sqlText__ += "* "
 	sqlText__ += "FROM "
-	sqlText__ += "agent_version av "
-	sqlText__ += "INNER JOIN "
-	sqlText__ += "agent a ON av.agent_id = a.id "
+	sqlText__ += "agent_version "
 	sqlText__ += "WHERE "
 	sqlText__ += "agent_id = "
 	sqlText__ += vars__.CreatePlaceholder("agent_id", converters.EntityIDValuer(agentID))
