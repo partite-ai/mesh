@@ -1,0 +1,103 @@
+package openai
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/openai/openai-go"
+	"github.com/openai/openai-go/option"
+
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+)
+
+// openAIProvider serves the OpenAI API. baseURL is empty in the binary and
+// set by tests to an httptest server.
+type openAIProvider struct {
+	baseURL string
+}
+
+var (
+	_ provider.Provider[*ModelProviderConfig]          = openAIProvider{}
+	_ provider.EmbeddingProvider[*ModelProviderConfig] = openAIProvider{}
+)
+
+func init() {
+	provider.Register[*ModelProviderConfig](openAIProvider{})
+	provider.RegisterEmbedding[*ModelProviderConfig](openAIProvider{})
+}
+
+var supportedParameters = []model.Parameter{
+	model.ParameterMaxTokens,
+	model.ParameterTemperature,
+	model.ParameterTopP,
+	model.ParameterReasoningEffort,
+}
+
+// acceptedEfforts are the values the reasoning guide lists. Which values a
+// given model accepts is per model; openai-go v1.12.0 names only three
+// constants, so the model sends the string as given.
+var acceptedEfforts = []model.ReasoningEffort{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+func (openAIProvider) Type() model.ProviderType               { return model.ProviderTypeOpenAI }
+func (openAIProvider) SupportedParameters() []model.Parameter { return supportedParameters }
+func (openAIProvider) SecretFields() []string                 { return []string{"apiKey"} }
+
+func (openAIProvider) ValidateProfile(profile *model.ProfileConfig) error {
+	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
+		return fmt.Errorf("OpenAI does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
+	}
+	return nil
+}
+
+// clientOptions builds the options for a client. openai.NewClient first
+// applies defaults read from OPENAI_API_KEY, OPENAI_ORG_ID, OPENAI_PROJECT_ID,
+// and OPENAI_BASE_URL. Those values belong to whoever runs the binary, not to
+// the configured provider. The options run after the defaults, so they delete
+// the organization and project headers, pin the base URL, and set the
+// configured key over the environment one.
+func (p openAIProvider) clientOptions(apiKey string) []option.RequestOption {
+	baseURL := option.WithEnvironmentProduction()
+	if p.baseURL != "" {
+		baseURL = option.WithBaseURL(p.baseURL)
+	}
+	return []option.RequestOption{
+		option.WithHeaderDel("OpenAI-Organization"),
+		option.WithHeaderDel("OpenAI-Project"),
+		baseURL,
+		option.WithAPIKey(apiKey),
+	}
+}
+
+func (p openAIProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
+	return newModel(profile, p.clientOptions(c.ApiKey)...), nil
+}
+
+func (p openAIProvider) NewEmbedder(_ context.Context, c *ModelProviderConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+	return newEmbedder(profile, p.clientOptions(c.ApiKey)...)
+}
+
+func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep func(string) bool) ([]provider.ModelInfo, error) {
+	client := openai.NewClient(p.clientOptions(c.ApiKey)...)
+	var out []provider.ModelInfo
+	pager := client.Models.ListAutoPaging(ctx)
+	for pager.Next() {
+		id := pager.Current().ID
+		if keep(id) {
+			out = append(out, provider.ModelInfo{ID: id, DisplayName: id})
+		}
+	}
+	if err := pager.Err(); err != nil {
+		return nil, fmt.Errorf("list OpenAI models: %w", err)
+	}
+	return out, nil
+}
+
+func (p openAIProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+	return p.list(ctx, c, isChatModel)
+}
+
+func (p openAIProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+	return p.list(ctx, c, isEmbeddingModel)
+}

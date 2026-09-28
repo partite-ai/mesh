@@ -15,16 +15,16 @@ import (
 // GoogleEmbedder turns text into vectors through the Gemini API or Vertex AI.
 type GoogleEmbedder struct {
 	client *genai.Client
-	conf   *EmbeddingProfileConfig
+	conf   *model.EmbeddingProfileConfig
 }
 
 var _ model.Embedder = (*GoogleEmbedder)(nil)
 
-// NewEmbedder returns an embedder over the model an embedding profile names.
-func NewEmbedder(
+// newEmbedder returns an embedder over the model an embedding profile names.
+func newEmbedder(
 	ctx context.Context,
 	provider *ModelProviderConfig,
-	profile *EmbeddingProfileConfig,
+	profile *model.EmbeddingProfileConfig,
 ) (*GoogleEmbedder, error) {
 	if profile.Model == "" {
 		return nil, fmt.Errorf("embedding profile has no model")

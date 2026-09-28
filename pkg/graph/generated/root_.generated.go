@@ -235,17 +235,11 @@ type ComplexityRoot struct {
 		UpdatedAt     func(childComplexity int) int
 	}
 
-	EmbeddingProfileConfigGoogle struct {
+	EmbeddingProfileConfig struct {
 		Dimensions     func(childComplexity int) int
 		Model          func(childComplexity int) int
 		SendDimensions func(childComplexity int) int
 		TaskType       func(childComplexity int) int
-	}
-
-	EmbeddingProfileConfigOpenAI struct {
-		Dimensions     func(childComplexity int) int
-		Model          func(childComplexity int) int
-		SendDimensions func(childComplexity int) int
 	}
 
 	EmbeddingProfileSummary struct {
@@ -793,6 +787,13 @@ type ComplexityRoot struct {
 		TotalCount func(childComplexity int) int
 	}
 
+	ModelInfo struct {
+		Defaults            func(childComplexity int) int
+		DisplayName         func(childComplexity int) int
+		ID                  func(childComplexity int) int
+		SupportedParameters func(childComplexity int) int
+	}
+
 	ModelProfile struct {
 		Configuration func(childComplexity int) int
 		CreatedAt     func(childComplexity int) int
@@ -804,30 +805,23 @@ type ComplexityRoot struct {
 		UpdatedAt     func(childComplexity int) int
 	}
 
-	ModelProfileConfigAnthropic struct {
+	ModelProfileConfig struct {
 		MaxTokens            func(childComplexity int) int
 		Model                func(childComplexity int) int
+		ReasoningEffort      func(childComplexity int) int
 		Temperature          func(childComplexity int) int
 		ThinkingBudgetTokens func(childComplexity int) int
 		TopK                 func(childComplexity int) int
 		TopP                 func(childComplexity int) int
 	}
 
-	ModelProfileConfigGoogle struct {
+	ModelProfileConfigDefaults struct {
 		MaxTokens            func(childComplexity int) int
-		Model                func(childComplexity int) int
+		ReasoningEffort      func(childComplexity int) int
 		Temperature          func(childComplexity int) int
 		ThinkingBudgetTokens func(childComplexity int) int
 		TopK                 func(childComplexity int) int
 		TopP                 func(childComplexity int) int
-	}
-
-	ModelProfileConfigOpenAI struct {
-		MaxTokens       func(childComplexity int) int
-		Model           func(childComplexity int) int
-		ReasoningEffort func(childComplexity int) int
-		Temperature     func(childComplexity int) int
-		TopP            func(childComplexity int) int
 	}
 
 	ModelProfileSummary struct {
@@ -858,6 +852,7 @@ type ComplexityRoot struct {
 		Profiles                  func(childComplexity int) int
 		ProviderConfig            func(childComplexity int) int
 		ProviderType              func(childComplexity int) int
+		SupportedParameters       func(childComplexity int) int
 		SupportsEmbeddingProfiles func(childComplexity int) int
 		SupportsModelProfiles     func(childComplexity int) int
 		Tags                      func(childComplexity int) int
@@ -866,6 +861,15 @@ type ComplexityRoot struct {
 
 	ModelProviderConfigAnthropic struct {
 		APIKey func(childComplexity int) int
+	}
+
+	ModelProviderConfigCerebras struct {
+		APIKey func(childComplexity int) int
+	}
+
+	ModelProviderConfigFireworks struct {
+		APIKey    func(childComplexity int) int
+		AccountID func(childComplexity int) int
 	}
 
 	ModelProviderConfigGoogleGenAI struct {
@@ -1185,6 +1189,8 @@ type ComplexityRoot struct {
 		ModelProfileByProviderAndName     func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], name string) int
 		ModelProfileSummaries             func(childComplexity int, first int, after *string, orderBy model.ModelProfileSummaryOrderBy, order model.Order, query *string) int
 		ModelProvider                     func(childComplexity int, id common.EntityID[configuration.ModelProvider]) int
+		ModelProviderEmbeddingModels      func(childComplexity int, providerID common.EntityID[configuration.ModelProvider]) int
+		ModelProviderModels               func(childComplexity int, providerID common.EntityID[configuration.ModelProvider]) int
 		ModelProviders                    func(childComplexity int, first int, after *string, orderBy model.ModelProviderOrderBy, order model.Order, query *string) int
 		ModelSet                          func(childComplexity int, id common.EntityID[configuration.ModelSet]) int
 		ModelSets                         func(childComplexity int, first int, after *string, orderBy model.ModelSetOrderBy, order model.Order, query *string) int
@@ -2163,54 +2169,33 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.EmbeddingProfile.UpdatedAt(childComplexity), true
 
-	case "EmbeddingProfileConfigGoogle.dimensions":
-		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.Dimensions == nil {
+	case "EmbeddingProfileConfig.dimensions":
+		if e.ComplexityRoot.EmbeddingProfileConfig.Dimensions == nil {
 			break
 		}
 
-		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.Dimensions(childComplexity), true
+		return e.ComplexityRoot.EmbeddingProfileConfig.Dimensions(childComplexity), true
 
-	case "EmbeddingProfileConfigGoogle.model":
-		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.Model == nil {
+	case "EmbeddingProfileConfig.model":
+		if e.ComplexityRoot.EmbeddingProfileConfig.Model == nil {
 			break
 		}
 
-		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.Model(childComplexity), true
+		return e.ComplexityRoot.EmbeddingProfileConfig.Model(childComplexity), true
 
-	case "EmbeddingProfileConfigGoogle.sendDimensions":
-		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.SendDimensions == nil {
+	case "EmbeddingProfileConfig.sendDimensions":
+		if e.ComplexityRoot.EmbeddingProfileConfig.SendDimensions == nil {
 			break
 		}
 
-		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.SendDimensions(childComplexity), true
+		return e.ComplexityRoot.EmbeddingProfileConfig.SendDimensions(childComplexity), true
 
-	case "EmbeddingProfileConfigGoogle.taskType":
-		if e.ComplexityRoot.EmbeddingProfileConfigGoogle.TaskType == nil {
+	case "EmbeddingProfileConfig.taskType":
+		if e.ComplexityRoot.EmbeddingProfileConfig.TaskType == nil {
 			break
 		}
 
-		return e.ComplexityRoot.EmbeddingProfileConfigGoogle.TaskType(childComplexity), true
-
-	case "EmbeddingProfileConfigOpenAI.dimensions":
-		if e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Dimensions == nil {
-			break
-		}
-
-		return e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Dimensions(childComplexity), true
-
-	case "EmbeddingProfileConfigOpenAI.model":
-		if e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Model == nil {
-			break
-		}
-
-		return e.ComplexityRoot.EmbeddingProfileConfigOpenAI.Model(childComplexity), true
-
-	case "EmbeddingProfileConfigOpenAI.sendDimensions":
-		if e.ComplexityRoot.EmbeddingProfileConfigOpenAI.SendDimensions == nil {
-			break
-		}
-
-		return e.ComplexityRoot.EmbeddingProfileConfigOpenAI.SendDimensions(childComplexity), true
+		return e.ComplexityRoot.EmbeddingProfileConfig.TaskType(childComplexity), true
 
 	case "EmbeddingProfileSummary.description":
 		if e.ComplexityRoot.EmbeddingProfileSummary.Description == nil {
@@ -4630,6 +4615,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MeshesConnection.TotalCount(childComplexity), true
 
+	case "ModelInfo.defaults":
+		if e.ComplexityRoot.ModelInfo.Defaults == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelInfo.Defaults(childComplexity), true
+
+	case "ModelInfo.displayName":
+		if e.ComplexityRoot.ModelInfo.DisplayName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelInfo.DisplayName(childComplexity), true
+
+	case "ModelInfo.id":
+		if e.ComplexityRoot.ModelInfo.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelInfo.ID(childComplexity), true
+
+	case "ModelInfo.supportedParameters":
+		if e.ComplexityRoot.ModelInfo.SupportedParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelInfo.SupportedParameters(childComplexity), true
+
 	case "ModelProfile.configuration":
 		if e.ComplexityRoot.ModelProfile.Configuration == nil {
 			break
@@ -4686,124 +4699,96 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProfile.UpdatedAt(childComplexity), true
 
-	case "ModelProfileConfigAnthropic.maxTokens":
-		if e.ComplexityRoot.ModelProfileConfigAnthropic.MaxTokens == nil {
+	case "ModelProfileConfig.maxTokens":
+		if e.ComplexityRoot.ModelProfileConfig.MaxTokens == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigAnthropic.MaxTokens(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.MaxTokens(childComplexity), true
 
-	case "ModelProfileConfigAnthropic.model":
-		if e.ComplexityRoot.ModelProfileConfigAnthropic.Model == nil {
+	case "ModelProfileConfig.model":
+		if e.ComplexityRoot.ModelProfileConfig.Model == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigAnthropic.Model(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.Model(childComplexity), true
 
-	case "ModelProfileConfigAnthropic.temperature":
-		if e.ComplexityRoot.ModelProfileConfigAnthropic.Temperature == nil {
+	case "ModelProfileConfig.reasoningEffort":
+		if e.ComplexityRoot.ModelProfileConfig.ReasoningEffort == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigAnthropic.Temperature(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.ReasoningEffort(childComplexity), true
 
-	case "ModelProfileConfigAnthropic.thinkingBudgetTokens":
-		if e.ComplexityRoot.ModelProfileConfigAnthropic.ThinkingBudgetTokens == nil {
+	case "ModelProfileConfig.temperature":
+		if e.ComplexityRoot.ModelProfileConfig.Temperature == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigAnthropic.ThinkingBudgetTokens(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.Temperature(childComplexity), true
 
-	case "ModelProfileConfigAnthropic.topK":
-		if e.ComplexityRoot.ModelProfileConfigAnthropic.TopK == nil {
+	case "ModelProfileConfig.thinkingBudgetTokens":
+		if e.ComplexityRoot.ModelProfileConfig.ThinkingBudgetTokens == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigAnthropic.TopK(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.ThinkingBudgetTokens(childComplexity), true
 
-	case "ModelProfileConfigAnthropic.topP":
-		if e.ComplexityRoot.ModelProfileConfigAnthropic.TopP == nil {
+	case "ModelProfileConfig.topK":
+		if e.ComplexityRoot.ModelProfileConfig.TopK == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigAnthropic.TopP(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.TopK(childComplexity), true
 
-	case "ModelProfileConfigGoogle.maxTokens":
-		if e.ComplexityRoot.ModelProfileConfigGoogle.MaxTokens == nil {
+	case "ModelProfileConfig.topP":
+		if e.ComplexityRoot.ModelProfileConfig.TopP == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigGoogle.MaxTokens(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfig.TopP(childComplexity), true
 
-	case "ModelProfileConfigGoogle.model":
-		if e.ComplexityRoot.ModelProfileConfigGoogle.Model == nil {
+	case "ModelProfileConfigDefaults.maxTokens":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.MaxTokens == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigGoogle.Model(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfigDefaults.MaxTokens(childComplexity), true
 
-	case "ModelProfileConfigGoogle.temperature":
-		if e.ComplexityRoot.ModelProfileConfigGoogle.Temperature == nil {
+	case "ModelProfileConfigDefaults.reasoningEffort":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.ReasoningEffort == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigGoogle.Temperature(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfigDefaults.ReasoningEffort(childComplexity), true
 
-	case "ModelProfileConfigGoogle.thinkingBudgetTokens":
-		if e.ComplexityRoot.ModelProfileConfigGoogle.ThinkingBudgetTokens == nil {
+	case "ModelProfileConfigDefaults.temperature":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.Temperature == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigGoogle.ThinkingBudgetTokens(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfigDefaults.Temperature(childComplexity), true
 
-	case "ModelProfileConfigGoogle.topK":
-		if e.ComplexityRoot.ModelProfileConfigGoogle.TopK == nil {
+	case "ModelProfileConfigDefaults.thinkingBudgetTokens":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingBudgetTokens == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigGoogle.TopK(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingBudgetTokens(childComplexity), true
 
-	case "ModelProfileConfigGoogle.topP":
-		if e.ComplexityRoot.ModelProfileConfigGoogle.TopP == nil {
+	case "ModelProfileConfigDefaults.topK":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.TopK == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigGoogle.TopP(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfigDefaults.TopK(childComplexity), true
 
-	case "ModelProfileConfigOpenAI.maxTokens":
-		if e.ComplexityRoot.ModelProfileConfigOpenAI.MaxTokens == nil {
+	case "ModelProfileConfigDefaults.topP":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.TopP == nil {
 			break
 		}
 
-		return e.ComplexityRoot.ModelProfileConfigOpenAI.MaxTokens(childComplexity), true
-
-	case "ModelProfileConfigOpenAI.model":
-		if e.ComplexityRoot.ModelProfileConfigOpenAI.Model == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigOpenAI.Model(childComplexity), true
-
-	case "ModelProfileConfigOpenAI.reasoningEffort":
-		if e.ComplexityRoot.ModelProfileConfigOpenAI.ReasoningEffort == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigOpenAI.ReasoningEffort(childComplexity), true
-
-	case "ModelProfileConfigOpenAI.temperature":
-		if e.ComplexityRoot.ModelProfileConfigOpenAI.Temperature == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigOpenAI.Temperature(childComplexity), true
-
-	case "ModelProfileConfigOpenAI.topP":
-		if e.ComplexityRoot.ModelProfileConfigOpenAI.TopP == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigOpenAI.TopP(childComplexity), true
+		return e.ComplexityRoot.ModelProfileConfigDefaults.TopP(childComplexity), true
 
 	case "ModelProfileSummary.description":
 		if e.ComplexityRoot.ModelProfileSummary.Description == nil {
@@ -4931,6 +4916,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProvider.ProviderType(childComplexity), true
 
+	case "ModelProvider.supportedParameters":
+		if e.ComplexityRoot.ModelProvider.SupportedParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.SupportedParameters(childComplexity), true
+
 	case "ModelProvider.supportsEmbeddingProfiles":
 		if e.ComplexityRoot.ModelProvider.SupportsEmbeddingProfiles == nil {
 			break
@@ -4965,6 +4957,27 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ModelProviderConfigAnthropic.APIKey(childComplexity), true
+
+	case "ModelProviderConfigCerebras.apiKey":
+		if e.ComplexityRoot.ModelProviderConfigCerebras.APIKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigCerebras.APIKey(childComplexity), true
+
+	case "ModelProviderConfigFireworks.apiKey":
+		if e.ComplexityRoot.ModelProviderConfigFireworks.APIKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigFireworks.APIKey(childComplexity), true
+
+	case "ModelProviderConfigFireworks.accountID":
+		if e.ComplexityRoot.ModelProviderConfigFireworks.AccountID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigFireworks.AccountID(childComplexity), true
 
 	case "ModelProviderConfigGoogleGenAI.gemini":
 		if e.ComplexityRoot.ModelProviderConfigGoogleGenAI.Gemini == nil {
@@ -7096,6 +7109,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.ModelProvider(childComplexity, args["id"].(common.EntityID[configuration.ModelProvider])), true
 
+	case "Query.modelProviderEmbeddingModels":
+		if e.ComplexityRoot.Query.ModelProviderEmbeddingModels == nil {
+			break
+		}
+
+		args, err := ec.field_Query_modelProviderEmbeddingModels_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ModelProviderEmbeddingModels(childComplexity, args["providerID"].(common.EntityID[configuration.ModelProvider])), true
+
+	case "Query.modelProviderModels":
+		if e.ComplexityRoot.Query.ModelProviderModels == nil {
+			break
+		}
+
+		args, err := ec.field_Query_modelProviderModels_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ModelProviderModels(childComplexity, args["providerID"].(common.EntityID[configuration.ModelProvider])), true
+
 	case "Query.modelProviders":
 		if e.ComplexityRoot.Query.ModelProviders == nil {
 			break
@@ -8381,8 +8418,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputBasicParticleCredentialInput,
 		ec.unmarshalInputBeginParticleOAuthExchangeInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
-		ec.unmarshalInputEmbeddingProfileConfigInputGoogle,
-		ec.unmarshalInputEmbeddingProfileConfigInputOpenAI,
+		ec.unmarshalInputEmbeddingProfileConfigInput,
 		ec.unmarshalInputEmbeddingProfileEdit,
 		ec.unmarshalInputMcpConnectionBasicCredentials,
 		ec.unmarshalInputMcpConnectionHeaderCredentials,
@@ -8401,12 +8437,12 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputMemoryTagInput,
 		ec.unmarshalInputMemoryTagMappingInput,
 		ec.unmarshalInputMemoryWriteToolInput,
-		ec.unmarshalInputModelProfileConfigInputAnthropic,
-		ec.unmarshalInputModelProfileConfigInputGoogle,
-		ec.unmarshalInputModelProfileConfigInputOpenAI,
+		ec.unmarshalInputModelProfileConfigInput,
 		ec.unmarshalInputModelProfileEdit,
 		ec.unmarshalInputModelProviderConfigInput,
 		ec.unmarshalInputModelProviderConfigInputAnthropic,
+		ec.unmarshalInputModelProviderConfigInputCerebras,
+		ec.unmarshalInputModelProviderConfigInputFireworks,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAI,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAIGeminiApi,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAIVertex,
@@ -8817,12 +8853,29 @@ enum ModelProviderType {
   OPEN_AI
   GOOGLE_GEN_AI
   OPEN_AI_COMPATIBLE
+  FIREWORKS
+  CEREBRAS
 }
 
-enum OpenAIReasoningEffort {
+"The effort a reasoning model spends. Each provider accepts its own subset."
+enum ReasoningEffort {
+  NONE
+  MINIMAL
   LOW
   MEDIUM
   HIGH
+  XHIGH
+  MAX
+}
+
+"One inference setting of a model profile."
+enum ProfileParameter {
+  MAX_TOKENS
+  TEMPERATURE
+  TOP_P
+  TOP_K
+  THINKING_BUDGET_TOKENS
+  REASONING_EFFORT
 }
 
 enum TraceRole {
@@ -9233,6 +9286,9 @@ type ModelProvider
   embeddingProfiles: [EmbeddingProfile!]!
   supportsModelProfiles: Boolean!
   supportsEmbeddingProfiles: Boolean!
+
+  "The parameters a model profile of this provider may set."
+  supportedParameters: [ProfileParameter!]!
 }
 
 union ModelProviderConfig =
@@ -9240,6 +9296,8 @@ union ModelProviderConfig =
   | ModelProviderConfigOpenAI
   | ModelProviderConfigGoogleGenAI
   | ModelProviderConfigOpenAICompatible
+  | ModelProviderConfigFireworks
+  | ModelProviderConfigCerebras
 
 type ModelProviderConfigAnthropic {
   apiKey: String!
@@ -9267,6 +9325,16 @@ type ModelProviderConfigGoogleGenAIVertex {
 type ModelProviderConfigOpenAICompatible {
   url: String!
   apiToken: String
+}
+
+type ModelProviderConfigFireworks {
+  apiKey: String!
+  "Fireworks account id. When set, the model list includes this account's models."
+  accountID: String
+}
+
+type ModelProviderConfigCerebras {
+  apiKey: String!
 }
 
 type ModelProviderConnection {
@@ -9554,35 +9622,34 @@ type TraceMessageParts {
   agentThinking: [String!]
 }
 
-union ModelProfileConfig =
-  | ModelProfileConfigAnthropic
-  | ModelProfileConfigOpenAI
-  | ModelProfileConfigGoogle
-
-type ModelProfileConfigAnthropic {
-  model: String!
-  maxTokens: Int # Note: will always be set
-  temperature: Float
-  topP: Float
-  topK: Int
-  thinkingBudgetTokens: Int
-}
-
-type ModelProfileConfigOpenAI {
-  model: String!
-  maxTokens: Int
-  temperature: Float
-  topP: Float
-  reasoningEffort: OpenAIReasoningEffort
-}
-
-type ModelProfileConfigGoogle {
+"What a model profile holds. The same fields for every provider; a provider accepts a subset."
+type ModelProfileConfig {
   model: String!
   maxTokens: Int
   temperature: Float
   topP: Float
   topK: Int
   thinkingBudgetTokens: Int
+  reasoningEffort: ReasoningEffort
+}
+
+"Vendor-suggested values to prefill a new profile with."
+type ModelProfileConfigDefaults {
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+  reasoningEffort: ReasoningEffort
+}
+
+"One model a provider serves, as the vendor lists it."
+type ModelInfo {
+  id: String!
+  displayName: String!
+  "Null when the vendor does not distinguish per model."
+  supportedParameters: [ProfileParameter!]
+  defaults: ModelProfileConfigDefaults!
 }
 
 type ModelProfileSummaryConnection {
@@ -9783,6 +9850,10 @@ type Query {
   ): ModelProfileSummaryConnection!
 
   modelProfile(id: ModelProfileID!): ModelProfile!
+  "The models a provider serves, read from the vendor on each call."
+  modelProviderModels(providerID: ModelProviderID!): [ModelInfo!]!
+  "The embedding models a provider serves. Empty for a provider that does not embed."
+  modelProviderEmbeddingModels(providerID: ModelProviderID!): [ModelInfo!]!
   modelProfileByProviderAndName(
     providerID: ModelProviderID!
     name: String!
@@ -10476,6 +10547,8 @@ input ModelProviderConfigInput {
   openAI: ModelProviderConfigInputOpenAI
   googleGenAI: ModelProviderConfigInputGoogleGenAI
   openAICompatible: ModelProviderConfigInputOpenAICompatible
+  fireworks: ModelProviderConfigInputFireworks
+  cerebras: ModelProviderConfigInputCerebras
 }
 
 input ModelProviderConfigInputAnthropic {
@@ -10506,48 +10579,37 @@ input ModelProviderConfigInputOpenAICompatible {
   apiToken: String
 }
 
+input ModelProviderConfigInputFireworks {
+  apiKey: String!
+  accountID: String
+}
+
+input ModelProviderConfigInputCerebras {
+  apiKey: String!
+}
+
+input ModelProfileConfigInput {
+  model: String!
+  maxTokens: Int
+  temperature: Float
+  topP: Float
+  topK: Int
+  thinkingBudgetTokens: Int
+  reasoningEffort: ReasoningEffort
+}
+
 input NewModelProfile {
   name: String!
   description: String
-  configurationAnthropic: ModelProfileConfigInputAnthropic
-  configurationOpenAI: ModelProfileConfigInputOpenAI
-  configurationGoogle: ModelProfileConfigInputGoogle
+  configuration: ModelProfileConfigInput!
   tags: [Tag!]
 }
 
 input UpdateModelProfile {
   name: String
   description: String
-  configurationAnthropic: ModelProfileConfigInputAnthropic
-  configurationOpenAI: ModelProfileConfigInputOpenAI
-  configurationGoogle: ModelProfileConfigInputGoogle
+  configuration: ModelProfileConfigInput
   tags: [Tag!]
-}
-
-input ModelProfileConfigInputAnthropic {
-  model: String!
-  maxTokens: Int!
-  temperature: Float
-  topP: Float
-  topK: Int
-  thinkingBudgetTokens: Int
-}
-
-input ModelProfileConfigInputOpenAI {
-  model: String!
-  maxTokens: Int
-  temperature: Float
-  topP: Float
-  reasoningEffort: OpenAIReasoningEffort
-}
-
-input ModelProfileConfigInputGoogle {
-  model: String!
-  maxTokens: Int
-  temperature: Float
-  topP: Float
-  topK: Int
-  thinkingBudgetTokens: Int
 }
 
 input NewModelSet {
@@ -11606,17 +11668,8 @@ enum MemoryObservationOrderBy {
   OPENED
 }
 
-union EmbeddingProfileConfig =
-  | EmbeddingProfileConfigOpenAI
-  | EmbeddingProfileConfigGoogle
-
-type EmbeddingProfileConfigOpenAI {
-  model: String!
-  dimensions: Int!
-  sendDimensions: Boolean!
-}
-
-type EmbeddingProfileConfigGoogle {
+"What an embedding profile holds. taskType is accepted by Google only."
+type EmbeddingProfileConfig {
   model: String!
   dimensions: Int!
   sendDimensions: Boolean!
@@ -12008,38 +12061,30 @@ type MemoryObservationEdge {
   cursor: String!
 }
 
-input EmbeddingProfileConfigInputOpenAI {
+input EmbeddingProfileConfigInput {
   model: String!
   "The size of the vectors this profile produces."
   dimensions: Int!
   """
   Asks the service for that size with each request. Set it for a model that can
-  be asked for fewer dimensions than it produces, such as the third generation
-  of the OpenAI models. Leave it clear for a model with a size of its own.
+  be asked for fewer dimensions than it produces. Leave it clear for a model
+  with a size of its own.
   """
   sendDimensions: Boolean
-}
-
-input EmbeddingProfileConfigInputGoogle {
-  model: String!
-  dimensions: Int!
-  sendDimensions: Boolean
-  "What the embedding is for, such as RETRIEVAL_DOCUMENT."
+  "What the embedding is for, such as RETRIEVAL_DOCUMENT. Google only."
   taskType: String
 }
 
 input NewEmbeddingProfile {
   name: String!
   description: String
-  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
-  configurationGoogle: EmbeddingProfileConfigInputGoogle
+  configuration: EmbeddingProfileConfigInput!
 }
 
 input UpdateEmbeddingProfile {
   name: String
   description: String
-  configurationOpenAI: EmbeddingProfileConfigInputOpenAI
-  configurationGoogle: EmbeddingProfileConfigInputGoogle
+  configuration: EmbeddingProfileConfigInput
 }
 
 input NewMemoryStore {
@@ -12799,6 +12844,20 @@ func (ec *executionContext) childFields_EmbeddingProfile(ctx context.Context, fi
 		return ec.fieldContext_EmbeddingProfile_updatedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfile", field.Name)
+}
+
+func (ec *executionContext) childFields_EmbeddingProfileConfig(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "model":
+		return ec.fieldContext_EmbeddingProfileConfig_model(ctx, field)
+	case "dimensions":
+		return ec.fieldContext_EmbeddingProfileConfig_dimensions(ctx, field)
+	case "sendDimensions":
+		return ec.fieldContext_EmbeddingProfileConfig_sendDimensions(ctx, field)
+	case "taskType":
+		return ec.fieldContext_EmbeddingProfileConfig_taskType(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfileConfig", field.Name)
 }
 
 func (ec *executionContext) childFields_EmbeddingProfileSummary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -13867,6 +13926,20 @@ func (ec *executionContext) childFields_MeshesConnection(ctx context.Context, fi
 	return nil, fmt.Errorf("no field named %q was found under type MeshesConnection", field.Name)
 }
 
+func (ec *executionContext) childFields_ModelInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ModelInfo_id(ctx, field)
+	case "displayName":
+		return ec.fieldContext_ModelInfo_displayName(ctx, field)
+	case "supportedParameters":
+		return ec.fieldContext_ModelInfo_supportedParameters(ctx, field)
+	case "defaults":
+		return ec.fieldContext_ModelInfo_defaults(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelInfo", field.Name)
+}
+
 func (ec *executionContext) childFields_ModelProfile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -13887,6 +13960,44 @@ func (ec *executionContext) childFields_ModelProfile(ctx context.Context, field 
 		return ec.fieldContext_ModelProfile_updatedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProfile", field.Name)
+}
+
+func (ec *executionContext) childFields_ModelProfileConfig(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "model":
+		return ec.fieldContext_ModelProfileConfig_model(ctx, field)
+	case "maxTokens":
+		return ec.fieldContext_ModelProfileConfig_maxTokens(ctx, field)
+	case "temperature":
+		return ec.fieldContext_ModelProfileConfig_temperature(ctx, field)
+	case "topP":
+		return ec.fieldContext_ModelProfileConfig_topP(ctx, field)
+	case "topK":
+		return ec.fieldContext_ModelProfileConfig_topK(ctx, field)
+	case "thinkingBudgetTokens":
+		return ec.fieldContext_ModelProfileConfig_thinkingBudgetTokens(ctx, field)
+	case "reasoningEffort":
+		return ec.fieldContext_ModelProfileConfig_reasoningEffort(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelProfileConfig", field.Name)
+}
+
+func (ec *executionContext) childFields_ModelProfileConfigDefaults(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "maxTokens":
+		return ec.fieldContext_ModelProfileConfigDefaults_maxTokens(ctx, field)
+	case "temperature":
+		return ec.fieldContext_ModelProfileConfigDefaults_temperature(ctx, field)
+	case "topP":
+		return ec.fieldContext_ModelProfileConfigDefaults_topP(ctx, field)
+	case "topK":
+		return ec.fieldContext_ModelProfileConfigDefaults_topK(ctx, field)
+	case "thinkingBudgetTokens":
+		return ec.fieldContext_ModelProfileConfigDefaults_thinkingBudgetTokens(ctx, field)
+	case "reasoningEffort":
+		return ec.fieldContext_ModelProfileConfigDefaults_reasoningEffort(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelProfileConfigDefaults", field.Name)
 }
 
 func (ec *executionContext) childFields_ModelProfileSummary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -13953,6 +14064,8 @@ func (ec *executionContext) childFields_ModelProvider(ctx context.Context, field
 		return ec.fieldContext_ModelProvider_supportsModelProfiles(ctx, field)
 	case "supportsEmbeddingProfiles":
 		return ec.fieldContext_ModelProvider_supportsEmbeddingProfiles(ctx, field)
+	case "supportedParameters":
+		return ec.fieldContext_ModelProvider_supportedParameters(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProvider", field.Name)
 }

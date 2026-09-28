@@ -38,6 +38,7 @@ import (
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
+	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/mesh/pkg/workspace"

@@ -607,13 +607,15 @@ type modelProviderQueries interface {
 	GetModelProvider(ctx context.Context, id ModelProviderID) (*ModelProvider, error)
 }
 
-type ModelProviderType int
+type ModelProviderType = model.ProviderType
 
 const (
-	ModelProviderTypeAnthropic ModelProviderType = iota + 1
-	ModelProviderTypeOpenAI
-	ModelProviderTypeGoogleGenAI
-	ModelProviderTypeOpenAICompatible
+	ModelProviderTypeAnthropic        = model.ProviderTypeAnthropic
+	ModelProviderTypeOpenAI           = model.ProviderTypeOpenAI
+	ModelProviderTypeGoogleGenAI      = model.ProviderTypeGoogleGenAI
+	ModelProviderTypeOpenAICompatible = model.ProviderTypeOpenAICompatible
+	ModelProviderTypeFireworks        = model.ProviderTypeFireworks
+	ModelProviderTypeCerebras         = model.ProviderTypeCerebras
 )
 
 type ModelProfile struct {
@@ -659,23 +661,6 @@ type modelProfileQueries interface {
 	GetModelProfileByProviderAndName(ctx context.Context, providerID ModelProviderID, name string) (*ModelProfile, error)
 	FindAllModelProfileSummaries(ctx context.Context, params *common.OrderByPageSearchParameters[string, ModelProfileSortColumn]) (common.PagedRowSet[ModelProfileSummary, string], error)
 	FindAllModelProfileSummariesCount(ctx context.Context, query optional.Optional[string]) (int, error)
-}
-
-// SupportsModelProfiles reports whether a provider of this type serves a model
-// that an agent runs on.
-func (t ModelProviderType) SupportsModelProfiles() bool {
-	return true
-}
-
-// SupportsEmbeddingProfiles reports whether a provider of this type serves an
-// embedding model. A provider can hold profiles of either kind, or both.
-func (t ModelProviderType) SupportsEmbeddingProfiles() bool {
-	switch t {
-	case ModelProviderTypeOpenAI, ModelProviderTypeGoogleGenAI:
-		return true
-	default:
-		return false
-	}
 }
 
 // An EmbeddingProfile names an embedding model of a provider, with the settings

@@ -17,13 +17,17 @@ import (
 )
 
 type partEncoder struct {
-	toolDefs                   []openai.ChatCompletionToolParam
-	identityParts              []string
-	taskInstructionsParts      []string
-	systemInstructionsParts    []systemInstructionsPart
-	artifacts                  []*model.Artifact
-	currentInputMessage        *openai.ChatCompletionUserMessageParam
-	currentOutputMessage       *openai.ChatCompletionAssistantMessageParam
+	toolDefs                []openai.ChatCompletionToolParam
+	identityParts           []string
+	taskInstructionsParts   []string
+	systemInstructionsParts []systemInstructionsPart
+	artifacts               []*model.Artifact
+	currentInputMessage     *openai.ChatCompletionUserMessageParam
+	currentOutputMessage    *openai.ChatCompletionAssistantMessageParam
+	// pendingReasoning is the reasoning of the answer being replayed. It
+	// goes on the next assistant message, which the text or tool call part
+	// of the same answer creates.
+	pendingReasoning           map[string]any
 	messages                   []openai.ChatCompletionMessageParamUnion
 	pendingArtifactResolutions []pendingArtifactResolution
 	err                        error
@@ -79,6 +83,8 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 }
 
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
+	e.pendingReasoning = nil
+
 	var refsEncoder extractArtifactRefsEncoder
 	data.Encode(&refsEncoder)
 
@@ -128,10 +134,21 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 	e.currentOutputMessage = nil
 }
 
+func (e *partEncoder) applyPendingReasoning(msg *openai.ChatCompletionAssistantMessageParam) {
+	if e.pendingReasoning == nil {
+		return
+	}
+	msg.SetExtraFields(e.pendingReasoning)
+	e.pendingReasoning = nil
+}
+
 func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	switch part := part.(type) {
+	case modelResponseThinking:
+		e.pendingReasoning = map[string]any{part.field: part.text}
 	case modelResponsePart:
 		param := part.getOpenAIPart().ToAssistantMessageParam()
+		e.applyPendingReasoning(&param)
 		e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
 			OfAssistant: &param,
 		})
@@ -142,6 +159,7 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 			e.currentOutputMessage = &openai.ChatCompletionAssistantMessageParam{
 				Role: "assistant",
 			}
+			e.applyPendingReasoning(e.currentOutputMessage)
 		}
 		e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
 			OfAssistant: e.currentOutputMessage,
@@ -166,6 +184,8 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 }
 
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
+	e.pendingReasoning = nil
+
 	if isError {
 		errorMessages := make([]string, len(output))
 		for i, v := range output {
@@ -509,6 +529,8 @@ func (e *tokenCountEncoder) EncodeUserPromptPart(data serializable.Value) {
 func (e *tokenCountEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	var responseText string
 	switch part := part.(type) {
+	case modelResponseThinking:
+		responseText += part.text
 	case modelResponsePart:
 		responseText += part.getOpenAIPart().Content
 	case *modelResponseToolCall:

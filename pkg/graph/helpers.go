@@ -14,11 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
-	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
-	"github.com/partite-ai/mesh/pkg/runtime/model/google"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
 	"github.com/partite-ai/optional"
 	credentials "github.com/partite-ai/particles/credentials"
 	prt "github.com/partite-ai/particles/runtime"
@@ -233,86 +229,6 @@ func OrderByDefaultPaginatedQuery[T, C, E any](ctx context.Context, adapter Orde
 	}
 
 	return &conn, nil
-}
-
-func getModelProfileConfig(ctx context.Context, providerID configuration.ModelProviderType, profileConfig json.RawMessage) (model.ModelProfileConfig, error) {
-	switch providerID {
-	case configuration.ModelProviderTypeAnthropic:
-		var conf anthropic.ModelProfileConfig
-		if err := json.Unmarshal(profileConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal anthropic model profile config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal anthropic model profile config: %w", err)
-		}
-		return &model.ModelProfileConfigAnthropic{
-			Model:                conf.Model,
-			MaxTokens:            &conf.MaxTokens,
-			Temperature:          OptionalToPointer(conf.Temperature),
-			TopP:                 OptionalToPointer(conf.TopP),
-			TopK:                 OptionalToPointer(conf.TopK),
-			ThinkingBudgetTokens: OptionalToPointer(conf.ThinkingBudgetTokens),
-		}, nil
-
-	case configuration.ModelProviderTypeOpenAI, configuration.ModelProviderTypeOpenAICompatible:
-		var conf openai.ModelProfileConfig
-		if err := json.Unmarshal(profileConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal openai model profile config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal openai model profile config: %w", err)
-		}
-		var reasoningEffort *model.OpenAIReasoningEffort
-		if conf.ReasoningEffort.HasValue() {
-			var reasoningEffortValue model.OpenAIReasoningEffort
-			switch conf.ReasoningEffort.Value() {
-			case "low":
-				reasoningEffortValue = model.OpenAIReasoningEffortLow
-			case "medium":
-				reasoningEffortValue = model.OpenAIReasoningEffortMedium
-			case "high":
-				reasoningEffortValue = model.OpenAIReasoningEffortHigh
-			}
-
-			if reasoningEffortValue != "" {
-				reasoningEffort = &reasoningEffortValue
-			}
-		}
-		return &model.ModelProfileConfigOpenAi{
-			Model:           conf.Model,
-			MaxTokens:       OptionalToPointer(conf.MaxTokens),
-			Temperature:     OptionalToPointer(conf.Temperature),
-			TopP:            OptionalToPointer(conf.TopP),
-			ReasoningEffort: reasoningEffort,
-		}, nil
-	case configuration.ModelProviderTypeGoogleGenAI:
-		var conf google.ModelProfileConfig
-		if err := json.Unmarshal(profileConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal google model profile config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal google model profile config: %w", err)
-		}
-		return &model.ModelProfileConfigGoogle{
-			Model:                conf.Model,
-			Temperature:          OptionalToPointer(conf.Temperature),
-			MaxTokens:            OptionalToPointer(conf.MaxTokens),
-			TopP:                 OptionalToPointer(conf.TopP),
-			TopK:                 OptionalToPointer(conf.TopK),
-			ThinkingBudgetTokens: OptionalToPointer(conf.ThinkingBudgetTokens),
-		}, nil
-	default:
-		return nil, fmt.Errorf("unknown model provider type: %v", providerID)
-	}
-}
-
-func getModelProviderType(providerType configuration.ModelProviderType) (model.ModelProviderType, error) {
-	switch providerType {
-	case configuration.ModelProviderTypeAnthropic:
-		return model.ModelProviderTypeAnthropic, nil
-	case configuration.ModelProviderTypeOpenAI:
-		return model.ModelProviderTypeOpenAi, nil
-	case configuration.ModelProviderTypeGoogleGenAI:
-		return model.ModelProviderTypeGoogleGenAi, nil
-	case configuration.ModelProviderTypeOpenAICompatible:
-		return model.ModelProviderTypeOpenAiCompatible, nil
-	default:
-		return "", fmt.Errorf("unknown model provider type: %v", providerType)
-	}
 }
 
 // parsedParticleCredential carries everything the store needs to Put one credential

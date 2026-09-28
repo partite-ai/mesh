@@ -145,8 +145,46 @@ func (m openaiPartSerde[T, PT]) Decode(seri serializable.Value) (T, error) {
 	return zero, fmt.Errorf("expected VString, got %T", seri)
 }
 
+// modelResponseThinking is the reasoning a compatible service returned
+// beside its answer. field is the JSON member the service used: Fireworks
+// writes reasoning_content and Cerebras writes reasoning. Both vendors want
+// the reasoning back under the same member on later turns.
+type modelResponseThinking struct {
+	field string
+	text  string
+}
+
+func (m modelResponseThinking) GetThoughts() string { return m.text }
+
+func (m modelResponseThinking) EncodeMessagePart(encoder model.MessagePartEncoder) {
+	encoder.EncodeModelResponsePart(m)
+}
+
+type modelResponseThinkingSerde struct{}
+
+func (modelResponseThinkingSerde) Encode(part modelResponseThinking) (serializable.Value, error) {
+	return serializable.NewMap(
+		serializable.ObjectProperty{Key: "field", Value: serializable.VString(part.field)},
+		serializable.ObjectProperty{Key: "text", Value: serializable.VString(part.text)},
+	), nil
+}
+
+func (modelResponseThinkingSerde) Decode(seri serializable.Value) (modelResponseThinking, error) {
+	var zero modelResponseThinking
+	field, ok := serializable.GetMapValue[string](seri, "field")
+	if !ok {
+		return zero, fmt.Errorf("failed to get field")
+	}
+	text, ok := serializable.GetMapValue[string](seri, "text")
+	if !ok {
+		return zero, fmt.Errorf("failed to get text")
+	}
+	return modelResponseThinking{field: field, text: text}, nil
+}
+
 func init() {
 	serde.RegisterSerde(openaiPartSerde[modelResponseText, *modelResponseText]{})
 	serde.RegisterSerde(modelResponseToolCallSerde{})
 	serde.RegisterSerde(openaiPartSerde[modelResponseOtherBlock, *modelResponseOtherBlock]{})
+	serde.RegisterSerde(modelResponseThinkingSerde{})
 }

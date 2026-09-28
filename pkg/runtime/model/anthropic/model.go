@@ -13,7 +13,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/packages/param"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -22,16 +21,12 @@ import (
 
 type AnthropicModel struct {
 	client anthropic.Client
-	conf   *ModelProfileConfig
+	conf   *model.ProfileConfig
 }
 
-func NewModel(
-	provider *ModelProviderConfig,
-	profile *ModelProfileConfig,
-) *AnthropicModel {
-	client := anthropic.NewClient(
-		option.WithAPIKey(provider.ApiKey),
-	)
+// opts is empty in the binary; tests pass option.WithBaseURL.
+func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, opts ...option.RequestOption) *AnthropicModel {
+	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(provider.ApiKey)}, opts...)...)
 	return &AnthropicModel{
 		client: client,
 		conf:   profile,
@@ -62,8 +57,6 @@ func (m *AnthropicModel) CountTokens(ctx context.Context, input []model.MessageP
 }
 
 func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	trace.SetModelConfig(ctx, configuration.ModelProviderTypeAnthropic, m.conf)
-
 	var encoder partEncoder
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
@@ -73,7 +66,7 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		return nil, err
 	}
 	req.Model = anthropic.Model(m.conf.Model)
-	req.MaxTokens = int64(m.conf.MaxTokens)
+	req.MaxTokens = int64(m.conf.MaxTokens.Value())
 
 	// The Anthropic API holds a model to a shape through a tool it must call.
 	// The one tool is the answer, so the request offers no other tool and the
@@ -99,6 +92,9 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 	}
 	if m.conf.TopK.HasValue() {
 		req.TopK = param.NewOpt(int64(m.conf.TopK.Value()))
+	}
+	if m.conf.ReasoningEffort.HasValue() {
+		req.OutputConfig.Effort = anthropic.OutputConfigEffort(string(m.conf.ReasoningEffort.Value()))
 	}
 	if m.conf.ThinkingBudgetTokens.HasValue() && request.OutputSchema == nil {
 		req.Thinking = anthropic.ThinkingConfigParamUnion{

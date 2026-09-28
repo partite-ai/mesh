@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -21,7 +20,7 @@ import (
 var ErrNoTraceHop = errors.New("trace: trace hop not found in context")
 
 type modelTrace struct {
-	providerType configuration.ModelProviderType
+	providerType model.ProviderType
 	timeStart    time.Time
 	timeEnd      time.Time
 	config       any
@@ -239,7 +238,7 @@ func SetModelUsage(ctx context.Context, tokensIn, tokensOut int64, modelName str
 	}
 }
 
-func SetModelConfig(ctx context.Context, provider configuration.ModelProviderType, config any) {
+func SetModelConfig(ctx context.Context, provider model.ProviderType, config any) {
 	mt, ok := modelTraceFromContext(ctx)
 	if !ok {
 		return

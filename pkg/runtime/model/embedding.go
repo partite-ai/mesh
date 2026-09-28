@@ -31,3 +31,20 @@ type Embedder interface {
 	// given. Each vector holds Format().Dimensions dimensions.
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
+
+// EmbeddingProfileConfig is what an embedding profile holds, for every provider
+// type that embeds. The JSON names are the ones the rows already hold.
+type EmbeddingProfileConfig struct {
+	// Model is the name the service knows the embedding model by.
+	Model string `json:"model"`
+
+	// Dimensions is the size of the vectors this profile produces.
+	Dimensions int `json:"dimensions"`
+
+	// SendDimensions asks the service for Dimensions with each request.
+	SendDimensions bool `json:"sendDimensions,omitempty"`
+
+	// TaskType tells the service what the embedding is for. Only Google
+	// accepts it; another provider rejects a value.
+	TaskType string `json:"taskType,omitempty"`
+}

@@ -41,10 +41,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
-	"github.com/partite-ai/mesh/pkg/runtime/model/google"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
-	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/mesh/pkg/webhook"
@@ -173,10 +170,13 @@ func (r *artifactOperationResolver) InputSchema(ctx context.Context, obj *conver
 }
 
 // Configuration is the resolver for the configuration field.
-func (r *embeddingProfileResolver) Configuration(ctx context.Context, obj *configuration.EmbeddingProfile) (model.EmbeddingProfileConfig, error) {
-	return log.Check(
-		embeddingProfileConfigOf(obj.ProviderType, obj.ProfileConfig),
-	).LogError(ctx, "failed to read embedding profile config", "embeddingProfileID", obj.ID)
+func (r *embeddingProfileResolver) Configuration(ctx context.Context, obj *configuration.EmbeddingProfile) (*model.EmbeddingProfileConfig, error) {
+	var conf model1.EmbeddingProfileConfig
+	if err := json.Unmarshal(obj.ProfileConfig, &conf); err != nil {
+		log.Error(ctx, "failed to read embedding profile config", "embeddingProfileID", obj.ID, "error", err)
+		return nil, fmt.Errorf("failed to read embedding profile config")
+	}
+	return embeddingConfigToGraphQL(&conf), nil
 }
 
 // Provider is the resolver for the provider field.
@@ -188,7 +188,7 @@ func (r *embeddingProfileResolver) Provider(ctx context.Context, obj *configurat
 
 // ProviderType is the resolver for the providerType field.
 func (r *embeddingProfileSummaryResolver) ProviderType(ctx context.Context, obj *configuration.EmbeddingProfileSummary) (model.ModelProviderType, error) {
-	return getModelProviderType(obj.ProviderType)
+	return graphQLProviderType(obj.ProviderType)
 }
 
 // MeshVersion is the resolver for the meshVersion field.
@@ -785,8 +785,13 @@ func (r *meshVersionResolver) Inputs(ctx context.Context, obj *configuration.Mes
 }
 
 // Configuration is the resolver for the configuration field.
-func (r *modelProfileResolver) Configuration(ctx context.Context, obj *configuration.ModelProfile) (model.ModelProfileConfig, error) {
-	return getModelProfileConfig(ctx, obj.ProviderType, obj.ProfileConfig)
+func (r *modelProfileResolver) Configuration(ctx context.Context, obj *configuration.ModelProfile) (*model.ModelProfileConfig, error) {
+	var conf model1.ProfileConfig
+	if err := json.Unmarshal(obj.ProfileConfig, &conf); err != nil {
+		log.Error(ctx, "failed to read model profile config", "modelProfileID", obj.ID, "error", err)
+		return nil, fmt.Errorf("failed to read model profile config")
+	}
+	return profileConfigToGraphQL(ctx, &conf), nil
 }
 
 // Provider is the resolver for the provider field.
@@ -798,77 +803,27 @@ func (r *modelProfileResolver) Provider(ctx context.Context, obj *configuration.
 
 // ProviderType is the resolver for the providerType field.
 func (r *modelProfileSummaryResolver) ProviderType(ctx context.Context, obj *configuration.ModelProfileSummary) (model.ModelProviderType, error) {
-	return getModelProviderType(obj.ProviderType)
+	return graphQLProviderType(obj.ProviderType)
 }
 
 // ProviderType is the resolver for the providerType field.
 func (r *modelProviderResolver) ProviderType(ctx context.Context, obj *configuration.ModelProvider) (model.ModelProviderType, error) {
-	return getModelProviderType(obj.ProviderType)
+	return graphQLProviderType(obj.ProviderType)
 }
 
 // ProviderConfig is the resolver for the providerConfig field.
 func (r *modelProviderResolver) ProviderConfig(ctx context.Context, obj *configuration.ModelProvider) (model.ModelProviderConfig, error) {
-	switch obj.ProviderType {
-	case configuration.ModelProviderTypeAnthropic:
-		var conf anthropic.ModelProviderConfig
-		if err := json.Unmarshal(obj.ProviderConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal anthropic model provider config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal anthropic model provider config: %w", err)
-		}
-		return &model.ModelProviderConfigAnthropic{
-			APIKey: conf.ApiKey,
-		}, nil
-	case configuration.ModelProviderTypeOpenAI:
-		var conf openai.ModelProviderConfig
-		if err := json.Unmarshal(obj.ProviderConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal openai model provider config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal openai model provider config: %w", err)
-		}
-		return &model.ModelProviderConfigOpenAi{
-			APIKey: conf.ApiKey,
-		}, nil
-	case configuration.ModelProviderTypeOpenAICompatible:
-		var conf openaicompatible.ModelProviderConfig
-		if err := json.Unmarshal(obj.ProviderConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal openai compatible model provider config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal openai compatible model provider config: %w", err)
-		}
-		var apiToken *string
-		if conf.ApiToken.HasValue() {
-			s := conf.ApiToken.Value()
-			apiToken = &s
-		}
-		return &model.ModelProviderConfigOpenAICompatible{
-			URL:      conf.URL,
-			APIToken: apiToken,
-		}, nil
-	case configuration.ModelProviderTypeGoogleGenAI:
-		var conf google.ModelProviderConfig
-		if err := json.Unmarshal(obj.ProviderConfig, &conf); err != nil {
-			log.Error(ctx, "failed to unmarshal google model provider config", "error", err)
-			return nil, fmt.Errorf("failed to unmarshal google model provider config: %w", err)
-		}
-		var gemini *model.ModelProviderConfigGoogleGenAIGeminiAPI
-		if conf.Gemini != nil {
-			gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{
-				APIKey: conf.Gemini.ApiKey,
-			}
-		}
-		var vertex *model.ModelProviderConfigGoogleGenAIVertex
-		if conf.Vertex != nil {
-			vertex = &model.ModelProviderConfigGoogleGenAIVertex{
-				ProjectID:         conf.Vertex.ProjectID,
-				Location:          conf.Vertex.Location,
-				ServiceAccountKey: conf.Vertex.ServiceAccountKey,
-			}
-		}
-		return &model.ModelProviderConfigGoogleGenAi{
-			Gemini: gemini,
-			Vertex: vertex,
-		}, nil
-	default:
-		return nil, fmt.Errorf("unknown model provider type: %v", obj.ProviderType)
+	a, err := adapterFor(obj.ProviderType)
+	if err != nil {
+		log.Error(ctx, "no adapter for model provider", "providerID", obj.ID, "error", err)
+		return nil, fmt.Errorf("unknown model provider type")
 	}
+	out, err := a.providerConfigToGraphQL(obj.ProviderConfig)
+	if err != nil {
+		log.Error(ctx, "failed to read model provider config", "providerID", obj.ID, "error", err)
+		return nil, fmt.Errorf("failed to read model provider config")
+	}
+	return out, nil
 }
 
 // Profiles is the resolver for the profiles field.
@@ -880,7 +835,7 @@ func (r *modelProviderResolver) Profiles(ctx context.Context, obj *configuration
 
 // EmbeddingProfiles is the resolver for the embeddingProfiles field.
 func (r *modelProviderResolver) EmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) ([]*configuration.EmbeddingProfile, error) {
-	if !obj.ProviderType.SupportsEmbeddingProfiles() {
+	if !provider.SupportsEmbeddings(obj.ProviderType) {
 		return nil, nil
 	}
 	return log.Check(
@@ -890,12 +845,21 @@ func (r *modelProviderResolver) EmbeddingProfiles(ctx context.Context, obj *conf
 
 // SupportsModelProfiles is the resolver for the supportsModelProfiles field.
 func (r *modelProviderResolver) SupportsModelProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error) {
-	return obj.ProviderType.SupportsModelProfiles(), nil
+	return true, nil
 }
 
 // SupportsEmbeddingProfiles is the resolver for the supportsEmbeddingProfiles field.
 func (r *modelProviderResolver) SupportsEmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error) {
-	return obj.ProviderType.SupportsEmbeddingProfiles(), nil
+	return provider.SupportsEmbeddings(obj.ProviderType), nil
+}
+
+// SupportedParameters is the resolver for the supportedParameters field.
+func (r *modelProviderResolver) SupportedParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.ProfileParameter, error) {
+	params, err := provider.SupportedParameters(obj.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	return parametersToGraphQL(params), nil
 }
 
 // DefaultModelProfile is the resolver for the defaultModelProfile field.
@@ -3195,82 +3159,57 @@ func (r *mutationResolver) DeleteWebhookDestinations(ctx context.Context, webhoo
 
 // CreateModelProvider is the resolver for the createModelProvider field.
 func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.NewModelProvider) (*configuration.ModelProvider, error) {
-	var providerConf any
-	var providerType configuration.ModelProviderType
-	switch input.ProviderType {
-	case model.ModelProviderTypeAnthropic:
-		if !input.ProviderConfig.Anthropic.IsSet() || input.ProviderConfig.Anthropic.Value() == nil {
-			return nil, fmt.Errorf("provider configuration is required")
-		}
-		providerConf = &anthropic.ModelProviderConfig{
-			ApiKey: input.ProviderConfig.Anthropic.Value().APIKey,
-		}
-		providerType = configuration.ModelProviderTypeAnthropic
-	case model.ModelProviderTypeOpenAi:
-		if !input.ProviderConfig.OpenAi.IsSet() || input.ProviderConfig.OpenAi.Value() == nil {
-			return nil, fmt.Errorf("provider configuration is required")
-		}
-		providerConf = &openai.ModelProviderConfig{
-			ApiKey: input.ProviderConfig.OpenAi.Value().APIKey,
-		}
-		providerType = configuration.ModelProviderTypeOpenAI
-	case model.ModelProviderTypeOpenAiCompatible:
-		if !input.ProviderConfig.OpenAICompatible.IsSet() || input.ProviderConfig.OpenAICompatible.Value() == nil {
-			return nil, fmt.Errorf("provider configuration is required")
-		}
-		providerConf = &openaicompatible.ModelProviderConfig{
-			URL:      input.ProviderConfig.OpenAICompatible.Value().URL,
-			ApiToken: OptOfOmittable(input.ProviderConfig.OpenAICompatible.Value().APIToken),
-		}
-		providerType = configuration.ModelProviderTypeOpenAICompatible
-	case model.ModelProviderTypeGoogleGenAi:
-		if !input.ProviderConfig.GoogleGenAi.IsSet() || input.ProviderConfig.GoogleGenAi.Value() == nil {
-			return nil, fmt.Errorf("provider configuration is required")
-		}
-		var genaiConf *google.GeminiApiConfig
-		if gac := input.ProviderConfig.GoogleGenAi.Value().Gemini.Value(); gac != nil {
-			genaiConf = &google.GeminiApiConfig{
-				ApiKey: gac.APIKey,
-			}
-		}
-		var vertexConf *google.VertexConfig
-		if vc := input.ProviderConfig.GoogleGenAi.Value().Vertex.Value(); vc != nil {
-			vertexConf = &google.VertexConfig{
-				ProjectID:         vc.ProjectID,
-				Location:          vc.Location,
-				ServiceAccountKey: vc.ServiceAccountKey,
-			}
-		}
-		if genaiConf == nil && vertexConf == nil {
-			return nil, fmt.Errorf("at least one of Gemini or Vertex configuration must be provided")
-		}
-		if genaiConf != nil && vertexConf != nil {
-			return nil, fmt.Errorf("cannot provide both Gemini and Vertex configurations")
-		}
-		providerConf = &google.ModelProviderConfig{
-			Gemini: genaiConf,
-			Vertex: vertexConf,
-		}
-		providerType = configuration.ModelProviderTypeGoogleGenAI
-	default:
-		return nil, fmt.Errorf("unknown model provider type: %s", input.ProviderType)
-	}
-
-	confSeri, err := json.Marshal(providerConf)
+	adapter, err := adapterForGraphQL(input.ProviderType)
 	if err != nil {
-		log.Error(ctx, "failed to marshal model provider configuration", "error", err)
-		return nil, fmt.Errorf("failed to marshal model provider configuration: %w", err)
+		return nil, err
+	}
+	if n := setProviderConfigMembers(input.ProviderConfig); n != 1 {
+		return nil, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
+	}
+	confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig)
+	if err != nil {
+		return nil, err
+	}
+	providerType := adapter.providerType()
+	if err := provider.ValidateProviderConfig(providerType, confSeri); err != nil {
+		return nil, err
 	}
 
-	// The provider, the default profiles for its type, and the profiles in the
-	// input all commit together, so a provider never ends up with only some.
+	// Validate every profile in the input before writing anything. The
+	// placeholder row has no ID; the write loops set it after the insert.
+	placeholder := &configuration.ModelProvider{ProviderType: providerType, ProviderConfig: confSeri}
+	var modelParams []*configuration.ModelProfileCreateParams
+	for _, profileIn := range input.Profiles.Value() {
+		if profileIn == nil {
+			return nil, fmt.Errorf("a model profile to write with no fields")
+		}
+		params, err := modelProfileCreateParams(placeholder.ID, providerType, profileIn)
+		if err != nil {
+			return nil, err
+		}
+		modelParams = append(modelParams, params)
+	}
+	var embeddingParams []*configuration.EmbeddingProfileCreateParams
+	for _, embeddingIn := range input.EmbeddingProfiles.Value() {
+		if embeddingIn == nil {
+			return nil, fmt.Errorf("an embedding profile to write with no fields")
+		}
+		params, err := embeddingProfileCreateParams(ctx, placeholder, embeddingIn)
+		if err != nil {
+			return nil, err
+		}
+		embeddingParams = append(embeddingParams, params)
+	}
+
+	// The provider and the profiles in the input all commit together, so a
+	// provider never ends up with only some.
 	ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 
-	provider, err := log.Check(
+	created, err := log.Check(
 		r.modelProviderQueries.CreateModelProvider(ctx, &configuration.ModelProviderCreateParams{
 			Name:           input.Name,
 			Description:    OptOfOmittable(input.Description),
@@ -3284,91 +3223,19 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		return nil, fmt.Errorf("failed to create model provider: %w", err)
 	}
 
-	switch provider.ProviderType {
-	case configuration.ModelProviderTypeAnthropic:
-		defaultProfiles := anthropic.CreateDefaultProfiles()
-		for _, profile := range defaultProfiles {
-			confSeri, err := json.Marshal(profile.Config)
-			if err != nil {
-				log.Error(ctx, "failed to marshal model profile configuration", "error", err)
-				return nil, fmt.Errorf("failed to marshal model profile configuration: %w", err)
-			}
-			_, err = r.modelProfileQueries.CreateModelProfile(ctx, &configuration.ModelProfileCreateParams{
-				Name:          profile.Name,
-				ProviderID:    provider.ID,
-				ProfileConfig: confSeri,
-			})
-			if err != nil {
-				log.Error(ctx, "failed to create default model profile", "profileName", profile.Name, "error", err)
-				return nil, fmt.Errorf("failed to create default model profile: %w", err)
-			}
-		}
-	case configuration.ModelProviderTypeOpenAI:
-		defaultProfiles := openai.CreateDefaultProfiles()
-		for _, profile := range defaultProfiles {
-			confSeri, err := json.Marshal(profile.Config)
-			if err != nil {
-				log.Error(ctx, "failed to marshal model profile configuration", "error", err)
-				return nil, fmt.Errorf("failed to marshal model profile configuration: %w", err)
-			}
-			_, err = r.modelProfileQueries.CreateModelProfile(ctx, &configuration.ModelProfileCreateParams{
-				Name:          profile.Name,
-				ProviderID:    provider.ID,
-				ProfileConfig: confSeri,
-			})
-			if err != nil {
-				log.Error(ctx, "failed to create default model profile", "profileName", profile.Name, "error", err)
-				return nil, fmt.Errorf("failed to create default model profile: %w", err)
-			}
-		}
-	case configuration.ModelProviderTypeGoogleGenAI:
-		defaultProfiles := google.CreateDefaultProfiles()
-		for _, profile := range defaultProfiles {
-			confSeri, err := json.Marshal(profile.Config)
-			if err != nil {
-				log.Error(ctx, "failed to marshal model profile configuration", "error", err)
-				return nil, fmt.Errorf("failed to marshal model profile configuration: %w", err)
-			}
-			_, err = r.modelProfileQueries.CreateModelProfile(ctx, &configuration.ModelProfileCreateParams{
-				Name:          profile.Name,
-				ProviderID:    provider.ID,
-				ProfileConfig: confSeri,
-			})
-			if err != nil {
-				log.Error(ctx, "failed to create default model profile", "profileName", profile.Name, "error", err)
-				return nil, fmt.Errorf("failed to create default model profile: %w", err)
-			}
-		}
-	default:
-	}
-
-	// The input's profiles are written after the defaults, so a caller adds to
-	// them rather than competing with them.
-	for _, held := range input.Profiles.Value() {
-		if held == nil {
-			return nil, fmt.Errorf("a model profile to write with no fields")
-		}
-		params, err := modelProfileCreateParams(provider.ID, provider.ProviderType, held)
-		if err != nil {
-			return nil, err
-		}
+	for _, params := range modelParams {
+		params.ProviderID = created.ID
 		if _, err := log.Check(
 			r.modelProfileQueries.CreateModelProfile(ctx, params),
-		).LogError(ctx, "failed to create model profile", "name", held.Name); err != nil {
+		).LogError(ctx, "failed to create model profile", "name", params.Name); err != nil {
 			return nil, err
 		}
 	}
-	for _, held := range input.EmbeddingProfiles.Value() {
-		if held == nil {
-			return nil, fmt.Errorf("an embedding profile to write with no fields")
-		}
-		params, err := embeddingProfileCreateParams(provider.ID, provider.ProviderType, held)
-		if err != nil {
-			return nil, err
-		}
+	for _, params := range embeddingParams {
+		params.ProviderID = created.ID
 		if _, err := log.Check(
 			r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, params),
-		).LogError(ctx, "failed to create embedding profile", "name", held.Name); err != nil {
+		).LogError(ctx, "failed to create embedding profile", "name", params.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -3376,7 +3243,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 	if err := commit(); err != nil {
 		return nil, err
 	}
-	return provider, nil
+	return created, nil
 }
 
 // UpdateModelProvider is the resolver for the updateModelProvider field.
@@ -3388,67 +3255,24 @@ func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.En
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
 	}
 
-	var providerConf any
-	switch prev.ProviderType {
-	case configuration.ModelProviderTypeAnthropic:
-		if input.ProviderConfig.Anthropic.IsSet() && input.ProviderConfig.Anthropic.Value() != nil {
-			providerConf = &anthropic.ModelProviderConfig{
-				ApiKey: input.ProviderConfig.Anthropic.Value().APIKey,
-			}
-		}
-	case configuration.ModelProviderTypeOpenAI:
-		if input.ProviderConfig.OpenAi.IsSet() && input.ProviderConfig.OpenAi.Value() != nil {
-			providerConf = &openai.ModelProviderConfig{
-				ApiKey: input.ProviderConfig.OpenAi.Value().APIKey,
-			}
-		}
-	case configuration.ModelProviderTypeOpenAICompatible:
-		if input.ProviderConfig.OpenAICompatible.IsSet() && input.ProviderConfig.OpenAICompatible.Value() != nil {
-			providerConf = &openaicompatible.ModelProviderConfig{
-				URL:      input.ProviderConfig.OpenAICompatible.Value().URL,
-				ApiToken: OptOfOmittable(input.ProviderConfig.OpenAICompatible.Value().APIToken),
-			}
-		}
-	case configuration.ModelProviderTypeGoogleGenAI:
-		if input.ProviderConfig.GoogleGenAi.IsSet() && input.ProviderConfig.GoogleGenAi.Value() != nil {
-			var genaiConf *google.GeminiApiConfig
-			if gac := input.ProviderConfig.GoogleGenAi.Value().Gemini.Value(); gac != nil {
-				genaiConf = &google.GeminiApiConfig{
-					ApiKey: gac.APIKey,
-				}
-			}
-			var vertexConf *google.VertexConfig
-			if vc := input.ProviderConfig.GoogleGenAi.Value().Vertex.Value(); vc != nil {
-				vertexConf = &google.VertexConfig{
-					ProjectID:         vc.ProjectID,
-					Location:          vc.Location,
-					ServiceAccountKey: vc.ServiceAccountKey,
-				}
-			}
-
-			if genaiConf == nil && vertexConf == nil {
-				return nil, fmt.Errorf("at least one of Gemini or Vertex configuration must be provided")
-			}
-			if genaiConf != nil && vertexConf != nil {
-				return nil, fmt.Errorf("cannot provide both Gemini and Vertex configurations")
-			}
-			providerConf = &google.ModelProviderConfig{
-				Gemini: genaiConf,
-				Vertex: vertexConf,
-			}
-		}
-	default:
-		return nil, fmt.Errorf("unknown provider type %v", prev.ProviderType)
+	adapter, err := adapterFor(prev.ProviderType)
+	if err != nil {
+		return nil, err
 	}
-
 	var updatedConfig optional.Optional[json.RawMessage]
-	if providerConf != nil {
-		confSeri, err := json.Marshal(providerConf)
+	switch n := setProviderConfigMembers(input.ProviderConfig); n {
+	case 0:
+	case 1:
+		confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig)
 		if err != nil {
-			log.Error(ctx, "failed to marshal model provider configuration", "error", err)
-			return nil, fmt.Errorf("failed to marshal model provider configuration: %w", err)
+			return nil, err
 		}
-		updatedConfig = optional.Of(json.RawMessage(confSeri))
+		if err := provider.ValidateProviderConfig(prev.ProviderType, confSeri); err != nil {
+			return nil, err
+		}
+		updatedConfig = optional.Of(confSeri)
+	default:
+		return nil, fmt.Errorf("providerConfig must set at most one member, got %d", n)
 	}
 
 	// Work out the whole plan before writing anything, so an update naming a
@@ -3465,7 +3289,7 @@ func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.En
 	if err != nil {
 		return nil, err
 	}
-	plan, err := planModelProviderProfiles(prev, models, embeddings, input)
+	plan, err := planModelProviderProfiles(ctx, prev, updatedConfig, models, embeddings, input)
 	if err != nil {
 		return nil, err
 	}
@@ -3508,13 +3332,13 @@ func (r *mutationResolver) DeleteModelProviders(ctx context.Context, modelProvid
 
 // CreateModelProfile is the resolver for the createModelProfile field.
 func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) (*configuration.ModelProfile, error) {
-	provider, err := log.Check(
+	modelProvider, err := log.Check(
 		r.modelProviderQueries.GetModelProvider(ctx, providerID),
 	).LogError(ctx, "failed to get model provider")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
 	}
-	params, err := modelProfileCreateParams(providerID, provider.ProviderType, &input)
+	params, err := modelProfileCreateParams(providerID, modelProvider.ProviderType, &input)
 	if err != nil {
 		return nil, err
 	}
@@ -3525,7 +3349,13 @@ func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID co
 
 // UpdateModelProfile is the resolver for the updateModelProfile field.
 func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) (*configuration.ModelProfile, error) {
-	params, err := modelProfileUpdateParams(input)
+	profile, err := log.Check(
+		r.modelProfileQueries.GetModelProfile(ctx, id),
+	).LogError(ctx, "failed to get model profile", "modelProfileID", id)
+	if err != nil {
+		return nil, err
+	}
+	params, err := modelProfileUpdateParams(profile.ProviderType, input)
 	if err != nil {
 		return nil, err
 	}
@@ -4324,13 +4154,13 @@ func (r *mutationResolver) DeleteWorkspaceKeyValue(ctx context.Context, id commo
 
 // CreateEmbeddingProfile is the resolver for the createEmbeddingProfile field.
 func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
-	provider, err := log.Check(
+	modelProvider, err := log.Check(
 		r.modelProviderQueries.GetModelProvider(ctx, providerID),
 	).LogError(ctx, "failed to get model provider", "providerID", providerID)
 	if err != nil {
 		return nil, err
 	}
-	params, err := embeddingProfileCreateParams(providerID, provider.ProviderType, &input)
+	params, err := embeddingProfileCreateParams(ctx, modelProvider, &input)
 	if err != nil {
 		return nil, err
 	}
@@ -4341,13 +4171,19 @@ func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerI
 
 // UpdateEmbeddingProfile is the resolver for the updateEmbeddingProfile field.
 func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
-	held, err := log.Check(
+	profile, err := log.Check(
 		r.embeddingProfileQueries.GetEmbeddingProfile(ctx, id),
 	).LogError(ctx, "failed to get embedding profile", "embeddingProfileID", id)
 	if err != nil {
 		return nil, err
 	}
-	params, err := embeddingProfileUpdateParams(held.ProviderType, input)
+	owner, err := log.Check(
+		r.modelProviderQueries.GetModelProvider(ctx, profile.ProviderID),
+	).LogError(ctx, "failed to get model provider", "providerID", profile.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	params, err := embeddingProfileUpdateParams(ctx, owner, input)
 	if err != nil {
 		return nil, err
 	}
@@ -5223,6 +5059,47 @@ func (r *queryResolver) ModelProfile(ctx context.Context, id common.EntityID[con
 	return log.Check(
 		r.modelProfileQueries.GetModelProfile(ctx, id),
 	).LogError(ctx, "failed to get model profile")
+}
+
+// ModelProviderModels is the resolver for the modelProviderModels field.
+func (r *queryResolver) ModelProviderModels(ctx context.Context, providerID common.EntityID[configuration.ModelProvider]) ([]*model.ModelInfo, error) {
+	modelProvider, err := log.Check(
+		r.modelProviderQueries.GetModelProvider(ctx, providerID),
+	).LogError(ctx, "failed to get model provider", "providerID", providerID)
+	if err != nil {
+		return nil, err
+	}
+	models, err := provider.ListModels(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig)
+	if err != nil {
+		return nil, fmt.Errorf("list models for provider %s: %w", modelProvider.Name, err)
+	}
+	out := make([]*model.ModelInfo, 0, len(models))
+	for _, m := range models {
+		out = append(out, modelInfoToGraphQL(ctx, m))
+	}
+	return out, nil
+}
+
+// ModelProviderEmbeddingModels is the resolver for the modelProviderEmbeddingModels field.
+func (r *queryResolver) ModelProviderEmbeddingModels(ctx context.Context, providerID common.EntityID[configuration.ModelProvider]) ([]*model.ModelInfo, error) {
+	modelProvider, err := log.Check(
+		r.modelProviderQueries.GetModelProvider(ctx, providerID),
+	).LogError(ctx, "failed to get model provider", "providerID", providerID)
+	if err != nil {
+		return nil, err
+	}
+	if !provider.SupportsEmbeddings(modelProvider.ProviderType) {
+		return []*model.ModelInfo{}, nil
+	}
+	models, err := provider.ListEmbeddingModels(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig)
+	if err != nil {
+		return nil, fmt.Errorf("list embedding models for provider %s: %w", modelProvider.Name, err)
+	}
+	out := make([]*model.ModelInfo, 0, len(models))
+	for _, m := range models {
+		out = append(out, modelInfoToGraphQL(ctx, m))
+	}
+	return out, nil
 }
 
 // ModelProfileByProviderAndName is the resolver for the modelProfileByProviderAndName field.
@@ -6417,16 +6294,20 @@ func (r *traceMessageResolver) ModelTrace(ctx context.Context, obj *trace.TraceM
 
 // ProviderType is the resolver for the providerType field.
 func (r *traceModelResolver) ProviderType(ctx context.Context, obj *trace.TraceModel) (model.ModelProviderType, error) {
-	return getModelProviderType(obj.ProviderType)
+	return graphQLProviderType(obj.ProviderType)
 }
 
 // Configuration is the resolver for the configuration field.
-func (r *traceModelResolver) Configuration(ctx context.Context, obj *trace.TraceModel) (model.ModelProfileConfig, error) {
-	if obj.Config.IsNil() {
+func (r *traceModelResolver) Configuration(ctx context.Context, obj *trace.TraceModel) (*model.ModelProfileConfig, error) {
+	if obj.Config.IsNil() || !obj.Config.IsSet() {
 		return nil, nil
 	}
-
-	return getModelProfileConfig(ctx, obj.ProviderType, obj.Config.Value())
+	var conf model1.ProfileConfig
+	if err := json.Unmarshal(obj.Config.Value(), &conf); err != nil {
+		log.Error(ctx, "failed to read trace model config", "traceModelID", obj.ID, "error", err)
+		return nil, fmt.Errorf("failed to read trace model config")
+	}
+	return profileConfigToGraphQL(ctx, &conf), nil
 }
 
 // Usage is the resolver for the usage field.

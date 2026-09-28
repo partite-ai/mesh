@@ -1,0 +1,51 @@
+package fireworks
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+)
+
+const (
+	defaultAPIBase       = "https://api.fireworks.ai"
+	defaultInferenceBase = "https://api.fireworks.ai/inference/v1"
+)
+
+// fireworksProvider speaks the chat completions protocol at the inference
+// base and lists models through the Fireworks accounts API.
+type fireworksProvider struct {
+	apiBase       string
+	inferenceBase string
+}
+
+var _ provider.Provider[*ModelProviderConfig] = fireworksProvider{}
+
+func init() {
+	provider.Register[*ModelProviderConfig](fireworksProvider{
+		apiBase:       defaultAPIBase,
+		inferenceBase: defaultInferenceBase,
+	})
+}
+
+var acceptedEfforts = []model.ReasoningEffort{"low", "medium", "high"}
+
+func (fireworksProvider) Type() model.ProviderType { return model.ProviderTypeFireworks }
+func (fireworksProvider) SupportedParameters() []model.Parameter {
+	return openaicompatible.ChatParameters
+}
+func (fireworksProvider) SecretFields() []string { return []string{"apiKey"} }
+
+func (fireworksProvider) ValidateProfile(profile *model.ProfileConfig) error {
+	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
+		return fmt.Errorf("Fireworks does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
+	}
+	return nil
+}
+
+func (p fireworksProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
+	return openaicompatible.NewChatModel(p.inferenceBase, c.ApiKey, true, profile), nil
+}

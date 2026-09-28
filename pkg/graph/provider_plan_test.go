@@ -1,10 +1,13 @@
 package graph
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
@@ -14,27 +17,29 @@ import (
 // model, which is what most of the tests below read.
 func anthropicProvider() *configuration.ModelProvider {
 	return &configuration.ModelProvider{
-		ID:           configuration.ModelProviderID(1),
-		Name:         "anthropic",
-		ProviderType: configuration.ModelProviderTypeAnthropic,
+		ID:             configuration.ModelProviderID(1),
+		Name:           "anthropic",
+		ProviderType:   configuration.ModelProviderTypeAnthropic,
+		ProviderConfig: json.RawMessage(`{"apiKey":"k"}`),
 	}
 }
 
 // openAIProvider serves both kinds of profile.
 func openAIProvider() *configuration.ModelProvider {
 	return &configuration.ModelProvider{
-		ID:           configuration.ModelProviderID(1),
-		Name:         "openai",
-		ProviderType: configuration.ModelProviderTypeOpenAI,
+		ID:             configuration.ModelProviderID(1),
+		Name:           "openai",
+		ProviderType:   configuration.ModelProviderTypeOpenAI,
+		ProviderConfig: json.RawMessage(`{"apiKey":"k"}`),
 	}
 }
 
 func anthropicProfileInput(name string) *model.NewModelProfile {
 	return &model.NewModelProfile{
 		Name: name,
-		ConfigurationAnthropic: graphql.OmittableOf(&model.ModelProfileConfigInputAnthropic{
-			Model: "claude", MaxTokens: 1024,
-		}),
+		Configuration: &model.ModelProfileConfigInput{
+			Model: "claude", MaxTokens: graphql.OmittableOf(ptr(1024)),
+		},
 	}
 }
 
@@ -49,7 +54,8 @@ func TestAPlanReadsWhatAnUpdateDoesToTheProfiles(t *testing.T) {
 		{ID: configuration.EmbeddingProfileID(7), Name: "small"},
 	}
 
-	plan, err := planModelProviderProfiles(openAIProvider(), models, embeddings,
+	plan, err := planModelProviderProfiles(context.Background(), openAIProvider(),
+		optional.Uninitialized[json.RawMessage](), models, embeddings,
 		model.UpdateModelProvider{
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{
 				configuration.ModelProfileID(1),
@@ -60,18 +66,18 @@ func TestAPlanReadsWhatAnUpdateDoesToTheProfiles(t *testing.T) {
 			}}),
 			CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{{
 				Name: "written",
-				ConfigurationOpenAi: graphql.OmittableOf(&model.ModelProfileConfigInputOpenAi{
+				Configuration: &model.ModelProfileConfigInput{
 					Model: "gpt",
-				}),
+				},
 			}}),
 			DeleteEmbeddingProfileIDs: graphql.OmittableOf([]configuration.EmbeddingProfileID{
 				configuration.EmbeddingProfileID(7),
 			}),
 			CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
 				Name: "large",
-				ConfigurationOpenAi: graphql.OmittableOf(&model.EmbeddingProfileConfigInputOpenAi{
+				Configuration: &model.EmbeddingProfileConfigInput{
 					Model: "text-embedding-3-large", Dimensions: 3072,
-				}),
+				},
 			}}),
 		})
 	if err != nil {
@@ -99,7 +105,8 @@ func TestAPlanReadsWhatAnUpdateDoesToTheProfiles(t *testing.T) {
 func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 	models := []*configuration.ModelProfile{{ID: configuration.ModelProfileID(1), Name: "held"}}
 
-	_, err := planModelProviderProfiles(anthropicProvider(), models, nil,
+	_, err := planModelProviderProfiles(context.Background(), anthropicProvider(),
+		optional.Uninitialized[json.RawMessage](), models, nil,
 		model.UpdateModelProvider{
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{
 				configuration.ModelProfileID(9),
@@ -109,7 +116,8 @@ func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 		t.Error("a plan took a model profile of another provider")
 	}
 
-	_, err = planModelProviderProfiles(anthropicProvider(), models, nil,
+	_, err = planModelProviderProfiles(context.Background(), anthropicProvider(),
+		optional.Uninitialized[json.RawMessage](), models, nil,
 		model.UpdateModelProvider{
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{
 				configuration.ModelProfileID(1),
@@ -123,7 +131,8 @@ func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 		t.Error("a plan removed and changed one model profile together")
 	}
 
-	_, err = planModelProviderProfiles(openAIProvider(), nil,
+	_, err = planModelProviderProfiles(context.Background(), openAIProvider(),
+		optional.Uninitialized[json.RawMessage](), nil,
 		[]*configuration.EmbeddingProfile{{ID: configuration.EmbeddingProfileID(1)}},
 		model.UpdateModelProvider{
 			DeleteEmbeddingProfileIDs: graphql.OmittableOf([]configuration.EmbeddingProfileID{
@@ -135,29 +144,17 @@ func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 	}
 }
 
-// A profile written under a provider must give the configuration that provider
-// uses, and a provider that serves no embedding model cannot take one.
-func TestAPlanAppliesTheRulesOfEachProfile(t *testing.T) {
-	_, err := planModelProviderProfiles(anthropicProvider(), nil, nil,
-		model.UpdateModelProvider{
-			CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{{
-				Name: "wrong shape",
-				ConfigurationOpenAi: graphql.OmittableOf(&model.ModelProfileConfigInputOpenAi{
-					Model: "gpt",
-				}),
-			}}),
-		})
-	if err == nil {
-		t.Error("a plan wrote an OpenAI profile under an Anthropic provider")
-	}
-
-	_, err = planModelProviderProfiles(anthropicProvider(), nil, nil,
+// A plan is refused where it writes an embedding profile under a provider
+// that serves no embedding model.
+func TestAPlanRefusesAnEmbeddingProfileWhereTheProviderServesNone(t *testing.T) {
+	_, err := planModelProviderProfiles(context.Background(), anthropicProvider(),
+		optional.Uninitialized[json.RawMessage](), nil, nil,
 		model.UpdateModelProvider{
 			CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
 				Name: "embeds",
-				ConfigurationOpenAi: graphql.OmittableOf(&model.EmbeddingProfileConfigInputOpenAi{
+				Configuration: &model.EmbeddingProfileConfigInput{
 					Model: "text-embedding-3-small", Dimensions: 1536,
-				}),
+				},
 			}}),
 		})
 	if err == nil {
@@ -171,52 +168,106 @@ func TestAPlanAppliesTheRulesOfEachProfile(t *testing.T) {
 // An update that omits the configuration leaves the stored one, and one that
 // gives a configuration writes it.
 func TestWhatAnUpdateDoesToTheConfigurationOfAProfile(t *testing.T) {
-	held, err := modelProfileUpdateParams(model.UpdateModelProfile{Name: omit("renamed")})
+	params, err := modelProfileUpdateParams(configuration.ModelProviderTypeAnthropic,
+		model.UpdateModelProfile{Name: omit("renamed")})
 	if err != nil {
 		t.Fatalf("modelProfileUpdateParams() = %v", err)
 	}
-	if held.ProfileConfig.IsSet() {
+	if params.ProfileConfig.IsSet() {
 		t.Error("an update that states no configuration wrote one")
 	}
 
-	held, err = modelProfileUpdateParams(model.UpdateModelProfile{
-		ConfigurationAnthropic: graphql.OmittableOf(&model.ModelProfileConfigInputAnthropic{
-			Model: "claude", MaxTokens: 2048,
-		}),
-	})
+	params, err = modelProfileUpdateParams(configuration.ModelProviderTypeAnthropic,
+		model.UpdateModelProfile{
+			Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{
+				Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048)),
+			}),
+		})
 	if err != nil {
 		t.Fatalf("modelProfileUpdateParams() = %v", err)
 	}
-	if !held.ProfileConfig.IsSet() {
+	if !params.ProfileConfig.IsSet() {
 		t.Fatal("an update that states a configuration wrote none")
 	}
-	if !strings.Contains(string(held.ProfileConfig.Value()), "claude") {
-		t.Errorf("the configuration reads %s, want the model it was given", held.ProfileConfig.Value())
+	if !strings.Contains(string(params.ProfileConfig.Value()), "claude") {
+		t.Errorf("the configuration reads %s, want the model it was given", params.ProfileConfig.Value())
 	}
 }
 
 // The width of the vectors comes with the configuration of an embedding
 // profile, so an update that gives one gives both.
 func TestAnEmbeddingProfileUpdateCarriesTheWidthWithTheConfiguration(t *testing.T) {
-	held, err := embeddingProfileUpdateParams(configuration.ModelProviderTypeOpenAI,
+	params, err := embeddingProfileUpdateParams(context.Background(), openAIProvider(),
 		model.UpdateEmbeddingProfile{Name: omit("renamed")})
 	if err != nil {
 		t.Fatalf("embeddingProfileUpdateParams() = %v", err)
 	}
-	if held.ProfileConfig.IsSet() || held.Dimensions.IsSet() {
+	if params.ProfileConfig.IsSet() || params.Dimensions.IsSet() {
 		t.Error("an update that states no configuration wrote one")
 	}
 
-	held, err = embeddingProfileUpdateParams(configuration.ModelProviderTypeOpenAI,
+	params, err = embeddingProfileUpdateParams(context.Background(), openAIProvider(),
 		model.UpdateEmbeddingProfile{
-			ConfigurationOpenAi: graphql.OmittableOf(&model.EmbeddingProfileConfigInputOpenAi{
+			Configuration: graphql.OmittableOf(&model.EmbeddingProfileConfigInput{
 				Model: "text-embedding-3-small", Dimensions: 1536,
 			}),
 		})
 	if err != nil {
 		t.Fatalf("embeddingProfileUpdateParams() = %v", err)
 	}
-	if !held.Dimensions.IsSet() || held.Dimensions.Value() != 1536 {
-		t.Errorf("the update wrote %v dimensions, want the 1536 it was given", held.Dimensions)
+	if !params.Dimensions.IsSet() || params.Dimensions.Value() != 1536 {
+		t.Errorf("the update wrote %v dimensions, want the 1536 it was given", params.Dimensions)
+	}
+}
+
+// A profile that sets a parameter its provider does not accept is refused
+// before anything is written.
+func TestAProfileWithAnUnsupportedParameterIsRefused(t *testing.T) {
+	_, err := modelProfileCreateParams(configuration.ModelProviderID(1), configuration.ModelProviderTypeOpenAI,
+		&model.NewModelProfile{Name: "x", Configuration: &model.ModelProfileConfigInput{
+			Model: "gpt-5", TopK: graphql.OmittableOf(ptr(3)),
+		}})
+	if err == nil || !strings.Contains(err.Error(), "topK") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A provider that serves no embedding model refuses an embedding profile.
+func TestAProviderThatDoesNotEmbedRefusesAnEmbeddingProfile(t *testing.T) {
+	_, err := embeddingProfileCreateParams(context.Background(), anthropicProvider(),
+		&model.NewEmbeddingProfile{Name: "x", Configuration: &model.EmbeddingProfileConfigInput{Model: "e", Dimensions: 3}})
+	if err == nil || !strings.Contains(err.Error(), "no embedding model") {
+		t.Fatalf("got %v; want a refusal that names no embedding model", err)
+	}
+}
+
+// An update that replaces the provider config and edits an embedding profile
+// in the same call checks the profile against the new config, not the stored
+// one. The stored config here is not valid, so only the new one can pass.
+func TestANestedEmbeddingEditIsCheckedAgainstTheNewProviderConfig(t *testing.T) {
+	stale := openAIProvider()
+	stale.ProviderConfig = json.RawMessage(`{"apiKey":""}`)
+	in := model.UpdateModelProvider{
+		CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
+			Name:          "embeds",
+			Configuration: &model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536},
+		}}),
+	}
+
+	_, err := planModelProviderProfiles(context.Background(), stale, optional.Uninitialized[json.RawMessage](), nil, nil, in)
+	if err == nil || !strings.Contains(err.Error(), "apiKey") {
+		t.Fatalf("with the stored config only, got %v; want a refusal that names apiKey", err)
+	}
+
+	plan, err := planModelProviderProfiles(context.Background(), stale,
+		optional.Of(json.RawMessage(`{"apiKey":"k"}`)), nil, nil, in)
+	if err != nil {
+		t.Fatalf("with the new config, got %v", err)
+	}
+	if len(plan.addEmbeddings) != 1 {
+		t.Fatalf("got %d embedding profiles to add, want 1", len(plan.addEmbeddings))
+	}
+	if string(stale.ProviderConfig) != `{"apiKey":""}` {
+		t.Errorf("the planner changed the caller's row to %s", stale.ProviderConfig)
 	}
 }

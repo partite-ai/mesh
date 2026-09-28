@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/remotestore"
+	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 )
 
 // The ids the cloud returns in the responses below. A mesh keeps them as the
@@ -92,7 +93,7 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 		write(w, remotestore.EmbeddingProfileInfo{
 			EmbeddingProfileID: r.PathValue("id"),
 			Name:               "small",
-			ProviderType:       remotestore.ModelProviderTypeOpenAI,
+			ProviderType:       "openai",
 			ProviderConfig:     json.RawMessage(`{"apiKey":"sk-test"}`),
 			ProfileConfig:      json.RawMessage(`{"model":"text-embedding-3-small","dimensions":1536}`),
 			Dimensions:         1536,
