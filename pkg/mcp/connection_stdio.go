@@ -3,20 +3,21 @@ package mcp
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os/exec"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type StdioExecution interface {
-	Start(ctx context.Context) (string, io.WriteCloser, io.Reader, io.Reader, error)
-	Wait() error
-}
-
+// StdioExecutor decides how a stdio MCP server is run. It is an interface so a
+// deployment can run servers somewhere other than this host, or refuse to run
+// them at all.
 type StdioExecutor interface {
-	Execute(ctx context.Context, command string, args []string, environ []string) (StdioExecution, error)
+	// Transport builds the transport for one run of a server. Transports are
+	// single-use, so each session gets its own.
+	Transport(ctx context.Context, command string, args []string, environ []string) (sdk.Transport, error)
 }
 
 type stdioConnection struct {
@@ -42,265 +43,51 @@ func (c *stdioConnection) ID() string {
 }
 
 func (c *stdioConnection) createSession(ctx context.Context) (ConnectionSession, error) {
-	exc, err := c.executor.Execute(ctx, c.command, c.args, c.environ)
+	transport, err := c.executor.Transport(ctx, c.command, c.args, c.environ)
 	if err != nil {
-		return nil, fmt.Errorf("failed to execute command: %w", err)
+		return nil, fmt.Errorf("failed to prepare MCP server execution: %w", err)
 	}
 
-	return &stdioSession{
-		exec:        exc,
-		fromServer:  make(chan any, 1),
-		toServer:    make(chan any),
-		writeResult: make(chan error),
-		done:        make(chan struct{}),
-	}, nil
+	// On stdio there is no status code to drive era detection, so the SDK probes
+	// with server/discover and falls back to the initialize handshake.
+	return newSDKSession(transport, nil), nil
 }
 
-type localStdioExecutor struct {
-}
+// localStdioExecutor runs MCP servers as child processes of this one.
+type localStdioExecutor struct{}
 
 func NewLocalStdioExecutor() *localStdioExecutor {
 	return &localStdioExecutor{}
 }
 
-func (e *localStdioExecutor) Execute(ctx context.Context, command string, args []string, environ []string) (StdioExecution, error) {
-	return &localStdioExecution{
-		command: command,
-		args:    args,
-		environ: environ,
-	}, nil
-}
+func (e *localStdioExecutor) Transport(ctx context.Context, command string, args []string, environ []string) (sdk.Transport, error) {
+	cmd := exec.Command(command, args...)
+	cmd.Env = environ
 
-type localStdioExecution struct {
-	command string
-	args    []string
-	environ []string
-	cmd     *exec.Cmd
-}
-
-func (e *localStdioExecution) Start(ctx context.Context) (string, io.WriteCloser, io.Reader, io.Reader, error) {
-	cmd := exec.Command(e.command, e.args...)
-	cmd.Env = e.environ
-	stdinW, err := cmd.StdinPipe()
+	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("failed to create stdin pipe: %w", err)
+		return nil, fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
-	stdoutR, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("failed to create stdout pipe: %w", err)
-	}
-	stderrR, err := cmd.StderrPipe()
-	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("failed to create stderr pipe: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return "", nil, nil, nil, fmt.Errorf("failed to start command: %w", err)
-	}
+	go logServerStderr(stderr, slog.Default().With(
+		"component", "mcp_stdio_server",
+		"command", command,
+	))
 
-	e.cmd = cmd
-
-	return fmt.Sprint(cmd.Process.Pid), stdinW, stdoutR, stderrR, nil
+	// CommandTransport starts the process on connect and, on close, follows the
+	// shutdown the stdio transport prescribes: close stdin, wait, then escalate
+	// to SIGTERM and SIGKILL if the server does not exit.
+	return &sdk.CommandTransport{Command: cmd}, nil
 }
 
-func (e *localStdioExecution) Wait() error {
-	if e.cmd == nil {
-		return fmt.Errorf("execution not started")
-	}
-	return e.cmd.Wait()
-}
-
-type stdioSession struct {
-	baseSession
-	exec StdioExecution
-
-	logger      *slog.Logger
-	fromServer  chan any
-	toServer    chan any
-	writeResult chan error
-	done        chan struct{}
-}
-
-var _ ConnectionSession = (*stdioSession)(nil)
-
-func (s *stdioSession) start(ctx context.Context) error {
-	pid, stdinW, stdoutR, stderrR, err := s.exec.Start(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to start execution: %w", err)
-	}
-
-	s.logger = slog.Default().With(
-		"component", "mcp_stdio_connection",
-		"process_id", pid,
-	)
-
-	go s.handleServerStdout(stdoutR)
-	go s.handleServerStderr(stderrR)
-	go s.handleServerStdin(stdinW)
-
-	go func() {
-		s.exec.Wait()
-		close(s.done)
-	}()
-
-	return nil
-}
-
-func (s *stdioSession) getTools(ctx context.Context) ([]*ToolDefinition, error) {
-	return s.baseSession.getTools(ctx, s.sendRequest)
-}
-
-func (s *stdioSession) sendRequest(
-	ctx context.Context,
-	request *jsonRPCRequest,
-) (*JSONRPCResponse, error) {
-	err := s.write(ctx, request)
-	if err != nil {
-		return nil, fmt.Errorf("failed to send request: %w", err)
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case message := <-s.fromServer:
-			switch msg := message.(type) {
-			case error:
-				return nil, msg
-			case *JSONRPCResponse:
-				if msg.ID == request.ID {
-					return msg, nil
-				}
-			case *jsonRPCRequest:
-				s.logger.Debug("received request", "method", msg.Method, "params", msg.Params)
-			}
-		}
-	}
-}
-
-func (s *stdioSession) sendNotification(
-	ctx context.Context,
-	notif *jsonRPCNotification,
-) error {
-	return s.write(ctx, notif)
-}
-
-func (s *stdioSession) destroy(ctx context.Context) error {
-	select {
-	case <-s.done:
-	default:
-		close(s.done)
-	}
-	close(s.toServer)
-	return nil
-}
-
-func (s *stdioSession) isValid() bool {
-	select {
-	case <-s.done:
-		return false
-	default:
-		return true
-	}
-}
-
-func (s *stdioSession) write(ctx context.Context, msg any) error {
-	select {
-	case <-s.done:
-		return fmt.Errorf("session is not valid")
-	default:
-	}
-	select {
-	case s.toServer <- msg:
-		break
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-
-	select {
-	case err := <-s.writeResult:
-		if err != nil {
-			return fmt.Errorf("failed to write message: %w", err)
-		}
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-
-	return nil
-}
-
-func (s *stdioSession) handleServerStdout(stdout io.Reader) {
-	defer close(s.fromServer)
-
-	bufR := bufio.NewReader(stdout)
-	for {
-		line, err := bufR.ReadBytes('\n')
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			s.fromServer <- fmt.Errorf("failed to read line: %w", err)
-			continue
-		}
-		var message jsonRPCMessage
-		err = json.Unmarshal(line, &message)
-
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			s.fromServer <- fmt.Errorf("failed to decode message: %w", err)
-			continue
-		}
-
-		if message.ID != "" && message.Method != "" {
-			// Request
-			// FUTURE: Handle inbound requests if needed
-		} else if message.ID == "" && message.Method != "" {
-			// Notification
-			switch message.Method {
-			case "notifications/tools/list_changed":
-				s.resetTools()
-			}
-		} else if message.ID != "" && message.Method == "" {
-			// Response
-			s.fromServer <- &JSONRPCResponse{
-				JSONRPC: message.JSONRPC,
-				ID:      message.ID,
-				Result:  message.Result,
-				Error:   message.Error,
-			}
-		} else {
-			s.fromServer <- fmt.Errorf("invalid message format: %s", string(line))
-			continue
-		}
-	}
-}
-
-func (s *stdioSession) handleServerStderr(stderr io.Reader) {
-	bufR := bufio.NewReader(stderr)
-	logger := s.logger.With("stream", "stderr")
-	for {
-		line, err := bufR.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			continue
-		}
-
-		logger.Error(line)
-	}
-}
-
-func (s *stdioSession) handleServerStdin(stdin io.WriteCloser) {
-	defer stdin.Close()
-	enc := json.NewEncoder(stdin)
-	for message := range s.toServer {
-		err := enc.Encode(message)
-		if err != nil {
-			s.writeResult <- fmt.Errorf("failed to send message: %w", err)
-		} else {
-			s.writeResult <- nil
+// logServerStderr forwards a server's diagnostics. stdio servers use stderr for
+// all logging, not only errors, so this is not logged at error level.
+func logServerStderr(stderr io.Reader, logger *slog.Logger) {
+	logger = logger.With("stream", "stderr")
+	scanner := bufio.NewScanner(stderr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		if line := scanner.Text(); line != "" {
+			logger.Info(line)
 		}
 	}
 }

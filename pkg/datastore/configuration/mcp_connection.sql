@@ -15,14 +15,17 @@ INSERT INTO mcp_connection (
 INSERT INTO mcp_connection_http_settings (
     connection_id,
     url,
-    authentication_type
+    authentication_type,
+    headers
 ) VALUES (
     :connection_id,
     :url,
-    :authentication_type
+    :authentication_type,
+    :headers
 ) ON CONFLICT (connection_id) DO UPDATE SET
     url = :url,
-    authentication_type = :authentication_type;
+    authentication_type = :authentication_type,
+    headers = :headers;
 
 -- name: createMcpConnectionStdioSettings
 INSERT INTO mcp_connection_stdio_settings (
@@ -63,6 +66,7 @@ SELECT
     mcp_connection.updated_at AS updated_at,
     mcp_connection_http_settings.url AS http_url,
     mcp_connection_http_settings.authentication_type AS http_authentication_type,
+    mcp_connection_http_settings.headers AS http_headers,
     mcp_connection_stdio_settings.command AS stdio_command,
     mcp_connection_stdio_settings.arguments AS stdio_arguments,
     mcp_connection_stdio_settings.environment AS stdio_environment
@@ -84,6 +88,7 @@ SELECT
     mcp_connection.updated_at AS updated_at,
     mcp_connection_http_settings.url AS http_url,
     mcp_connection_http_settings.authentication_type AS http_authentication_type,
+    mcp_connection_http_settings.headers AS http_headers,
     mcp_connection_stdio_settings.command AS stdio_command,
     mcp_connection_stdio_settings.arguments AS stdio_arguments,
     mcp_connection_stdio_settings.environment AS stdio_environment,

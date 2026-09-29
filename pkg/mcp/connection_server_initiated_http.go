@@ -6,7 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
+
+	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -59,166 +63,229 @@ func (c *serverInitiatedHTTPConnection) ID() string {
 	return c.id
 }
 
-func (c *serverInitiatedHTTPConnection) ResumeSession(ctx context.Context, state *SessionState, cacheHooks SessionCacheHooks) StatefulSession {
-	return &serverInitiatedHTTPSession{
-		baseSession: baseSession{
-			cacheHooks:   cacheHooks,
-			sessionState: *state,
-		},
-		connection: c,
-	}
-}
-
 func (c *serverInitiatedHTTPConnection) createSession(ctx context.Context) (ConnectionSession, error) {
-	session := &serverInitiatedHTTPSession{
+	return &serverInitiatedHTTPSession{
 		connection: c,
-		baseSession: baseSession{
-			sessionState: SessionState{
-				SessionID: generateSessionID(),
-			},
-		},
-	}
-	return session, nil
+		// The client mints the session id for this transport: it is the key the
+		// server tags messages with so they can be demultiplexed off the shared
+		// event stream, not MCP's protocol-level session.
+		sessionID: generateSessionID(),
+		done:      make(chan struct{}),
+	}, nil
 }
 
+// serverInitiatedHTTPSession drives the Server Initiated HTTP transport, where
+// the MCP server connects outwards and requests are exchanged through a durable
+// queue. Requests are built and results parsed with the SDK's types, but the
+// dispatch is mesh's own because a reply may be delivered by another process.
 type serverInitiatedHTTPSession struct {
 	baseSession
 	connection *serverInitiatedHTTPConnection
+	sessionID  string
 	done       chan struct{}
+	closeOnce  sync.Once
 }
 
 var _ ConnectionSession = (*serverInitiatedHTTPSession)(nil)
-var _ StatefulSession = (*serverInitiatedHTTPSession)(nil)
+var _ asyncSession = (*serverInitiatedHTTPSession)(nil)
 
 func (s *serverInitiatedHTTPSession) start(ctx context.Context) error {
-	s.done = make(chan struct{})
+	// The server completed its own handshake when it connected, so the stored
+	// runtime info stands in for one here.
+	info, err := s.connection.runtimeInfoStore.GetConnectionRuntimeInfo(ctx, s.connection.id)
+	if err != nil {
+		return fmt.Errorf("failed to get connection runtime info: %w", err)
+	}
+	if info == nil {
+		return fmt.Errorf("MCP server is not connected")
+	}
+	if info.Tools != nil {
+		s.setTools(info.Tools)
+	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-
+	readerCtx, cancel := context.WithCancel(context.Background())
 	go func() {
 		<-s.done
 		cancel()
 	}()
+	go s.readInbound(readerCtx)
 
-	go func() {
-		for {
-			req, err := s.connection.requestStore.TakeInboundRequest(ctx, s.connection.id, s.sessionState.SessionID)
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				log.Error(ctx, "failed to take inbound request", "error", err)
-				return
-			}
-
-			var reqMessage jsonRPCMessage
-			err = json.Unmarshal(req.Message, &reqMessage)
-			if err != nil {
-				log.Error(ctx, "failed to unmarshal request message", "error", err)
-			}
-
-			switch reqMessage.Method {
-			case "notifications/tools/list_changed":
-				s.resetTools()
-			}
-		}
-	}()
 	return nil
 }
 
-func (s *serverInitiatedHTTPSession) isValid() bool {
-	return true
+// readInbound applies notifications the server sends for this session.
+func (s *serverInitiatedHTTPSession) readInbound(ctx context.Context) {
+	for {
+		request, err := s.connection.requestStore.TakeInboundRequest(ctx, s.connection.id, s.sessionID)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Error(ctx, "failed to take inbound request", "error", err)
+			}
+			return
+		}
+
+		message, err := sdkjsonrpc.DecodeMessage(request.Message)
+		if err != nil {
+			log.Error(ctx, "failed to decode inbound message", "error", err)
+			continue
+		}
+		if call, ok := message.(*sdkjsonrpc.Request); ok && !call.ID.IsValid() {
+			// A request without an id is a notification.
+			if call.Method == notificationToolListChanged {
+				s.resetTools()
+			}
+		}
+	}
+}
+
+// alive reports whether the session is still usable. There is no peer connection
+// to lose here: requests go through a durable queue, so the session is usable
+// until it is destroyed.
+func (s *serverInitiatedHTTPSession) alive() bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+		return true
+	}
 }
 
 func (s *serverInitiatedHTTPSession) getTools(ctx context.Context) ([]*ToolDefinition, error) {
-	return s.baseSession.getTools(ctx, s.sendRequest)
-}
-
-func (s *serverInitiatedHTTPSession) sendRequest(ctx context.Context, req *jsonRPCRequest) (*JSONRPCResponse, error) {
-	if req.Method == "initialize" {
-		ri, err := s.connection.runtimeInfoStore.GetConnectionRuntimeInfo(ctx, s.connection.id)
+	return s.getToolsVia(ctx, func(ctx context.Context) ([]*ToolDefinition, error) {
+		// Reached only when the server did not include its tools when it
+		// connected, or after it reported the list changed.
+		result, err := sendQueuedRequest[sdk.ListToolsResult](ctx, s, "tools/list", &sdk.ListToolsParams{})
 		if err != nil {
-			return nil, fmt.Errorf("failed to get connection runtime info: %w", err)
+			return nil, fmt.Errorf("failed to list tools: %w", err)
 		}
 
-		s.baseSession.mu.Lock()
-		s.baseSession.sessionState.Tools = ri.Tools
-		s.baseSession.mu.Unlock()
+		var tools []*ToolDefinition
+		for _, tool := range result.Tools {
+			definition, err := toolDefinitionFromSDK(tool)
+			if err != nil {
+				return nil, err
+			}
+			if definition == nil {
+				continue
+			}
+			tools = append(tools, definition)
+		}
+		return tools, nil
+	})
+}
 
-		return &JSONRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result:  json.RawMessage(fmt.Sprintf(`{"protocolVersion": "%s", "capabilities": {"tools": {}}}`, ri.ProtocolVersion)),
-		}, nil
-	}
+func (s *serverInitiatedHTTPSession) callTool(ctx context.Context, params *sdk.CallToolParams) (*sdk.CallToolResult, error) {
+	return sendQueuedRequest[sdk.CallToolResult](ctx, s, "tools/call", params)
+}
 
-	sr, err := json.Marshal(req)
+func (s *serverInitiatedHTTPSession) callToolAsync(ctx context.Context, params *sdk.CallToolParams, responseCorrelationKey serializable.Value) error {
+	requestID := generateRequestID()
+	message, err := encodeQueuedRequest(requestID, "tools/call", params)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
+		return err
 	}
-	err = s.connection.requestStore.CreateRequest(ctx, s.connection.id, req.ID, nil, &QueueRequest{
-		SessionID: s.sessionState.SessionID,
-		Message:   sr,
+
+	return s.connection.requestStore.CreateRequest(ctx, s.connection.id, requestID, responseCorrelationKey, &QueueRequest{
+		SessionID: s.sessionID,
+		Message:   message,
+	})
+}
+
+func (s *serverInitiatedHTTPSession) destroy(ctx context.Context) error {
+	s.closeOnce.Do(func() {
+		close(s.done)
+	})
+	return s.connection.requestStore.CreateSessionTermination(ctx, s.connection.id, s.sessionID)
+}
+
+// sendQueuedRequest queues a request and waits for the server to answer it.
+func sendQueuedRequest[T any](ctx context.Context, s *serverInitiatedHTTPSession, method string, params any) (*T, error) {
+	requestID := generateRequestID()
+	message, err := encodeQueuedRequest(requestID, method, params)
+	if err != nil {
+		return nil, err
+	}
+
+	err = s.connection.requestStore.CreateRequest(ctx, s.connection.id, requestID, nil, &QueueRequest{
+		SessionID: s.sessionID,
+		Message:   message,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	resp, err := s.connection.requestStore.AwaitResponse(ctx, s.connection.id, req.ID)
+	queued, err := s.connection.requestStore.AwaitResponse(ctx, s.connection.id, requestID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get response: %w", err)
 	}
 
-	var responseMessage JSONRPCResponse
-	err = json.Unmarshal(resp.Message, &responseMessage)
+	response, err := decodeQueuedResponse(queued.Message)
 	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+		return nil, err
 	}
-	if responseMessage.ID != req.ID {
-		return nil, fmt.Errorf("response ID mismatch: expected %s, got %s", req.ID, responseMessage.ID)
+	if got := response.ID.Raw(); got != requestID {
+		return nil, fmt.Errorf("response ID mismatch: expected %s, got %v", requestID, got)
 	}
 
-	return &responseMessage, nil
+	var result T
+	if err := json.Unmarshal(response.Result, &result); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal %s result: %w", method, err)
+	}
+	return &result, nil
 }
 
-func (s *serverInitiatedHTTPSession) sendRequestAsync(ctx context.Context, req *jsonRPCRequest, responseCorrelationKey serializable.Value) error {
-	sr, err := json.Marshal(req)
+// DecodeQueuedToolResult reads a tool result that a Server Initiated HTTP server
+// placed on the queue. It is exported because the reply is delivered by whichever
+// process picks it up, which is not the one that made the call.
+func DecodeQueuedToolResult(message json.RawMessage) (*sdk.CallToolResult, error) {
+	response, err := decodeQueuedResponse(message)
 	if err != nil {
-		return fmt.Errorf("failed to marshal request: %w", err)
+		return nil, err
 	}
-	err = s.connection.requestStore.CreateRequest(ctx, s.connection.id, req.ID, responseCorrelationKey, &QueueRequest{
-		SessionID: s.sessionState.SessionID,
-		Message:   sr,
+
+	var result sdk.CallToolResult
+	if err := json.Unmarshal(response.Result, &result); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal tool result: %w", err)
+	}
+	return &result, nil
+}
+
+// encodeQueuedRequest renders a JSON-RPC request for the queue.
+func encodeQueuedRequest(requestID string, method string, params any) ([]byte, error) {
+	rawParams, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal %s params: %w", method, err)
+	}
+	id, err := sdkjsonrpc.MakeID(requestID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build request id: %w", err)
+	}
+	message, err := sdkjsonrpc.EncodeMessage(&sdkjsonrpc.Request{
+		ID:     id,
+		Method: method,
+		Params: rawParams,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
+		return nil, fmt.Errorf("failed to encode %s request: %w", method, err)
 	}
-	return nil
+	return message, nil
 }
 
-func (s *serverInitiatedHTTPSession) sendNotification(ctx context.Context, notif *jsonRPCNotification) error {
-	sr, err := json.Marshal(notif)
+// decodeQueuedResponse reads a JSON-RPC response off the queue, turning a
+// protocol error into a Go error.
+func decodeQueuedResponse(data []byte) (*sdkjsonrpc.Response, error) {
+	message, err := sdkjsonrpc.DecodeMessage(data)
 	if err != nil {
-		return fmt.Errorf("failed to marshal request: %w", err)
+		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
-	err = s.connection.requestStore.CreateNotification(ctx, s.connection.id, &QueueRequest{
-		SessionID: s.sessionState.SessionID,
-		Message:   sr,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
+	response, ok := message.(*sdkjsonrpc.Response)
+	if !ok {
+		return nil, fmt.Errorf("expected a JSON-RPC response, got %T", message)
 	}
-	return nil
-}
-
-func (s *serverInitiatedHTTPSession) destroy(ctx context.Context) error {
-	close(s.done)
-	s.baseSession.onDestroy(ctx)
-	return s.connection.requestStore.CreateSessionTermination(ctx, s.connection.id, s.sessionState.SessionID)
-}
-
-func (s *serverInitiatedHTTPSession) Terminate(ctx context.Context) error {
-	return s.destroy(ctx)
+	if response.Error != nil {
+		return nil, response.Error
+	}
+	return response, nil
 }
 
 func generateSessionID() string {

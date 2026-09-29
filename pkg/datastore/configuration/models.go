@@ -378,6 +378,17 @@ type McpConnectionTransport interface {
 type McpConnectionTransportHTTP struct {
 	URL                string
 	AuthenticationType McpConnectionAuthenticationType
+	// Headers are sent on every request to the server, in addition to whatever
+	// the connection's authentication adds. They are part of the connection's
+	// configuration rather than its credentials, so they are readable back.
+	Headers []McpConnectionHTTPHeader `modelg:"converter:json"`
+}
+
+// McpConnectionHTTPHeader is one header sent on every request an HTTP MCP
+// connection makes.
+type McpConnectionHTTPHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type McpConnectionAuthenticationType int
@@ -404,6 +415,23 @@ type McpConnectionTransportStdio struct {
 }
 
 func (*McpConnectionTransportStdio) isMcpConnectionTransport() {}
+
+// GetArguments and GetEnvironment read through a nil transport, so a caller
+// carrying values forward from a connection that was not previously stdio does
+// not have to check first.
+func (t *McpConnectionTransportStdio) GetArguments() []string {
+	if t == nil {
+		return nil
+	}
+	return t.Arguments
+}
+
+func (t *McpConnectionTransportStdio) GetEnvironment() []string {
+	if t == nil {
+		return nil
+	}
+	return t.Environment
+}
 
 type McpConnectionOAuthClient struct {
 	Scopes       []string `modelg:"converter:json"`
@@ -444,6 +472,7 @@ type mcpConnectionDBState struct {
 
 	HttpUrl                optional.Optional[string]
 	HttpAuthenticationType optional.Optional[McpConnectionAuthenticationType]
+	HttpHeaders            []McpConnectionHTTPHeader `modelg:"converter:json"`
 
 	StdioCommand     optional.Optional[string]
 	StdioArguments   []string `modelg:"converter:json"`

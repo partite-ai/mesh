@@ -264,6 +264,7 @@ type ComplexityRoot struct {
 
 	HttpMcpTransport struct {
 		AuthFlow func(childComplexity int) int
+		Headers  func(childComplexity int) int
 		URL      func(childComplexity int) int
 	}
 
@@ -423,6 +424,11 @@ type ComplexityRoot struct {
 	McpConnectionEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	McpConnectionHttpHeader struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
 	}
 
 	McpConnectionTool struct {
@@ -987,7 +993,7 @@ type ComplexityRoot struct {
 		DeleteWorkspaceFile             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		DeleteWorkspaceKeyValue         func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
 		DeleteWorkspaces                func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
-		InitiateOAuthExchange           func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
+		InitiateOAuthExchange           func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
 		LabelAgentVersion               func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion            func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -1203,8 +1209,7 @@ type ComplexityRoot struct {
 		TaskDefinition                    func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
 		TaskDefinitionByName              func(childComplexity int, name string) int
 		TaskDefinitions                   func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
-		TestHTTPConnectionCredentials     func(childComplexity int, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) int
-		TestMcpConnectionCredentials      func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection]) int
+		TestMcpConnection                 func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) int
 		Trace                             func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
 		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) int
 		WebhookDestination                func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
@@ -2281,6 +2286,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.HttpMcpTransport.AuthFlow(childComplexity), true
 
+	case "HttpMcpTransport.headers":
+		if e.ComplexityRoot.HttpMcpTransport.Headers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.HttpMcpTransport.Headers(childComplexity), true
+
 	case "HttpMcpTransport.url":
 		if e.ComplexityRoot.HttpMcpTransport.URL == nil {
 			break
@@ -2978,6 +2990,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.McpConnectionEdge.Node(childComplexity), true
+
+	case "McpConnectionHttpHeader.name":
+		if e.ComplexityRoot.McpConnectionHttpHeader.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionHttpHeader.Name(childComplexity), true
+
+	case "McpConnectionHttpHeader.value":
+		if e.ComplexityRoot.McpConnectionHttpHeader.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionHttpHeader.Value(childComplexity), true
 
 	case "McpConnectionTool.name":
 		if e.ComplexityRoot.McpConnectionTool.Name == nil {
@@ -5796,7 +5822,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InitiateOAuthExchange(childComplexity, args["targetUrl"].(string), args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["clientID"].(*string), args["scopes"].([]string)), true
+		return e.ComplexityRoot.Mutation.InitiateOAuthExchange(childComplexity, args["targetUrl"].(string), args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["clientID"].(*string), args["clientSecret"].(*string), args["scopes"].([]string)), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -7277,29 +7303,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.TaskDefinitions(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.TaskDefinitionOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
-	case "Query.testHttpConnectionCredentials":
-		if e.ComplexityRoot.Query.TestHTTPConnectionCredentials == nil {
+	case "Query.testMcpConnection":
+		if e.ComplexityRoot.Query.TestMcpConnection == nil {
 			break
 		}
 
-		args, err := ec.field_Query_testHttpConnectionCredentials_args(ctx, rawArgs)
+		args, err := ec.field_Query_testMcpConnection_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.TestHTTPConnectionCredentials(childComplexity, args["targetUrl"].(string), args["oauthClientCredentials"].(*model.McpConnectionOauthClientCredentials), args["basicCredentials"].(*model.McpConnectionBasicCredentials), args["headerCredentials"].(*model.McpConnectionHeaderCredentials)), true
-
-	case "Query.testMcpConnectionCredentials":
-		if e.ComplexityRoot.Query.TestMcpConnectionCredentials == nil {
-			break
-		}
-
-		args, err := ec.field_Query_testMcpConnectionCredentials_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.TestMcpConnectionCredentials(childComplexity, args["mcpConnectionID"].(common.EntityID[configuration.McpConnection])), true
+		return e.ComplexityRoot.Query.TestMcpConnection(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["targetUrl"].(*string), args["oauthClientCredentials"].(*model.McpConnectionOauthClientCredentials), args["oauthAuthorizationCodeCredentials"].(*model.McpConnectionOauthAuthorizationCodeCredentials), args["basicCredentials"].(*model.McpConnectionBasicCredentials), args["headerCredentials"].(*model.McpConnectionHeaderCredentials), args["noCredentials"].(*bool)), true
 
 	case "Query.trace":
 		if e.ComplexityRoot.Query.Trace == nil {
@@ -8422,6 +8436,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputEmbeddingProfileEdit,
 		ec.unmarshalInputMcpConnectionBasicCredentials,
 		ec.unmarshalInputMcpConnectionHeaderCredentials,
+		ec.unmarshalInputMcpConnectionHttpHeaderInput,
 		ec.unmarshalInputMcpConnectionHttpTransportSettings,
 		ec.unmarshalInputMcpConnectionOauthAuthorizationCodeCredentials,
 		ec.unmarshalInputMcpConnectionOauthClientCredentials,
@@ -9178,6 +9193,18 @@ type McpConnectionTool {
 type HttpMcpTransport {
   url: String!
   authFlow: McpAuthFlow!
+
+  """
+  Headers sent on every request to this server, in addition to whatever its
+  authentication supplies. A header the authentication sets is not replaced by
+  one configured here.
+  """
+  headers: [McpConnectionHttpHeader!]!
+}
+
+type McpConnectionHttpHeader {
+  name: String!
+  value: String!
 }
 
 type ServerInitiatedHttpMcpTransport {
@@ -9801,15 +9828,37 @@ type Query {
   ): McpConnectionConnection!
   mcpConnection(id: McpConnectionID!): McpConnection
 
-  testMcpConnectionCredentials(
-    mcpConnectionID: McpConnectionID!
-  ): AuthenticationResult!
+  """
+  Tests an MCP connection: whether the endpoint is reachable, speaks MCP, and
+  accepts the authorization it is given. A session is established and torn down,
+  so a URL that merely answers HTTP does not pass.
 
-  testHttpConnectionCredentials(
-    targetUrl: String!
+  Supply mcpConnectionID to test a stored connection as it is configured, and
+  optionally override individual pieces of it: targetUrl replaces its endpoint,
+  and a credential argument replaces its credentials. Omit mcpConnectionID to
+  test a connection that does not exist yet, in which case targetUrl is
+  required.
+
+  At least one of mcpConnectionID or targetUrl must be given. At most one
+  credential argument may be given, and noCredentials: true cannot be combined
+  with one; it tests the endpoint without any credentials, which is how a stored
+  connection's credentials are cleared for the purposes of the test. When no
+  credential argument and no noCredentials flag are given, a stored connection's
+  own credentials are used, and omitting mcpConnectionID as well is an error
+  because there would be nothing to authorize with.
+
+  oauthAuthorizationCodeCredentials names a completed authorization exchange.
+  The exchange is read but not consumed, so the connection can still be saved
+  with it afterwards.
+  """
+  testMcpConnection(
+    mcpConnectionID: McpConnectionID
+    targetUrl: String
     oauthClientCredentials: McpConnectionOauthClientCredentials
+    oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
     basicCredentials: McpConnectionBasicCredentials
     headerCredentials: McpConnectionHeaderCredentials
+    noCredentials: Boolean
   ): AuthenticationResult!
 
   oauthExchangeResult(id: ID!): AuthenticationResult!
@@ -10388,6 +10437,22 @@ input NewMcpConnection {
 input McpConnectionHttpTransportSettings {
   url: String!
   authFlow: McpAuthFlow!
+
+  """
+  Headers sent on every request to this server. On an update, leaving this out
+  keeps the connection's existing headers; passing null or an empty list clears
+  them; passing a list replaces them.
+
+  A name must be a valid HTTP field name, a value cannot contain a line break,
+  and a name cannot repeat. A header the connection's authentication sets is not
+  replaced by one configured here.
+  """
+  headers: [McpConnectionHttpHeaderInput!]
+}
+
+input McpConnectionHttpHeaderInput {
+  name: String!
+  value: String!
 }
 
 input McpConnectionStdioTransportSettings {
@@ -10766,10 +10831,23 @@ type Mutation {
 
   deleteMcpConnections(mcpConnectionIDs: [McpConnectionID!]!): DeleteResults!
 
+  """
+  Starts an OAuth authorization-code exchange against an MCP endpoint.
+
+  A client is identified one of three ways. Supplying clientID uses an
+  already-registered client, with clientSecret when it is confidential. Failing
+  that, a deployment configured with a client ID metadata document uses it, if
+  the authorization server accepts one. Failing that, a client is registered
+  dynamically.
+
+  When mcpConnectionID names a connection that already has a client, that
+  client and its secret are reused unless clientID is supplied here.
+  """
   initiateOAuthExchange(
     targetUrl: String!
     mcpConnectionID: McpConnectionID
     clientID: String
+    clientSecret: String
     scopes: [String!]
   ): OAuthExchangeInitiateResult!
 
@@ -12906,6 +12984,8 @@ func (ec *executionContext) childFields_HttpMcpTransport(ctx context.Context, fi
 		return ec.fieldContext_HttpMcpTransport_url(ctx, field)
 	case "authFlow":
 		return ec.fieldContext_HttpMcpTransport_authFlow(ctx, field)
+	case "headers":
+		return ec.fieldContext_HttpMcpTransport_headers(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type HttpMcpTransport", field.Name)
 }
@@ -13200,6 +13280,16 @@ func (ec *executionContext) childFields_McpConnectionEdge(ctx context.Context, f
 		return ec.fieldContext_McpConnectionEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type McpConnectionEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_McpConnectionHttpHeader(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_McpConnectionHttpHeader_name(ctx, field)
+	case "value":
+		return ec.fieldContext_McpConnectionHttpHeader_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpConnectionHttpHeader", field.Name)
 }
 
 func (ec *executionContext) childFields_McpConnectionTool(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

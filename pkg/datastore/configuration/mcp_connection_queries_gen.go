@@ -837,7 +837,8 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx cont
 	sqlText__ += "INSERT INTO mcp_connection_http_settings ( "
 	sqlText__ += "connection_id, "
 	sqlText__ += "url, "
-	sqlText__ += "authentication_type "
+	sqlText__ += "authentication_type, "
+	sqlText__ += "headers "
 	sqlText__ += ") VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("connection_id", converters.EntityIDValuer(connectionID))
 	sqlText__ += " "
@@ -847,6 +848,9 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx cont
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("authentication_type", params.AuthenticationType)
 	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("headers", converters.JSONValuer(params.Headers))
+	sqlText__ += " "
 	sqlText__ += ") ON CONFLICT (connection_id) DO UPDATE SET "
 	sqlText__ += "url = "
 	sqlText__ += vars__.CreatePlaceholder("url", params.URL)
@@ -854,6 +858,10 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx cont
 	sqlText__ += ", "
 	sqlText__ += "authentication_type = "
 	sqlText__ += vars__.CreatePlaceholder("authentication_type", params.AuthenticationType)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "headers = "
+	sqlText__ += vars__.CreatePlaceholder("headers", converters.JSONValuer(params.Headers))
 	sqlText__ += " "
 	sqlText__ += "; "
 
@@ -936,6 +944,7 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 	sqlText__ += "mcp_connection.updated_at AS updated_at, "
 	sqlText__ += "mcp_connection_http_settings.url AS http_url, "
 	sqlText__ += "mcp_connection_http_settings.authentication_type AS http_authentication_type, "
+	sqlText__ += "mcp_connection_http_settings.headers AS http_headers, "
 	sqlText__ += "mcp_connection_stdio_settings.command AS stdio_command, "
 	sqlText__ += "mcp_connection_stdio_settings.arguments AS stdio_arguments, "
 	sqlText__ += "mcp_connection_stdio_settings.environment AS stdio_environment, "
@@ -1040,13 +1049,15 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__10 := converters.OptionalScanner(&result__.Row.StdioCommand, func(dst__ *string) sql.Scanner {
+		cvt__10 := converters.JSONScanner(&result__.Row.HttpHeaders)
+
+		cvt__11 := converters.OptionalScanner(&result__.Row.StdioCommand, func(dst__ *string) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__11 := converters.JSONScanner(&result__.Row.StdioArguments)
+		cvt__12 := converters.JSONScanner(&result__.Row.StdioArguments)
 
-		cvt__12 := converters.JSONScanner(&result__.Row.StdioEnvironment)
+		cvt__13 := converters.JSONScanner(&result__.Row.StdioEnvironment)
 
 		for i__, colName__ := range cols__ {
 			switch colName__ {
@@ -1072,14 +1083,17 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 			case "http_authentication_type":
 				targets__[i__] = cvt__9
 
-			case "stdio_command":
+			case "http_headers":
 				targets__[i__] = cvt__10
 
-			case "stdio_arguments":
+			case "stdio_command":
 				targets__[i__] = cvt__11
 
-			case "stdio_environment":
+			case "stdio_arguments":
 				targets__[i__] = cvt__12
+
+			case "stdio_environment":
+				targets__[i__] = cvt__13
 
 			case "row":
 				targets__[i__] = &result__.Row
@@ -1135,6 +1149,7 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 	sqlText__ += "mcp_connection.updated_at AS updated_at, "
 	sqlText__ += "mcp_connection_http_settings.url AS http_url, "
 	sqlText__ += "mcp_connection_http_settings.authentication_type AS http_authentication_type, "
+	sqlText__ += "mcp_connection_http_settings.headers AS http_headers, "
 	sqlText__ += "mcp_connection_stdio_settings.command AS stdio_command, "
 	sqlText__ += "mcp_connection_stdio_settings.arguments AS stdio_arguments, "
 	sqlText__ += "mcp_connection_stdio_settings.environment AS stdio_environment "
@@ -1166,13 +1181,15 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__7 := converters.OptionalScanner(&result__.StdioCommand, func(dst__ *string) sql.Scanner {
+	cvt__7 := converters.JSONScanner(&result__.HttpHeaders)
+
+	cvt__8 := converters.OptionalScanner(&result__.StdioCommand, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__8 := converters.JSONScanner(&result__.StdioArguments)
+	cvt__9 := converters.JSONScanner(&result__.StdioArguments)
 
-	cvt__9 := converters.JSONScanner(&result__.StdioEnvironment)
+	cvt__10 := converters.JSONScanner(&result__.StdioEnvironment)
 
 	var targets__ []any
 
@@ -1213,14 +1230,17 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 				case "http_authentication_type":
 					targets__[i__] = cvt__6
 
-				case "stdio_command":
+				case "http_headers":
 					targets__[i__] = cvt__7
 
-				case "stdio_arguments":
+				case "stdio_command":
 					targets__[i__] = cvt__8
 
-				case "stdio_environment":
+				case "stdio_arguments":
 					targets__[i__] = cvt__9
+
+				case "stdio_environment":
+					targets__[i__] = cvt__10
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {

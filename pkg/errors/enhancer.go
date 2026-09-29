@@ -28,6 +28,13 @@ func (e *enhancedError) WithCategory(category ErrorCategory) *enhancedError {
 	return e
 }
 
+// Unwrap exposes the underlying error so errors.Is and errors.As see through the
+// enhancement, matching the behaviour As already provides for the additional
+// errors attached to it.
+func (e *enhancedError) Unwrap() error {
+	return e.err
+}
+
 func (e *enhancedError) As(target any) bool {
 	if errors.As(e.err, target) {
 		return true

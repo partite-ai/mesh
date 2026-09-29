@@ -114,6 +114,7 @@ func mcpConnectionStateToMcpConnection(state *mcpConnectionDBState) *McpConnecti
 		connection.Transport = &McpConnectionTransportHTTP{
 			URL:                state.HttpUrl.Value(),
 			AuthenticationType: state.HttpAuthenticationType.Value(),
+			Headers:            state.HttpHeaders,
 		}
 	case "server_initiated_http":
 		connection.Transport = &McpConnectionTransportServerInitiatedHTTP{}

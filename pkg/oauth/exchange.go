@@ -28,6 +28,10 @@ type ClientInfo struct {
 	ClientSecret string
 	Scopes       []string
 
+	// TokenEndpointAuthMethod is how the authorization server said it accepts
+	// client credentials at its token endpoint. Empty means auto-detect.
+	TokenEndpointAuthMethod string
+
 	// Expiry is set when the client was created via Dynamic Client
 	// Registration (RFC 7591) with a server-supplied expiry. Empty for
 	// user-supplied clients (most particle flows).
@@ -44,6 +48,28 @@ type Exchange struct {
 	ClientSecret string
 	ClientExpiry optional.Optional[time.Time]
 	Scopes       []string
+
+	// Issuer is the authorization server's issuer identifier, taken from its
+	// validated metadata. When set, the `iss` parameter on the redirect is
+	// checked against it before the code is redeemed (RFC 9207). Empty skips
+	// the check, which is what flows that never discovered an issuer get.
+	Issuer string
+
+	// IssParameterSupported mirrors the authorization server's
+	// authorization_response_iss_parameter_supported metadata. When true, a
+	// redirect that omits `iss` is rejected.
+	IssParameterSupported bool
+
+	// Resource is the canonical URI of the protected resource (RFC 8707). When
+	// set it is sent as the `resource` parameter on the token request, matching
+	// the authorization request.
+	Resource string
+
+	// TokenEndpointAuthMethod is the method the authorization server advertised
+	// for its token endpoint. Sending credentials the way the server said it
+	// accepts them avoids the probe-and-retry that auto-detection costs, and the
+	// outright failure it causes on a server that accepts only one form.
+	TokenEndpointAuthMethod string
 }
 
 // ExchangeStore is mesh's pending-OAuth-exchange registry. Implementations
@@ -78,4 +104,8 @@ type ExchangeStore interface {
 	// exchange and removes it from the store. Errors when not completed or
 	// when the exchange failed.
 	Consume(ctx context.Context, exchangeID string) (*ClientInfo, *oauth2.Token, error)
+
+	// Peek returns the same as Consume but leaves the exchange in place, so a
+	// caller can test what the exchange produced before committing to store it.
+	Peek(ctx context.Context, exchangeID string) (*ClientInfo, *oauth2.Token, error)
 }

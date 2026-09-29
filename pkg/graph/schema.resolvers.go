@@ -360,9 +360,18 @@ func (r *mcpConnectionResolver) HTTPTransport(ctx context.Context, obj *configur
 			authFlow = model.McpAuthFlowHeader
 		}
 
+		headers := make([]*model.McpConnectionHTTPHeader, 0, len(transport.Headers))
+		for _, header := range transport.Headers {
+			headers = append(headers, &model.McpConnectionHTTPHeader{
+				Name:  header.Name,
+				Value: header.Value,
+			})
+		}
+
 		return &model.HTTPMcpTransport{
 			URL:      transport.URL,
 			AuthFlow: authFlow,
+			Headers:  headers,
 		}, nil
 	}
 	return nil, nil
@@ -2458,9 +2467,15 @@ func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.
 			authType = configuration.McpConnectionAuthenticationTypeHeaders
 		}
 
+		headers, err := configuredHTTPHeaders(http.Headers.Value())
+		if err != nil {
+			return nil, err
+		}
+
 		transport = &configuration.McpConnectionTransportHTTP{
 			URL:                http.URL,
 			AuthenticationType: authType,
+			Headers:            headers,
 		}
 	case model.McpTransportStdio:
 		stdio := input.StdioTransport.Value()
@@ -2616,19 +2631,26 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 					authType = configuration.McpConnectionAuthenticationTypeHeaders
 				}
 
+				headers, err := resolvedHTTPHeaders(http.Headers, existingConn)
+				if err != nil {
+					return nil, err
+				}
+
 				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportHTTP{
 					URL:                http.URL,
 					AuthenticationType: authType,
+					Headers:            headers,
 				})
 			case model.McpTransportStdio:
 				stdio := input.StdioTransport.Value()
 				if stdio == nil {
 					return nil, fmt.Errorf("stdio transport settings are required for stdio connections")
 				}
+				existingStdio, _ := existingConn.Transport.(*configuration.McpConnectionTransportStdio)
 				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportStdio{
 					Command:     stdio.Command,
-					Arguments:   stdio.Arguments.Value(),
-					Environment: stdio.Environment.Value(),
+					Arguments:   resolvedStringList(stdio.Arguments, existingStdio.GetArguments()),
+					Environment: resolvedStringList(stdio.Environment, existingStdio.GetEnvironment()),
 				})
 			case model.McpTransportServerInitiatedHTTP:
 				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportServerInitiatedHTTP{})
@@ -2759,7 +2781,7 @@ func (r *mutationResolver) DeleteMcpConnections(ctx context.Context, mcpConnecti
 }
 
 // InitiateOAuthExchange is the resolver for the initiateOAuthExchange field.
-func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) (*model.OAuthExchangeInitiateResult, error) {
+func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error) {
 	parsedURL, err := url.Parse(targetURL)
 	if err != nil {
 		log.Error(ctx, "failed to parse target URL", "url", targetURL, "error", err)
@@ -2770,28 +2792,44 @@ func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL 
 		return nil, perrors.New("URL must be absolute")
 	}
 
-	var clientIDOpt optional.Optional[string]
-	if clientID != nil {
+	if clientSecret != nil && clientID == nil {
+		return nil, perrors.New("clientSecret requires clientID")
+	}
+
+	var clientIDOpt, clientSecretOpt optional.Optional[string]
+	switch {
+	case clientID != nil:
 		clientIDOpt = optional.Of(*clientID)
-	} else if mcpConnectionID != nil {
+		if clientSecret != nil {
+			clientSecretOpt = optional.Of(*clientSecret)
+		}
+
+	case mcpConnectionID != nil:
+		// Re-authorizing a connection reuses the client it already has, secret
+		// included: a confidential client cannot complete the token request
+		// without it, whether it was registered dynamically or supplied.
 		client, err := r.mcpConnectionQueries.GetMcpConnectionOAuthClient(ctx, *mcpConnectionID)
 		if err != nil && !perrors.Is(err, sql.ErrNoRows) {
 			log.Error(ctx, "failed to get MCP connection OAuth client", "mcpConnectionID", mcpConnectionID, "error", err)
 			return nil, fmt.Errorf("failed to get MCP connection OAuth client: %w", err)
 		}
 
-		if client != nil {
+		if client != nil && client.ClientID != "" {
 			clientIDOpt = optional.Of(client.ClientID)
+			if client.ClientSecret != "" {
+				clientSecretOpt = optional.Of(client.ClientSecret)
+			}
 		}
 	}
 
 	baseURL := baseurl.BaseURL(ctx)
 	redirectURL, exchangeID, err := r.oauthClient.InitiateOAuth2Authorization(ctx, parsedURL, &mcp.OAuthClientRegistrationInfo{
-		ClientID:    clientIDOpt,
-		ClientName:  "Partite AI",
-		ClientURI:   baseURL.String(),
-		RedirectURL: baseURL.JoinPath("/mcp/auth/callback").String(),
-		Scopes:      scopes,
+		ClientID:     clientIDOpt,
+		ClientSecret: clientSecretOpt,
+		ClientName:   "Partite AI",
+		ClientURI:    baseURL.String(),
+		RedirectURL:  baseURL.JoinPath(r.oauthCallbackURL).String(),
+		Scopes:       scopes,
 	})
 
 	if err != nil {
@@ -4826,52 +4864,80 @@ func (r *queryResolver) McpConnection(ctx context.Context, id common.EntityID[co
 	return conn, nil
 }
 
-// TestMcpConnectionCredentials is the resolver for the testMcpConnectionCredentials field.
-func (r *queryResolver) TestMcpConnectionCredentials(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection]) (*model.AuthenticationResult, error) {
-	conn, err := r.mcpConnectionStore.GetConnection(ctx, mcpConnectionID.ExternalRepresentation())
-	if err != nil {
-		log.Error(ctx, "failed to get mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
-		return nil, fmt.Errorf("failed to get MCP connection: %w", err)
-	}
+// TestMcpConnection is the resolver for the testMcpConnection field.
+func (r *queryResolver) TestMcpConnection(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) (*model.AuthenticationResult, error) {
+	clearCredentials := noCredentials != nil && *noCredentials
 
-	if conn, ok := conn.(mcp.AuthenticatingConnection); ok {
-		err := conn.TestCredentials(ctx)
-		if err != nil {
-			msg := fmt.Sprintf("failed to authenticate with MCP connection: %s", err.Error())
-			return &model.AuthenticationResult{
-				Authenticated: false,
-				Message:       &msg,
-			}, nil
+	suppliedCredentials := 0
+	for _, supplied := range []bool{
+		oauthClientCredentials != nil,
+		oauthAuthorizationCodeCredentials != nil,
+		basicCredentials != nil,
+		headerCredentials != nil,
+	} {
+		if supplied {
+			suppliedCredentials++
 		}
-		return &model.AuthenticationResult{
-			Authenticated: true,
-		}, nil
 	}
 
-	return nil, fmt.Errorf("connection does not support authentication testing: %v", mcpConnectionID)
-}
-
-// TestHTTPConnectionCredentials is the resolver for the testHttpConnectionCredentials field.
-func (r *queryResolver) TestHTTPConnectionCredentials(ctx context.Context, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) (*model.AuthenticationResult, error) {
-	var client *http.Client
-
-	parsedURL, err := url.Parse(targetURL)
-	if err != nil {
-		log.Error(ctx, "failed to parse target URL", "url", targetURL, "error", err)
-		return nil, fmt.Errorf("invalid URL: %w", err)
+	switch {
+	case suppliedCredentials > 1:
+		return nil, perrors.New("at most one kind of credentials may be supplied")
+	case suppliedCredentials > 0 && clearCredentials:
+		return nil, perrors.New("noCredentials cannot be combined with supplied credentials")
+	case mcpConnectionID == nil && targetURL == nil:
+		return nil, perrors.New("either mcpConnectionID or targetUrl must be supplied")
+	case mcpConnectionID == nil && suppliedCredentials == 0 && !clearCredentials:
+		return nil, perrors.New("supply credentials or set noCredentials when testing a URL with no stored connection")
 	}
 
-	if !parsedURL.IsAbs() {
-		return nil, perrors.New("URL must be absolute")
+	// A stored connection provides the defaults; without one everything comes
+	// from the arguments.
+	config := &mcp.StreamableHTTPConfig{RoundTripper: r.mcpRoundTripper}
+	if mcpConnectionID != nil {
+		configStore, ok := r.mcpConnectionStore.(mcp.StreamableHTTPConfigStore)
+		if !ok {
+			return nil, perrors.New("this deployment cannot test stored MCP connections")
+		}
+		stored, err := configStore.GetStreamableHTTPConfig(ctx, mcpConnectionID.ExternalRepresentation())
+		if err != nil {
+			log.Error(ctx, "failed to load MCP connection", "mcpConnectionID", mcpConnectionID, "error", err)
+			return nil, perrors.WithMessage(err, "This MCP connection cannot be tested for credentials.")
+		}
+		config = stored
 	}
 
-	var credsCount int
-	if oauthClientCredentials != nil {
-		credsCount++
-		client = mcp.NewOAuthClientCredentialsClient(func(ctx context.Context) (*mcp.OAuthClientInfo, error) {
-			authURLs, err := r.oauthClient.GetAuthURLs(ctx, parsedURL)
+	if targetURL != nil {
+		parsedURL, err := url.Parse(*targetURL)
+		if err != nil {
+			log.Error(ctx, "failed to parse target URL", "url", *targetURL, "error", err)
+			return nil, fmt.Errorf("invalid URL: %w", err)
+		}
+		if !parsedURL.IsAbs() {
+			return nil, perrors.New("URL must be absolute")
+		}
+		config.Endpoint = parsedURL
+	}
+	if config.Endpoint == nil {
+		return nil, perrors.New("the connection has no endpoint to test")
+	}
+
+	// Supplied credentials replace whatever the stored connection had. Anything
+	// left over from it would otherwise authenticate the test instead.
+	switch {
+	case clearCredentials:
+		config.AuthFlow = mcp.AuthFlowNone
+		config.ClientInfoStore, config.TokenStore = nil, nil
+	case oauthClientCredentials != nil:
+		endpoint := config.Endpoint
+		config.AuthFlow = mcp.AuthFlowOAuthClientCredentials
+		config.TokenStore = nil
+		// A client being configured has no stored token endpoint yet, so it is
+		// discovered from the target on first use.
+		config.ClientInfoStore = mcp.OAuthClientInfoFunc(func(ctx context.Context) (*mcp.OAuthClientInfo, error) {
+			authURLs, err := r.oauthClient.GetAuthURLs(ctx, endpoint)
 			if err != nil {
-				log.Error(ctx, "failed to get auth URLs", "url", parsedURL.String(), "error", err)
+				log.Error(ctx, "failed to get auth URLs", "url", endpoint.String(), "error", err)
 				return nil, fmt.Errorf("failed to get auth URLs: %w", err)
 			}
 			return &mcp.OAuthClientInfo{
@@ -4880,46 +4946,59 @@ func (r *queryResolver) TestHTTPConnectionCredentials(ctx context.Context, targe
 				Scopes:       oauthClientCredentials.Scopes.Value(),
 				TokenURL:     authURLs.TokenEndpoint,
 			}, nil
-		}, r.mcpRoundTripper)
-	}
-
-	if basicCredentials != nil {
-		credsCount++
-		client = mcp.NewBasicAuthenticationClient(basicCredentials.Username, basicCredentials.Password, r.mcpRoundTripper)
-	}
-
-	if headerCredentials != nil {
-		credsCount++
-		client = mcp.NewHeaderAuthenticationClient(headerCredentials.Name, headerCredentials.Value, r.mcpRoundTripper)
-	}
-
-	if credsCount != 1 {
-		return nil, fmt.Errorf("exactly one authentication method must be specified, got %d", credsCount)
-	}
-
-	resp, err := client.Get(targetURL)
-	if err != nil {
-		log.Error(ctx, "failed to test HTTP connection credentials", "url", targetURL, "error", err)
-		if dnsErr, ok := perrors.AsT[*net.DNSError](err); ok {
-			if dnsErr.IsNotFound {
-				return nil, perrors.WithMessage(err, "Cannot resolve hostname "+parsedURL.Hostname()+".")
-			}
+		})
+	case oauthAuthorizationCodeCredentials != nil:
+		// The exchange is read rather than consumed: the caller still needs it to
+		// save the connection once the test passes.
+		clientInfo, token, err := r.oauthClient.PeekExchange(ctx, oauthAuthorizationCodeCredentials.ExchangeID)
+		if err != nil {
+			log.Error(ctx, "failed to read OAuth exchange", "exchangeID", oauthAuthorizationCodeCredentials.ExchangeID, "error", err)
+			return nil, perrors.WithMessage(err, "This authorization has not completed, so there is no token to test with.")
 		}
-		if netErr, ok := perrors.AsT[*net.OpError](err); ok {
-			if netErr.Op == "dial" || netErr.Op == "connect" {
-				return nil, perrors.WithMessage(err, "Cannot connect to "+parsedURL.Hostname()+".")
+		config.AuthFlow = mcp.AuthFlowOAuthAuthorizationCode
+		config.ClientInfoStore = mcp.OAuthClientInfoFunc(func(context.Context) (*mcp.OAuthClientInfo, error) {
+			return clientInfo, nil
+		})
+		config.TokenStore = mcp.NewStaticOAuthTokenStore(token)
+	case basicCredentials != nil:
+		config.AuthFlow = mcp.AuthFlowBasic
+		config.Username = basicCredentials.Username
+		config.Password = basicCredentials.Password
+		config.ClientInfoStore, config.TokenStore = nil, nil
+	case headerCredentials != nil:
+		config.AuthFlow = mcp.AuthFlowHeader
+		config.HeaderName = headerCredentials.Name
+		config.HeaderValue = headerCredentials.Value
+		config.ClientInfoStore, config.TokenStore = nil, nil
+	}
+
+	if err := mcp.NewStreamableHTTPConnection(*config).Test(ctx); err != nil {
+		// A rejection is an answer to the question asked; anything else means the
+		// question could not be put.
+		var unauthorized *mcp.UnauthorizedError
+		if perrors.As(err, &unauthorized) {
+			// The detail belongs in the log; what reaches the user is the outcome.
+			log.Info(ctx, "MCP connection refused the supplied authorization",
+				"url", config.Endpoint.String(), "status", unauthorized.StatusCode, "error", err)
+
+			message := "The server rejected these credentials."
+			if unauthorized.StatusCode == http.StatusForbidden {
+				message = "The server accepted these credentials but refused the request. They may be missing a permission it requires."
 			}
+			return &model.AuthenticationResult{
+				Authenticated: false,
+				Message:       &message,
+			}, nil
+		}
+
+		log.Error(ctx, "failed to test MCP connection", "url", config.Endpoint.String(), "error", err)
+		if dnsErr, ok := perrors.AsT[*net.DNSError](err); ok && dnsErr.IsNotFound {
+			return nil, perrors.WithMessage(err, "Cannot resolve hostname "+config.Endpoint.Hostname()+".")
+		}
+		if netErr, ok := perrors.AsT[*net.OpError](err); ok && (netErr.Op == "dial" || netErr.Op == "connect") {
+			return nil, perrors.WithMessage(err, "Cannot connect to "+config.Endpoint.Hostname()+".")
 		}
 		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		msg := fmt.Sprintf("HTTP connection failed with status code %d", resp.StatusCode)
-		return &model.AuthenticationResult{
-			Authenticated: false,
-			Message:       &msg,
-		}, nil
 	}
 
 	return &model.AuthenticationResult{

@@ -143,6 +143,22 @@ func (s *MemExchangeStore) Consume(ctx context.Context, exchangeID string) (*Cli
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	clientInfo, token, err := s.completed(exchangeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	delete(s.store, exchangeID)
+	return clientInfo, token, nil
+}
+
+func (s *MemExchangeStore) Peek(ctx context.Context, exchangeID string) (*ClientInfo, *oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.completed(exchangeID)
+}
+
+// completed reads a successfully completed exchange. Callers hold the lock.
+func (s *MemExchangeStore) completed(exchangeID string) (*ClientInfo, *oauth2.Token, error) {
 	state, ok := s.store[exchangeID]
 	if !ok {
 		return nil, nil, fmt.Errorf("exchange not found: %s", exchangeID)
@@ -154,14 +170,14 @@ func (s *MemExchangeStore) Consume(ctx context.Context, exchangeID string) (*Cli
 		return nil, nil, errors.New(state.message)
 	}
 
-	clientInfo := &ClientInfo{
-		ClientID:     state.exch.ClientID,
-		ClientSecret: state.exch.ClientSecret,
-		TokenURL:     state.exch.TokenURL,
-		Scopes:       state.exch.Scopes,
-	}
-	delete(s.store, exchangeID)
-	return clientInfo, state.token, nil
+	return &ClientInfo{
+		ClientID:                state.exch.ClientID,
+		ClientSecret:            state.exch.ClientSecret,
+		TokenURL:                state.exch.TokenURL,
+		Scopes:                  state.exch.Scopes,
+		Expiry:                  state.exch.ClientExpiry,
+		TokenEndpointAuthMethod: state.exch.TokenEndpointAuthMethod,
+	}, state.token, nil
 }
 
 type exchangeState struct {

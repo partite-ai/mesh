@@ -40,6 +40,15 @@ type McpConnectionTransportHTTP struct {
 	URL                    string                          `json:"url"`
 	AuthenticationType     McpConnectionAuthenticationType `json:"authentication_type"`
 	AuthenticationSettings json.RawMessage                 `json:"authentication_settings,omitempty"`
+	// Headers are sent on every request in addition to whatever the
+	// authentication supplies.
+	Headers []McpConnectionHTTPHeader `json:"headers,omitempty"`
+}
+
+// McpConnectionHTTPHeader is one configured header on an HTTP MCP connection.
+type McpConnectionHTTPHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type McpConnectionAuthenticationType string
@@ -112,10 +121,10 @@ type MemoryInteractionProfileInfo struct {
 	Name                       string `json:"name"`
 
 	ConversationHistory *memory.ConversationHistoryInjection `json:"conversation_history,omitempty"`
-	ContextInjections   []memory.ContextInjection   `json:"context_injections,omitempty"`
-	QueryTools          []memory.QueryTool          `json:"query_tools,omitempty"`
-	WriteTools          []memory.WriteTool          `json:"write_tools,omitempty"`
-	AllowExpansion      bool                        `json:"allow_expansion"`
+	ContextInjections   []memory.ContextInjection            `json:"context_injections,omitempty"`
+	QueryTools          []memory.QueryTool                   `json:"query_tools,omitempty"`
+	WriteTools          []memory.WriteTool                   `json:"write_tools,omitempty"`
+	AllowExpansion      bool                                 `json:"allow_expansion"`
 }
 
 type TaskDefinitionInfo struct {

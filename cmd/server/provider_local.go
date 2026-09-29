@@ -108,6 +108,10 @@ func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueReques
 	)
 }
 
+// oauthCallbackPath is where the shared OAuth callback handler is mounted. The
+// authorization-code flow sends it as its redirect_uri, so the two must agree.
+const oauthCallbackPath = "/oauth/callback"
+
 func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider {
 	return confruntime.NewMeshProvider(
 		p.db,
@@ -143,9 +147,12 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	oauthExchangeStore := oauth.NewMemExchangeStore()
 	p.oauthExchangeStore = oauthExchangeStore
 
+	// A local development server has no publicly reachable metadata document, so
+	// it registers clients dynamically.
 	oauthClient := mcp.NewOAuthClient(
 		http.DefaultClient,
 		oauthExchangeStore,
+		nil,
 	)
 
 	downloadGrants := download.NewMemGrantStore(p.db, p.workspaceRegistry)
@@ -155,7 +162,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		mcpConnectionStore,
 		oauthClient,
 		oauthExchangeStore,
-		"/oauth/callback", // baseurl middleware composes the absolute URL at request time
+		oauthCallbackPath, // baseurl middleware composes the absolute URL at request time
 		mcpGateway,
 		nil,
 		p.particleService,
@@ -228,7 +235,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	mux.Handle("GET /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
-	mux.Handle("/oauth/callback", oauth.NewCallbackHandler(oauthExchangeStore, p.db))
+	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, p.db))
 
 	// Deliberately outside RequireScopeMiddleware: the download token in
 	// the URL is the whole credential, because the process redeeming it

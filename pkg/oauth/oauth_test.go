@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"golang.org/x/oauth2/clientcredentials"
 )
@@ -28,6 +30,18 @@ type fakeProvider struct {
 	devicePolls       atomic.Int32
 	pollsUntilGrant   int32
 	deviceTokenIssued atomic.Bool
+
+	// How the authorization-code token request identified itself.
+	tokenClientID     atomic.Value
+	tokenClientSecret atomic.Value
+	tokenResource     atomic.Value
+}
+
+func (p *fakeProvider) observed(value atomic.Value) string {
+	if seen, ok := value.Load().(string); ok {
+		return seen
+	}
+	return ""
 }
 
 func newFakeProvider(t *testing.T, pollsUntilGrant int32) *fakeProvider {
@@ -56,6 +70,16 @@ func newFakeProvider(t *testing.T, pollsUntilGrant int32) *fakeProvider {
 
 		switch grantType {
 		case "authorization_code":
+			// Record how the client authenticated, both header and body forms.
+			if user, secret, ok := r.BasicAuth(); ok {
+				p.tokenClientID.Store(user)
+				p.tokenClientSecret.Store(secret)
+			} else {
+				p.tokenClientID.Store(r.PostForm.Get("client_id"))
+				p.tokenClientSecret.Store(r.PostForm.Get("client_secret"))
+			}
+			p.tokenResource.Store(r.PostForm.Get("resource"))
+
 			// PKCE verifier comes through as code_verifier.
 			if r.PostForm.Get("code") != "test-auth-code" {
 				http.Error(w, "bad code", http.StatusBadRequest)
@@ -125,7 +149,7 @@ func TestOAuth_AuthorizationCodeFlow(t *testing.T) {
 	}
 
 	// Provider redirects back to mesh's /oauth/callback with state=exchangeID, code=...
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 
@@ -174,7 +198,7 @@ func TestOAuth_AuthorizationCodeFlow_ProviderError(t *testing.T) {
 	}
 
 	// User denied — provider redirects back with error params, no code.
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "", exchangeID, "access_denied", "user denied"); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "", exchangeID, "access_denied", "user denied", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 	done, errMsg, err := store.Status(ctx, exchangeID)
@@ -306,10 +330,10 @@ func TestOAuth_SingleCallbackPath(t *testing.T) {
 	}
 
 	// Each provider redirect carries its own state token.
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idMCP, "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idMCP, "", "", ""); err != nil {
 		t.Fatalf("complete mcp: %v", err)
 	}
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idPart, "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idPart, "", "", ""); err != nil {
 		t.Fatalf("complete particle: %v", err)
 	}
 
@@ -326,5 +350,272 @@ func TestOAuth_SingleCallbackPath(t *testing.T) {
 	}
 	if partClient.ClientID != "part-client" {
 		t.Errorf("particle ClientID = %q", partClient.ClientID)
+	}
+}
+
+// TestOAuth_IssuerValidation covers the RFC 9207 section 2.4 table: a present
+// iss is always compared against the recorded issuer, and an absent one is only
+// an error when the authorization server advertised that it sends the parameter.
+func TestOAuth_IssuerValidation(t *testing.T) {
+	const issuer = "https://as.example.com"
+
+	cases := []struct {
+		name          string
+		issuer        string
+		issSupported  bool
+		iss           string
+		wantCompleted bool
+	}{
+		{name: "matching iss", issuer: issuer, issSupported: true, iss: issuer, wantCompleted: true},
+		{name: "mismatched iss", issuer: issuer, issSupported: true, iss: "https://evil.example.com"},
+		{name: "absent iss when advertised", issuer: issuer, issSupported: true, iss: ""},
+		{name: "absent iss when not advertised", issuer: issuer, issSupported: false, iss: "", wantCompleted: true},
+		// A flow that never discovered an issuer has nothing authentic to
+		// compare against, so it proceeds as before.
+		{name: "no recorded issuer", issuer: "", iss: "https://anything.example.com", wantCompleted: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			provider := newFakeProvider(t, 0)
+			store := oauth.NewMemExchangeStore()
+			defer store.Close()
+
+			pkce, err := oauth.GeneratePKCECode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			exchangeID, err := store.Store(ctx, &oauth.Exchange{
+				CodeVerifier:          pkce,
+				TokenURL:              provider.srv.URL + "/token",
+				ClientID:              "test-client",
+				ClientSecret:          "test-secret",
+				Issuer:                tc.issuer,
+				IssParameterSupported: tc.issSupported,
+				Resource:              "https://mcp.example.com/mcp",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			err = oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", tc.iss)
+			if tc.wantCompleted {
+				if err != nil {
+					t.Fatalf("expected the exchange to proceed, got %v", err)
+				}
+				if _, _, err := store.Consume(ctx, exchangeID); err != nil {
+					t.Errorf("Consume after a valid issuer: %v", err)
+				}
+				return
+			}
+
+			if err == nil {
+				t.Fatal("expected the exchange to be rejected")
+			}
+			done, errMsg, statusErr := store.Status(ctx, exchangeID)
+			if statusErr != nil {
+				t.Fatal(statusErr)
+			}
+			if !done || errMsg == "" {
+				t.Errorf("exchange should be marked failed, got done=%v errMsg=%q", done, errMsg)
+			}
+		})
+	}
+}
+
+// An error response from a mismatched issuer must not be acted on either.
+func TestOAuth_IssuerValidatedBeforeErrorResponse(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{
+		TokenURL: provider.srv.URL + "/token",
+		ClientID: "test-client",
+		Issuer:   "https://as.example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = oauth.CompleteAuthorizationCodeExchange(
+		ctx, store, "", exchangeID, "access_denied", "attacker supplied description", "https://evil.example.com")
+	if err == nil {
+		t.Fatal("expected rejection of an error response from the wrong issuer")
+	}
+
+	_, errMsg, statusErr := store.Status(ctx, exchangeID)
+	if statusErr != nil {
+		t.Fatal(statusErr)
+	}
+	if strings.Contains(errMsg, "attacker supplied description") {
+		t.Errorf("error description from an unverified issuer was surfaced: %q", errMsg)
+	}
+}
+
+// A confidential client authenticates the token request with its secret, and the
+// resource parameter goes with it.
+func TestOAuth_AuthorizationCodeWithClientSecret(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	pkce, err := oauth.GeneratePKCECode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier: pkce,
+		TokenURL:     provider.srv.URL + "/token",
+		ClientID:     "confidential-client",
+		ClientSecret: "the-secret",
+		Resource:     "https://mcp.example.com/mcp",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
+	}
+
+	if got := provider.observed(provider.tokenClientID); got != "confidential-client" {
+		t.Errorf("token request client id = %q", got)
+	}
+	if got := provider.observed(provider.tokenClientSecret); got != "the-secret" {
+		t.Errorf("token request client secret = %q, want the stored secret", got)
+	}
+	if got := provider.observed(provider.tokenResource); got != "https://mcp.example.com/mcp" {
+		t.Errorf("token request resource = %q, want the audience binding", got)
+	}
+
+	// The client info the caller stores carries the secret forward, so a later
+	// refresh can authenticate too.
+	clientInfo, token, err := store.Consume(ctx, exchangeID)
+	if err != nil {
+		t.Fatalf("Consume: %v", err)
+	}
+	if clientInfo.ClientSecret != "the-secret" {
+		t.Errorf("consumed client secret = %q", clientInfo.ClientSecret)
+	}
+	if token.AccessToken == "" {
+		t.Error("no access token")
+	}
+}
+
+// A public client sends no secret, and PKCE alone carries the exchange.
+func TestOAuth_AuthorizationCodeWithoutClientSecret(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	pkce, err := oauth.GeneratePKCECode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier: pkce,
+		TokenURL:     provider.srv.URL + "/token",
+		ClientID:     "public-client",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
+	}
+
+	if got := provider.observed(provider.tokenClientSecret); got != "" {
+		t.Errorf("token request sent a secret %q for a public client", got)
+	}
+}
+
+// An advertised token endpoint auth method decides how credentials are sent,
+// instead of leaving it to a probe-and-retry.
+func TestTokenEndpointAuthStyle(t *testing.T) {
+	cases := []struct {
+		method string
+		want   oauth2.AuthStyle
+	}{
+		{method: "client_secret_post", want: oauth2.AuthStyleInParams},
+		{method: "client_secret_basic", want: oauth2.AuthStyleInHeader},
+		{method: "none", want: oauth2.AuthStyleInParams},
+		{method: "", want: oauth2.AuthStyleAutoDetect},
+		{method: "private_key_jwt", want: oauth2.AuthStyleAutoDetect},
+	}
+	for _, tc := range cases {
+		if got := oauth.TokenEndpointAuthStyle(tc.method); got != tc.want {
+			t.Errorf("TokenEndpointAuthStyle(%q) = %v, want %v", tc.method, got, tc.want)
+		}
+	}
+}
+
+// OAuth 2.1 prefers the body form, so that is taken when a server offers both.
+func TestPreferredTokenEndpointAuthMethod(t *testing.T) {
+	cases := []struct {
+		name      string
+		supported []string
+		want      string
+	}{
+		{name: "both offered", supported: []string{"client_secret_basic", "client_secret_post"}, want: "client_secret_post"},
+		{name: "only basic", supported: []string{"client_secret_basic"}, want: "client_secret_basic"},
+		{name: "none advertised", supported: nil, want: ""},
+		{name: "only unsupported forms", supported: []string{"private_key_jwt", "tls_client_auth"}, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := oauth.PreferredTokenEndpointAuthMethod(tc.supported); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The method recorded on the exchange is honoured on the token request, and
+// carried into the client info so a later refresh sends credentials the same way.
+func TestOAuth_AuthorizationCodeHonoursAdvertisedAuthMethod(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	pkce, err := oauth.GeneratePKCECode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{
+		CodeVerifier:            pkce,
+		TokenURL:                provider.srv.URL + "/token",
+		ClientID:                "confidential-client",
+		ClientSecret:            "the-secret",
+		TokenEndpointAuthMethod: "client_secret_post",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
+	}
+
+	// client_secret_post puts the credentials in the body, not a Basic header.
+	if got := provider.observed(provider.tokenClientSecret); got != "the-secret" {
+		t.Errorf("token request client secret = %q", got)
+	}
+
+	clientInfo, _, err := store.Consume(ctx, exchangeID)
+	if err != nil {
+		t.Fatalf("Consume: %v", err)
+	}
+	if clientInfo.TokenEndpointAuthMethod != "client_secret_post" {
+		t.Errorf("client info auth method = %q, want it carried forward for refreshes", clientInfo.TokenEndpointAuthMethod)
 	}
 }

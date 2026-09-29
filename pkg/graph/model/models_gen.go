@@ -194,6 +194,10 @@ type EmbeddingProfileSummaryEdge struct {
 type HTTPMcpTransport struct {
 	URL      string      `json:"url"`
 	AuthFlow McpAuthFlow `json:"authFlow"`
+	// Headers sent on every request to this server, in addition to whatever its
+	// authentication supplies. A header the authentication sets is not replaced by
+	// one configured here.
+	Headers []*McpConnectionHTTPHeader `json:"headers"`
 }
 
 type InputEdge struct {
@@ -250,9 +254,27 @@ type McpConnectionHeaderCredentials struct {
 	Value string `json:"value"`
 }
 
+type McpConnectionHTTPHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type McpConnectionHTTPHeaderInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type McpConnectionHTTPTransportSettings struct {
 	URL      string      `json:"url"`
 	AuthFlow McpAuthFlow `json:"authFlow"`
+	// Headers sent on every request to this server. On an update, leaving this out
+	// keeps the connection's existing headers; passing null or an empty list clears
+	// them; passing a list replaces them.
+	//
+	// A name must be a valid HTTP field name, a value cannot contain a line break,
+	// and a name cannot repeat. A header the connection's authentication sets is not
+	// replaced by one configured here.
+	Headers graphql.Omittable[[]*McpConnectionHTTPHeaderInput] `json:"headers,omitempty"`
 }
 
 type McpConnectionOauthAuthorizationCodeCredentials struct {

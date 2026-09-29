@@ -8,15 +8,14 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
+// SessionCache holds live MCP sessions for the duration of a conversation.
+// Sessions are process-local: a stdio session owns a subprocess and an HTTP
+// session may hold a server-minted session id, neither of which can be handed
+// to another process. A conversation that resumes on a different replica gets a
+// fresh session, which costs one initialize round trip.
 type SessionCache interface {
 	SetConversationSession(ctx context.Context, connectionID string, convID string, session ConnectionSession) error
 	GetConversationSession(ctx context.Context, connectionID string, convID string) (ConnectionSession, error)
-}
-
-type SessionCacheHooks interface {
-	OnStateChange(ctx context.Context, state *SessionState)
-	OnSessionDestroyed(ctx context.Context)
-	DoLocked(ctx context.Context, fn func(state *SessionState) error) error
 }
 
 type MemorySessionCache struct {
@@ -100,14 +99,31 @@ func (s *MemorySessionCache) SetConversationSession(ctx context.Context, connect
 }
 
 func (s *MemorySessionCache) GetConversationSession(ctx context.Context, connectionID string, convID string) (ConnectionSession, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	key := conversationConnectionKey{connectionID, convID}
 
-	entry, exists := s.byConversationConnectionKey[conversationConnectionKey{connectionID, convID}]
+	s.mu.Lock()
+	entry, exists := s.byConversationConnectionKey[key]
 	if !exists {
+		s.mu.Unlock()
 		return nil, nil
 	}
+
+	// A session whose peer has gone cannot be revived. Without this the TTL
+	// refresh below would keep it cached for as long as the conversation kept
+	// failing against it, because the TTL measures idleness rather than health.
+	if !entry.session.alive() {
+		delete(s.byConversationConnectionKey, key)
+		s.mu.Unlock()
+
+		if err := entry.session.destroy(ctx); err != nil {
+			log.Error(ctx, "failed to release a dead session", "connectionID", connectionID, "convID", convID, "error", err)
+		}
+		// Reporting a miss makes the caller establish a replacement.
+		return nil, nil
+	}
+
 	entry.expiresAt = time.Now().Add(s.sessionTTL)
+	s.mu.Unlock()
 	return entry.session, nil
 }
 

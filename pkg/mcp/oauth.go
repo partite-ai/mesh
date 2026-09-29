@@ -1,19 +1,21 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
+	"sync"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
 
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/optional"
-	"golang.org/x/oauth2"
 )
 
 // OAuthClientInfo is an alias for oauth.ClientInfo so existing call sites in
@@ -26,6 +28,14 @@ type OAuthClientInfoStore interface {
 	GetOAuthClientInfo(ctx context.Context) (*oauth.ClientInfo, error)
 }
 
+// OAuthClientInfoFunc adapts a function to an OAuthClientInfoStore, for
+// credentials that a caller supplied rather than ones that were stored.
+type OAuthClientInfoFunc func(ctx context.Context) (*oauth.ClientInfo, error)
+
+func (f OAuthClientInfoFunc) GetOAuthClientInfo(ctx context.Context) (*oauth.ClientInfo, error) {
+	return f(ctx)
+}
+
 // OAuthTokenStore reads and writes the OAuth access/refresh token bundle for
 // a connection.
 type OAuthTokenStore interface {
@@ -33,24 +43,44 @@ type OAuthTokenStore interface {
 	GetOAuthToken(ctx context.Context) (*oauth2.Token, error)
 }
 
-// OAuthConnection couples an authenticating MCP connection to its OAuth
-// metadata stores.
-type OAuthConnection interface {
-	AuthenticatingConnection
-	OAuthConnectionInfo() *OAuthConnectionInfo
+// StaticOAuthTokenStore holds a token in memory. It backs a connection whose
+// token has not been persisted yet — testing the result of an authorization
+// exchange before the connection is saved — so a refresh is kept for the life of
+// the store and then discarded.
+type StaticOAuthTokenStore struct {
+	mu    sync.Mutex
+	token *oauth2.Token
 }
 
-type OAuthConnectionInfo struct {
-	BaseURL         *url.URL
-	ClientInfoStore OAuthClientInfoStore
-	TokenStore      OAuthTokenStore
+func NewStaticOAuthTokenStore(token *oauth2.Token) *StaticOAuthTokenStore {
+	return &StaticOAuthTokenStore{token: token}
+}
+
+func (s *StaticOAuthTokenStore) GetOAuthToken(context.Context) (*oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.token, nil
+}
+
+func (s *StaticOAuthTokenStore) StoreOAuthToken(_ context.Context, token *oauth2.Token) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.token = token
+	return nil
 }
 
 // OAuthClientRegistrationInfo is the user-facing input to MCP's OAuth
 // initiate path. Combines DCR config (ClientName/ClientURI/LogoURI) with the
 // caller's redirect URL and required scopes.
 type OAuthClientRegistrationInfo struct {
-	ClientID    optional.Optional[string] // empty → mesh will register a new client via DCR
+	// ClientID names an already-registered client. Empty falls through to a
+	// client ID metadata document, then to Dynamic Client Registration.
+	ClientID optional.Optional[string]
+	// ClientSecret accompanies ClientID for a confidential client. It is sent on
+	// the token request, never on the authorization request. Empty means the
+	// client is public and relies on PKCE alone.
+	ClientSecret optional.Optional[string]
+
 	ClientName  string
 	RedirectURL string
 	ClientURI   string
@@ -58,54 +88,94 @@ type OAuthClientRegistrationInfo struct {
 	Scopes      []string
 }
 
-// OAuthClient orchestrates MCP-specific OAuth flows: discovery via
-// `.well-known/oauth-authorization-server`, optional Dynamic Client
-// Registration (RFC 7591), and PKCE-protected authorization-code exchange.
-// Refresh/exchange state is held in a shared oauth.ExchangeStore.
+// OAuthClientOptions configures optional behaviour of the OAuth client.
+type OAuthClientOptions struct {
+	// ClientIDMetadataURL is the absolute HTTPS URL at which this deployment
+	// serves its OAuth Client ID Metadata Document. When set, and when an
+	// authorization server advertises support for it, the URL is used directly
+	// as the client_id and no client is registered. Empty falls back to Dynamic
+	// Client Registration.
+	ClientIDMetadataURL string
+}
+
+// OAuthClient drives MCP's OAuth flows: authorization server discovery, client
+// registration, and the PKCE-protected authorization-code exchange. Pending
+// exchange state is held in a shared oauth.ExchangeStore.
 type OAuthClient struct {
 	httpClient    *http.Client
 	exchangeStore oauth.ExchangeStore
+	options       OAuthClientOptions
 }
 
-func NewOAuthClient(httpClient *http.Client, exchangeStore oauth.ExchangeStore) *OAuthClient {
-	return &OAuthClient{
+func NewOAuthClient(httpClient *http.Client, exchangeStore oauth.ExchangeStore, options *OAuthClientOptions) *OAuthClient {
+	client := &OAuthClient{
 		httpClient:    httpClient,
 		exchangeStore: exchangeStore,
 	}
+	if options != nil {
+		client.options = *options
+	}
+	return client
 }
 
 func (c *OAuthClient) InitiateOAuth2Authorization(ctx context.Context, targetURL *url.URL, clientInfo *OAuthClientRegistrationInfo) (string, string, error) {
-	baseURL := authBaseURL(targetURL)
-	urls, err := c.GetAuthURLs(ctx, baseURL)
+	// Discovery uses the full endpoint URL: the resource metadata document is
+	// located by inserting the endpoint's path, and the path is part of the
+	// canonical resource identifier.
+	urls, err := c.GetAuthURLs(ctx, targetURL)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to get auth URLs: %w", err)
 	}
 
-	var exchange oauth.Exchange
-	exchange.TokenURL = urls.TokenEndpoint
+	// The caller's scopes win; otherwise take what the resource advertised.
+	scopes := clientInfo.Scopes
+	if len(scopes) == 0 {
+		scopes = urls.Scopes
+	}
 
-	if clientInfo.ClientID.Value() == "" {
-		if urls.RegistrationEndpoint == "" {
-			return "", "", fmt.Errorf("no client ID provided and no registration endpoint available")
-		}
-		clientID, clientSecret, clientExpiry, err := registerClient(ctx, c.httpClient, urls.RegistrationEndpoint, clientInfo)
+	exchange := oauth.Exchange{
+		TokenURL:              urls.TokenEndpoint,
+		Scopes:                scopes,
+		Issuer:                urls.Issuer,
+		IssParameterSupported: urls.IssParameterSupported,
+		Resource:              urls.Resource,
+
+		TokenEndpointAuthMethod: urls.TokenEndpointAuthMethod,
+	}
+
+	switch {
+	case clientInfo.ClientID.Value() != "":
+		// An operator-configured or previously registered client is explicit
+		// intent and is used as given, with its secret when it has one.
+		exchange.ClientID = clientInfo.ClientID.Value()
+		exchange.ClientSecret = clientInfo.ClientSecret.Value()
+
+	case c.options.ClientIDMetadataURL != "" && urls.ClientIDMetadataSupported:
+		// The metadata document's own URL is the client_id; the authorization
+		// server fetches it instead of the client registering.
+		log.Debug(ctx, "using a client ID metadata document", "clientID", c.options.ClientIDMetadataURL)
+		exchange.ClientID = c.options.ClientIDMetadataURL
+
+	case urls.RegistrationEndpoint != "":
+		registration := *clientInfo
+		registration.Scopes = scopes
+		clientID, clientSecret, clientExpiry, err := registerClient(ctx, c.httpClient, urls.RegistrationEndpoint, &registration)
 		if err != nil {
 			return "", "", fmt.Errorf("failed to register client: %w", err)
 		}
 		exchange.ClientID = clientID
 		exchange.ClientSecret = clientSecret
 		exchange.ClientExpiry = clientExpiry
-		exchange.Scopes = clientInfo.Scopes
-	} else {
-		exchange.ClientID = clientInfo.ClientID.Value()
-		exchange.Scopes = clientInfo.Scopes
+
+	default:
+		return "", "", fmt.Errorf("no client ID provided, no client ID metadata document configured, and no registration endpoint available")
 	}
 
 	oauthConfig := &oauth2.Config{
 		ClientID:    exchange.ClientID,
 		Endpoint:    oauth2.Endpoint{AuthURL: urls.AuthorizationEndpoint},
 		RedirectURL: clientInfo.RedirectURL,
-		Scopes:      clientInfo.Scopes,
+		Scopes:      scopes,
 	}
 
 	pkceCode, err := oauth.GeneratePKCECode()
@@ -119,7 +189,13 @@ func (c *OAuthClient) InitiateOAuth2Authorization(ctx context.Context, targetURL
 		return "", "", fmt.Errorf("failed to store exchange state: %w", err)
 	}
 
-	authURL := oauthConfig.AuthCodeURL(exchangeID, oauth2.S256ChallengeOption(pkceCode))
+	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(pkceCode)}
+	if exchange.Resource != "" {
+		// RFC 8707: bind the issued token to this MCP server as its audience.
+		options = append(options, oauth2.SetAuthURLParam("resource", exchange.Resource))
+	}
+
+	authURL := oauthConfig.AuthCodeURL(exchangeID, options...)
 	return authURL, exchangeID, nil
 }
 
@@ -127,146 +203,56 @@ func (c *OAuthClient) ConsumeExchange(ctx context.Context, exchangeID string) (*
 	return c.exchangeStore.Consume(ctx, exchangeID)
 }
 
+// PeekExchange reads a completed exchange without consuming it, so its result
+// can be tested before the caller commits to storing it.
+func (c *OAuthClient) PeekExchange(ctx context.Context, exchangeID string) (*oauth.ClientInfo, *oauth2.Token, error) {
+	return c.exchangeStore.Peek(ctx, exchangeID)
+}
+
 func (c *OAuthClient) GetExchangeStatus(ctx context.Context, exchangeID string) (bool, string, error) {
 	return c.exchangeStore.Status(ctx, exchangeID)
 }
 
-type AuthURLs struct {
-	AuthorizationEndpoint string
-	TokenEndpoint         string
-	RegistrationEndpoint  string
-}
-
-func (c *OAuthClient) GetAuthURLs(ctx context.Context, targetURL *url.URL) (*AuthURLs, error) {
-	baseURL := authBaseURL(targetURL)
-	metadataURL := baseURL.JoinPath("/.well-known/oauth-authorization-server")
-
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL.String(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-	req.Header.Set("MCP-Protocol-Version", latestSupportedMcpVersion)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to perform request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Debug(ctx, "failed to get auth URLs", "status", resp.StatusCode)
-		return &AuthURLs{
-			AuthorizationEndpoint: baseURL.JoinPath("/authorize").String(),
-			TokenEndpoint:         baseURL.JoinPath("/token").String(),
-			RegistrationEndpoint:  baseURL.JoinPath("/register").String(),
-		}, nil
-	}
-
-	var metadata struct {
-		AuthorizationEndpoint string `json:"authorization_endpoint"`
-		TokenEndpoint         string `json:"token_endpoint"`
-		RegistrationEndpoint  string `json:"registration_endpoint"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&metadata); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-	return &AuthURLs{
-		AuthorizationEndpoint: metadata.AuthorizationEndpoint,
-		TokenEndpoint:         metadata.TokenEndpoint,
-		RegistrationEndpoint:  metadata.RegistrationEndpoint,
-	}, nil
-}
-
+// registerClient performs Dynamic Client Registration. DCR is deprecated in
+// favour of Client ID Metadata Documents, but remains the only option for
+// authorization servers that do not support them.
 func registerClient(ctx context.Context, httpClient *http.Client, registrationURL string, clientInfo *OAuthClientRegistrationInfo) (string, string, optional.Optional[time.Time], error) {
-	clientData := map[string]interface{}{
-		"client_name":                clientInfo.ClientName,
-		"redirect_uris":              []string{clientInfo.RedirectURL},
-		"grant_types":                []string{"authorization_code", "refresh_token"},
-		"response_types":             []string{"code"},
-		"token_endpoint_auth_method": "none",
-	}
-	if clientInfo.ClientURI != "" {
-		clientData["client_uri"] = clientInfo.ClientURI
-	}
-	if clientInfo.LogoURI != "" {
-		clientData["logo_uri"] = clientInfo.LogoURI
-	}
+	var none optional.Optional[time.Time]
 
-	body, err := json.Marshal(clientData)
-	if err != nil {
-		return "", "", optional.Optional[time.Time]{}, fmt.Errorf("failed to marshal client data: %w", err)
+	metadata := &oauthex.ClientRegistrationMetadata{
+		ClientName:              clientInfo.ClientName,
+		RedirectURIs:            []string{clientInfo.RedirectURL},
+		GrantTypes:              []string{"authorization_code", "refresh_token"},
+		ResponseTypes:           []string{"code"},
+		TokenEndpointAuthMethod: "none",
+		// Declared so an OpenID Connect authorization server does not apply
+		// native-client redirect rules to a web redirect URI.
+		ApplicationType: "web",
+		ClientURI:       clientInfo.ClientURI,
+		LogoURI:         clientInfo.LogoURI,
+		Scope:           strings.Join(clientInfo.Scopes, " "),
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, registrationURL, bytes.NewReader(body))
+	registered, err := oauthex.RegisterClient(ctx, registrationURL, metadata, httpClient)
 	if err != nil {
-		return "", "", optional.Optional[time.Time]{}, fmt.Errorf("failed to create request: %w", err)
+		log.Debug(ctx, "failed to register client", "endpoint", registrationURL, "error", err)
+		return "", "", none, errors.WithMessage(
+			fmt.Errorf("failed to register client: %w", err),
+			"Could not register an OAuth client with the authorization server",
+		)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", "", optional.Optional[time.Time]{}, fmt.Errorf("failed to perform request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		log.Debug(ctx, "failed to register client", "status", resp.StatusCode)
-		if resp.Header.Get("Content-Type") == "application/json" {
-			var errorResponse struct {
-				Error            string `json:"error"`
-				ErrorDescription string `json:"error_description"`
-			}
-			if err := json.NewDecoder(resp.Body).Decode(&errorResponse); err == nil {
-				return "", "", optional.Optional[time.Time]{}, fmt.Errorf("failed to register client: %s: %s", errorResponse.Error, errorResponse.ErrorDescription)
-			}
-		}
-		err := fmt.Errorf("failed to register client: %s", resp.Status)
-		if resp.StatusCode == http.StatusNotFound {
-			err = errors.WithMessage(err, "Client registration endpoint not found")
-		}
-		return "", "", optional.Optional[time.Time]{}, err
+	if registered.ClientID == "" {
+		return "", "", none, fmt.Errorf("client ID is empty")
 	}
 
-	var clientDataResponse struct {
-		ClientID              string `json:"client_id"`
-		ClientSecret          string `json:"client_secret"`
-		ClientSecretExpiresAt int    `json:"client_secret_expires_at"`
+	var expiry optional.Optional[time.Time]
+	if !registered.ClientSecretExpiresAt.IsZero() {
+		expiry = optional.Of(registered.ClientSecretExpiresAt)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&clientDataResponse); err != nil {
-		return "", "", optional.Optional[time.Time]{}, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	clientID := clientDataResponse.ClientID
-	clientSecret := clientDataResponse.ClientSecret
-	if clientID == "" {
-		return "", "", optional.Optional[time.Time]{}, fmt.Errorf("client ID is empty")
-	}
-	var expiration optional.Optional[time.Time]
-	if clientDataResponse.ClientSecretExpiresAt != 0 {
-		expiration = optional.Of(time.Unix(int64(clientDataResponse.ClientSecretExpiresAt), 0))
-	}
-	return clientID, clientSecret, expiration, nil
-}
-
-type oauthTransport struct {
-	roundTripper  http.RoundTripper
-	tokenProvider func(ctx context.Context) (*oauth2.Token, error)
-}
-
-// RoundTrip authorizes and authenticates the request with an access token
-// from Transport's Source.
-func (t *oauthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	token, err := t.tokenProvider(req.Context())
-	if err != nil {
-		return nil, fmt.Errorf("failed to get token: %w", err)
-	}
-	token.SetAuthHeader(req)
-	return t.roundTripper.RoundTrip(req)
+	return registered.ClientID, registered.ClientSecret, expiry, nil
 }
 
 func authBaseURL(endpointURL *url.URL) *url.URL {

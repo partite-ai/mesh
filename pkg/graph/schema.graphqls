@@ -600,6 +600,18 @@ type McpConnectionTool {
 type HttpMcpTransport {
   url: String!
   authFlow: McpAuthFlow!
+
+  """
+  Headers sent on every request to this server, in addition to whatever its
+  authentication supplies. A header the authentication sets is not replaced by
+  one configured here.
+  """
+  headers: [McpConnectionHttpHeader!]!
+}
+
+type McpConnectionHttpHeader {
+  name: String!
+  value: String!
 }
 
 type ServerInitiatedHttpMcpTransport {
@@ -1223,15 +1235,37 @@ type Query {
   ): McpConnectionConnection!
   mcpConnection(id: McpConnectionID!): McpConnection
 
-  testMcpConnectionCredentials(
-    mcpConnectionID: McpConnectionID!
-  ): AuthenticationResult!
+  """
+  Tests an MCP connection: whether the endpoint is reachable, speaks MCP, and
+  accepts the authorization it is given. A session is established and torn down,
+  so a URL that merely answers HTTP does not pass.
 
-  testHttpConnectionCredentials(
-    targetUrl: String!
+  Supply mcpConnectionID to test a stored connection as it is configured, and
+  optionally override individual pieces of it: targetUrl replaces its endpoint,
+  and a credential argument replaces its credentials. Omit mcpConnectionID to
+  test a connection that does not exist yet, in which case targetUrl is
+  required.
+
+  At least one of mcpConnectionID or targetUrl must be given. At most one
+  credential argument may be given, and noCredentials: true cannot be combined
+  with one; it tests the endpoint without any credentials, which is how a stored
+  connection's credentials are cleared for the purposes of the test. When no
+  credential argument and no noCredentials flag are given, a stored connection's
+  own credentials are used, and omitting mcpConnectionID as well is an error
+  because there would be nothing to authorize with.
+
+  oauthAuthorizationCodeCredentials names a completed authorization exchange.
+  The exchange is read but not consumed, so the connection can still be saved
+  with it afterwards.
+  """
+  testMcpConnection(
+    mcpConnectionID: McpConnectionID
+    targetUrl: String
     oauthClientCredentials: McpConnectionOauthClientCredentials
+    oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
     basicCredentials: McpConnectionBasicCredentials
     headerCredentials: McpConnectionHeaderCredentials
+    noCredentials: Boolean
   ): AuthenticationResult!
 
   oauthExchangeResult(id: ID!): AuthenticationResult!
@@ -1810,6 +1844,22 @@ input NewMcpConnection {
 input McpConnectionHttpTransportSettings {
   url: String!
   authFlow: McpAuthFlow!
+
+  """
+  Headers sent on every request to this server. On an update, leaving this out
+  keeps the connection's existing headers; passing null or an empty list clears
+  them; passing a list replaces them.
+
+  A name must be a valid HTTP field name, a value cannot contain a line break,
+  and a name cannot repeat. A header the connection's authentication sets is not
+  replaced by one configured here.
+  """
+  headers: [McpConnectionHttpHeaderInput!]
+}
+
+input McpConnectionHttpHeaderInput {
+  name: String!
+  value: String!
 }
 
 input McpConnectionStdioTransportSettings {
@@ -2188,10 +2238,23 @@ type Mutation {
 
   deleteMcpConnections(mcpConnectionIDs: [McpConnectionID!]!): DeleteResults!
 
+  """
+  Starts an OAuth authorization-code exchange against an MCP endpoint.
+
+  A client is identified one of three ways. Supplying clientID uses an
+  already-registered client, with clientSecret when it is confidential. Failing
+  that, a deployment configured with a client ID metadata document uses it, if
+  the authorization server accepts one. Failing that, a client is registered
+  dynamically.
+
+  When mcpConnectionID names a connection that already has a client, that
+  client and its secret are reused unless clientID is supplied here.
+  """
   initiateOAuthExchange(
     targetUrl: String!
     mcpConnectionID: McpConnectionID
     clientID: String
+    clientSecret: String
     scopes: [String!]
   ): OAuthExchangeInitiateResult!
 

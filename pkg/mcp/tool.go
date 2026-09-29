@@ -1,10 +1,15 @@
 package mcp
 
 type ToolDefinition struct {
-	Name        string
+	Name string
+	// Title is an optional human-readable display name.
+	Title       string
 	Description string
 	InputSchema map[string]any
-	Annotations ToolAnnotation
+	// OutputSchema describes the shape of structuredContent when the tool
+	// returns any.
+	OutputSchema map[string]any
+	Annotations  ToolAnnotation
 }
 
 type ToolAnnotation struct {

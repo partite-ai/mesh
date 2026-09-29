@@ -40,6 +40,7 @@ func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	state := r.FormValue("state")
 	errorMsg := r.FormValue("error")
 	errorDescription := r.FormValue("error_description")
+	iss := r.FormValue("iss")
 
 	failed := errorMsg != ""
 
@@ -51,7 +52,7 @@ func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer done()
 
-	if err := CompleteAuthorizationCodeExchange(ctx, h.store, code, state, errorMsg, errorDescription); err != nil {
+	if err := CompleteAuthorizationCodeExchange(ctx, h.store, code, state, errorMsg, errorDescription, iss); err != nil {
 		log.Error(r.Context(), "oauth callback: failed to complete authentication", "error", err)
 		failed = true
 	}

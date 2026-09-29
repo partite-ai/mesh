@@ -17,26 +17,66 @@ import (
 func CompleteAuthorizationCodeExchange(
 	ctx context.Context,
 	store ExchangeStore,
-	code, state, errText, errorDescription string,
+	code, state, errText, errorDescription, iss string,
 ) error {
-	if errText != "" {
-		return store.Fail(ctx, state, errorDescription)
-	}
-
 	exch, err := store.Get(ctx, state)
 	if err != nil {
 		return fmt.Errorf("get exchange: %w", err)
 	}
 
+	// RFC 9207: the issuer has to be checked before anything in the response is
+	// acted on, including an error response.
+	if err := validateIssuer(exch, iss); err != nil {
+		if failErr := store.Fail(ctx, state, "authorization response came from an unexpected issuer"); failErr != nil {
+			return fmt.Errorf("%w (and failed to record it: %v)", err, failErr)
+		}
+		return err
+	}
+
+	if errText != "" {
+		return store.Fail(ctx, state, errorDescription)
+	}
+
 	cfg := oauth2.Config{
 		ClientID:     exch.ClientID,
 		ClientSecret: exch.ClientSecret,
-		Endpoint:     oauth2.Endpoint{TokenURL: exch.TokenURL},
+		Endpoint: oauth2.Endpoint{
+			TokenURL:  exch.TokenURL,
+			AuthStyle: TokenEndpointAuthStyle(exch.TokenEndpointAuthMethod),
+		},
 	}
 
-	token, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(exch.CodeVerifier))
+	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(exch.CodeVerifier)}
+	if exch.Resource != "" {
+		// RFC 8707 requires the resource on the token request as well as the
+		// authorization request.
+		opts = append(opts, oauth2.SetAuthURLParam("resource", exch.Resource))
+	}
+
+	token, err := cfg.Exchange(ctx, code, opts...)
 	if err != nil {
 		return fmt.Errorf("exchange code for token: %w", err)
 	}
 	return store.Complete(ctx, state, token)
+}
+
+// validateIssuer applies RFC 9207 section 2.4. A present iss is always compared
+// against the recorded issuer; an absent one is only an error when the
+// authorization server advertised that it sends the parameter.
+func validateIssuer(exch *Exchange, iss string) error {
+	if exch.Issuer == "" {
+		// Nothing authentic to compare against.
+		return nil
+	}
+	if iss == "" {
+		if exch.IssParameterSupported {
+			return fmt.Errorf("authorization response omitted iss but %s advertises it", exch.Issuer)
+		}
+		return nil
+	}
+	// Simple string comparison per RFC 3986 section 6.2.1: no normalization.
+	if iss != exch.Issuer {
+		return fmt.Errorf("authorization response iss %q does not match expected issuer %q", iss, exch.Issuer)
+	}
+	return nil
 }

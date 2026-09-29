@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +8,9 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -49,10 +51,15 @@ func (s *McpSIHEndpoints) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *McpSIHEndpoints) handleGetSihInitializeRequest(w http.ResponseWriter, r *http.Request) {
-	msg := createInitializeRequest("$earlyInit")
+	message, err := encodeInitializeRequest("$earlyInit")
+	if err != nil {
+		log.LogAttrs(r.Context(), log.LevelError, "failed to build initialize request", log.Any("error", err))
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(msg)
+	_, _ = w.Write(message)
 }
 
 func (s *McpSIHEndpoints) handleGetOutboundRequests(w http.ResponseWriter, r *http.Request) {
@@ -74,8 +81,8 @@ func (s *McpSIHEndpoints) handleGetOutboundRequests(w http.ResponseWriter, r *ht
 	}
 
 	var runtimeInfo struct {
-		Initialize *initResponseResult `json:"initialize,omitempty"`
-		Tools      *listToolsResult    `json:"tools,omitempty"`
+		Initialize *sdk.InitializeResult `json:"initialize,omitempty"`
+		Tools      *sdk.ListToolsResult  `json:"tools,omitempty"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&runtimeInfo); err != nil {
@@ -90,21 +97,15 @@ func (s *McpSIHEndpoints) handleGetOutboundRequests(w http.ResponseWriter, r *ht
 		return
 	}
 
-	versionSupported := false
-	for _, version := range supportedMcpVersions {
-		if runtimeInfo.Initialize.ProtocolVersion == version {
-			versionSupported = true
-			break
-		}
-	}
-
-	if !versionSupported {
-		log.LogAttrs(r.Context(), log.LevelError, "unsupported MCP version", log.String("version", runtimeInfo.Initialize.ProtocolVersion))
-		http.Error(w, "unsupported MCP version", http.StatusBadRequest)
+	// The tools wire format is identical across the revisions this gateway
+	// speaks, so any version the remote server reports is accepted as-is.
+	if runtimeInfo.Initialize.ProtocolVersion == "" {
+		log.LogAttrs(r.Context(), log.LevelError, "missing MCP protocol version")
+		http.Error(w, "missing MCP protocol version", http.StatusBadRequest)
 		return
 	}
 
-	if runtimeInfo.Initialize.Capabilities.Tools == nil {
+	if runtimeInfo.Initialize.Capabilities == nil || runtimeInfo.Initialize.Capabilities.Tools == nil {
 		log.LogAttrs(r.Context(), log.LevelError, "server does not support tools")
 		http.Error(w, "server does not support tools", http.StatusBadRequest)
 		return
@@ -112,7 +113,18 @@ func (s *McpSIHEndpoints) handleGetOutboundRequests(w http.ResponseWriter, r *ht
 
 	var tools []*ToolDefinition
 	if runtimeInfo.Tools != nil {
-		tools = createToolDefinitions(runtimeInfo.Tools)
+		for _, tool := range runtimeInfo.Tools.Tools {
+			definition, err := toolDefinitionFromSDK(tool)
+			if err != nil {
+				log.LogAttrs(r.Context(), log.LevelError, "invalid tool definition", log.Any("error", err))
+				http.Error(w, "invalid tool definition", http.StatusBadRequest)
+				return
+			}
+			if definition == nil {
+				continue
+			}
+			tools = append(tools, definition)
+		}
 	}
 
 	removeRuntimeInfo, err := s.sihRuntimeInfoStore.AddConnectionRuntimeInfo(r.Context(), r.PathValue("connectionID"), &SIHConnectionRuntimeInfo{
@@ -236,20 +248,15 @@ func (s *McpSIHEndpoints) handleSubmitInboundRequests(w http.ResponseWriter, r *
 		return
 	}
 
-	var rpcMessage jsonRPCMessage
-	if err := json.NewDecoder(bytes.NewReader(rawMessage)).Decode(&rpcMessage); err != nil {
+	message, err := sdkjsonrpc.DecodeMessage(rawMessage)
+	if err != nil {
 		log.LogAttrs(r.Context(), log.LevelError, "failed to decode inbound request", log.Any("error", err))
 		http.Error(w, "invalid request format", http.StatusBadRequest)
 		return
 	}
-	if rpcMessage.JSONRPC != "2.0" {
-		log.LogAttrs(r.Context(), log.LevelError, "invalid JSON-RPC version", log.String("version", rpcMessage.JSONRPC))
-		http.Error(w, "invalid JSON-RPC version", http.StatusBadRequest)
-		return
-	}
 
-	// If method is set, this is an inbound request
-	if rpcMessage.Method != "" {
+	// A request or notification from the server, rather than a reply to us.
+	if _, ok := message.(*sdkjsonrpc.Request); ok {
 		if sessionID != "" {
 			if err := s.requestStore.AddInboundRequest(r.Context(), connectionID, &QueueRequest{
 				SessionID: sessionID,
@@ -264,16 +271,23 @@ func (s *McpSIHEndpoints) handleSubmitInboundRequests(w http.ResponseWriter, r *
 		return
 	}
 
-	raw, err := json.Marshal(&rpcMessage)
-	if err != nil {
-		log.LogAttrs(r.Context(), log.LevelError, "failed to marshal inbound request", log.Any("error", err))
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	response, ok := message.(*sdkjsonrpc.Response)
+	if !ok {
+		log.LogAttrs(r.Context(), log.LevelError, "unexpected inbound message type")
+		http.Error(w, "invalid request format", http.StatusBadRequest)
 		return
 	}
 
-	err = s.requestStore.AddInboundResponse(r.Context(), connectionID, rpcMessage.ID, &QueueRequest{
+	requestID, ok := response.ID.Raw().(string)
+	if !ok {
+		log.LogAttrs(r.Context(), log.LevelError, "inbound response has a non-string id")
+		http.Error(w, "invalid request id", http.StatusBadRequest)
+		return
+	}
+
+	err = s.requestStore.AddInboundResponse(r.Context(), connectionID, requestID, &QueueRequest{
 		SessionID: sessionID,
-		Message:   raw,
+		Message:   rawMessage,
 	})
 	if err != nil {
 		log.LogAttrs(r.Context(), log.LevelError, "failed to add inbound response", log.Any("error", err))

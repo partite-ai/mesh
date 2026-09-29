@@ -1,0 +1,723 @@
+package mcp
+
+import (
+	"context"
+
+	"encoding/json"
+	"fmt"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/partite-ai/mesh/pkg/errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeMCPServer is a legacy-era MCP server whose session behaviour can be
+// configured to match what real servers do: some mint a session id and require
+// it, some never mint one.
+type fakeMCPServer struct {
+	// mintSessionID, when set, is returned from initialize and required on
+	// every later request.
+	mintSessionID string
+	// negotiatedVersion is the version initialize reports back.
+	negotiatedVersion string
+	// respondWithSSE answers requests with an event stream instead of JSON.
+	respondWithSSE bool
+	// contentTypeParams is appended to the response Content-Type.
+	contentTypeParams string
+	// preResponseNotifications are delivered on the response stream ahead of the
+	// response itself, which only happens for SSE replies.
+	preResponseNotifications []string
+	// notifyOnMethod scopes preResponseNotifications to one method's response.
+	// Empty attaches them to every response, including initialize, which makes
+	// the delivery order relative to a later request non-deterministic.
+	notifyOnMethod string
+	// initializeStatus, when non-zero, is returned instead of handling requests.
+	initializeStatus int
+
+	mu       sync.Mutex
+	requests []recordedRequest
+	deleted  bool
+	// toolsListCount counts tools/list calls so cache behaviour is observable.
+	toolsListCount int
+	// badToolResult makes tools/call return an unrecognized content type.
+	badToolResult bool
+}
+
+type recordedRequest struct {
+	method          string
+	sessionID       string
+	protocolVersion string
+	accept          string
+	headers         http.Header
+}
+
+func (f *fakeMCPServer) record(r recordedRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = append(f.requests, r)
+}
+
+func (f *fakeMCPServer) recorded() []recordedRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]recordedRequest(nil), f.requests...)
+}
+
+func (f *fakeMCPServer) requestFor(method string) (recordedRequest, bool) {
+	for _, r := range f.recorded() {
+		if r.method == method {
+			return r, true
+		}
+	}
+	return recordedRequest{}, false
+}
+
+func (f *fakeMCPServer) listCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.toolsListCount
+}
+
+func (f *fakeMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete {
+		f.mu.Lock()
+		f.deleted = true
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	if f.initializeStatus != 0 {
+		w.WriteHeader(f.initializeStatus)
+		return
+	}
+
+	var body struct {
+		// The id may be a string or a number depending on the client, so it is
+		// echoed back verbatim.
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	f.record(recordedRequest{
+		method:          body.Method,
+		sessionID:       r.Header.Get("Mcp-Session-Id"),
+		protocolVersion: r.Header.Get("MCP-Protocol-Version"),
+		accept:          r.Header.Get("Accept"),
+		headers:         r.Header.Clone(),
+	})
+
+	// Notifications carry no id and get an empty 202, as real servers do.
+	if len(body.ID) == 0 {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	// Hugging Face and gitmcp.io reject requests that omit a session they minted.
+	if f.mintSessionID != "" && body.Method != "initialize" && r.Header.Get("Mcp-Session-Id") == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Session ID required"}}`)
+		return
+	}
+
+	var result string
+	switch body.Method {
+	case "initialize":
+		if f.mintSessionID != "" {
+			w.Header().Set("Mcp-Session-Id", f.mintSessionID)
+		}
+		result = fmt.Sprintf(`{"protocolVersion":%q,"capabilities":{"tools":{}}}`, f.negotiatedVersion)
+	case "tools/list":
+		f.mu.Lock()
+		f.toolsListCount++
+		f.mu.Unlock()
+		result = `{"tools":[{"name":"echo","title":"Echo","description":"echoes","inputSchema":{"type":"object"}}]}`
+	case "tools/call":
+		if f.badToolResult {
+			result = `{"content":[{"type":"text","text":"keep me"},{"type":"something_new","x":1}]}`
+		} else {
+			result = `{"content":[{"type":"text","text":"ok"}]}`
+		}
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}`)
+		return
+	}
+
+	response := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, body.ID, result)
+
+	if !f.respondWithSSE {
+		w.Header().Set("Content-Type", "application/json"+f.contentTypeParams)
+		fmt.Fprint(w, response)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream"+f.contentTypeParams)
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if f.notifyOnMethod == "" || f.notifyOnMethod == body.Method {
+		for _, notification := range f.preResponseNotifications {
+			fmt.Fprintf(w, "data: %s\n\n", notification)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}
+	fmt.Fprintf(w, "data: %s\n\n", response)
+	if flusher != nil {
+		flusher.Flush()
+	}
+}
+
+// startFakeServer runs the fake server and returns its endpoint.
+func startFakeServer(t *testing.T, server *fakeMCPServer) (*httptest.Server, *url.URL) {
+	t.Helper()
+	httpServer := httptest.NewServer(server)
+	t.Cleanup(httpServer.Close)
+
+	endpoint, err := url.Parse(httpServer.URL)
+	if err != nil {
+		t.Fatalf("failed to parse test server URL: %v", err)
+	}
+	return httpServer, endpoint
+}
+
+func newTestConnection(t *testing.T, server *fakeMCPServer) (*streamableHTTPConnection, *httptest.Server) {
+	t.Helper()
+	httpServer, endpoint := startFakeServer(t, server)
+
+	return NewStreamableHTTPConnection(StreamableHTTPConfig{
+		ID:           "test-connection",
+		Endpoint:     endpoint,
+		AuthFlow:     AuthFlowNone,
+		RoundTripper: http.DefaultTransport,
+	}), httpServer
+}
+
+func TestSessionMintingServerGetsSessionAndVersionHeaders(t *testing.T) {
+	server := &fakeMCPServer{mintSessionID: "sess-1", negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Fatalf("getTools: %v", err)
+	}
+
+	init, ok := server.requestFor("initialize")
+	if !ok {
+		t.Fatal("server never saw an initialize request")
+	}
+	if init.sessionID != "" {
+		t.Errorf("initialize carried a session id %q before one was minted", init.sessionID)
+	}
+	if !strings.Contains(init.accept, "text/event-stream") || !strings.Contains(init.accept, "application/json") {
+		t.Errorf("Accept header must offer both content types, got %q", init.accept)
+	}
+
+	if _, ok := server.requestFor("notifications/initialized"); !ok {
+		t.Error("initialized notification was not sent")
+	}
+
+	list, ok := server.requestFor("tools/list")
+	if !ok {
+		t.Fatal("server never saw a tools/list request")
+	}
+	if list.sessionID != "sess-1" {
+		t.Errorf("tools/list session id = %q, want %q", list.sessionID, "sess-1")
+	}
+	if list.protocolVersion != "2025-11-25" {
+		t.Errorf("tools/list protocol version = %q, want %q", list.protocolVersion, "2025-11-25")
+	}
+
+	if err := session.destroy(context.Background()); err != nil {
+		t.Fatalf("destroy: %v", err)
+	}
+	server.mu.Lock()
+	deleted := server.deleted
+	server.mu.Unlock()
+	if !deleted {
+		t.Error("destroy did not terminate the server session with DELETE")
+	}
+}
+
+func TestSessionlessServerSendsNoSessionHeader(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Fatalf("getTools: %v", err)
+	}
+
+	for _, r := range server.recorded() {
+		if r.sessionID != "" {
+			t.Errorf("%s carried session id %q against a server that mints none", r.method, r.sessionID)
+		}
+	}
+
+	if err := session.destroy(context.Background()); err != nil {
+		t.Fatalf("destroy: %v", err)
+	}
+	server.mu.Lock()
+	deleted := server.deleted
+	server.mu.Unlock()
+	if deleted {
+		t.Error("destroy sent DELETE for a session that was never created")
+	}
+}
+
+// The negotiated version is whatever the server answers with, not what the
+// client asked for.
+func TestNegotiatedVersionIsEchoedNotAssumed(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-03-26"}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Fatalf("getTools: %v", err)
+	}
+
+	list, _ := server.requestFor("tools/list")
+	if list.protocolVersion != "2025-03-26" {
+		t.Errorf("protocol version header = %q, want the negotiated %q", list.protocolVersion, "2025-03-26")
+	}
+}
+
+func TestSSEResponseStreamIsRead(t *testing.T) {
+	server := &fakeMCPServer{
+		negotiatedVersion: "2025-11-25",
+		respondWithSSE:    true,
+		notifyOnMethod:    "tools/list",
+		preResponseNotifications: []string{
+			`{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}`,
+		},
+	}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+
+	tools, err := session.getTools(context.Background())
+	if err != nil {
+		t.Fatalf("getTools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].Name != "echo" {
+		t.Fatalf("unexpected tools: %+v", tools)
+	}
+	if tools[0].Title != "Echo" {
+		t.Errorf("tool title = %q, want %q", tools[0].Title, "Echo")
+	}
+}
+
+// waitForToolListInvalidation blocks until the session has processed a
+// tools/list_changed notification. The SDK delivers notifications on its reader
+// goroutine, so invalidation is asynchronous with respect to the request that
+// carried the notification.
+func waitForToolListInvalidation(t *testing.T, session ConnectionSession) {
+	t.Helper()
+
+	base := &session.(*sdkSession).baseSession
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		base.mu.Lock()
+		invalidated := base.generation > 0
+		base.mu.Unlock()
+		if invalidated {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("session never processed the tools/list_changed notification")
+}
+
+// A server may report the tool list changed on the same stream that carries an
+// in-flight tools/list response. The fetch must not hold the tool-list lock
+// across the request, or handling that notification deadlocks the reader.
+func TestToolsListChangedDuringInFlightListIsNotCached(t *testing.T) {
+	server := &fakeMCPServer{
+		negotiatedVersion: "2025-11-25",
+		respondWithSSE:    true,
+		notifyOnMethod:    "tools/list",
+		preResponseNotifications: []string{
+			`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`,
+		},
+	}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+
+	// Run in a goroutine so a regression that reintroduces the deadlock fails
+	// here rather than hanging until the test binary times out.
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.getTools(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("getTools: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("getTools deadlocked handling tools/list_changed on its own response stream")
+	}
+
+	if got := server.listCount(); got != 1 {
+		t.Fatalf("tools/list called %d times, want 1", got)
+	}
+
+	waitForToolListInvalidation(t, session)
+
+	// The list changed, so the next call must go back to the server rather than
+	// serve a stale cache.
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Fatalf("second getTools: %v", err)
+	}
+	if got := server.listCount(); got != 2 {
+		t.Errorf("tools/list called %d times after list_changed, want 2", got)
+	}
+}
+
+func TestToolListIsCachedWhenNothingChanged(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+	for range 3 {
+		if _, err := session.getTools(context.Background()); err != nil {
+			t.Fatalf("getTools: %v", err)
+		}
+	}
+	if got := server.listCount(); got != 1 {
+		t.Errorf("tools/list called %d times, want 1", got)
+	}
+}
+
+func TestContentTypeParametersAreTolerated(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25", contentTypeParams: "; charset=utf-8"}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession with charset parameter: %v", err)
+	}
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Fatalf("getTools with charset parameter: %v", err)
+	}
+}
+
+// The hosted servers answer a deprecated HTTP+SSE URL with 404, 405 or 410. The
+// error needs to say what to do about it.
+func TestHandshakeFailureExplainsWithdrawnSSETransport(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone} {
+		server := &fakeMCPServer{initializeStatus: status}
+		conn, _ := newTestConnection(t, server)
+
+		_, err := createNewSession(context.Background(), conn)
+		if err == nil {
+			t.Fatalf("status %d: expected an error", status)
+		}
+		withMessage, ok := errors.AsT[errors.ErrorWithMessage](err)
+		if !ok {
+			t.Fatalf("status %d: error carries no user-facing message: %v", status, err)
+		}
+		if !strings.Contains(withMessage.ErrorMessage(), "Streamable HTTP") {
+			t.Errorf("status %d: user message does not mention the replacement transport: %q", status, withMessage.ErrorMessage())
+		}
+	}
+}
+
+// Content blocks are decoded against the negotiated protocol revision: the five
+// types it defines are accepted and anything else is rejected rather than
+// silently dropped. This records the scope of that rejection so it stays a known
+// property.
+//
+//   - the call carrying the undefined block fails,
+//   - sibling content in the same result goes with it,
+//   - the session stays usable, and tools/list is unaffected.
+//
+// Unknown *fields* are still ignored, so a server adding fields to a defined
+// block type is fine; only an undefined type is refused.
+func TestUndefinedContentTypeFailsOneCallNotTheSession(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := createNewSession(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("createNewSession: %v", err)
+	}
+
+	server.mu.Lock()
+	server.badToolResult = true
+	server.mu.Unlock()
+
+	_, err = session.callTool(context.Background(), &sdk.CallToolParams{Name: "echo"})
+	if err == nil {
+		t.Fatal("expected an undefined content type to be refused")
+	}
+	if !strings.Contains(err.Error(), "something_new") {
+		t.Errorf("error should name the offending type: %v", err)
+	}
+
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Errorf("getTools after an undefined content block: %v", err)
+	}
+
+	server.mu.Lock()
+	server.badToolResult = false
+	server.mu.Unlock()
+
+	result, err := session.callTool(context.Background(), &sdk.CallToolParams{Name: "echo"})
+	if err != nil {
+		t.Fatalf("session should stay usable after an undefined content block, got %v", err)
+	}
+	if len(result.Content) == 0 {
+		t.Error("no content on the recovery call")
+	}
+}
+
+// A connection test has to establish a real MCP session. Probing with a bare
+// request reported any reachable web server as working, so an ordinary web page
+// looked like a configured MCP connection.
+func TestConnectionRejectsEndpointThatAnswersButIsNotMCP(t *testing.T) {
+	cases := []struct {
+		name        string
+		contentType string
+		body        string
+	}{
+		{name: "web page", contentType: "text/html", body: "<html><body>hello</body></html>"},
+		{name: "json that is not JSON-RPC", contentType: "application/json", body: `{"message":"welcome"}`},
+		{name: "empty 200", contentType: "text/plain", body: ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+
+			endpoint, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatalf("parse endpoint: %v", err)
+			}
+			conn := NewStreamableHTTPConnection(StreamableHTTPConfig{
+				ID: "test", Endpoint: endpoint, AuthFlow: AuthFlowNone, RoundTripper: http.DefaultTransport,
+			})
+
+			err = conn.Test(context.Background())
+			if err == nil {
+				t.Fatal("an endpoint that does not speak MCP was reported as working")
+			}
+			var unauthorized *UnauthorizedError
+			if errors.As(err, &unauthorized) {
+				t.Errorf("a non-MCP endpoint should not look like a refused authorization: %v", err)
+			}
+
+			withMessage, ok := errors.AsT[errors.ErrorWithMessage](err)
+			if !ok {
+				t.Fatalf("error carries no user-facing message: %v", err)
+			}
+			if !strings.Contains(withMessage.ErrorMessage(), "not as an MCP server") {
+				t.Errorf("unexpected user message: %q", withMessage.ErrorMessage())
+			}
+		})
+	}
+}
+
+// A URL that answers 404 or 405 is most likely not an MCP endpoint at all, and
+// the message has to lead with that rather than with the withdrawn transport.
+func TestConnectionRejectsEndpointThatRefusesTheRequest(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		}))
+
+		endpoint, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatalf("parse endpoint: %v", err)
+		}
+		conn := NewStreamableHTTPConnection(StreamableHTTPConfig{
+			ID: "test", Endpoint: endpoint, AuthFlow: AuthFlowNone, RoundTripper: http.DefaultTransport,
+		})
+
+		err = conn.Test(context.Background())
+		server.Close()
+
+		if err == nil {
+			t.Errorf("status %d was reported as working", status)
+			continue
+		}
+		withMessage, ok := errors.AsT[errors.ErrorWithMessage](err)
+		if !ok {
+			t.Errorf("status %d: error carries no user-facing message: %v", status, err)
+			continue
+		}
+		message := withMessage.ErrorMessage()
+		if !strings.Contains(message, "MCP endpoint") {
+			t.Errorf("status %d: message should name the likely cause first: %q", status, message)
+		}
+		if !strings.Contains(message, "Streamable HTTP") {
+			t.Errorf("status %d: message should still mention the replacement transport: %q", status, message)
+		}
+	}
+}
+
+// A server that speaks MCP but turns the credentials down is a distinct outcome
+// from one that cannot be used at all.
+func TestConnectionReportsRejectedAuthorization(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse endpoint: %v", err)
+	}
+	conn := NewStreamableHTTPConnection(StreamableHTTPConfig{
+		ID: "test", Endpoint: endpoint, AuthFlow: AuthFlowNone, RoundTripper: http.DefaultTransport,
+	})
+
+	err = conn.Test(context.Background())
+	if err == nil {
+		t.Fatal("expected the rejection to be reported")
+	}
+
+	var unauthorized *UnauthorizedError
+	if !errors.As(err, &unauthorized) {
+		t.Fatalf("a 401 should surface an *UnauthorizedError, got %v", err)
+	}
+	if unauthorized.StatusCode != http.StatusUnauthorized {
+		t.Errorf("StatusCode = %d, want 401", unauthorized.StatusCode)
+	}
+	// The underlying failure stays reachable for logs.
+	if unauthorized.Unwrap() == nil {
+		t.Error("the underlying error was dropped")
+	}
+}
+
+// And a real MCP server passes.
+func TestConnectionAcceptsMcpServer(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+
+	if err := conn.Test(context.Background()); err != nil {
+		t.Fatalf("Test against an MCP server: %v", err)
+	}
+	if _, ok := server.requestFor("initialize"); !ok {
+		t.Error("the connection test did not complete a handshake")
+	}
+}
+
+// A 403 answers both an insufficient scope and a rejected Origin, which the
+// transport requires a server to answer 403 to. Only a response that invites the
+// client to authenticate is an authorization problem.
+func TestForbiddenIsOnlyAnAuthorizationProblemWhenChallenged(t *testing.T) {
+	cases := []struct {
+		name             string
+		challenge        string
+		wantUnauthorized bool
+	}{
+		{
+			name:             "insufficient scope",
+			challenge:        `Bearer error="insufficient_scope", scope="files:write"`,
+			wantUnauthorized: true,
+		},
+		{
+			name:             "bare bearer challenge",
+			challenge:        `Bearer realm="OAuth"`,
+			wantUnauthorized: true,
+		},
+		{
+			// What a server sends when it refuses the Origin.
+			name:             "no challenge",
+			challenge:        "",
+			wantUnauthorized: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.challenge != "" {
+					w.Header().Set("WWW-Authenticate", tc.challenge)
+				}
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer server.Close()
+
+			endpoint, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatalf("parse endpoint: %v", err)
+			}
+			conn := NewStreamableHTTPConnection(StreamableHTTPConfig{
+				ID: "test", Endpoint: endpoint, AuthFlow: AuthFlowNone, RoundTripper: http.DefaultTransport,
+			})
+
+			err = conn.Test(context.Background())
+			if err == nil {
+				t.Fatal("expected the connection test to fail")
+			}
+
+			var unauthorized *UnauthorizedError
+			if got := errors.As(err, &unauthorized); got != tc.wantUnauthorized {
+				t.Errorf("errors.As(*UnauthorizedError) = %v, want %v (%v)", got, tc.wantUnauthorized, err)
+			} else if got && unauthorized.StatusCode != http.StatusForbidden {
+				t.Errorf("StatusCode = %d, want 403", unauthorized.StatusCode)
+			}
+		})
+	}
+}
+
+// A 401 is unambiguous whether or not a challenge came with it.
+func TestUnauthorizedWithoutChallengeIsStillAnAuthorizationProblem(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse endpoint: %v", err)
+	}
+	conn := NewStreamableHTTPConnection(StreamableHTTPConfig{
+		ID: "test", Endpoint: endpoint, AuthFlow: AuthFlowNone, RoundTripper: http.DefaultTransport,
+	})
+
+	var unauthorized *UnauthorizedError
+	if err := conn.Test(context.Background()); !errors.As(err, &unauthorized) {
+		t.Errorf("a 401 should surface an *UnauthorizedError, got %v", err)
+	}
+}

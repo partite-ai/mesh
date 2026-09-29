@@ -207,7 +207,7 @@ type MutationResolver interface {
 	CreateMcpConnection(ctx context.Context, input model.NewMcpConnection) (*configuration.McpConnection, error)
 	UpdateMcpConnection(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) (*configuration.McpConnection, error)
 	DeleteMcpConnections(ctx context.Context, mcpConnectionIDs []common.EntityID[configuration.McpConnection]) (*model.DeleteResults, error)
-	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
+	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
 	DeleteMeshVersions(ctx context.Context, meshVersionIDs []common.EntityID[configuration.MeshVersion]) (*model.DeleteResults, error)
@@ -283,8 +283,7 @@ type QueryResolver interface {
 	AgentVersion(ctx context.Context, id common.EntityID[configuration.AgentVersion]) (*configuration.AgentVersion, error)
 	McpConnections(ctx context.Context, first int, after *string, orderBy model.McpConnectionOrderBy, order model.Order, query *string) (*model.McpConnectionConnection, error)
 	McpConnection(ctx context.Context, id common.EntityID[configuration.McpConnection]) (*configuration.McpConnection, error)
-	TestMcpConnectionCredentials(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection]) (*model.AuthenticationResult, error)
-	TestHTTPConnectionCredentials(ctx context.Context, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) (*model.AuthenticationResult, error)
+	TestMcpConnection(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) (*model.AuthenticationResult, error)
 	OauthExchangeResult(ctx context.Context, id string) (*model.AuthenticationResult, error)
 	APIKeys(ctx context.Context, first int, after *string, orderBy model.APIKeyOrderBy, order model.Order, query *string) (*model.APIKeysConnection, error)
 	APIKey(ctx context.Context, id common.EntityID[configuration.ApiKey]) (*configuration.ApiKey, error)
@@ -1391,14 +1390,22 @@ func (ec *executionContext) field_Mutation_initiateOAuthExchange_args(ctx contex
 		return nil, err
 	}
 	args["clientID"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "scopes",
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "clientSecret",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["clientSecret"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "scopes",
 		func(ctx context.Context, v any) ([]string, error) {
 			return ec.unmarshalOString2ᚕstringᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["scopes"] = arg3
+	args["scopes"] = arg4
 	return args, nil
 }
 
@@ -3746,55 +3753,65 @@ func (ec *executionContext) field_Query_taskDefinitions_args(ctx context.Context
 	return args, nil
 }
 
-func (ec *executionContext) field_Query_testHttpConnectionCredentials_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Query_testMcpConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "targetUrl",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionID",
+		func(ctx context.Context, v any) (*common.EntityID[configuration.McpConnection], error) {
+			return ec.unmarshalOMcpConnectionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["targetUrl"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "oauthClientCredentials",
+	args["mcpConnectionID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "targetUrl",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["targetUrl"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "oauthClientCredentials",
 		func(ctx context.Context, v any) (*model.McpConnectionOauthClientCredentials, error) {
 			return ec.unmarshalOMcpConnectionOauthClientCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOauthClientCredentials(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["oauthClientCredentials"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "basicCredentials",
+	args["oauthClientCredentials"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "oauthAuthorizationCodeCredentials",
+		func(ctx context.Context, v any) (*model.McpConnectionOauthAuthorizationCodeCredentials, error) {
+			return ec.unmarshalOMcpConnectionOauthAuthorizationCodeCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOauthAuthorizationCodeCredentials(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["oauthAuthorizationCodeCredentials"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "basicCredentials",
 		func(ctx context.Context, v any) (*model.McpConnectionBasicCredentials, error) {
 			return ec.unmarshalOMcpConnectionBasicCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionBasicCredentials(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["basicCredentials"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "headerCredentials",
+	args["basicCredentials"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "headerCredentials",
 		func(ctx context.Context, v any) (*model.McpConnectionHeaderCredentials, error) {
 			return ec.unmarshalOMcpConnectionHeaderCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHeaderCredentials(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["headerCredentials"] = arg3
-	return args, nil
-}
-
-func (ec *executionContext) field_Query_testMcpConnectionCredentials_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.McpConnection], error) {
-			return ec.unmarshalNMcpConnectionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+	args["headerCredentials"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "noCredentials",
+		func(ctx context.Context, v any) (*bool, error) {
+			return ec.unmarshalOBoolean2ᚖbool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["mcpConnectionID"] = arg0
+	args["noCredentials"] = arg6
 	return args, nil
 }
 
@@ -7074,6 +7091,38 @@ func (ec *executionContext) fieldContext_HttpMcpTransport_authFlow(_ context.Con
 	return graphql.NewScalarFieldContext("HttpMcpTransport", field, false, false, errors.New("field of type McpAuthFlow does not have child fields"))
 }
 
+func (ec *executionContext) _HttpMcpTransport_headers(ctx context.Context, field graphql.CollectedField, obj *model.HTTPMcpTransport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_HttpMcpTransport_headers(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Headers, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionHTTPHeader) graphql.Marshaler {
+			return ec.marshalNMcpConnectionHttpHeader2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_HttpMcpTransport_headers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "HttpMcpTransport",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionHttpHeader(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Input_id(ctx context.Context, field graphql.CollectedField, obj *configuration.Input) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -9617,6 +9666,52 @@ func (ec *executionContext) _McpConnectionEdge_cursor(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_McpConnectionEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("McpConnectionEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionHttpHeader_name(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionHTTPHeader) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionHttpHeader_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionHttpHeader_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionHttpHeader", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionHttpHeader_value(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionHTTPHeader) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionHttpHeader_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionHttpHeader_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionHttpHeader", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _McpConnectionTool_name(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
@@ -19004,7 +19099,7 @@ func (ec *executionContext) _Mutation_initiateOAuthExchange(ctx context.Context,
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().InitiateOAuthExchange(ctx, fc.Args["targetUrl"].(string), fc.Args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), fc.Args["clientID"].(*string), fc.Args["scopes"].([]string))
+			return ec.Resolvers.Mutation().InitiateOAuthExchange(ctx, fc.Args["targetUrl"].(string), fc.Args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), fc.Args["clientID"].(*string), fc.Args["clientSecret"].(*string), fc.Args["scopes"].([]string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.OAuthExchangeInitiateResult) graphql.Marshaler {
@@ -23435,17 +23530,17 @@ func (ec *executionContext) fieldContext_Query_mcpConnection(ctx context.Context
 	return fc, nil
 }
 
-func (ec *executionContext) _Query_testMcpConnectionCredentials(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Query_testMcpConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Query_testMcpConnectionCredentials(ctx, field)
+			return ec.fieldContext_Query_testMcpConnection(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().TestMcpConnectionCredentials(ctx, fc.Args["mcpConnectionID"].(common.EntityID[configuration.McpConnection]))
+			return ec.Resolvers.Query().TestMcpConnection(ctx, fc.Args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), fc.Args["targetUrl"].(*string), fc.Args["oauthClientCredentials"].(*model.McpConnectionOauthClientCredentials), fc.Args["oauthAuthorizationCodeCredentials"].(*model.McpConnectionOauthAuthorizationCodeCredentials), fc.Args["basicCredentials"].(*model.McpConnectionBasicCredentials), fc.Args["headerCredentials"].(*model.McpConnectionHeaderCredentials), fc.Args["noCredentials"].(*bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.AuthenticationResult) graphql.Marshaler {
@@ -23455,7 +23550,7 @@ func (ec *executionContext) _Query_testMcpConnectionCredentials(ctx context.Cont
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_testMcpConnectionCredentials(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_testMcpConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -23472,51 +23567,7 @@ func (ec *executionContext) fieldContext_Query_testMcpConnectionCredentials(ctx 
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Query_testMcpConnectionCredentials_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Query_testHttpConnectionCredentials(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Query_testHttpConnectionCredentials(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().TestHTTPConnectionCredentials(ctx, fc.Args["targetUrl"].(string), fc.Args["oauthClientCredentials"].(*model.McpConnectionOauthClientCredentials), fc.Args["basicCredentials"].(*model.McpConnectionBasicCredentials), fc.Args["headerCredentials"].(*model.McpConnectionHeaderCredentials))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.AuthenticationResult) graphql.Marshaler {
-			return ec.marshalNAuthenticationResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐAuthenticationResult(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Query_testHttpConnectionCredentials(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Query",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_AuthenticationResult(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Query_testHttpConnectionCredentials_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Query_testMcpConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -29766,6 +29817,43 @@ func (ec *executionContext) unmarshalInputMcpConnectionHeaderCredentials(ctx con
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputMcpConnectionHttpHeaderInput(ctx context.Context, obj any) (model.McpConnectionHTTPHeaderInput, error) {
+	var it model.McpConnectionHTTPHeaderInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "value"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "value":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("value"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Value = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputMcpConnectionHttpTransportSettings(ctx context.Context, obj any) (model.McpConnectionHTTPTransportSettings, error) {
 	var it model.McpConnectionHTTPTransportSettings
 	if obj == nil {
@@ -29777,7 +29865,7 @@ func (ec *executionContext) unmarshalInputMcpConnectionHttpTransportSettings(ctx
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"url", "authFlow"}
+	fieldsInOrder := [...]string{"url", "authFlow", "headers"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -29798,6 +29886,13 @@ func (ec *executionContext) unmarshalInputMcpConnectionHttpTransportSettings(ctx
 				return it, err
 			}
 			it.AuthFlow = data
+		case "headers":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("headers"))
+			data, err := ec.unmarshalOMcpConnectionHttpHeaderInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Headers = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -36089,6 +36184,11 @@ func (ec *executionContext) _HttpMcpTransport(ctx context.Context, sel ast.Selec
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "headers":
+			out.Values[i] = ec._HttpMcpTransport_headers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -38038,6 +38138,50 @@ func (ec *executionContext) _McpConnectionEdge(ctx context.Context, sel ast.Sele
 			}
 		case "cursor":
 			out.Values[i] = ec._McpConnectionEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var mcpConnectionHttpHeaderImplementors = []string{"McpConnectionHttpHeader"}
+
+func (ec *executionContext) _McpConnectionHttpHeader(ctx context.Context, sel ast.SelectionSet, obj *model.McpConnectionHTTPHeader) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpConnectionHttpHeaderImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpConnectionHttpHeader")
+		case "name":
+			out.Values[i] = ec._McpConnectionHttpHeader_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._McpConnectionHttpHeader_value(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -44781,7 +44925,7 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
-		case "testMcpConnectionCredentials":
+		case "testMcpConnection":
 			field := field
 
 			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
@@ -44790,29 +44934,7 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 						ec.Error(ctx, ec.Recover(ctx, r))
 					}
 				}()
-				res = ec._Query_testMcpConnectionCredentials(ctx, field)
-				if res == graphql.Null {
-					atomic.AddUint32(&fs.Invalids, 1)
-				}
-				return res
-			}
-
-			rrm := func(ctx context.Context) graphql.Marshaler {
-				return ec.OperationContext.RootResolverMiddleware(ctx,
-					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
-		case "testHttpConnectionCredentials":
-			field := field
-
-			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._Query_testHttpConnectionCredentials(ctx, field)
+				res = ec._Query_testMcpConnection(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -49612,6 +49734,37 @@ func (ec *executionContext) marshalNMcpConnectionEdge2ᚖgithubᚗcomᚋpartite�
 	return ec._McpConnectionEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNMcpConnectionHttpHeader2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.McpConnectionHTTPHeader) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMcpConnectionHttpHeader2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeader(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMcpConnectionHttpHeader2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeader(ctx context.Context, sel ast.SelectionSet, v *model.McpConnectionHTTPHeader) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpConnectionHttpHeader(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionHttpHeaderInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderInput(ctx context.Context, v any) (*model.McpConnectionHTTPHeaderInput, error) {
+	res, err := ec.unmarshalInputMcpConnectionHttpHeaderInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNMcpConnectionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.McpConnection], error) {
 	var res common.EntityID[configuration.McpConnection]
 	err := res.UnmarshalGQL(v)
@@ -53326,6 +53479,24 @@ func (ec *executionContext) unmarshalOMcpConnectionHeaderCredentials2ᚖgithub�
 	}
 	res, err := ec.unmarshalInputMcpConnectionHeaderCredentials(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOMcpConnectionHttpHeaderInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderInputᚄ(ctx context.Context, v any) ([]*model.McpConnectionHTTPHeaderInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.McpConnectionHTTPHeaderInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMcpConnectionHttpHeaderInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalOMcpConnectionHttpTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPTransportSettings(ctx context.Context, v any) (*model.McpConnectionHTTPTransportSettings, error) {

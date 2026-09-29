@@ -25,3 +25,10 @@ func WithMessage(err error, message string) ErrorWithMessage {
 func (e *errorWithMessage) ErrorMessage() string {
 	return e.message
 }
+
+// Unwrap exposes the wrapped error so errors.Is and errors.As see through the
+// message. Without it, attaching a human-readable message would hide whatever
+// the error actually is, which is the opposite of what wrapping is for.
+func (e *errorWithMessage) Unwrap() error {
+	return e.error
+}

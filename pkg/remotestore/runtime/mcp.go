@@ -24,6 +24,7 @@ type McpConnectionStore struct {
 }
 
 var _ mcp.ConnectionStore = (*McpConnectionStore)(nil)
+var _ mcp.StreamableHTTPConfigStore = (*McpConnectionStore)(nil)
 
 func NewMcpConnectionStore(
 	serverURL *url.URL,
@@ -67,62 +68,11 @@ func (cs *McpConnectionStore) GetConnection(ctx context.Context, id string) (mcp
 		}
 		return mcp.NewStdioConnection(id, cs.stdioExecutor, ts.Command, ts.Arguments, ts.Environment), nil
 	case remotestore.McpConnectionTransportTypeHTTP:
-		var ts remotestore.McpConnectionTransportHTTP
-		if err := json.Unmarshal(connectionInfo.TransportInfo, &ts); err != nil {
-			return nil, fmt.Errorf("error unmarshalling http transport info: %w", err)
-		}
-		endpointURL, err := url.Parse(ts.URL)
+		config, err := cs.streamableHTTPConfig(id, connectionInfo.TransportInfo)
 		if err != nil {
 			return nil, err
 		}
-
-		tokenStore := &oauthTokenStore{
-			rsc:          cs.rsc,
-			connectionID: id,
-		}
-
-		oauthClientInfoStore := &oauthClientInfoStore{
-			rsc:          cs.rsc,
-			connectionID: id,
-		}
-
-		var authFlow mcp.AuthFlow
-		var user, password, headerName, headerValue string
-		switch ts.AuthenticationType {
-		case remotestore.McpConnectionAuthenticationTypeOAuthClientCredentials:
-			authFlow = mcp.AuthFlowOAuthClientCredentials
-		case remotestore.McpConnectionAuthenticationTypeOAuthAuthorizationCode:
-			authFlow = mcp.AuthFlowOAuthAuthorizationCode
-		case remotestore.McpConnectionAuthenticationTypeBasic:
-			var basic remotestore.McpConnectionAuthenticationSettingsBasic
-			if err := json.Unmarshal(ts.AuthenticationSettings, &basic); err != nil {
-				return nil, fmt.Errorf("error unmarshalling basic authentication settings: %w", err)
-			}
-			user = basic.User
-			password = basic.Password
-			authFlow = mcp.AuthFlowBasic
-		case remotestore.McpConnectionAuthenticationTypeHeaders:
-			var headers remotestore.McpConnectionAuthenticationSettingsHeaders
-			if err := json.Unmarshal(ts.AuthenticationSettings, &headers); err != nil {
-				return nil, fmt.Errorf("error unmarshalling headers authentication settings: %w", err)
-			}
-			headerName = headers.Name
-			headerValue = headers.Value
-			authFlow = mcp.AuthFlowHeader
-		}
-
-		return mcp.NewStreamableHTTPConnection(
-			id,
-			endpointURL,
-			authFlow,
-			oauthClientInfoStore,
-			tokenStore,
-			cs.httpRoundTripper,
-			user,
-			password,
-			headerName,
-			headerValue,
-		), nil
+		return mcp.NewStreamableHTTPConnection(*config), nil
 	default:
 		return nil, fmt.Errorf("unknown transport type: %s", connectionInfo.TransportType)
 	}
@@ -195,4 +145,88 @@ func (s *oauthTokenStore) GetOAuthToken(ctx context.Context) (*oauth2.Token, err
 		Expiry:       expiry,
 		RefreshToken: token.RefreshToken,
 	}, nil
+}
+
+// GetStreamableHTTPConfig returns the configuration behind a stored HTTP
+// connection, so a caller can test a variation of it without rebuilding the
+// credential storage it depends on.
+func (cs *McpConnectionStore) GetStreamableHTTPConfig(ctx context.Context, id string) (*mcp.StreamableHTTPConfig, error) {
+	path := fmt.Sprintf("/mcpconnections/%s", url.PathEscape(id))
+	var connectionInfo remotestore.McpConnection
+	if err := cs.rsc.Get(ctx, requestInfo{
+		Path:   path,
+		Target: &connectionInfo,
+	}); err != nil {
+		return nil, fmt.Errorf("error fetching connection: %w", err)
+	}
+
+	if connectionInfo.TransportType != remotestore.McpConnectionTransportTypeHTTP {
+		return nil, fmt.Errorf("connection %s does not use an HTTP transport", id)
+	}
+	return cs.streamableHTTPConfig(id, connectionInfo.TransportInfo)
+}
+
+// streamableHTTPConfig assembles the connection configuration, including the
+// credential stores that read this connection's secrets from the remote store.
+func (cs *McpConnectionStore) streamableHTTPConfig(id string, transportInfo json.RawMessage) (*mcp.StreamableHTTPConfig, error) {
+	var ts remotestore.McpConnectionTransportHTTP
+	if err := json.Unmarshal(transportInfo, &ts); err != nil {
+		return nil, fmt.Errorf("error unmarshalling http transport info: %w", err)
+	}
+	endpointURL, err := url.Parse(ts.URL)
+	if err != nil {
+		return nil, err
+	}
+
+	config := &mcp.StreamableHTTPConfig{
+		ID:       id,
+		Endpoint: endpointURL,
+		ClientInfoStore: &oauthClientInfoStore{
+			rsc:          cs.rsc,
+			connectionID: id,
+		},
+		TokenStore: &oauthTokenStore{
+			rsc:          cs.rsc,
+			connectionID: id,
+		},
+		RoundTripper: cs.httpRoundTripper,
+		Headers:      httpHeaders(ts.Headers),
+	}
+
+	switch ts.AuthenticationType {
+	case remotestore.McpConnectionAuthenticationTypeOAuthClientCredentials:
+		config.AuthFlow = mcp.AuthFlowOAuthClientCredentials
+	case remotestore.McpConnectionAuthenticationTypeOAuthAuthorizationCode:
+		config.AuthFlow = mcp.AuthFlowOAuthAuthorizationCode
+	case remotestore.McpConnectionAuthenticationTypeBasic:
+		var basic remotestore.McpConnectionAuthenticationSettingsBasic
+		if err := json.Unmarshal(ts.AuthenticationSettings, &basic); err != nil {
+			return nil, fmt.Errorf("error unmarshalling basic authentication settings: %w", err)
+		}
+		config.AuthFlow = mcp.AuthFlowBasic
+		config.Username = basic.User
+		config.Password = basic.Password
+	case remotestore.McpConnectionAuthenticationTypeHeaders:
+		var headers remotestore.McpConnectionAuthenticationSettingsHeaders
+		if err := json.Unmarshal(ts.AuthenticationSettings, &headers); err != nil {
+			return nil, fmt.Errorf("error unmarshalling headers authentication settings: %w", err)
+		}
+		config.AuthFlow = mcp.AuthFlowHeader
+		config.HeaderName = headers.Name
+		config.HeaderValue = headers.Value
+	}
+
+	return config, nil
+}
+
+// httpHeaders converts a connection's configured headers for the transport.
+func httpHeaders(configured []remotestore.McpConnectionHTTPHeader) []mcp.HTTPHeader {
+	if len(configured) == 0 {
+		return nil
+	}
+	headers := make([]mcp.HTTPHeader, 0, len(configured))
+	for _, header := range configured {
+		headers = append(headers, mcp.HTTPHeader{Name: header.Name, Value: header.Value})
+	}
+	return headers
 }
