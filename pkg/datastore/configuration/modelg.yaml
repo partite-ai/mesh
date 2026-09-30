@@ -27,6 +27,11 @@ models:
     skip_create_parameters: true
     skip_update_parameters: true
     display_name: Agent
+  - name: McpConnectionSubscription
+  - name: McpConnectionTunnelKey
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Tunnel Key
   - name: ApiKey
   - name: WebhookDestination
   - name: ModelProvider

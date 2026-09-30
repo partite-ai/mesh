@@ -24,11 +24,11 @@ func TestConfiguredHeadersAreSent(t *testing.T) {
 		},
 	})
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
-	defer session.destroy(context.Background())
+	defer session.close(context.Background())
 
 	if _, err := session.getTools(context.Background()); err != nil {
 		t.Fatalf("getTools: %v", err)
@@ -64,11 +64,11 @@ func TestConfiguredHeadersDoNotDisplaceAuthentication(t *testing.T) {
 		},
 	})
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
-	defer session.destroy(context.Background())
+	defer session.close(context.Background())
 
 	requests := server.recorded()
 	if len(requests) == 0 {

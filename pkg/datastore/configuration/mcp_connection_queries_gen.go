@@ -873,57 +873,6 @@ func (q *generatedMcpConnectionQueries) createMcpConnectionHttpSettings(ctx cont
 
 }
 
-func (q *generatedMcpConnectionQueries) createMcpConnectionStdioSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportStdio) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "INSERT INTO mcp_connection_stdio_settings ( "
-	sqlText__ += "connection_id, "
-	sqlText__ += "command, "
-	sqlText__ += "arguments, "
-	sqlText__ += "environment "
-	sqlText__ += ") VALUES ( "
-	sqlText__ += vars__.CreatePlaceholder("connection_id", converters.EntityIDValuer(connectionID))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("command", params.Command)
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("arguments", converters.JSONValuer(params.Arguments))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("environment", converters.JSONValuer(params.Environment))
-	sqlText__ += " "
-	sqlText__ += ") ON CONFLICT (connection_id) DO UPDATE SET "
-	sqlText__ += "command = "
-	sqlText__ += vars__.CreatePlaceholder("command", params.Command)
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += "arguments = "
-	sqlText__ += vars__.CreatePlaceholder("arguments", converters.JSONValuer(params.Arguments))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += "environment = "
-	sqlText__ += vars__.CreatePlaceholder("environment", converters.JSONValuer(params.Environment))
-	sqlText__ += " "
-	sqlText__ += "; "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
 func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[mcpConnectionDBState, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -945,9 +894,6 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 	sqlText__ += "mcp_connection_http_settings.url AS http_url, "
 	sqlText__ += "mcp_connection_http_settings.authentication_type AS http_authentication_type, "
 	sqlText__ += "mcp_connection_http_settings.headers AS http_headers, "
-	sqlText__ += "mcp_connection_stdio_settings.command AS stdio_command, "
-	sqlText__ += "mcp_connection_stdio_settings.arguments AS stdio_arguments, "
-	sqlText__ += "mcp_connection_stdio_settings.environment AS stdio_environment, "
 	sqlText__ += collectErr__(converters.OptionalTexter(page.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
 		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
 	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
@@ -961,7 +907,6 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 	sqlText__ += "FROM "
 	sqlText__ += "mcp_connection "
 	sqlText__ += "LEFT JOIN mcp_connection_http_settings ON mcp_connection.id = mcp_connection_http_settings.connection_id "
-	sqlText__ += "LEFT JOIN mcp_connection_stdio_settings ON mcp_connection.id = mcp_connection_stdio_settings.connection_id "
 	func() {
 		needPrefix__ := false
 		wroteHead__ := false
@@ -1051,14 +996,6 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 
 		cvt__10 := converters.JSONScanner(&result__.Row.HttpHeaders)
 
-		cvt__11 := converters.OptionalScanner(&result__.Row.StdioCommand, func(dst__ *string) sql.Scanner {
-			return basicScanner{dest: dst__}
-		})
-
-		cvt__12 := converters.JSONScanner(&result__.Row.StdioArguments)
-
-		cvt__13 := converters.JSONScanner(&result__.Row.StdioEnvironment)
-
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -1085,15 +1022,6 @@ func (q *generatedMcpConnectionQueries) findAllMcpConnections(ctx context.Contex
 
 			case "http_headers":
 				targets__[i__] = cvt__10
-
-			case "stdio_command":
-				targets__[i__] = cvt__11
-
-			case "stdio_arguments":
-				targets__[i__] = cvt__12
-
-			case "stdio_environment":
-				targets__[i__] = cvt__13
 
 			case "row":
 				targets__[i__] = &result__.Row
@@ -1149,13 +1077,9 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 	sqlText__ += "mcp_connection.updated_at AS updated_at, "
 	sqlText__ += "mcp_connection_http_settings.url AS http_url, "
 	sqlText__ += "mcp_connection_http_settings.authentication_type AS http_authentication_type, "
-	sqlText__ += "mcp_connection_http_settings.headers AS http_headers, "
-	sqlText__ += "mcp_connection_stdio_settings.command AS stdio_command, "
-	sqlText__ += "mcp_connection_stdio_settings.arguments AS stdio_arguments, "
-	sqlText__ += "mcp_connection_stdio_settings.environment AS stdio_environment "
+	sqlText__ += "mcp_connection_http_settings.headers AS http_headers "
 	sqlText__ += "FROM mcp_connection "
 	sqlText__ += "LEFT JOIN mcp_connection_http_settings ON mcp_connection.id = mcp_connection_http_settings.connection_id "
-	sqlText__ += "LEFT JOIN mcp_connection_stdio_settings ON mcp_connection.id = mcp_connection_stdio_settings.connection_id "
 	sqlText__ += "WHERE mcp_connection.id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
@@ -1182,14 +1106,6 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 	})
 
 	cvt__7 := converters.JSONScanner(&result__.HttpHeaders)
-
-	cvt__8 := converters.OptionalScanner(&result__.StdioCommand, func(dst__ *string) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
-	cvt__9 := converters.JSONScanner(&result__.StdioArguments)
-
-	cvt__10 := converters.JSONScanner(&result__.StdioEnvironment)
 
 	var targets__ []any
 
@@ -1232,15 +1148,6 @@ func (q *generatedMcpConnectionQueries) getMcpConnectionByID(ctx context.Context
 
 				case "http_headers":
 					targets__[i__] = cvt__7
-
-				case "stdio_command":
-					targets__[i__] = cvt__8
-
-				case "stdio_arguments":
-					targets__[i__] = cvt__9
-
-				case "stdio_environment":
-					targets__[i__] = cvt__10
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {

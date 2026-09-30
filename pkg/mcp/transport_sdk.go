@@ -12,12 +12,11 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
-// sdkSession adapts a go-sdk client session to ConnectionSession. The SDK
-// negotiates the protocol version, so a session speaks 2026-07-28 to servers
-// that support it and falls back to the initialize handshake otherwise. Both the
-// Streamable HTTP and stdio transports are built on this.
-type sdkSession struct {
-	baseSession
+// sdkTransport adapts a go-sdk client session to ConnectionTransport. The SDK
+// negotiates the protocol version, so it speaks 2026-07-28 to servers that
+// support it and falls back to the initialize handshake otherwise.
+type sdkTransport struct {
+	toolCache
 
 	client    *sdk.Client
 	transport sdk.Transport
@@ -33,27 +32,27 @@ type sdkSession struct {
 	dead atomic.Bool
 }
 
-var _ ConnectionSession = (*sdkSession)(nil)
+var _ ConnectionTransport = (*sdkTransport)(nil)
 
-func newSDKSession(transport sdk.Transport, describeStartError func(error) error) *sdkSession {
-	session := &sdkSession{
+func newSDKTransport(transport sdk.Transport, describeStartError func(error) error) *sdkTransport {
+	t := &sdkTransport{
 		transport:          transport,
 		describeStartError: describeStartError,
 	}
-	session.client = sdk.NewClient(
+	t.client = sdk.NewClient(
 		&sdk.Implementation{Name: clientName, Version: clientVersion},
 		&sdk.ClientOptions{
 			ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) {
-				session.resetTools()
+				t.resetTools()
 			},
 		},
 	)
-	return session
+	return t
 }
 
 // start connects to the server, performing whichever handshake the negotiated
 // protocol version requires.
-func (s *sdkSession) start(ctx context.Context) error {
+func (s *sdkTransport) start(ctx context.Context) error {
 	session, err := s.client.Connect(ctx, s.transport, nil)
 	if err != nil {
 		if s.describeStartError != nil {
@@ -93,7 +92,7 @@ func (s *sdkSession) start(ctx context.Context) error {
 }
 
 // alive reports whether the session is still usable.
-func (s *sdkSession) alive() bool {
+func (s *sdkTransport) alive() bool {
 	if s.dead.Load() {
 		return false
 	}
@@ -102,7 +101,7 @@ func (s *sdkSession) alive() bool {
 	return s.session != nil && !s.closed
 }
 
-func (s *sdkSession) current() (*sdk.ClientSession, error) {
+func (s *sdkTransport) current() (*sdk.ClientSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -114,7 +113,7 @@ func (s *sdkSession) current() (*sdk.ClientSession, error) {
 	return s.session, nil
 }
 
-func (s *sdkSession) getTools(ctx context.Context) ([]*ToolDefinition, error) {
+func (s *sdkTransport) getTools(ctx context.Context) ([]*ToolDefinition, error) {
 	return s.getToolsVia(ctx, func(ctx context.Context) ([]*ToolDefinition, error) {
 		session, err := s.current()
 		if err != nil {
@@ -141,15 +140,43 @@ func (s *sdkSession) getTools(ctx context.Context) ([]*ToolDefinition, error) {
 	})
 }
 
-func (s *sdkSession) callTool(ctx context.Context, params *sdk.CallToolParams) (*sdk.CallToolResult, error) {
+func (s *sdkTransport) callTool(ctx context.Context, call *ToolCall) (*sdk.CallToolResult, error) {
 	session, err := s.current()
 	if err != nil {
 		return nil, err
 	}
-	return session.CallTool(ctx, params)
+	if err := s.checkDefinition(ctx, call); err != nil {
+		return nil, err
+	}
+	return session.CallTool(ctx, call.Params)
 }
 
-func (s *sdkSession) destroy(ctx context.Context) error {
+// checkDefinition refuses a call whose definition the server no longer offers.
+//
+// There is one peer here and it is connected, so the question is answerable now.
+// The model answers in the shape of the definition it was shown, and a server
+// that has changed its schema since would be handed arguments built for the old
+// one — so it is better to say so and let the model retry against the list it is
+// shown next, than to call with arguments the tool cannot read.
+func (s *sdkTransport) checkDefinition(ctx context.Context, call *ToolCall) error {
+	if call.DefinitionHash == "" {
+		return nil
+	}
+	tools, err := s.getTools(ctx)
+	if err != nil {
+		// The call is the authority on whether it works; a list that cannot be
+		// read is no reason to refuse it.
+		return nil
+	}
+	for _, tool := range tools {
+		if tool.Name == call.Params.Name && tool.Hash() == call.DefinitionHash {
+			return nil
+		}
+	}
+	return &ErrToolDefinitionChanged{Tool: call.Params.Name}
+}
+
+func (s *sdkTransport) close(ctx context.Context) error {
 	s.mu.Lock()
 	session := s.session
 	s.closed = true
@@ -174,6 +201,14 @@ func toolDefinitionFromSDK(tool *sdk.Tool) (*ToolDefinition, error) {
 	outputSchema, err := schemaAsMap(tool.OutputSchema)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read output schema for tool %s: %w", tool.Name, err)
+	}
+
+	if inputSchema == nil {
+		// Normalised here, at the one place a definition is built, so that a tool
+		// declaring no schema hashes the same wherever it is read. A tool call is
+		// routed by that hash, and two spellings of "no arguments" would route to
+		// nothing.
+		inputSchema = map[string]any{"type": "object"}
 	}
 
 	definition := &ToolDefinition{

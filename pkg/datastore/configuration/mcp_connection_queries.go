@@ -92,10 +92,8 @@ func (q *McpConnectionQueries) getTransportName(transport McpConnectionTransport
 	switch transport.(type) {
 	case *McpConnectionTransportHTTP:
 		return "http", nil
-	case *McpConnectionTransportServerInitiatedHTTP:
-		return "server_initiated_http", nil
-	case *McpConnectionTransportStdio:
-		return "stdio", nil
+	case *McpConnectionTransportTunnel:
+		return "tunnel", nil
 	default:
 		return "", fmt.Errorf("invalid transport type: %T", transport)
 	}
@@ -116,15 +114,11 @@ func mcpConnectionStateToMcpConnection(state *mcpConnectionDBState) *McpConnecti
 			AuthenticationType: state.HttpAuthenticationType.Value(),
 			Headers:            state.HttpHeaders,
 		}
-	case "server_initiated_http":
-		connection.Transport = &McpConnectionTransportServerInitiatedHTTP{}
-	case "stdio":
-		connection.Transport = &McpConnectionTransportStdio{
-			Command:     state.StdioCommand.Value(),
-			Arguments:   state.StdioArguments,
-			Environment: state.StdioEnvironment,
-		}
+	case "tunnel":
+		connection.Transport = &McpConnectionTransportTunnel{}
 	default:
+		// Including "stdio", which was deleted from storage when mesh stopped
+		// running MCP servers itself.
 		return nil
 	}
 
@@ -139,12 +133,7 @@ func (q *McpConnectionQueries) storeTransport(ctx context.Context, connectionID 
 		if err != nil {
 			return fmt.Errorf("failed to create HTTP settings: %w", err)
 		}
-	case *McpConnectionTransportServerInitiatedHTTP:
-	case *McpConnectionTransportStdio:
-		err := q.createMcpConnectionStdioSettings(ctx, connectionID, ct)
-		if err != nil {
-			return fmt.Errorf("failed to create stdio settings: %w", err)
-		}
+	case *McpConnectionTransportTunnel:
 	default:
 		return fmt.Errorf("invalid transport type: %T", transport)
 	}

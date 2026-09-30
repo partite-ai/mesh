@@ -16,12 +16,25 @@ import (
 
 type mcpQueueProvider interface {
 	McpRequestStore(changeNotifier changenotifier.ChangeNotifier) mcp.QueueRequestStore
-	SIHRuntimeInfoStore() mcp.SIHConnectionRuntimeInfoStore
+
+	// RelaySessionStore holds which relays are serving a subscription and what
+	// each declared. It is runtime, so it belongs to the engine relays reach
+	// rather than to wherever configuration lives.
+	RelaySessionStore() mcp.RelaySessionStore
+
 	RegisterMcpQueueAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, changeNotifier changenotifier.ChangeNotifier)
 }
 
 type configProvider interface {
-	McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore
+	McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, relaySessionStore mcp.RelaySessionStore) mcp.ConnectionStore
+	// TunnelStores reads what a relay is matched and admitted against.
+	//
+	// Both are configuration, so both come from wherever configuration lives,
+	// while the queue a relay serves and the record of which relays are attached
+	// belong to the engine. In cloud mode this is valid only after
+	// McpConnectionStore, which is where the client it reads through is built.
+	TunnelStores() (mcp.SubscriptionStore, mcp.TunnelKeyStore)
+
 	MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider
 	MemoryService() *memory.Service
 	APIKeyResolver() authz.APIKeyResolver

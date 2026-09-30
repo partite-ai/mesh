@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -35,18 +34,18 @@ const notificationToolListChanged = "notifications/tools/list_changed"
 
 type Gateway struct {
 	connectionStore ConnectionStore
-	sessionCache    SessionCache
+	pool            *ConnectionPool
 	assetStore      asset.AssetStore
 }
 
 func NewGateway(
 	connectionStore ConnectionStore,
-	sessionCache SessionCache,
+	pool *ConnectionPool,
 	assetStore asset.AssetStore,
 ) *Gateway {
 	return &Gateway{
 		connectionStore: connectionStore,
-		sessionCache:    sessionCache,
+		pool:            pool,
 		assetStore:      assetStore,
 	}
 }
@@ -58,25 +57,18 @@ func (g *Gateway) GetTools(ctx context.Context, connectionID string, convo conve
 			return nil, fmt.Errorf("failed to get connection: %w", err)
 		}
 
-		session, err := createNewSession(ctx, connection)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create new session: %w", err)
-		}
-		defer func() {
-			timeoutCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			go session.destroy(timeoutCtx)
-		}()
-
-		return session.getTools(ctx)
+		// With no conversation there are no tags, so an unconstrained subscription
+		// is what serves this. Configuration listing tools has no conversation.
+		return g.InspectTools(ctx, ExploreTarget{Connection: connection})
 	}
 
-	session, err := g.resolveConversationSession(ctx, connectionID, convo.ID())
+	transport, release, err := g.conversationTransport(ctx, connectionID, convo)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 
-	return session.getTools(ctx)
+	return transport.getTools(ctx)
 }
 
 func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
@@ -112,14 +104,20 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 		return fmt.Errorf("unsupported tool URL scheme: %s", req.ToolURL.Scheme)
 	}
 
-	session, err := g.resolveConversationSession(ctx, req.ToolURL.Host, req.Conversation.ID())
+	transport, release, err := g.conversationTransport(ctx, req.ToolURL.Host, req.Conversation)
 	if err != nil {
 		return err
 	}
+	defer release()
 
-	params := &sdk.CallToolParams{
-		Name:      toolName,
-		Arguments: arguments,
+	call := &ToolCall{
+		Params: &sdk.CallToolParams{
+			Name:      toolName,
+			Arguments: arguments,
+		},
+		// Empty for anything that did not come from a declared tool list, such as
+		// a connection test.
+		DefinitionHash: req.ToolURL.Query().Get("h"),
 	}
 
 	meta, err := req.Conversation.GetAttachment(ctx, McpGatewayMetadataKey)
@@ -129,13 +127,13 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 		}
 	}
 	if meta != nil {
-		params.Meta, err = metaFromAttachment(meta)
+		call.Params.Meta, err = metaFromAttachment(meta)
 		if err != nil {
 			return err
 		}
 	}
 
-	if async, ok := session.(asyncSession); ok {
+	if async, ok := transport.(asyncTransport); ok {
 		resumeToken := serializable.NewMap(
 			serializable.ObjectProperty{
 				Key:   "conversation_id",
@@ -150,10 +148,10 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 				Value: req.Replier.GetResumeToken(),
 			},
 		)
-		return async.callToolAsync(ctx, params, resumeToken)
+		return async.callToolAsync(ctx, call, resumeToken)
 	}
 
-	result, err := session.callTool(ctx, params)
+	result, err := transport.callTool(ctx, call)
 	if err != nil {
 		return describeToolCallError(err)
 	}
@@ -195,43 +193,53 @@ func describeToolCallError(err error) error {
 	return errors.Enhanced(errors.New(message)).WithUserMessage(message)
 }
 
-func (g *Gateway) resolveConversationSession(ctx context.Context, connectionID string, convoID string) (ConnectionSession, error) {
-	session, err := g.sessionCache.GetConversationSession(ctx, connectionID, convoID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get conversation session: %w", err)
-	}
-
-	if session != nil {
-		return session, nil
-	}
-
+// conversationTransport opens a transport for one operation of a conversation,
+// and returns the function that finishes with it.
+//
+// Nothing here is keyed by the conversation. A poolable connection hands back a
+// shared transport, because a transport belongs to the connection rather than to
+// whoever is calling over it; anything else gets one of its own.
+func (g *Gateway) conversationTransport(ctx context.Context, connectionID string, convo conversation.Conversation) (ConnectionTransport, func(), error) {
 	connection, err := g.connectionStore.GetConnection(ctx, connectionID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get connection: %w", err)
+		return nil, nil, fmt.Errorf("failed to get connection: %w", err)
 	}
 
-	session, err = createNewSession(ctx, connection)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create new session: %w", err)
-	}
-
-	err = g.sessionCache.SetConversationSession(ctx, connectionID, convoID, session)
-	if err != nil {
-		return nil, fmt.Errorf("failed to cache conversation session: %w", err)
-	}
-	return session, nil
+	// Conversation tags only, never request tags: they decide which subscriptions
+	// a tunnel may be served from, and that is a property of the conversation
+	// rather than of one message in it.
+	return g.pool.Transport(ctx, connection, &TransportRequest{
+		ConversationID: convo.ID(),
+		Tags:           tagsFromConversation(convo.Tags()),
+	})
 }
 
-func createNewSession(ctx context.Context, conn Connection) (ConnectionSession, error) {
-	session, err := conn.createSession(ctx)
+// tagsFromConversation converts the runtime's tags into the form a subscription's
+// criteria are matched against.
+func tagsFromConversation(tags []*conversation.Tag) []Tag {
+	if len(tags) == 0 {
+		return nil
+	}
+	out := make([]Tag, 0, len(tags))
+	for _, t := range tags {
+		if t == nil {
+			continue
+		}
+		out = append(out, Tag{Name: t.Name, Value: t.Value})
+	}
+	return out
+}
+
+func openTransport(ctx context.Context, conn Connection, req *TransportRequest) (ConnectionTransport, error) {
+	transport, err := conn.newTransport(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create session: %w", err)
+		return nil, fmt.Errorf("failed to open a transport: %w", err)
 	}
 
-	if err := session.start(ctx); err != nil {
-		return nil, fmt.Errorf("failed to start session: %w", err)
+	if err := transport.start(ctx); err != nil {
+		return nil, fmt.Errorf("failed to start a transport: %w", err)
 	}
-	return session, nil
+	return transport, nil
 }
 
 // CreateToolCallResponse converts an MCP tool result into the runtime's own

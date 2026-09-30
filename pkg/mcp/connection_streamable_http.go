@@ -70,9 +70,30 @@ type StreamableHTTPConfig struct {
 	// EnableServerNotifications opens a standalone SSE stream so a server on a
 	// revision before 2026-07-28 can push notifications such as
 	// notifications/tools/list_changed. It costs one long-lived connection per
-	// session, so it is off by default; the tool list is otherwise refreshed
-	// when the session is replaced.
+	// transport, so it is off by default; the tool list is otherwise refreshed
+	// when its cache expires.
 	EnableServerNotifications bool
+
+	// Poolable says this configuration is the connection's stored one, so its
+	// transport may be kept open and shared.
+	//
+	// It is set by the connection store and by nothing else. A configuration
+	// assembled for one operation — an explore call supplying its own credentials
+	// — carries credentials that are not the connection's, and sharing a transport
+	// opened against those would serve later callers as whoever supplied them.
+	Poolable bool
+}
+
+// poolKey identifies the configuration this connection was built from.
+//
+// Only a stored configuration is poolable, so the connection id is enough: an
+// ad-hoc one answers with no key and is never shared. Editing a connection
+// produces a new store entry, and the old transport is reaped when it goes idle.
+func (c *streamableHTTPConnection) poolKey() string {
+	if !c.poolable {
+		return ""
+	}
+	return c.id
 }
 
 type streamableHTTPConnection struct {
@@ -88,6 +109,10 @@ type streamableHTTPConnection struct {
 	oauthHandler *storedTokenHandler
 
 	enableServerNotifications bool
+
+	// poolable says this came from the connection's stored configuration, so its
+	// transport may be kept open and shared.
+	poolable bool
 }
 
 func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnection {
@@ -133,6 +158,7 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 		tokenStore:                cfg.TokenStore,
 		oauthHandler:              oauthHandler,
 		enableServerNotifications: cfg.EnableServerNotifications,
+		poolable:                  cfg.Poolable,
 	}
 }
 
@@ -142,7 +168,7 @@ func (c *streamableHTTPConnection) ID() string {
 	return c.id
 }
 
-// Test verifies the connection by establishing a real MCP session and tearing it
+// Test verifies the connection by opening a real transport and tearing it
 // down again. Probing with a bare request would report any reachable web server
 // as working, since only a handshake distinguishes an MCP endpoint from a page
 // that happens to answer.
@@ -150,23 +176,23 @@ func (c *streamableHTTPConnection) Test(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	session, err := c.createSession(ctx)
+	transport, err := c.newTransport(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if err := session.destroy(ctx); err != nil {
-			log.Debug(ctx, "failed to release a credential test session", "error", err)
+		if err := transport.close(ctx); err != nil {
+			log.Debug(ctx, "failed to release a credential test transport", "error", err)
 		}
 	}()
 
 	// start negotiates a protocol version, completes whichever handshake that
 	// version requires, and checks the server exposes tools. Its error is already
 	// classified, so a rejection is reported as one.
-	return session.start(ctx)
+	return transport.start(ctx)
 }
 
-func (c *streamableHTTPConnection) createSession(ctx context.Context) (ConnectionSession, error) {
+func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *TransportRequest) (ConnectionTransport, error) {
 	// The recorder lets a failed handshake report the HTTP status, which the SDK
 	// surfaces only as status text.
 	status := &statusRecordingRoundTripper{inner: c.httpClient.Transport}
@@ -186,7 +212,7 @@ func (c *streamableHTTPConnection) createSession(ctx context.Context) (Connectio
 		transport.OAuthHandler = c.oauthHandler
 	}
 
-	return newSDKSession(transport, func(err error) error {
+	return newSDKTransport(transport, func(err error) error {
 		if code := status.status(); code != 0 {
 			return describeHandshakeFailure(
 				fmt.Errorf("%w: %w", &responseStatusError{code: code}, err),

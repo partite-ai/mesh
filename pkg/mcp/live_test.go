@@ -7,8 +7,6 @@ import (
 	"os"
 	"testing"
 	"time"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // TestLiveServers exercises the client against public MCP servers. It covers the
@@ -54,13 +52,13 @@ func TestLiveServers(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 
-			session, err := createNewSession(ctx, conn)
+			session, err := openTransport(ctx, conn, nil)
 			if err != nil {
-				t.Fatalf("createNewSession: %v", err)
+				t.Fatalf("openTransport: %v", err)
 			}
-			defer session.destroy(ctx)
+			defer session.close(ctx)
 
-			httpSession, ok := session.(*sdkSession)
+			httpSession, ok := session.(*sdkTransport)
 			if !ok {
 				t.Fatalf("session is %T", session)
 			}
@@ -87,58 +85,6 @@ func TestLiveServers(t *testing.T) {
 			t.Logf("%d tools, first: %s", len(tools), tools[0].Name)
 		})
 	}
-}
-
-// TestLiveStdioServer exercises the stdio transport against the reference MCP
-// server. Needs npx on PATH; gated behind MCP_LIVE_TEST=1.
-func TestLiveStdioServer(t *testing.T) {
-	if os.Getenv("MCP_LIVE_TEST") != "1" {
-		t.Skip("set MCP_LIVE_TEST=1 to run tests against live MCP servers")
-	}
-
-	conn := NewStdioConnection(
-		"everything",
-		NewLocalStdioExecutor(),
-		"npx",
-		[]string{"-y", "@modelcontextprotocol/server-everything"},
-		os.Environ(),
-	)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-
-	session, err := createNewSession(ctx, conn)
-	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
-	}
-	defer session.destroy(ctx)
-
-	tools, err := session.getTools(ctx)
-	if err != nil {
-		t.Fatalf("getTools: %v", err)
-	}
-	if len(tools) == 0 {
-		t.Fatal("server returned no tools")
-	}
-	t.Logf("%d tools, first: %s", len(tools), tools[0].Name)
-
-	result, err := session.callTool(ctx, &sdk.CallToolParams{
-		Name:      "echo",
-		Arguments: map[string]any{"message": "round trip"},
-	})
-	if err != nil {
-		t.Fatalf("callTool: %v", err)
-	}
-
-	gateway := &Gateway{}
-	callResponse, err := gateway.CreateToolCallResponse(ctx, "everything", result)
-	if err != nil {
-		t.Fatalf("CreateToolCallResponse: %v", err)
-	}
-	if len(callResponse.Output) == 0 {
-		t.Fatal("tool call produced no output")
-	}
-	t.Logf("echo output: %v", callResponse.Output[0])
 }
 
 // TestLiveOAuthDiscovery exercises authorization server discovery against real

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
+	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/modelg"
 	"strings"
 	"time"
@@ -37,6 +38,173 @@ func (q *generatedMcpQueueRequestQueries) getDb() modelg.DB {
 
 var _ mcpQueueRequestQueries = (*generatedMcpQueueRequestQueries)(nil)
 
+func (q *generatedMcpQueueRequestQueries) ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "WITH selected AS ( "
+	sqlText__ += "SELECT id FROM mcp_queue_request "
+	sqlText__ += "WHERE connection_id = "
+	sqlText__ += vars__.CreatePlaceholder("connection_id", connectionID)
+	sqlText__ += " "
+	sqlText__ += "AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW())) "
+	sqlText__ += "AND partite_json_array_contains(tags, "
+	sqlText__ += vars__.CreatePlaceholder("criteria", criteria)
+	sqlText__ += " "
+	sqlText__ += ") "
+	sqlText__ += "AND (required_tool_hash IS NULL OR partite_json_array_has( "
+	sqlText__ += vars__.CreatePlaceholder("tool_hashes", toolHashes)
+	sqlText__ += " "
+	sqlText__ += ", required_tool_hash)) "
+	sqlText__ += "ORDER BY id ASC "
+	sqlText__ += "LIMIT 1 "
+	sqlText__ += ") "
+	sqlText__ += "UPDATE mcp_queue_request "
+	sqlText__ += "SET status = 1, "
+	sqlText__ += "receipt_handle = "
+	sqlText__ += vars__.CreatePlaceholder("receipt_handle", receiptHandle)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "redeliver_at = "
+	sqlText__ += vars__.CreatePlaceholder("redeliver_at", redeliverAt)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "updated_at = NOW() "
+	sqlText__ += "WHERE id = (SELECT id FROM selected) "
+	sqlText__ += "AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW())) "
+	sqlText__ += "RETURNING mcp_queue_request.request_type, "
+	sqlText__ += "mcp_queue_request.message; "
+
+	var result__ DeliverMcpQueueRequestForConnectionResult
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__1 := converters.JSONScanner(&result__.Message)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "request_type":
+					targets__[i__] = &result__.RequestType
+
+				case "message":
+					targets__[i__] = cvt__1
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedMcpQueueRequestQueries) CompleteMcpQueueRequest(ctx context.Context, params *CompleteMcpQueueRequestParams) (McpQueueRequestID, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE mcp_queue_request "
+	sqlText__ += "SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END, "
+	sqlText__ += "response = "
+	sqlText__ += vars__.CreatePlaceholder("response", converters.JSONValuer(params.Response))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "receipt_handle = NULL, "
+	sqlText__ += "updated_at = NOW() "
+	sqlText__ += "WHERE receipt_handle = "
+	sqlText__ += vars__.CreatePlaceholder("receipt_handle", params.ReceiptHandle)
+	sqlText__ += " "
+	sqlText__ += "RETURNING mcp_queue_request.id; "
+
+	var result__ McpQueueRequestID
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				cvt__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
+
 func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Context, params *McpQueueRequestCreateParams) (*McpQueueRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -55,6 +223,9 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 	sqlText__ += "request_id, "
 	sqlText__ += "status, "
 	sqlText__ += "message, "
+	sqlText__ += "tags, "
+	sqlText__ += "required_tool, "
+	sqlText__ += "required_tool_hash, "
 	sqlText__ += "response_correlation_key, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
@@ -74,6 +245,19 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("message", converters.JSONValuer(params.Message))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tags", converters.JSONValuer(params.Tags))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("required_tool", converters.OptionalValuer(params.RequiredTool, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("required_tool_hash", converters.OptionalValuer(params.RequiredToolHash, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("response_correlation_key", converters.SerializableValueValuer(params.ResponseCorrelationKey))
@@ -101,11 +285,25 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 
 	cvt__5 := converters.JSONScanner(&result__.Message)
 
-	cvt__6 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
+	cvt__6 := converters.JSONScanner(&result__.Tags)
 
-	cvt__7 := converters.JSONScanner(&result__.Response)
+	cvt__7 := converters.OptionalScanner(&result__.RequiredTool, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
 
-	cvt__8 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
+	cvt__8 := converters.OptionalScanner(&result__.RequiredToolHash, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__9 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
+
+	cvt__10 := converters.JSONScanner(&result__.Response)
+
+	cvt__11 := converters.OptionalScanner(&result__.ReceiptHandle, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__12 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -145,14 +343,26 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 				case "message":
 					targets__[i__] = cvt__5
 
-				case "response_correlation_key":
+				case "tags":
 					targets__[i__] = cvt__6
 
-				case "response":
+				case "required_tool":
 					targets__[i__] = cvt__7
 
-				case "redeliver_at":
+				case "required_tool_hash":
 					targets__[i__] = cvt__8
+
+				case "response_correlation_key":
+					targets__[i__] = cvt__9
+
+				case "response":
+					targets__[i__] = cvt__10
+
+				case "receipt_handle":
+					targets__[i__] = cvt__11
+
+				case "redeliver_at":
+					targets__[i__] = cvt__12
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -271,7 +481,7 @@ func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Conte
 
 }
 
-func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueRequestForConnection(ctx context.Context, connectionID string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error) {
+func (q *generatedMcpQueueRequestQueries) ExtendMcpQueueRequestLease(ctx context.Context, receiptHandle string, redeliverAt time.Time) (McpQueueRequestID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -283,86 +493,56 @@ func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueRequestForConnection(ct
 	}
 	_ = collectErr__
 
-	sqlText__ += "WITH selected_request AS ( "
-	sqlText__ += "SELECT id FROM mcp_queue_request "
-	sqlText__ += "WHERE connection_id = "
-	sqlText__ += vars__.CreatePlaceholder("connection_id", connectionID)
-	sqlText__ += " "
-	sqlText__ += "AND status = 0 "
-	sqlText__ += "ORDER BY id ASC "
-	sqlText__ += "LIMIT 1 "
-	sqlText__ += ") "
 	sqlText__ += "UPDATE mcp_queue_request "
-	sqlText__ += "SET status = 1, "
-	sqlText__ += "redeliver_at = "
+	sqlText__ += "SET redeliver_at = "
 	sqlText__ += vars__.CreatePlaceholder("redeliver_at", redeliverAt)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW() "
-	sqlText__ += "WHERE id = (SELECT id FROM selected_request) "
-	sqlText__ += "RETURNING mcp_queue_request.request_type, "
-	sqlText__ += "mcp_queue_request.message; "
+	sqlText__ += "WHERE receipt_handle = "
+	sqlText__ += vars__.CreatePlaceholder("receipt_handle", receiptHandle)
+	sqlText__ += " "
+	sqlText__ += "RETURNING mcp_queue_request.id; "
 
-	var result__ DeliverMcpQueueRequestForConnectionResult
+	var result__ McpQueueRequestID
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return &result__, buildErr
+		return result__, buildErr
 	}
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
-	cvt__1 := converters.JSONScanner(&result__.Message)
+	cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
 
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
 		if err__ != nil {
-			return &result__, err__
+			return result__, err__
 		}
 
 		if targets__ == nil {
 
-			cols__, err__ := row__.Columns()
-			if err__ != nil {
-				return &result__, err__
-			}
+			targets__ = []any{
 
-			targets__ = make([]any, len(cols__))
-			for i__, colName__ := range cols__ {
-				switch colName__ {
-
-				case "request_type":
-					targets__[i__] = &result__.RequestType
-
-				case "message":
-					targets__[i__] = cvt__1
-
-				default:
-					if !strings.HasPrefix(colName__, "$$") {
-						return &result__, fmt.Errorf("unexpected column %s", colName__)
-					}
-					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
-					if contextVarTarget__ == nil {
-						var dummy any
-						contextVarTarget__ = &dummy
-					}
-					targets__[i__] = contextVarTarget__
-				}
+				cvt__,
 			}
 
 		}
 
 		if err := row__.Scan(targets__...); err != nil {
-			return &result__, err
+			return result__, err
 		}
-		return &result__, nil
+		return result__, nil
 	}
 
-	return &result__, sql.ErrNoRows
+	return result__, sql.ErrNoRows
 
 }
 
-func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueResponseForConnectionRequestID(ctx context.Context, params *DeliverMcpQueueResponseParams) error {
+func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Context, id McpQueueRequestID, response *mcp.QueueRequest) (McpQueueRequestID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -377,23 +557,166 @@ func (q *generatedMcpQueueRequestQueries) DeliverMcpQueueResponseForConnectionRe
 	sqlText__ += "UPDATE mcp_queue_request "
 	sqlText__ += "SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END, "
 	sqlText__ += "response = "
-	sqlText__ += vars__.CreatePlaceholder("response", converters.JSONValuer(params.Response))
+	sqlText__ += vars__.CreatePlaceholder("response", response)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW() "
-	sqlText__ += "WHERE connection_id = "
-	sqlText__ += vars__.CreatePlaceholder("connection_id", params.ConnectionID)
+	sqlText__ += "WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
-	sqlText__ += "AND request_id = "
-	sqlText__ += vars__.CreatePlaceholder("request_id", params.RequestID)
-	sqlText__ += " "
-	sqlText__ += "; "
+	sqlText__ += "AND status = 0 "
+	sqlText__ += "RETURNING mcp_queue_request.id; "
+
+	var result__ McpQueueRequestID
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return result__, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				cvt__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
+
+func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueToolCall, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT id, "
+	sqlText__ += "connection_id, "
+	sqlText__ += "request_id, "
+	sqlText__ += "tags, "
+	sqlText__ += "required_tool, "
+	sqlText__ += "required_tool_hash "
+	sqlText__ += "FROM mcp_queue_request "
+	sqlText__ += "WHERE status = 0 "
+	sqlText__ += "AND required_tool_hash IS NOT NULL "
+	sqlText__ += "AND created_at < "
+	sqlText__ += vars__.CreatePlaceholder("stalled_before", stalledBefore)
+	sqlText__ += " "
+	sqlText__ += "ORDER BY id ASC "
+	sqlText__ += "LIMIT 200; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*StalledMcpQueueToolCall
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ StalledMcpQueueToolCall
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.OptionalScanner(&result__.RequestID, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__3 := converters.JSONScanner(&result__.Tags)
+
+		cvt__4 := converters.OptionalScanner(&result__.RequiredTool, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__5 := converters.OptionalScanner(&result__.RequiredToolHash, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "connection_id":
+				targets__[i__] = &result__.ConnectionID
+
+			case "request_id":
+				targets__[i__] = cvt__2
+
+			case "tags":
+				targets__[i__] = cvt__3
+
+			case "required_tool":
+				targets__[i__] = cvt__4
+
+			case "required_tool_hash":
+				targets__[i__] = cvt__5
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
 
 }
 
@@ -542,7 +865,154 @@ func (q *generatedMcpQueueRequestQueries) GetQueueRequestResponse(ctx context.Co
 
 }
 
-func (q *generatedMcpQueueRequestQueries) UpdateMcpQueueRequestRedeliverAt(ctx context.Context, connectionID string, requestID string, redeliverAt time.Time) error {
+func (q *generatedMcpQueueRequestQueries) LocateMcpQueueRequest(ctx context.Context, receiptHandle string) (*McpQueueRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * "
+	sqlText__ += "FROM mcp_queue_request "
+	sqlText__ += "WHERE receipt_handle = "
+	sqlText__ += vars__.CreatePlaceholder("receipt_handle", receiptHandle)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ McpQueueRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__3 := converters.OptionalScanner(&result__.RequestID, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.JSONScanner(&result__.Message)
+
+	cvt__6 := converters.JSONScanner(&result__.Tags)
+
+	cvt__7 := converters.OptionalScanner(&result__.RequiredTool, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__8 := converters.OptionalScanner(&result__.RequiredToolHash, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__9 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
+
+	cvt__10 := converters.JSONScanner(&result__.Response)
+
+	cvt__11 := converters.OptionalScanner(&result__.ReceiptHandle, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__12 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "request_type":
+					targets__[i__] = &result__.RequestType
+
+				case "connection_id":
+					targets__[i__] = &result__.ConnectionID
+
+				case "request_id":
+					targets__[i__] = cvt__3
+
+				case "status":
+					targets__[i__] = &result__.Status
+
+				case "message":
+					targets__[i__] = cvt__5
+
+				case "tags":
+					targets__[i__] = cvt__6
+
+				case "required_tool":
+					targets__[i__] = cvt__7
+
+				case "required_tool_hash":
+					targets__[i__] = cvt__8
+
+				case "response_correlation_key":
+					targets__[i__] = cvt__9
+
+				case "response":
+					targets__[i__] = cvt__10
+
+				case "receipt_handle":
+					targets__[i__] = cvt__11
+
+				case "redeliver_at":
+					targets__[i__] = cvt__12
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedMcpQueueRequestQueries) ReleaseMcpQueueRequest(ctx context.Context, receiptHandle string) (McpQueueRequestID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -555,23 +1025,49 @@ func (q *generatedMcpQueueRequestQueries) UpdateMcpQueueRequestRedeliverAt(ctx c
 	_ = collectErr__
 
 	sqlText__ += "UPDATE mcp_queue_request "
-	sqlText__ += "SET redeliver_at = "
-	sqlText__ += vars__.CreatePlaceholder("redeliver_at", redeliverAt)
-	sqlText__ += " "
-	sqlText__ += ", "
+	sqlText__ += "SET status = 0, "
+	sqlText__ += "receipt_handle = NULL, "
+	sqlText__ += "redeliver_at = NULL, "
 	sqlText__ += "updated_at = NOW() "
-	sqlText__ += "WHERE connection_id = "
-	sqlText__ += vars__.CreatePlaceholder("connection_id", connectionID)
+	sqlText__ += "WHERE receipt_handle = "
+	sqlText__ += vars__.CreatePlaceholder("receipt_handle", receiptHandle)
 	sqlText__ += " "
-	sqlText__ += "AND request_id = "
-	sqlText__ += vars__.CreatePlaceholder("request_id", requestID)
-	sqlText__ += " "
-	sqlText__ += "; "
+	sqlText__ += "RETURNING mcp_queue_request.id; "
+
+	var result__ McpQueueRequestID
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return result__, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				cvt__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
 
 }

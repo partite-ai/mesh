@@ -122,7 +122,7 @@ func run(ctx context.Context) error {
 	mcpConnStore := &mcpConnectionStore{
 		mcpServers: mcpServers,
 	}
-	mcpGateway := mcp.NewGateway(mcpConnStore, mcp.NewMemorySessionCache(5*time.Minute), nil)
+	mcpGateway := mcp.NewGateway(mcpConnStore, mcp.NewConnectionPool(5*time.Minute), nil)
 
 	var builder mesh.Builder
 

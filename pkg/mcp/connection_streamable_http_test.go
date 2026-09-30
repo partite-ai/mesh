@@ -210,9 +210,9 @@ func TestSessionMintingServerGetsSessionAndVersionHeaders(t *testing.T) {
 	server := &fakeMCPServer{mintSessionID: "sess-1", negotiatedVersion: "2025-11-25"}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 
 	if _, err := session.getTools(context.Background()); err != nil {
@@ -245,7 +245,7 @@ func TestSessionMintingServerGetsSessionAndVersionHeaders(t *testing.T) {
 		t.Errorf("tools/list protocol version = %q, want %q", list.protocolVersion, "2025-11-25")
 	}
 
-	if err := session.destroy(context.Background()); err != nil {
+	if err := session.close(context.Background()); err != nil {
 		t.Fatalf("destroy: %v", err)
 	}
 	server.mu.Lock()
@@ -260,9 +260,9 @@ func TestSessionlessServerSendsNoSessionHeader(t *testing.T) {
 	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 	if _, err := session.getTools(context.Background()); err != nil {
 		t.Fatalf("getTools: %v", err)
@@ -274,7 +274,7 @@ func TestSessionlessServerSendsNoSessionHeader(t *testing.T) {
 		}
 	}
 
-	if err := session.destroy(context.Background()); err != nil {
+	if err := session.close(context.Background()); err != nil {
 		t.Fatalf("destroy: %v", err)
 	}
 	server.mu.Lock()
@@ -291,9 +291,9 @@ func TestNegotiatedVersionIsEchoedNotAssumed(t *testing.T) {
 	server := &fakeMCPServer{negotiatedVersion: "2025-03-26"}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 	if _, err := session.getTools(context.Background()); err != nil {
 		t.Fatalf("getTools: %v", err)
@@ -316,9 +316,9 @@ func TestSSEResponseStreamIsRead(t *testing.T) {
 	}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 
 	tools, err := session.getTools(context.Background())
@@ -337,10 +337,10 @@ func TestSSEResponseStreamIsRead(t *testing.T) {
 // tools/list_changed notification. The SDK delivers notifications on its reader
 // goroutine, so invalidation is asynchronous with respect to the request that
 // carried the notification.
-func waitForToolListInvalidation(t *testing.T, session ConnectionSession) {
+func waitForToolListInvalidation(t *testing.T, session ConnectionTransport) {
 	t.Helper()
 
-	base := &session.(*sdkSession).baseSession
+	base := &session.(*sdkTransport).toolCache
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		base.mu.Lock()
@@ -368,9 +368,9 @@ func TestToolsListChangedDuringInFlightListIsNotCached(t *testing.T) {
 	}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 
 	// Run in a goroutine so a regression that reintroduces the deadlock fails
@@ -409,9 +409,9 @@ func TestToolListIsCachedWhenNothingChanged(t *testing.T) {
 	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 	for range 3 {
 		if _, err := session.getTools(context.Background()); err != nil {
@@ -427,9 +427,9 @@ func TestContentTypeParametersAreTolerated(t *testing.T) {
 	server := &fakeMCPServer{negotiatedVersion: "2025-11-25", contentTypeParams: "; charset=utf-8"}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession with charset parameter: %v", err)
+		t.Fatalf("openTransport with charset parameter: %v", err)
 	}
 	if _, err := session.getTools(context.Background()); err != nil {
 		t.Fatalf("getTools with charset parameter: %v", err)
@@ -443,7 +443,7 @@ func TestHandshakeFailureExplainsWithdrawnSSETransport(t *testing.T) {
 		server := &fakeMCPServer{initializeStatus: status}
 		conn, _ := newTestConnection(t, server)
 
-		_, err := createNewSession(context.Background(), conn)
+		_, err := openTransport(context.Background(), conn, nil)
 		if err == nil {
 			t.Fatalf("status %d: expected an error", status)
 		}
@@ -472,16 +472,16 @@ func TestUndefinedContentTypeFailsOneCallNotTheSession(t *testing.T) {
 	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
 	conn, _ := newTestConnection(t, server)
 
-	session, err := createNewSession(context.Background(), conn)
+	session, err := openTransport(context.Background(), conn, nil)
 	if err != nil {
-		t.Fatalf("createNewSession: %v", err)
+		t.Fatalf("openTransport: %v", err)
 	}
 
 	server.mu.Lock()
 	server.badToolResult = true
 	server.mu.Unlock()
 
-	_, err = session.callTool(context.Background(), &sdk.CallToolParams{Name: "echo"})
+	_, err = session.callTool(context.Background(), &ToolCall{Params: &sdk.CallToolParams{Name: "echo"}})
 	if err == nil {
 		t.Fatal("expected an undefined content type to be refused")
 	}
@@ -497,7 +497,7 @@ func TestUndefinedContentTypeFailsOneCallNotTheSession(t *testing.T) {
 	server.badToolResult = false
 	server.mu.Unlock()
 
-	result, err := session.callTool(context.Background(), &sdk.CallToolParams{Name: "echo"})
+	result, err := session.callTool(context.Background(), &ToolCall{Params: &sdk.CallToolParams{Name: "echo"}})
 	if err != nil {
 		t.Fatalf("session should stay usable after an undefined content block, got %v", err)
 	}

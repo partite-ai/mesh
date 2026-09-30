@@ -53,7 +53,6 @@ func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateP
 	sqlText__ += "INSERT INTO route ( "
 	sqlText__ += "name, "
 	sqlText__ += "description, "
-	sqlText__ += "enabled, "
 	sqlText__ += "mesh_id, "
 	sqlText__ += "segments, "
 	sqlText__ += "created_at, "
@@ -65,9 +64,6 @@ func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateP
 	sqlText__ += vars__.CreatePlaceholder("description", converters.OptionalValuer(params.Description, func(src__ string) driver.Valuer {
 		return basicValuer{src: src__}
 	}))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("enabled", params.Enabled)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(params.MeshID))
@@ -96,11 +92,11 @@ func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateP
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__4 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+	cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__5 := converters.JSONScanner(&result__.Segments)
+	cvt__4 := converters.JSONScanner(&result__.Segments)
 
 	var targets__ []any
 
@@ -129,14 +125,11 @@ func (q *generatedRouteQueries) Create(ctx context.Context, params *RouteCreateP
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "enabled":
-					targets__[i__] = &result__.Enabled
-
 				case "mesh_id":
-					targets__[i__] = cvt__4
+					targets__[i__] = cvt__3
 
 				case "segments":
-					targets__[i__] = cvt__5
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -280,11 +273,11 @@ func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Opt
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__7 := converters.EntityIDScanner(&result__.Row.MeshID, func(dst__ *int64) sql.Scanner {
+		cvt__6 := converters.EntityIDScanner(&result__.Row.MeshID, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__8 := converters.JSONScanner(&result__.Row.Segments)
+		cvt__7 := converters.JSONScanner(&result__.Row.Segments)
 
 		for i__, colName__ := range cols__ {
 			switch colName__ {
@@ -298,14 +291,11 @@ func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Opt
 			case "description":
 				targets__[i__] = cvt__5
 
-			case "enabled":
-				targets__[i__] = &result__.Row.Enabled
-
 			case "mesh_id":
-				targets__[i__] = cvt__7
+				targets__[i__] = cvt__6
 
 			case "segments":
-				targets__[i__] = cvt__8
+				targets__[i__] = cvt__7
 
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
@@ -420,6 +410,112 @@ func (q *generatedRouteQueries) FindAllCount(ctx context.Context, meshID optiona
 
 }
 
+func (q *generatedRouteQueries) FindByMesh(ctx context.Context, meshID MeshID) ([]*Route, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * "
+	sqlText__ += "FROM route "
+	sqlText__ += "WHERE mesh_id = "
+	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
+	sqlText__ += " "
+	sqlText__ += "ORDER BY id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*Route
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ Route
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__4 := converters.JSONScanner(&result__.Segments)
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "name":
+				targets__[i__] = &result__.Name
+
+			case "description":
+				targets__[i__] = cvt__2
+
+			case "mesh_id":
+				targets__[i__] = cvt__3
+
+			case "segments":
+				targets__[i__] = cvt__4
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "updated_at":
+				targets__[i__] = &result__.UpdatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -458,11 +554,11 @@ func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, er
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__4 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+	cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__5 := converters.JSONScanner(&result__.Segments)
+	cvt__4 := converters.JSONScanner(&result__.Segments)
 
 	var targets__ []any
 
@@ -491,14 +587,11 @@ func (q *generatedRouteQueries) Get(ctx context.Context, id RouteID) (*Route, er
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "enabled":
-					targets__[i__] = &result__.Enabled
-
 				case "mesh_id":
-					targets__[i__] = cvt__4
+					targets__[i__] = cvt__3
 
 				case "segments":
-					targets__[i__] = cvt__5
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -561,14 +654,6 @@ func (q *generatedRouteQueries) Update(ctx context.Context, id RouteID, params *
 		sqlText__ += " "
 		sqlText__ += ", "
 	}
-	if params.Name.IsSet() {
-		sqlText__ += "enabled = "
-		sqlText__ += vars__.CreatePlaceholder("enabled", converters.OptionalValuer(params.Enabled, func(src__ bool) driver.Valuer {
-			return basicValuer{src: src__}
-		}))
-		sqlText__ += " "
-		sqlText__ += ", "
-	}
 	if params.Segments.IsSet() {
 		sqlText__ += "segments = "
 		sqlText__ += vars__.CreatePlaceholder("segments", converters.JSONValuer(params.Segments))
@@ -598,11 +683,11 @@ func (q *generatedRouteQueries) Update(ctx context.Context, id RouteID, params *
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__4 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+	cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__5 := converters.JSONScanner(&result__.Segments)
+	cvt__4 := converters.JSONScanner(&result__.Segments)
 
 	var targets__ []any
 
@@ -631,14 +716,11 @@ func (q *generatedRouteQueries) Update(ctx context.Context, id RouteID, params *
 				case "description":
 					targets__[i__] = cvt__2
 
-				case "enabled":
-					targets__[i__] = &result__.Enabled
-
 				case "mesh_id":
-					targets__[i__] = cvt__4
+					targets__[i__] = cvt__3
 
 				case "segments":
-					targets__[i__] = cvt__5
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

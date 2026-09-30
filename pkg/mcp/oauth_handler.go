@@ -20,13 +20,25 @@ import (
 // own credential storage. Authorization happens out of band, through the
 // connection configuration API, so this handler never drives an interactive
 // flow: it refreshes what it has and reports when a reconnect is needed.
+//
+// The transport enters here twice: before every outgoing request, to set the
+// Authorization header, and after a request the server refused. Both take a
+// context, and between them they cover every reason a token changes — expiry,
+// noticed before the next request goes out, and rejection. So both go through
+// ensureToken, which is the one place a token is refreshed and the one place a new
+// one is written. The token source handed back does no I/O at all.
 type storedTokenHandler struct {
 	flow        AuthFlow
 	clientStore OAuthClientInfoStore
 	tokenStore  OAuthTokenStore
 
-	mu     sync.Mutex
-	source oauth2.TokenSource
+	mu sync.Mutex
+	// held is the token last obtained, kept so an unexpired one is reused without
+	// going back to storage or to the authorization server.
+	held *oauth2.Token
+	// stored is the access token storage is known to hold, so a refresh is written
+	// once rather than on every request that follows it.
+	stored string
 }
 
 var _ sdkauth.OAuthHandler = (*storedTokenHandler)(nil)
@@ -36,11 +48,51 @@ func newStoredTokenHandler(flow AuthFlow, clientStore OAuthClientInfoStore, toke
 }
 
 func (h *storedTokenHandler) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
+	token, err := h.ensureToken(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	// Static: the token is already usable, and refreshing is this handler's job
+	// rather than something the transport triggers from inside a getter.
+	return oauth2.StaticTokenSource(token), nil
+}
+
+// Authorize runs when the server rejects a request. There is no interactive flow
+// available here, so it makes one attempt at a fresh token; a second failure means
+// the stored grant is no longer usable.
+func (h *storedTokenHandler) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+
+	h.mu.Lock()
+	tried := h.held != nil
+	h.mu.Unlock()
+
+	if !tried {
+		return notAuthorizedError("The MCP server rejected the stored credentials. Reconnect this connection to authorize it again.")
+	}
+
+	if _, err := h.ensureToken(ctx, true); err != nil {
+		log.Debug(ctx, "failed to refresh MCP OAuth token", "error", err)
+		return notAuthorizedError("The MCP server rejected the stored credentials and they could not be refreshed. Reconnect this connection to authorize it again.")
+	}
+	return nil
+}
+
+// ensureToken returns a token the transport can use, refreshing it when the one
+// held has expired or the server has just refused it.
+//
+// A refresh is one HTTP call to the authorization server followed by one write, both
+// under the caller's context. That is the whole reason they belong together here: the
+// refresh is already I/O with a context, so the write has one too, and nothing has to
+// be carried to a later moment that has none.
+func (h *storedTokenHandler) ensureToken(ctx context.Context, refused bool) (*oauth2.Token, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if h.source != nil {
-		return h.source, nil
+	if !refused && h.held.Valid() {
+		return h.held, nil
 	}
 
 	clientInfo, err := h.clientStore.GetOAuthClientInfo(ctx)
@@ -60,15 +112,37 @@ func (h *storedTokenHandler) TokenSource(ctx context.Context) (oauth2.TokenSourc
 			Scopes:       clientInfo.Scopes,
 			AuthStyle:    oauth.TokenEndpointAuthStyle(clientInfo.TokenEndpointAuthMethod),
 		}
-		h.source = config.TokenSource(ctx)
+		// Nothing is stored for this flow: the client credentials are the grant, so
+		// a token is cheap to mint again and worth nothing to keep.
+		token, err := config.TokenSource(ctx).Token()
+		if err != nil {
+			return nil, err
+		}
+		h.held = token
+		return token, nil
 
 	case AuthFlowOAuthAuthorizationCode:
-		stored, err := h.tokenStore.GetOAuthToken(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get OAuth token: %w", err)
+		grant := h.held
+		if grant == nil || refused {
+			// Storage may hold a newer token than this process refreshed, either
+			// because another process refreshed it or because this one is being
+			// told what it has is no longer accepted.
+			grant, err = h.tokenStore.GetOAuthToken(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get OAuth token: %w", err)
+			}
+			if grant == nil || (grant.AccessToken == "" && grant.RefreshToken == "") {
+				return nil, notAuthorizedError("This MCP connection has not been authorized. Reconnect it to authorize.")
+			}
+			h.stored = grant.AccessToken
 		}
-		if stored == nil || (stored.AccessToken == "" && stored.RefreshToken == "") {
-			return nil, notAuthorizedError("This MCP connection has not been authorized. Reconnect it to authorize.")
+		if refused {
+			// The server refused what storage holds, so the access token is spent
+			// whatever its expiry claims. Clearing it is what makes the refresh
+			// token be used.
+			spent := *grant
+			spent.AccessToken = ""
+			grant = &spent
 		}
 
 		config := &oauth2.Config{
@@ -80,83 +154,31 @@ func (h *storedTokenHandler) TokenSource(ctx context.Context) (oauth2.TokenSourc
 			},
 			Scopes: clientInfo.Scopes,
 		}
-		// Config.TokenSource refreshes with the stored refresh token once the
-		// access token expires; the wrapper persists whatever it produces.
-		h.source = &persistingTokenSource{
-			inner:    config.TokenSource(ctx, stored),
-			store:    h.tokenStore,
-			lastSeen: stored.AccessToken,
+		// Config.TokenSource returns the token unchanged while it is still valid and
+		// exchanges the refresh token when it is not, so this both checks and
+		// refreshes.
+		token, err := config.TokenSource(ctx, grant).Token()
+		if err != nil {
+			return nil, err
 		}
+		h.held = token
+
+		if token.AccessToken != h.stored {
+			// Written here so other processes reuse it rather than each refreshing
+			// separately, and so a rotated refresh token is not lost.
+			if err := h.tokenStore.StoreOAuthToken(ctx, token); err != nil {
+				// The token is usable even if it could not be written; the next
+				// refresh will simply happen again.
+				log.Error(ctx, "failed to store refreshed OAuth token", "error", err)
+			} else {
+				h.stored = token.AccessToken
+			}
+		}
+		return token, nil
 
 	default:
 		return nil, fmt.Errorf("auth flow %d does not use OAuth tokens", h.flow)
 	}
-
-	return h.source, nil
-}
-
-// Authorize runs when the server rejects a request. There is no interactive
-// flow available here, so the cached source is dropped to force one refresh
-// attempt; a second failure means the stored grant is no longer usable.
-func (h *storedTokenHandler) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
-	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
-	}
-
-	h.mu.Lock()
-	hadSource := h.source != nil
-	h.source = nil
-	h.mu.Unlock()
-
-	if !hadSource {
-		return notAuthorizedError("The MCP server rejected the stored credentials. Reconnect this connection to authorize it again.")
-	}
-
-	source, err := h.TokenSource(ctx)
-	if err != nil {
-		return err
-	}
-	if _, err := source.Token(); err != nil {
-		log.Debug(ctx, "failed to refresh MCP OAuth token", "error", err)
-		h.mu.Lock()
-		h.source = nil
-		h.mu.Unlock()
-		return notAuthorizedError("The MCP server rejected the stored credentials and they could not be refreshed. Reconnect this connection to authorize it again.")
-	}
-	return nil
-}
-
-// persistingTokenSource writes refreshed tokens back to storage so other
-// processes reuse them instead of each refreshing separately.
-type persistingTokenSource struct {
-	inner oauth2.TokenSource
-	store OAuthTokenStore
-
-	mu       sync.Mutex
-	lastSeen string
-}
-
-func (s *persistingTokenSource) Token() (*oauth2.Token, error) {
-	token, err := s.inner.Token()
-	if err != nil {
-		return nil, err
-	}
-
-	s.mu.Lock()
-	changed := token.AccessToken != s.lastSeen
-	if changed {
-		s.lastSeen = token.AccessToken
-	}
-	s.mu.Unlock()
-
-	if changed {
-		if err := s.store.StoreOAuthToken(context.Background(), token); err != nil {
-			// The token is usable even if it could not be persisted; the next
-			// process will just refresh again.
-			log.Error(context.Background(), "failed to store refreshed OAuth token", "error", err)
-		}
-	}
-	return token, nil
 }
 
 func notAuthorizedError(message string) error {

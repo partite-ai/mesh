@@ -24,8 +24,8 @@ type McpConnectionStore struct {
 	db                   *tx.DB
 	mcpConnectionQueries configuration.McpConnectionQueries
 	requestStore         mcp.QueueRequestStore
-	sihRuntimeInfoStore  mcp.SIHConnectionRuntimeInfoStore
-	stdioExecutor        mcp.StdioExecutor
+	relaySessionStore    mcp.RelaySessionStore
+	tunnelStore          *McpTunnelStore
 	roundTripper         http.RoundTripper
 }
 
@@ -35,8 +35,7 @@ var _ mcp.StreamableHTTPConfigStore = (*McpConnectionStore)(nil)
 func NewMcpConnectionStore(
 	db *tx.DB,
 	requestStore mcp.QueueRequestStore,
-	sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore,
-	stdioExecutor mcp.StdioExecutor,
+	relaySessionStore mcp.RelaySessionStore,
 	roundTripper http.RoundTripper,
 ) *McpConnectionStore {
 	mcpConnectionQueries := configuration.NewMcpConnectionQueries(db)
@@ -47,8 +46,8 @@ func NewMcpConnectionStore(
 		db:                   db,
 		mcpConnectionQueries: mcpConnectionQueries,
 		requestStore:         requestStore,
-		sihRuntimeInfoStore:  sihRuntimeInfoStore,
-		stdioExecutor:        stdioExecutor,
+		relaySessionStore:    relaySessionStore,
+		tunnelStore:          NewMcpTunnelStore(db),
 		roundTripper:         roundTripper,
 	}
 }
@@ -63,10 +62,8 @@ func (cs *McpConnectionStore) GetConnection(ctx context.Context, id string) (mcp
 		return nil, err
 	}
 	switch ct := connection.Transport.(type) {
-	case *configuration.McpConnectionTransportServerInitiatedHTTP:
-		return mcp.NewServerInitiatedHTTPConnection(id, cs.requestStore, cs.sihRuntimeInfoStore), nil
-	case *configuration.McpConnectionTransportStdio:
-		return mcp.NewStdioConnection(id, cs.stdioExecutor, ct.Command, ct.Arguments, ct.Environment), nil
+	case *configuration.McpConnectionTransportTunnel:
+		return mcp.NewTunnelConnection(id, cs.requestStore, cs.relaySessionStore, cs.tunnelStore), nil
 	case *configuration.McpConnectionTransportHTTP:
 		config, err := cs.streamableHTTPConfig(ctx, id, connectionID, ct)
 		if err != nil {
@@ -78,6 +75,16 @@ func (cs *McpConnectionStore) GetConnection(ctx context.Context, id string) (mcp
 	}
 }
 
+// sessionCredentialTx is how a live MCP session reads and writes its own
+// credentials.
+//
+// These stores are called by the transport, from the context the session was opened
+// with, which outlives the request that opened it: the MCP SDK keeps that context for
+// the life of the connection, values and all. Joining the transaction it names would
+// mean joining one that has very likely committed, so each of these calls opens its
+// own.
+var sessionCredentialTx = &tx.Opts{ForceNewTransaction: true}
+
 type oauthClientInfoStore struct {
 	db                   *tx.DB
 	mcpConnectionQueries configuration.McpConnectionQueries
@@ -85,7 +92,7 @@ type oauthClientInfoStore struct {
 }
 
 func (s *oauthClientInfoStore) GetOAuthClientInfo(ctx context.Context) (*mcp.OAuthClientInfo, error) {
-	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+	ctx, commit, done, err := s.db.TransactionCtx(ctx, sessionCredentialTx)
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelError, "error starting transaction", slog.Any("error", err))
 		return nil, err
@@ -117,7 +124,7 @@ type oauthTokenStore struct {
 }
 
 func (s *oauthTokenStore) StoreOAuthToken(ctx context.Context, token *oauth2.Token) error {
-	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+	ctx, commit, done, err := s.db.TransactionCtx(ctx, sessionCredentialTx)
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelError, "error starting transaction", slog.Any("error", err))
 		return err
@@ -143,7 +150,7 @@ func (s *oauthTokenStore) StoreOAuthToken(ctx context.Context, token *oauth2.Tok
 }
 
 func (s *oauthTokenStore) GetOAuthToken(ctx context.Context) (*oauth2.Token, error) {
-	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+	ctx, commit, done, err := s.db.TransactionCtx(ctx, sessionCredentialTx)
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelError, "error starting transaction", slog.Any("error", err))
 		return nil, err
@@ -211,6 +218,9 @@ func (cs *McpConnectionStore) streamableHTTPConfig(
 	config := &mcp.StreamableHTTPConfig{
 		ID:       id,
 		Endpoint: endpointURL,
+		// The stored configuration, so its transport may be kept open between
+		// uses. A configuration assembled for one operation is not.
+		Poolable: true,
 		ClientInfoStore: &oauthClientInfoStore{
 			db:                   cs.db,
 			mcpConnectionQueries: cs.mcpConnectionQueries,

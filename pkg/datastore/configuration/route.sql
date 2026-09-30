@@ -6,11 +6,17 @@ FROM
 WHERE
     id = :id;
 
+-- name: FindByMesh
+-- Every route of one mesh, for a save that reconciles them as a set.
+SELECT *
+FROM route
+WHERE mesh_id = :mesh_id
+ORDER BY id ASC;
+
 -- name: Create 
 INSERT INTO route (
     name,
     description,
-    enabled,
     mesh_id,
     segments,
     created_at,
@@ -18,7 +24,6 @@ INSERT INTO route (
 ) VALUES (
     :name,
     :description,
-    :enabled,
     :mesh_id,
     :segments,
     NOW(),
@@ -34,10 +39,6 @@ SET
 
     --when :description.IsSet
     description = :description,
-    --endwhen
-
-    --when :name.IsSet
-    enabled = :enabled,
     --endwhen
 
     --when :segments.IsSet

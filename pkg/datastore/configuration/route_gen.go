@@ -8,7 +8,6 @@ import (
 type RouteCreateParams struct {
 	Name        string
 	Description optional.Optional[string]
-	Enabled     bool
 	MeshID      MeshID         `modelg:"immutable"`
 	Segments    []RouteSegment `modelg:"converter:json"`
 }
@@ -16,7 +15,6 @@ type RouteCreateParams struct {
 type RouteUpdateParams struct {
 	Name        optional.Optional[string]
 	Description optional.Optional[string]
-	Enabled     optional.Optional[bool]
 	Segments    optional.Optional[[]RouteSegment] `modelg:"converter:json"`
 }
 
@@ -29,8 +27,6 @@ func init() {
 		"created_at", "Created At",
 
 		"description", "Description",
-
-		"enabled", "Enabled",
 
 		"id", "Id",
 

@@ -195,9 +195,9 @@ func TestStoredTokenHandlerReportsMissingAuthorization(t *testing.T) {
 	}
 }
 
-// Authorize is the escalation path. With nothing cached there is nothing to
+// Authorize is the escalation path. With nothing tried yet there is nothing to
 // retry, so it must fail rather than loop.
-func TestAuthorizeWithoutACachedSourceFails(t *testing.T) {
+func TestAuthorizeWithoutATokenFails(t *testing.T) {
 	handler := newStoredTokenHandler(
 		AuthFlowOAuthAuthorizationCode,
 		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: "http://unused.invalid/token"}},
@@ -210,8 +210,59 @@ func TestAuthorizeWithoutACachedSourceFails(t *testing.T) {
 	}
 }
 
-// After a rejection the cached source is dropped so the next attempt refetches.
-func TestAuthorizeRefreshesCachedSource(t *testing.T) {
+// A rejection refreshes even though the token has not expired, and writes the result.
+// The server's answer is what decides a token is spent, not its stated expiry.
+func TestAuthorizeRefreshesAnUnexpiredToken(t *testing.T) {
+	endpoint := newTokenEndpoint(t)
+
+	tokens := &fakeTokenStore{token: &oauth2.Token{
+		AccessToken:  "accepted-until-it-was-not",
+		RefreshToken: "a-refresh-token",
+		Expiry:       time.Now().Add(time.Hour),
+	}}
+	handler := newStoredTokenHandler(
+		AuthFlowOAuthAuthorizationCode,
+		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: endpoint.URL}},
+		tokens,
+	)
+
+	// One request goes out first, so there is something for the server to reject.
+	if _, err := handler.TokenSource(context.Background()); err != nil {
+		t.Fatalf("TokenSource: %v", err)
+	}
+	if _, writes := tokens.snapshot(); writes != 0 {
+		t.Fatalf("an unexpired token was rewritten %d times", writes)
+	}
+
+	resp := &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}
+	if err := handler.Authorize(context.Background(), nil, resp); err != nil {
+		t.Fatalf("Authorize: %v", err)
+	}
+
+	stored, writes := tokens.snapshot()
+	if stored.AccessToken != "fresh-token" {
+		t.Errorf("stored %q, want the refreshed token", stored.AccessToken)
+	}
+	if writes != 1 {
+		t.Errorf("want one write, got %d", writes)
+	}
+
+	// And the transport is handed the new one.
+	source, err := handler.TokenSource(context.Background())
+	if err != nil {
+		t.Fatalf("TokenSource: %v", err)
+	}
+	token, err := source.Token()
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if token.AccessToken != "fresh-token" {
+		t.Errorf("handed %q, want the refreshed token", token.AccessToken)
+	}
+}
+
+// A token is written when it changes and not on every request that follows.
+func TestStoredTokenHandlerWritesARefreshOnce(t *testing.T) {
 	endpoint := newTokenEndpoint(t)
 
 	tokens := &fakeTokenStore{token: &oauth2.Token{
@@ -225,12 +276,15 @@ func TestAuthorizeRefreshesCachedSource(t *testing.T) {
 		tokens,
 	)
 
-	if _, err := handler.TokenSource(context.Background()); err != nil {
-		t.Fatalf("TokenSource: %v", err)
+	// The transport asks before every outgoing request, so several in a row is the
+	// ordinary case.
+	for range 3 {
+		if _, err := handler.TokenSource(context.Background()); err != nil {
+			t.Fatalf("TokenSource: %v", err)
+		}
 	}
 
-	resp := &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}
-	if err := handler.Authorize(context.Background(), nil, resp); err != nil {
-		t.Fatalf("Authorize: %v", err)
+	if _, writes := tokens.snapshot(); writes != 1 {
+		t.Errorf("want one write across three requests, got %d", writes)
 	}
 }

@@ -5,6 +5,9 @@ INSERT INTO mcp_queue_request (
     request_id,
     status,
     message,
+    tags,
+    required_tool,
+    required_tool_hash,
     response_correlation_key,
     created_at,
     updated_at
@@ -14,41 +17,94 @@ INSERT INTO mcp_queue_request (
     :request_id,
     :status,
     :message,
+    :tags,
+    :required_tool,
+    :required_tool_hash,
     :response_correlation_key,
     NOW(),
     NOW()
 ) RETURNING *;
 
--- name: UpdateMcpQueueRequestRedeliverAt
-UPDATE mcp_queue_request
-SET redeliver_at = :redeliver_at,
-    updated_at = NOW()
-WHERE connection_id = :connection_id
-AND request_id = :request_id;
-
--- name: DeliverMcpQueueRequestForConnection
-WITH selected_request AS (
+-- name: ClaimMcpQueueRequest
+-- Takes the oldest request this subscription accepts, and mints its receipt.
+--
+-- Matching is part of the claim, so there is no scan that filters in memory and
+-- therefore no limit on how far back it looks: a backlog of messages the
+-- subscription does not accept cannot hide the one behind them.
+--
+-- Tags are a flat array of "name=value" strings and partite_json_array_contains
+-- is set containment over them. An empty criteria array is contained in anything,
+-- so a subscription with no criteria needs no special case. It is a registered Go
+-- function on SQLite and an inlineable SQL function on Postgres, which is what
+-- lets the planner see the containment operator and reach the GIN index.
+--
+-- The hash condition is capability routing. A tool call carries the hash of the
+-- definition it was built from, so a relay only sees calls it declared that exact
+-- definition for — a relay running an older schema never takes arguments shaped
+-- for a newer one. A message with no hash is not a tool call and anyone may take
+-- it.
+--
+-- The availability condition is repeated in the update so two relays that select
+-- the same row cannot both claim it; the loser gets no row and tries again.
+WITH selected AS (
     SELECT id FROM mcp_queue_request
     WHERE connection_id = :connection_id
-    AND status = 0
+    AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW()))
+    AND partite_json_array_contains(tags, :criteria)
+    AND (required_tool_hash IS NULL OR partite_json_array_has(:tool_hashes, required_tool_hash))
     ORDER BY id ASC
     LIMIT 1
 )
 UPDATE mcp_queue_request
 SET status = 1,
+    receipt_handle = :receipt_handle,
     redeliver_at = :redeliver_at,
     updated_at = NOW()
-WHERE id = (SELECT id FROM selected_request)
-RETURNING mcp_queue_request.request_type, 
+WHERE id = (SELECT id FROM selected)
+AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW()))
+RETURNING mcp_queue_request.request_type,
           mcp_queue_request.message;
 
--- name: DeliverMcpQueueResponseForConnectionRequestID
+-- name: LocateMcpQueueRequest
+-- Reads the request a receipt was minted for.
+--
+-- Completing, extending and releasing all match on the receipt and return only an id.
+-- This returns the row, for a caller that has to find the delivery before it is in a
+-- position to act on it.
+SELECT *
+FROM mcp_queue_request
+WHERE receipt_handle = :receipt_handle;
+
+-- name: CompleteMcpQueueRequest
+-- Records a relay's reply against the receipt it was delivered under. A stale
+-- receipt matches nothing, so a relay whose lease expired cannot answer a request
+-- another relay now holds.
 UPDATE mcp_queue_request
 SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END,
     response = :response,
+    receipt_handle = NULL,
     updated_at = NOW()
-WHERE connection_id = :connection_id
-AND request_id = :request_id;
+WHERE receipt_handle = :receipt_handle
+RETURNING mcp_queue_request.id;
+
+-- name: ExtendMcpQueueRequestLease
+-- Renews the lease on a request that is taking a long time to serve.
+UPDATE mcp_queue_request
+SET redeliver_at = :redeliver_at,
+    updated_at = NOW()
+WHERE receipt_handle = :receipt_handle
+RETURNING mcp_queue_request.id;
+
+-- name: ReleaseMcpQueueRequest
+-- Hands a delivered request straight back, so another relay takes it now rather
+-- than when the lease would have expired. The handle is cleared, which retires it.
+UPDATE mcp_queue_request
+SET status = 0,
+    receipt_handle = NULL,
+    redeliver_at = NULL,
+    updated_at = NOW()
+WHERE receipt_handle = :receipt_handle
+RETURNING mcp_queue_request.id;
 
 -- name: GetIDForConnectionRequest
 SELECT id
@@ -78,3 +134,38 @@ SET status = 2
 WHERE id = (SELECT id FROM selected_request)
 RETURNING mcp_queue_request.response, 
           mcp_queue_request.response_correlation_key;
+
+-- name: FindStalledMcpQueueToolCalls
+-- Tool calls that have waited without being claimed.
+--
+-- A call is pinned to the definition its arguments were built from, so one whose
+-- hash no attached relay declares will never be claimed. The sweep decides which
+-- of these are genuinely stranded and which are merely waiting for a relay to come
+-- back; this only finds the candidates, oldest first and bounded.
+SELECT id,
+       connection_id,
+       request_id,
+       tags,
+       required_tool,
+       required_tool_hash
+FROM mcp_queue_request
+WHERE status = 0
+AND required_tool_hash IS NOT NULL
+AND created_at < :stalled_before
+ORDER BY id ASC
+LIMIT 200;
+
+-- name: FailMcpQueueRequest
+-- Answers a request that was never delivered, so the run waiting on it gets an
+-- error instead of waiting forever.
+--
+-- Keyed by id rather than by a receipt, because nothing ever took it. The status
+-- condition makes it safe for several nodes to sweep at once: whoever gets there
+-- first wins and the rest match nothing.
+UPDATE mcp_queue_request
+SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END,
+    response = :response,
+    updated_at = NOW()
+WHERE id = :id
+AND status = 0
+RETURNING mcp_queue_request.id;

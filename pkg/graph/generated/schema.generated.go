@@ -93,8 +93,7 @@ type LinkResponseSnapshotResolver interface {
 type McpConnectionResolver interface {
 	Transport(ctx context.Context, obj *configuration.McpConnection) (model.McpTransport, error)
 	HTTPTransport(ctx context.Context, obj *configuration.McpConnection) (*model.HTTPMcpTransport, error)
-	StdioTransport(ctx context.Context, obj *configuration.McpConnection) (*model.StdioMcpTransport, error)
-	ServerInitiatedHTTPTransport(ctx context.Context, obj *configuration.McpConnection) (*model.ServerInitiatedHTTPMcpTransport, error)
+	TunnelTransport(ctx context.Context, obj *configuration.McpConnection) (*model.TunnelMcpTransport, error)
 	CurrentTools(ctx context.Context, obj *configuration.McpConnection) ([]*model.McpConnectionTool, error)
 	AgentUsageCount(ctx context.Context, obj *configuration.McpConnection) (int, error)
 }
@@ -103,6 +102,9 @@ type McpConnectionAgentAssociationResolver interface {
 	FilterType(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) (model.ToolFilterType, error)
 	ToolNames(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) ([]string, error)
 	ToolNamePattern(ctx context.Context, obj *configuration.McpConnectionAgentAssociation) (*string, error)
+}
+type McpConnectionSubscriptionResolver interface {
+	Relays(ctx context.Context, obj *model.McpConnectionSubscription) ([]*model.McpTunnelRelay, error)
 }
 type MemoryChunkResolver interface {
 	Document(ctx context.Context, obj *model.MemoryChunk) (*model.MemoryDocument, error)
@@ -137,6 +139,7 @@ type MeshResolver interface {
 	DraftVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error)
 	Labels(ctx context.Context, obj *configuration.Mesh) ([]string, error)
 	MemoryStore(ctx context.Context, obj *configuration.Mesh) (*configuration.MemoryStore, error)
+	Routes(ctx context.Context, obj *configuration.Mesh) ([]*configuration.Route, error)
 }
 type MeshSnapshotResolver interface {
 	MeshID(ctx context.Context, obj *trace.MeshSnapshot) (*common.EntityID[configuration.Mesh], error)
@@ -207,6 +210,13 @@ type MutationResolver interface {
 	CreateMcpConnection(ctx context.Context, input model.NewMcpConnection) (*configuration.McpConnection, error)
 	UpdateMcpConnection(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) (*configuration.McpConnection, error)
 	DeleteMcpConnections(ctx context.Context, mcpConnectionIDs []common.EntityID[configuration.McpConnection]) (*model.DeleteResults, error)
+	CreateMcpConnectionSubscription(ctx context.Context, input model.NewMcpConnectionSubscription) (*model.McpConnectionSubscription, error)
+	UpdateMcpConnectionSubscription(ctx context.Context, mcpConnectionSubscriptionID common.EntityID[configuration.McpConnectionSubscription], changes model.McpConnectionSubscriptionChanges) (*model.McpConnectionSubscription, error)
+	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
+	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
+	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
@@ -284,6 +294,7 @@ type QueryResolver interface {
 	McpConnections(ctx context.Context, first int, after *string, orderBy model.McpConnectionOrderBy, order model.Order, query *string) (*model.McpConnectionConnection, error)
 	McpConnection(ctx context.Context, id common.EntityID[configuration.McpConnection]) (*configuration.McpConnection, error)
 	TestMcpConnection(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) (*model.AuthenticationResult, error)
+	McpConnectionTools(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides) ([]*model.McpConnectionTool, error)
 	OauthExchangeResult(ctx context.Context, id string) (*model.AuthenticationResult, error)
 	APIKeys(ctx context.Context, first int, after *string, orderBy model.APIKeyOrderBy, order model.Order, query *string) (*model.APIKeysConnection, error)
 	APIKey(ctx context.Context, id common.EntityID[configuration.ApiKey]) (*configuration.ApiKey, error)
@@ -741,6 +752,34 @@ func (ec *executionContext) field_Mutation_createInstalledParticle_args(ctx cont
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createMcpConnectionSubscription_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewMcpConnectionSubscription, error) {
+			return ec.unmarshalNNewMcpConnectionSubscription2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionSubscription(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createMcpConnectionTunnelKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewMcpConnectionTunnelKey, error) {
+			return ec.unmarshalNNewMcpConnectionTunnelKey2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionTunnelKey(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createMcpConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -1030,6 +1069,20 @@ func (ec *executionContext) field_Mutation_deleteInstalledParticles_args(ctx con
 		return nil, err
 	}
 	args["installedParticleIDs"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteMcpConnectionSubscriptions_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionSubscriptionIDs",
+		func(ctx context.Context, v any) ([]common.EntityID[configuration.McpConnectionSubscription], error) {
+			return ec.unmarshalNMcpConnectionSubscriptionID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["mcpConnectionSubscriptionIDs"] = arg0
 	return args, nil
 }
 
@@ -1409,6 +1462,74 @@ func (ec *executionContext) field_Mutation_initiateOAuthExchange_args(ctx contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_invokeInstalledParticleTool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "installedParticleID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.InstalledParticle], error) {
+			return ec.unmarshalNInstalledParticleID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["installedParticleID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "toolName",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["toolName"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "arguments",
+		func(ctx context.Context, v any) (any, error) {
+			return ec.unmarshalOJSON2interface(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["arguments"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_invokeMcpConnectionTool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionID",
+		func(ctx context.Context, v any) (*common.EntityID[configuration.McpConnection], error) {
+			return ec.unmarshalOMcpConnectionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["mcpConnectionID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "overrides",
+		func(ctx context.Context, v any) (*model.McpConnectionSettingsOverrides, error) {
+			return ec.unmarshalOMcpConnectionSettingsOverrides2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSettingsOverrides(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["overrides"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "toolName",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["toolName"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "arguments",
+		func(ctx context.Context, v any) (any, error) {
+			return ec.unmarshalOJSON2interface(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["arguments"] = arg3
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_labelAgentVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -1620,6 +1741,20 @@ func (ec *executionContext) field_Mutation_renameWorkspace_args(ctx context.Cont
 		return nil, err
 	}
 	args["name"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_revokeMcpConnectionTunnelKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionTunnelKeyID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.McpConnectionTunnelKey], error) {
+			return ec.unmarshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["mcpConnectionTunnelKeyID"] = arg0
 	return args, nil
 }
 
@@ -1936,6 +2071,28 @@ func (ec *executionContext) field_Mutation_updateLink_args(ctx context.Context, 
 		return nil, err
 	}
 	args["input"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateMcpConnectionSubscription_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionSubscriptionID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.McpConnectionSubscription], error) {
+			return ec.unmarshalNMcpConnectionSubscriptionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["mcpConnectionSubscriptionID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "changes",
+		func(ctx context.Context, v any) (model.McpConnectionSubscriptionChanges, error) {
+			return ec.unmarshalNMcpConnectionSubscriptionChanges2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionChanges(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["changes"] = arg1
 	return args, nil
 }
 
@@ -2602,6 +2759,28 @@ func (ec *executionContext) field_Query_installedParticles_args(ctx context.Cont
 		return nil, err
 	}
 	args["query"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_mcpConnectionTools_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "mcpConnectionID",
+		func(ctx context.Context, v any) (*common.EntityID[configuration.McpConnection], error) {
+			return ec.unmarshalOMcpConnectionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["mcpConnectionID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "overrides",
+		func(ctx context.Context, v any) (*model.McpConnectionSettingsOverrides, error) {
+			return ec.unmarshalOMcpConnectionSettingsOverrides2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSettingsOverrides(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["overrides"] = arg1
 	return args, nil
 }
 
@@ -9260,65 +9439,33 @@ func (ec *executionContext) fieldContext_McpConnection_httpTransport(_ context.C
 	return fc, nil
 }
 
-func (ec *executionContext) _McpConnection_stdioTransport(ctx context.Context, field graphql.CollectedField, obj *configuration.McpConnection) (ret graphql.Marshaler) {
+func (ec *executionContext) _McpConnection_tunnelTransport(ctx context.Context, field graphql.CollectedField, obj *configuration.McpConnection) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_McpConnection_stdioTransport(ctx, field)
+			return ec.fieldContext_McpConnection_tunnelTransport(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.McpConnection().StdioTransport(ctx, obj)
+			return ec.Resolvers.McpConnection().TunnelTransport(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.StdioMcpTransport) graphql.Marshaler {
-			return ec.marshalOStdioMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐStdioMcpTransport(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TunnelMcpTransport) graphql.Marshaler {
+			return ec.marshalOTunnelMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTunnelMcpTransport(ctx, selections, v)
 		},
 		true,
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_McpConnection_stdioTransport(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_McpConnection_tunnelTransport(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "McpConnection",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StdioMcpTransport(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _McpConnection_serverInitiatedHttpTransport(ctx context.Context, field graphql.CollectedField, obj *configuration.McpConnection) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_McpConnection_serverInitiatedHttpTransport(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.McpConnection().ServerInitiatedHTTPTransport(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.ServerInitiatedHTTPMcpTransport) graphql.Marshaler {
-			return ec.marshalOServerInitiatedHttpMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐServerInitiatedHTTPMcpTransport(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_McpConnection_serverInitiatedHttpTransport(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "McpConnection",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_ServerInitiatedHttpMcpTransport(ctx, field)
+			return ec.childFields_TunnelMcpTransport(ctx, field)
 		},
 	}
 	return fc, nil
@@ -9714,6 +9861,240 @@ func (ec *executionContext) fieldContext_McpConnectionHttpHeader_value(_ context
 	return graphql.NewScalarFieldContext("McpConnectionHttpHeader", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _McpConnectionSubscription_id(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.McpConnectionSubscription]) graphql.Marshaler {
+			return ec.marshalNMcpConnectionSubscriptionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionSubscription", field, false, false, errors.New("field of type McpConnectionSubscriptionID does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionSubscription_name(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionSubscription", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionSubscription_criteria(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_criteria(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Criteria, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionSubscriptionCriterion) graphql.Marshaler {
+			return ec.marshalNMcpConnectionSubscriptionCriterion2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_criteria(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "McpConnectionSubscription",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionSubscriptionCriterion(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _McpConnectionSubscription_tunnelKeys(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_tunnelKeys(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TunnelKeys, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionTunnelKey) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTunnelKey2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKeyᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_tunnelKeys(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "McpConnectionSubscription",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionTunnelKey(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _McpConnectionSubscription_relays(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_relays(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.McpConnectionSubscription().Relays(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpTunnelRelay) graphql.Marshaler {
+			return ec.marshalNMcpTunnelRelay2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpTunnelRelayᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_relays(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "McpConnectionSubscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpTunnelRelay(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _McpConnectionSubscription_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionSubscription", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionSubscription_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscription) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscription_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscription_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionSubscription", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionSubscriptionCriterion_name(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscriptionCriterion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscriptionCriterion_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscriptionCriterion_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionSubscriptionCriterion", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionSubscriptionCriterion_value(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionSubscriptionCriterion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionSubscriptionCriterion_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionSubscriptionCriterion_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionSubscriptionCriterion", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _McpConnectionTool_name(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -9735,6 +10116,668 @@ func (ec *executionContext) _McpConnectionTool_name(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_McpConnectionTool_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("McpConnectionTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTool_title(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTool_title(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTool_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTool_description(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTool_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTool_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTool", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTool_inputSchema(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTool_inputSchema(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InputSchema, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalNJSON2interface(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTool_inputSchema(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTool", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTool_outputSchema(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTool_outputSchema(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OutputSchema, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalOJSON2interface(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTool_outputSchema(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTool", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTool_annotations(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTool_annotations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Annotations, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.McpConnectionToolAnnotations) graphql.Marshaler {
+			return ec.marshalNMcpConnectionToolAnnotations2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionToolAnnotations(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTool_annotations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "McpConnectionTool",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionToolAnnotations(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _McpConnectionToolAnnotations_title(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionToolAnnotations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionToolAnnotations_title(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionToolAnnotations_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionToolAnnotations", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionToolAnnotations_readOnly(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionToolAnnotations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionToolAnnotations_readOnly(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReadOnly, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionToolAnnotations_readOnly(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionToolAnnotations", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionToolAnnotations_destructive(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionToolAnnotations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionToolAnnotations_destructive(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Destructive, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionToolAnnotations_destructive(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionToolAnnotations", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionToolAnnotations_idempotent(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionToolAnnotations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionToolAnnotations_idempotent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Idempotent, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionToolAnnotations_idempotent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionToolAnnotations", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionToolAnnotations_openWorld(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionToolAnnotations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionToolAnnotations_openWorld(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OpenWorld, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionToolAnnotations_openWorld(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionToolAnnotations", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_id(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.McpConnectionTunnelKey]) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type McpConnectionTunnelKeyID does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_attached(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_attached(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Attached, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_attached(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_label(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_expiresAt(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_expiresAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_revokedAt(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_revokedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RevokedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_revokedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_lastUsedAt(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_lastUsedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastUsedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_lastUsedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpConnectionTunnelKey_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.McpConnectionTunnelKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpConnectionTunnelKey_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpConnectionTunnelKey_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpConnectionTunnelKey", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpToolInvocationResult_isError(ctx context.Context, field graphql.CollectedField, obj *model.McpToolInvocationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpToolInvocationResult_isError(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsError, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpToolInvocationResult_isError(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpToolInvocationResult", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _McpToolInvocationResult_content(ctx context.Context, field graphql.CollectedField, obj *model.McpToolInvocationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpToolInvocationResult_content(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Content, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalNJSON2interface(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpToolInvocationResult_content(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpToolInvocationResult", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _McpToolInvocationResult_structuredContent(ctx context.Context, field graphql.CollectedField, obj *model.McpToolInvocationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpToolInvocationResult_structuredContent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StructuredContent, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalOJSON2interface(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpToolInvocationResult_structuredContent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpToolInvocationResult", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_attachedAt(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_attachedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AttachedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_attachedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_remoteAddress(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_remoteAddress(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RemoteAddress, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_remoteAddress(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_forwardedFor(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_forwardedFor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ForwardedFor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_forwardedFor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_tunnelKeyID(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_tunnelKeyID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TunnelKeyID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.McpConnectionTunnelKey]) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_tunnelKeyID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type McpConnectionTunnelKeyID does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_tunnelKeyLabel(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_tunnelKeyLabel(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TunnelKeyLabel, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_tunnelKeyLabel(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_clientName(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_clientName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ClientName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_clientName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_clientVersion(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_clientVersion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ClientVersion, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_clientVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("McpTunnelRelay", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _McpTunnelRelay_tools(ctx context.Context, field graphql.CollectedField, obj *model.McpTunnelRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_McpTunnelRelay_tools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tools, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionTool) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionToolᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_McpTunnelRelay_tools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "McpTunnelRelay",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionTool(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _MemoryChunk_id(ctx context.Context, field graphql.CollectedField, obj *model.MemoryChunk) (ret graphql.Marshaler) {
@@ -14845,6 +15888,38 @@ func (ec *executionContext) fieldContext_Mesh_memoryStore(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _Mesh_routes(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mesh_routes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mesh().Routes(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*configuration.Route) graphql.Marshaler {
+			return ec.marshalNRoute2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐRouteᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mesh_routes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mesh",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Route(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _MeshEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.MeshEdge) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -19089,6 +20164,326 @@ func (ec *executionContext) fieldContext_Mutation_deleteMcpConnections(ctx conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_createMcpConnectionSubscription(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createMcpConnectionSubscription(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateMcpConnectionSubscription(ctx, fc.Args["input"].(model.NewMcpConnectionSubscription))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.McpConnectionSubscription) graphql.Marshaler {
+			return ec.marshalNMcpConnectionSubscription2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscription(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createMcpConnectionSubscription(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionSubscription(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createMcpConnectionSubscription_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateMcpConnectionSubscription(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateMcpConnectionSubscription(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateMcpConnectionSubscription(ctx, fc.Args["mcpConnectionSubscriptionID"].(common.EntityID[configuration.McpConnectionSubscription]), fc.Args["changes"].(model.McpConnectionSubscriptionChanges))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.McpConnectionSubscription) graphql.Marshaler {
+			return ec.marshalNMcpConnectionSubscription2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscription(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateMcpConnectionSubscription(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionSubscription(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateMcpConnectionSubscription_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteMcpConnectionSubscriptions(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteMcpConnectionSubscriptions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteMcpConnectionSubscriptions(ctx, fc.Args["mcpConnectionSubscriptionIDs"].([]common.EntityID[configuration.McpConnectionSubscription]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteMcpConnectionSubscriptions(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteMcpConnectionSubscriptions_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createMcpConnectionTunnelKey(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createMcpConnectionTunnelKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateMcpConnectionTunnelKey(ctx, fc.Args["input"].(model.NewMcpConnectionTunnelKey))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.NewMcpConnectionTunnelKeyResult) graphql.Marshaler {
+			return ec.marshalNNewMcpConnectionTunnelKeyResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionTunnelKeyResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createMcpConnectionTunnelKey(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_NewMcpConnectionTunnelKeyResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createMcpConnectionTunnelKey_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_revokeMcpConnectionTunnelKey(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_revokeMcpConnectionTunnelKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RevokeMcpConnectionTunnelKey(ctx, fc.Args["mcpConnectionTunnelKeyID"].(common.EntityID[configuration.McpConnectionTunnelKey]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.McpConnectionTunnelKey) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTunnelKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKey(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_revokeMcpConnectionTunnelKey(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionTunnelKey(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_revokeMcpConnectionTunnelKey_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_invokeMcpConnectionTool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_invokeMcpConnectionTool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().InvokeMcpConnectionTool(ctx, fc.Args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), fc.Args["overrides"].(*model.McpConnectionSettingsOverrides), fc.Args["toolName"].(string),
+				func() any {
+					if fc.Args["arguments"] == nil {
+						return nil
+					}
+					return fc.Args["arguments"].(any)
+				}())
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.McpToolInvocationResult) graphql.Marshaler {
+			return ec.marshalNMcpToolInvocationResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpToolInvocationResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_invokeMcpConnectionTool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpToolInvocationResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_invokeMcpConnectionTool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_invokeInstalledParticleTool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_invokeInstalledParticleTool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().InvokeInstalledParticleTool(ctx, fc.Args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), fc.Args["toolName"].(string),
+				func() any {
+					if fc.Args["arguments"] == nil {
+						return nil
+					}
+					return fc.Args["arguments"].(any)
+				}())
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ParticleToolInvocationResult) graphql.Marshaler {
+			return ec.marshalNParticleToolInvocationResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParticleToolInvocationResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_invokeInstalledParticleTool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ParticleToolInvocationResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_invokeInstalledParticleTool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_initiateOAuthExchange(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21421,6 +22816,61 @@ func (ec *executionContext) fieldContext_Mutation_deleteMemoryInteractionProfile
 	return fc, nil
 }
 
+func (ec *executionContext) _NewMcpConnectionTunnelKeyResult_tunnelKey(ctx context.Context, field graphql.CollectedField, obj *model.NewMcpConnectionTunnelKeyResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_NewMcpConnectionTunnelKeyResult_tunnelKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TunnelKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.McpConnectionTunnelKey) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTunnelKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKey(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_NewMcpConnectionTunnelKeyResult_tunnelKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "NewMcpConnectionTunnelKeyResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionTunnelKey(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _NewMcpConnectionTunnelKeyResult_credential(ctx context.Context, field graphql.CollectedField, obj *model.NewMcpConnectionTunnelKeyResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_NewMcpConnectionTunnelKeyResult_credential(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Credential, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_NewMcpConnectionTunnelKeyResult_credential(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("NewMcpConnectionTunnelKeyResult", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _OAuthExchangeInitiateResult_id(ctx context.Context, field graphql.CollectedField, obj *model.OAuthExchangeInitiateResult) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23134,6 +24584,75 @@ func (ec *executionContext) fieldContext_ParticleTool_inputSchema(_ context.Cont
 	return graphql.NewScalarFieldContext("ParticleTool", field, false, false, errors.New("field of type JSON does not have child fields"))
 }
 
+func (ec *executionContext) _ParticleToolInvocationResult_isError(ctx context.Context, field graphql.CollectedField, obj *model.ParticleToolInvocationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParticleToolInvocationResult_isError(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsError, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ParticleToolInvocationResult_isError(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParticleToolInvocationResult", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ParticleToolInvocationResult_output(ctx context.Context, field graphql.CollectedField, obj *model.ParticleToolInvocationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParticleToolInvocationResult_output(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Output, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalOJSON2interface(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ParticleToolInvocationResult_output(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParticleToolInvocationResult", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _ParticleToolInvocationResult_message(ctx context.Context, field graphql.CollectedField, obj *model.ParticleToolInvocationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParticleToolInvocationResult_message(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Message, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ParticleToolInvocationResult_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParticleToolInvocationResult", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _Query_agentMeshCount(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23568,6 +25087,50 @@ func (ec *executionContext) fieldContext_Query_testMcpConnection(ctx context.Con
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_testMcpConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_mcpConnectionTools(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_mcpConnectionTools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().McpConnectionTools(ctx, fc.Args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), fc.Args["overrides"].(*model.McpConnectionSettingsOverrides))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionTool) graphql.Marshaler {
+			return ec.marshalNMcpConnectionTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionToolᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_mcpConnectionTools(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionTool(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_mcpConnectionTools_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -25963,29 +27526,6 @@ func (ec *executionContext) fieldContext_Route_description(_ context.Context, fi
 	return graphql.NewScalarFieldContext("Route", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _Route_enabled(ctx context.Context, field graphql.CollectedField, obj *configuration.Route) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Route_enabled(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Enabled, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Route_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Route", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
 func (ec *executionContext) _Route_segments(ctx context.Context, field graphql.CollectedField, obj *configuration.Route) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -26351,98 +27891,6 @@ func (ec *executionContext) fieldContext_RoutesConnection_edges(_ context.Contex
 		},
 	}
 	return fc, nil
-}
-
-func (ec *executionContext) _ServerInitiatedHttpMcpTransport_placeholder(ctx context.Context, field graphql.CollectedField, obj *model.ServerInitiatedHTTPMcpTransport) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ServerInitiatedHttpMcpTransport_placeholder(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Placeholder, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ServerInitiatedHttpMcpTransport_placeholder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ServerInitiatedHttpMcpTransport", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StdioMcpTransport_command(ctx context.Context, field graphql.CollectedField, obj *model.StdioMcpTransport) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StdioMcpTransport_command(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Command, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StdioMcpTransport_command(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StdioMcpTransport", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StdioMcpTransport_arguments(ctx context.Context, field graphql.CollectedField, obj *model.StdioMcpTransport) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StdioMcpTransport_arguments(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Arguments, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_StdioMcpTransport_arguments(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StdioMcpTransport", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StdioMcpTransport_environment(ctx context.Context, field graphql.CollectedField, obj *model.StdioMcpTransport) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StdioMcpTransport_environment(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Environment, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_StdioMcpTransport_environment(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StdioMcpTransport", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _TaskAgentAssociation_taskDefinition(ctx context.Context, field graphql.CollectedField, obj *configuration.TaskAgentAssociation) (ret graphql.Marshaler) {
@@ -28460,6 +29908,38 @@ func (ec *executionContext) fieldContext_TraceUserSystemInstructions_text(_ cont
 	return graphql.NewScalarFieldContext("TraceUserSystemInstructions", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _TunnelMcpTransport_subscriptions(ctx context.Context, field graphql.CollectedField, obj *model.TunnelMcpTransport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TunnelMcpTransport_subscriptions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Subscriptions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionSubscription) graphql.Marshaler {
+			return ec.marshalNMcpConnectionSubscription2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TunnelMcpTransport_subscriptions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TunnelMcpTransport",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_McpConnectionSubscription(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _WebhookDestination_id(ctx context.Context, field graphql.CollectedField, obj *configuration.WebhookDestination) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -29972,8 +31452,8 @@ func (ec *executionContext) unmarshalInputMcpConnectionOauthClientCredentials(ct
 	return it, nil
 }
 
-func (ec *executionContext) unmarshalInputMcpConnectionStdioTransportSettings(ctx context.Context, obj any) (model.McpConnectionStdioTransportSettings, error) {
-	var it model.McpConnectionStdioTransportSettings
+func (ec *executionContext) unmarshalInputMcpConnectionSettingsOverrides(ctx context.Context, obj any) (model.McpConnectionSettingsOverrides, error) {
+	var it model.McpConnectionSettingsOverrides
 	if obj == nil {
 		return it, nil
 	}
@@ -29983,34 +31463,231 @@ func (ec *executionContext) unmarshalInputMcpConnectionStdioTransportSettings(ct
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"command", "arguments", "environment"}
+	fieldsInOrder := [...]string{"targetUrl", "headers", "oauthClientCredentials", "oauthAuthorizationCodeCredentials", "basicCredentials", "headerCredentials", "noCredentials", "tags"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
-		case "command":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("command"))
+		case "targetUrl":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("targetUrl"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TargetURL = graphql.OmittableOf(data)
+		case "headers":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("headers"))
+			data, err := ec.unmarshalOMcpConnectionHttpHeaderInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHTTPHeaderInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Headers = graphql.OmittableOf(data)
+		case "oauthClientCredentials":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("oauthClientCredentials"))
+			data, err := ec.unmarshalOMcpConnectionOauthClientCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOauthClientCredentials(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.OauthClientCredentials = graphql.OmittableOf(data)
+		case "oauthAuthorizationCodeCredentials":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("oauthAuthorizationCodeCredentials"))
+			data, err := ec.unmarshalOMcpConnectionOauthAuthorizationCodeCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOauthAuthorizationCodeCredentials(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.OauthAuthorizationCodeCredentials = graphql.OmittableOf(data)
+		case "basicCredentials":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("basicCredentials"))
+			data, err := ec.unmarshalOMcpConnectionBasicCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionBasicCredentials(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.BasicCredentials = graphql.OmittableOf(data)
+		case "headerCredentials":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("headerCredentials"))
+			data, err := ec.unmarshalOMcpConnectionHeaderCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionHeaderCredentials(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.HeaderCredentials = graphql.OmittableOf(data)
+		case "noCredentials":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("noCredentials"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.NoCredentials = graphql.OmittableOf(data)
+		case "tags":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tags"))
+			data, err := ec.unmarshalOTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐTagᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Tags = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMcpConnectionSubscriptionChanges(ctx context.Context, obj any) (model.McpConnectionSubscriptionChanges, error) {
+	var it model.McpConnectionSubscriptionChanges
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "criteria", "addTunnelKeyIDs"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "criteria":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("criteria"))
+			data, err := ec.unmarshalOMcpConnectionSubscriptionCriterionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Criteria = graphql.OmittableOf(data)
+		case "addTunnelKeyIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("addTunnelKeyIDs"))
+			data, err := ec.unmarshalOMcpConnectionTunnelKeyID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AddTunnelKeyIDs = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMcpConnectionSubscriptionCriterionInput(ctx context.Context, obj any) (model.McpConnectionSubscriptionCriterionInput, error) {
+	var it model.McpConnectionSubscriptionCriterionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "value"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
 			data, err := ec.unmarshalNString2string(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Command = data
-		case "arguments":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("arguments"))
-			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			it.Name = data
+		case "value":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("value"))
+			data, err := ec.unmarshalNString2string(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Arguments = graphql.OmittableOf(data)
-		case "environment":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("environment"))
-			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			it.Value = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMcpConnectionSubscriptionSettings(ctx context.Context, obj any) (model.McpConnectionSubscriptionSettings, error) {
+	var it model.McpConnectionSubscriptionSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "name", "criteria", "tunnelKeyIDs"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalOMcpConnectionSubscriptionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Environment = graphql.OmittableOf(data)
+			it.ID = graphql.OmittableOf(data)
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "criteria":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("criteria"))
+			data, err := ec.unmarshalOMcpConnectionSubscriptionCriterionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Criteria = graphql.OmittableOf(data)
+		case "tunnelKeyIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tunnelKeyIDs"))
+			data, err := ec.unmarshalOMcpConnectionTunnelKeyID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TunnelKeyIDs = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMcpConnectionTunnelTransportSettings(ctx context.Context, obj any) (model.McpConnectionTunnelTransportSettings, error) {
+	var it model.McpConnectionTunnelTransportSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"subscriptions"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "subscriptions":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subscriptions"))
+			data, err := ec.unmarshalOMcpConnectionSubscriptionSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Subscriptions = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -30520,6 +32197,57 @@ func (ec *executionContext) unmarshalInputMemoryWriteToolInput(ctx context.Conte
 				return it, err
 			}
 			it.TagMappings = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMeshRouteSettings(ctx context.Context, obj any) (model.MeshRouteSettings, error) {
+	var it model.MeshRouteSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "name", "description", "segments"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalORouteID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = graphql.OmittableOf(data)
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "segments":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("segments"))
+			data, err := ec.unmarshalNNewRouteSegment2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewRouteSegmentᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Segments = data
 		}
 	}
 	return it, nil
@@ -31456,7 +33184,7 @@ func (ec *executionContext) unmarshalInputNewMcpConnection(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "transport", "httpTransport", "stdioTransport", "oauthClientCredentials", "oauthAuthorizationCodeCredentials", "basicCredentials", "headerCredentials"}
+	fieldsInOrder := [...]string{"name", "transport", "httpTransport", "tunnelTransport", "oauthClientCredentials", "oauthAuthorizationCodeCredentials", "basicCredentials", "headerCredentials"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -31484,13 +33212,13 @@ func (ec *executionContext) unmarshalInputNewMcpConnection(ctx context.Context, 
 				return it, err
 			}
 			it.HTTPTransport = graphql.OmittableOf(data)
-		case "stdioTransport":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("stdioTransport"))
-			data, err := ec.unmarshalOMcpConnectionStdioTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionStdioTransportSettings(ctx, v)
+		case "tunnelTransport":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tunnelTransport"))
+			data, err := ec.unmarshalOMcpConnectionTunnelTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelTransportSettings(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.StdioTransport = graphql.OmittableOf(data)
+			it.TunnelTransport = graphql.OmittableOf(data)
 		case "oauthClientCredentials":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("oauthClientCredentials"))
 			data, err := ec.unmarshalOMcpConnectionOauthClientCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOauthClientCredentials(ctx, v)
@@ -31570,6 +33298,101 @@ func (ec *executionContext) unmarshalInputNewMcpConnectionAgentAssociation(ctx c
 				return it, err
 			}
 			it.ToolNamePattern = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMcpConnectionSubscription(ctx context.Context, obj any) (model.NewMcpConnectionSubscription, error) {
+	var it model.NewMcpConnectionSubscription
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"mcpConnectionID", "name", "criteria", "tunnelKeyIDs"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "mcpConnectionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnectionID"))
+			data, err := ec.unmarshalNMcpConnectionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.McpConnectionID = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "criteria":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("criteria"))
+			data, err := ec.unmarshalOMcpConnectionSubscriptionCriterionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Criteria = graphql.OmittableOf(data)
+		case "tunnelKeyIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tunnelKeyIDs"))
+			data, err := ec.unmarshalOMcpConnectionTunnelKeyID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TunnelKeyIDs = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewMcpConnectionTunnelKey(ctx context.Context, obj any) (model.NewMcpConnectionTunnelKey, error) {
+	var it model.NewMcpConnectionTunnelKey
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"label", "expiresAt", "mcpConnectionSubscriptionID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "label":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("label"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Label = data
+		case "expiresAt":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("expiresAt"))
+			data, err := ec.unmarshalOTime2ᚖtimeᚐTime(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExpiresAt = graphql.OmittableOf(data)
+		case "mcpConnectionSubscriptionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnectionSubscriptionID"))
+			data, err := ec.unmarshalOMcpConnectionSubscriptionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.McpConnectionSubscriptionID = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -31898,7 +33721,7 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "agents", "inputs", "links"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "agents", "inputs", "links", "routes"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -31961,6 +33784,13 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 				return it, err
 			}
 			it.Links = graphql.OmittableOf(data)
+		case "routes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("routes"))
+			data, err := ec.unmarshalOMeshRouteSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshRouteSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Routes = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -32390,7 +34220,7 @@ func (ec *executionContext) unmarshalInputNewRoute(ctx context.Context, obj any)
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "enabled", "segments", "meshID"}
+	fieldsInOrder := [...]string{"name", "description", "segments", "meshID"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -32411,13 +34241,6 @@ func (ec *executionContext) unmarshalInputNewRoute(ctx context.Context, obj any)
 				return it, err
 			}
 			it.Description = graphql.OmittableOf(data)
-		case "enabled":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
-			data, err := ec.unmarshalNBoolean2bool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Enabled = data
 		case "segments":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("segments"))
 			data, err := ec.unmarshalNNewRouteSegment2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewRouteSegmentᚄ(ctx, v)
@@ -33285,7 +35108,7 @@ func (ec *executionContext) unmarshalInputUpdateMcpConnection(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "transport", "httpTransport", "stdioTransport", "oauthClientCredentials", "oauthAuthorizationCodeCredentials", "basicCredentials", "headerCredentials"}
+	fieldsInOrder := [...]string{"name", "transport", "httpTransport", "tunnelTransport", "oauthClientCredentials", "oauthAuthorizationCodeCredentials", "basicCredentials", "headerCredentials"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -33313,13 +35136,13 @@ func (ec *executionContext) unmarshalInputUpdateMcpConnection(ctx context.Contex
 				return it, err
 			}
 			it.HTTPTransport = graphql.OmittableOf(data)
-		case "stdioTransport":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("stdioTransport"))
-			data, err := ec.unmarshalOMcpConnectionStdioTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionStdioTransportSettings(ctx, v)
+		case "tunnelTransport":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tunnelTransport"))
+			data, err := ec.unmarshalOMcpConnectionTunnelTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelTransportSettings(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.StdioTransport = graphql.OmittableOf(data)
+			it.TunnelTransport = graphql.OmittableOf(data)
 		case "oauthClientCredentials":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("oauthClientCredentials"))
 			data, err := ec.unmarshalOMcpConnectionOauthClientCredentials2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionOauthClientCredentials(ctx, v)
@@ -33615,7 +35438,7 @@ func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj an
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "routes"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -33657,6 +35480,13 @@ func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj an
 				return it, err
 			}
 			it.MemoryStoreID = graphql.OmittableOf(data)
+		case "routes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("routes"))
+			data, err := ec.unmarshalOMeshRouteSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshRouteSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Routes = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -33996,7 +35826,7 @@ func (ec *executionContext) unmarshalInputUpdateRoute(ctx context.Context, obj a
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "enabled", "segments"}
+	fieldsInOrder := [...]string{"name", "description", "segments"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -34017,13 +35847,6 @@ func (ec *executionContext) unmarshalInputUpdateRoute(ctx context.Context, obj a
 				return it, err
 			}
 			it.Description = graphql.OmittableOf(data)
-		case "enabled":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Enabled = graphql.OmittableOf(data)
 		case "segments":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("segments"))
 			data, err := ec.unmarshalONewRouteSegment2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewRouteSegmentᚄ(ctx, v)
@@ -37728,7 +39551,7 @@ func (ec *executionContext) _McpConnection(ctx context.Context, sel ast.Selectio
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "stdioTransport":
+		case "tunnelTransport":
 			field := field
 
 			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
@@ -37737,40 +39560,7 @@ func (ec *executionContext) _McpConnection(ctx context.Context, sel ast.Selectio
 						ec.Error(ctx, ec.Recover(ctx, r))
 					}
 				}()
-				res = ec._McpConnection_stdioTransport(ctx, field, obj)
-				return res
-			}
-
-			if field.Deferrable != nil {
-				dfs, ok := deferred[field.Deferrable.Label]
-				di := 0
-				if ok {
-					dfs.AddField(field)
-					di = len(dfs.Values) - 1
-				} else {
-					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
-					deferred[field.Deferrable.Label] = dfs
-				}
-				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
-					return innerFunc(ctx, dfs)
-				})
-
-				// don't run the out.Concurrently() call below
-				out.Values[i] = graphql.Null
-				continue
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "serverInitiatedHttpTransport":
-			field := field
-
-			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._McpConnection_serverInitiatedHttpTransport(ctx, field, obj)
+				res = ec._McpConnection_tunnelTransport(ctx, field, obj)
 				return res
 			}
 
@@ -38208,6 +39998,150 @@ func (ec *executionContext) _McpConnectionHttpHeader(ctx context.Context, sel as
 	return out
 }
 
+var mcpConnectionSubscriptionImplementors = []string{"McpConnectionSubscription"}
+
+func (ec *executionContext) _McpConnectionSubscription(ctx context.Context, sel ast.SelectionSet, obj *model.McpConnectionSubscription) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpConnectionSubscriptionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpConnectionSubscription")
+		case "id":
+			out.Values[i] = ec._McpConnectionSubscription_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "name":
+			out.Values[i] = ec._McpConnectionSubscription_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "criteria":
+			out.Values[i] = ec._McpConnectionSubscription_criteria(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "tunnelKeys":
+			out.Values[i] = ec._McpConnectionSubscription_tunnelKeys(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "relays":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._McpConnectionSubscription_relays(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "createdAt":
+			out.Values[i] = ec._McpConnectionSubscription_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "updatedAt":
+			out.Values[i] = ec._McpConnectionSubscription_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var mcpConnectionSubscriptionCriterionImplementors = []string{"McpConnectionSubscriptionCriterion"}
+
+func (ec *executionContext) _McpConnectionSubscriptionCriterion(ctx context.Context, sel ast.SelectionSet, obj *model.McpConnectionSubscriptionCriterion) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpConnectionSubscriptionCriterionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpConnectionSubscriptionCriterion")
+		case "name":
+			out.Values[i] = ec._McpConnectionSubscriptionCriterion_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._McpConnectionSubscriptionCriterion_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var mcpConnectionToolImplementors = []string{"McpConnectionTool"}
 
 func (ec *executionContext) _McpConnectionTool(ctx context.Context, sel ast.SelectionSet, obj *model.McpConnectionTool) graphql.Marshaler {
@@ -38221,6 +40155,249 @@ func (ec *executionContext) _McpConnectionTool(ctx context.Context, sel ast.Sele
 			out.Values[i] = graphql.MarshalString("McpConnectionTool")
 		case "name":
 			out.Values[i] = ec._McpConnectionTool_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "title":
+			out.Values[i] = ec._McpConnectionTool_title(ctx, field, obj)
+		case "description":
+			out.Values[i] = ec._McpConnectionTool_description(ctx, field, obj)
+		case "inputSchema":
+			out.Values[i] = ec._McpConnectionTool_inputSchema(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "outputSchema":
+			out.Values[i] = ec._McpConnectionTool_outputSchema(ctx, field, obj)
+		case "annotations":
+			out.Values[i] = ec._McpConnectionTool_annotations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var mcpConnectionToolAnnotationsImplementors = []string{"McpConnectionToolAnnotations"}
+
+func (ec *executionContext) _McpConnectionToolAnnotations(ctx context.Context, sel ast.SelectionSet, obj *model.McpConnectionToolAnnotations) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpConnectionToolAnnotationsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpConnectionToolAnnotations")
+		case "title":
+			out.Values[i] = ec._McpConnectionToolAnnotations_title(ctx, field, obj)
+		case "readOnly":
+			out.Values[i] = ec._McpConnectionToolAnnotations_readOnly(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "destructive":
+			out.Values[i] = ec._McpConnectionToolAnnotations_destructive(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "idempotent":
+			out.Values[i] = ec._McpConnectionToolAnnotations_idempotent(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "openWorld":
+			out.Values[i] = ec._McpConnectionToolAnnotations_openWorld(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var mcpConnectionTunnelKeyImplementors = []string{"McpConnectionTunnelKey"}
+
+func (ec *executionContext) _McpConnectionTunnelKey(ctx context.Context, sel ast.SelectionSet, obj *model.McpConnectionTunnelKey) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpConnectionTunnelKeyImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpConnectionTunnelKey")
+		case "id":
+			out.Values[i] = ec._McpConnectionTunnelKey_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "attached":
+			out.Values[i] = ec._McpConnectionTunnelKey_attached(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._McpConnectionTunnelKey_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._McpConnectionTunnelKey_expiresAt(ctx, field, obj)
+		case "revokedAt":
+			out.Values[i] = ec._McpConnectionTunnelKey_revokedAt(ctx, field, obj)
+		case "lastUsedAt":
+			out.Values[i] = ec._McpConnectionTunnelKey_lastUsedAt(ctx, field, obj)
+		case "createdAt":
+			out.Values[i] = ec._McpConnectionTunnelKey_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var mcpToolInvocationResultImplementors = []string{"McpToolInvocationResult"}
+
+func (ec *executionContext) _McpToolInvocationResult(ctx context.Context, sel ast.SelectionSet, obj *model.McpToolInvocationResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpToolInvocationResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpToolInvocationResult")
+		case "isError":
+			out.Values[i] = ec._McpToolInvocationResult_isError(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "content":
+			out.Values[i] = ec._McpToolInvocationResult_content(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "structuredContent":
+			out.Values[i] = ec._McpToolInvocationResult_structuredContent(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var mcpTunnelRelayImplementors = []string{"McpTunnelRelay"}
+
+func (ec *executionContext) _McpTunnelRelay(ctx context.Context, sel ast.SelectionSet, obj *model.McpTunnelRelay) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mcpTunnelRelayImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("McpTunnelRelay")
+		case "attachedAt":
+			out.Values[i] = ec._McpTunnelRelay_attachedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "remoteAddress":
+			out.Values[i] = ec._McpTunnelRelay_remoteAddress(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "forwardedFor":
+			out.Values[i] = ec._McpTunnelRelay_forwardedFor(ctx, field, obj)
+		case "tunnelKeyID":
+			out.Values[i] = ec._McpTunnelRelay_tunnelKeyID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tunnelKeyLabel":
+			out.Values[i] = ec._McpTunnelRelay_tunnelKeyLabel(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "clientName":
+			out.Values[i] = ec._McpTunnelRelay_clientName(ctx, field, obj)
+		case "clientVersion":
+			out.Values[i] = ec._McpTunnelRelay_clientVersion(ctx, field, obj)
+		case "tools":
+			out.Values[i] = ec._McpTunnelRelay_tools(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -40844,6 +43021,42 @@ func (ec *executionContext) _Mesh(ctx context.Context, sel ast.SelectionSet, obj
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "routes":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Mesh_routes(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -43134,6 +45347,55 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createMcpConnectionSubscription":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createMcpConnectionSubscription(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateMcpConnectionSubscription":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateMcpConnectionSubscription(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteMcpConnectionSubscriptions":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteMcpConnectionSubscriptions(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createMcpConnectionTunnelKey":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createMcpConnectionTunnelKey(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "revokeMcpConnectionTunnelKey":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_revokeMcpConnectionTunnelKey(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "invokeMcpConnectionTool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_invokeMcpConnectionTool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "invokeInstalledParticleTool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_invokeInstalledParticleTool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "initiateOAuthExchange":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_initiateOAuthExchange(ctx, field)
@@ -43502,6 +45764,50 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteMemoryInteractionProfiles(ctx, field)
 			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var newMcpConnectionTunnelKeyResultImplementors = []string{"NewMcpConnectionTunnelKeyResult"}
+
+func (ec *executionContext) _NewMcpConnectionTunnelKeyResult(ctx context.Context, sel ast.SelectionSet, obj *model.NewMcpConnectionTunnelKeyResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, newMcpConnectionTunnelKeyResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("NewMcpConnectionTunnelKeyResult")
+		case "tunnelKey":
+			out.Values[i] = ec._NewMcpConnectionTunnelKeyResult_tunnelKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "credential":
+			out.Values[i] = ec._NewMcpConnectionTunnelKeyResult_credential(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -44723,6 +47029,49 @@ func (ec *executionContext) _ParticleTool(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var particleToolInvocationResultImplementors = []string{"ParticleToolInvocationResult"}
+
+func (ec *executionContext) _ParticleToolInvocationResult(ctx context.Context, sel ast.SelectionSet, obj *model.ParticleToolInvocationResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, particleToolInvocationResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ParticleToolInvocationResult")
+		case "isError":
+			out.Values[i] = ec._ParticleToolInvocationResult_isError(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "output":
+			out.Values[i] = ec._ParticleToolInvocationResult_output(ctx, field, obj)
+		case "message":
+			out.Values[i] = ec._ParticleToolInvocationResult_message(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var queryImplementors = []string{"Query"}
 
 func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) graphql.Marshaler {
@@ -44935,6 +47284,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_testMcpConnection(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "mcpConnectionTools":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_mcpConnectionTools(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -46075,11 +48446,6 @@ func (ec *executionContext) _Route(ctx context.Context, sel ast.SelectionSet, ob
 			}
 		case "description":
 			out.Values[i] = ec._Route_description(ctx, field, obj)
-		case "enabled":
-			out.Values[i] = ec._Route_enabled(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
 		case "segments":
 			field := field
 
@@ -46305,85 +48671,6 @@ func (ec *executionContext) _RoutesConnection(ctx context.Context, sel ast.Selec
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
-
-	for label, dfs := range deferred {
-		ec.ProcessDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
-var serverInitiatedHttpMcpTransportImplementors = []string{"ServerInitiatedHttpMcpTransport"}
-
-func (ec *executionContext) _ServerInitiatedHttpMcpTransport(ctx context.Context, sel ast.SelectionSet, obj *model.ServerInitiatedHTTPMcpTransport) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, serverInitiatedHttpMcpTransportImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("ServerInitiatedHttpMcpTransport")
-		case "placeholder":
-			out.Values[i] = ec._ServerInitiatedHttpMcpTransport_placeholder(ctx, field, obj)
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
-
-	for label, dfs := range deferred {
-		ec.ProcessDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
-var stdioMcpTransportImplementors = []string{"StdioMcpTransport"}
-
-func (ec *executionContext) _StdioMcpTransport(ctx context.Context, sel ast.SelectionSet, obj *model.StdioMcpTransport) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, stdioMcpTransportImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("StdioMcpTransport")
-		case "command":
-			out.Values[i] = ec._StdioMcpTransport_command(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "arguments":
-			out.Values[i] = ec._StdioMcpTransport_arguments(ctx, field, obj)
-		case "environment":
-			out.Values[i] = ec._StdioMcpTransport_environment(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -47800,6 +50087,45 @@ func (ec *executionContext) _TraceUserSystemInstructions(ctx context.Context, se
 			out.Values[i] = ec._TraceUserSystemInstructions_sectionName(ctx, field, obj)
 		case "text":
 			out.Values[i] = ec._TraceUserSystemInstructions_text(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var tunnelMcpTransportImplementors = []string{"TunnelMcpTransport"}
+
+func (ec *executionContext) _TunnelMcpTransport(ctx context.Context, sel ast.SelectionSet, obj *model.TunnelMcpTransport) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tunnelMcpTransportImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TunnelMcpTransport")
+		case "subscriptions":
+			out.Values[i] = ec._TunnelMcpTransport_subscriptions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -49815,6 +52141,117 @@ func (ec *executionContext) marshalNMcpConnectionOrderBy2githubᚗcomᚋpartite�
 	return v
 }
 
+func (ec *executionContext) marshalNMcpConnectionSubscription2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscription(ctx context.Context, sel ast.SelectionSet, v model.McpConnectionSubscription) graphql.Marshaler {
+	return ec._McpConnectionSubscription(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMcpConnectionSubscription2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.McpConnectionSubscription) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMcpConnectionSubscription2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscription(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMcpConnectionSubscription2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscription(ctx context.Context, sel ast.SelectionSet, v *model.McpConnectionSubscription) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpConnectionSubscription(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionSubscriptionChanges2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionChanges(ctx context.Context, v any) (model.McpConnectionSubscriptionChanges, error) {
+	res, err := ec.unmarshalInputMcpConnectionSubscriptionChanges(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMcpConnectionSubscriptionCriterion2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.McpConnectionSubscriptionCriterion) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMcpConnectionSubscriptionCriterion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterion(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMcpConnectionSubscriptionCriterion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterion(ctx context.Context, sel ast.SelectionSet, v *model.McpConnectionSubscriptionCriterion) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpConnectionSubscriptionCriterion(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionSubscriptionCriterionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionInput(ctx context.Context, v any) (*model.McpConnectionSubscriptionCriterionInput, error) {
+	res, err := ec.unmarshalInputMcpConnectionSubscriptionCriterionInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionSubscriptionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.McpConnectionSubscription], error) {
+	var res common.EntityID[configuration.McpConnectionSubscription]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMcpConnectionSubscriptionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.McpConnectionSubscription]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionSubscriptionID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.McpConnectionSubscription], error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.McpConnectionSubscription], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMcpConnectionSubscriptionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNMcpConnectionSubscriptionID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.McpConnectionSubscription]) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNMcpConnectionSubscriptionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionSubscriptionSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionSettings(ctx context.Context, v any) (*model.McpConnectionSubscriptionSettings, error) {
+	res, err := ec.unmarshalInputMcpConnectionSubscriptionSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNMcpConnectionTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionToolᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.McpConnectionTool) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -49841,6 +52278,70 @@ func (ec *executionContext) marshalNMcpConnectionTool2ᚖgithubᚗcomᚋpartite�
 	return ec._McpConnectionTool(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNMcpConnectionToolAnnotations2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionToolAnnotations(ctx context.Context, sel ast.SelectionSet, v *model.McpConnectionToolAnnotations) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpConnectionToolAnnotations(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNMcpConnectionTunnelKey2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKey(ctx context.Context, sel ast.SelectionSet, v model.McpConnectionTunnelKey) graphql.Marshaler {
+	return ec._McpConnectionTunnelKey(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMcpConnectionTunnelKey2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKeyᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.McpConnectionTunnelKey) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMcpConnectionTunnelKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKey(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMcpConnectionTunnelKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelKey(ctx context.Context, sel ast.SelectionSet, v *model.McpConnectionTunnelKey) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpConnectionTunnelKey(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.McpConnectionTunnelKey], error) {
+	var res common.EntityID[configuration.McpConnectionTunnelKey]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.McpConnectionTunnelKey]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNMcpToolInvocationResult2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpToolInvocationResult(ctx context.Context, sel ast.SelectionSet, v model.McpToolInvocationResult) graphql.Marshaler {
+	return ec._McpToolInvocationResult(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNMcpToolInvocationResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpToolInvocationResult(ctx context.Context, sel ast.SelectionSet, v *model.McpToolInvocationResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpToolInvocationResult(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNMcpTransport2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpTransport(ctx context.Context, v any) (model.McpTransport, error) {
 	var res model.McpTransport
 	err := res.UnmarshalGQL(v)
@@ -49849,6 +52350,32 @@ func (ec *executionContext) unmarshalNMcpTransport2githubᚗcomᚋpartiteᚑai�
 
 func (ec *executionContext) marshalNMcpTransport2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpTransport(ctx context.Context, sel ast.SelectionSet, v model.McpTransport) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNMcpTunnelRelay2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpTunnelRelayᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.McpTunnelRelay) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNMcpTunnelRelay2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpTunnelRelay(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNMcpTunnelRelay2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpTunnelRelay(ctx context.Context, sel ast.SelectionSet, v *model.McpTunnelRelay) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._McpTunnelRelay(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNMemoryChunk2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryChunk(ctx context.Context, sel ast.SelectionSet, v *model.MemoryChunk) graphql.Marshaler {
@@ -50945,6 +53472,11 @@ func (ec *executionContext) marshalNMeshOrderBy2githubᚗcomᚋpartiteᚑaiᚋme
 	return v
 }
 
+func (ec *executionContext) unmarshalNMeshRouteSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshRouteSettings(ctx context.Context, v any) (*model.MeshRouteSettings, error) {
+	res, err := ec.unmarshalInputMeshRouteSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNMeshSnapshot2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋtraceᚐMeshSnapshot(ctx context.Context, sel ast.SelectionSet, v trace.MeshSnapshot) graphql.Marshaler {
 	return ec._MeshSnapshot(ctx, sel, &v)
 }
@@ -51617,6 +54149,30 @@ func (ec *executionContext) unmarshalNNewMcpConnectionAgentAssociation2ᚖgithub
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNNewMcpConnectionSubscription2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionSubscription(ctx context.Context, v any) (model.NewMcpConnectionSubscription, error) {
+	res, err := ec.unmarshalInputNewMcpConnectionSubscription(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewMcpConnectionTunnelKey2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionTunnelKey(ctx context.Context, v any) (model.NewMcpConnectionTunnelKey, error) {
+	res, err := ec.unmarshalInputNewMcpConnectionTunnelKey(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNNewMcpConnectionTunnelKeyResult2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionTunnelKeyResult(ctx context.Context, sel ast.SelectionSet, v model.NewMcpConnectionTunnelKeyResult) graphql.Marshaler {
+	return ec._NewMcpConnectionTunnelKeyResult(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNNewMcpConnectionTunnelKeyResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionTunnelKeyResult(ctx context.Context, sel ast.SelectionSet, v *model.NewMcpConnectionTunnelKeyResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._NewMcpConnectionTunnelKeyResult(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNNewMemoryInteractionProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfile(ctx context.Context, v any) (model.NewMemoryInteractionProfile, error) {
 	res, err := ec.unmarshalInputNewMemoryInteractionProfile(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -52101,6 +54657,20 @@ func (ec *executionContext) marshalNParticleTool2ᚖgithubᚗcomᚋpartiteᚑai�
 	return ec._ParticleTool(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNParticleToolInvocationResult2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParticleToolInvocationResult(ctx context.Context, sel ast.SelectionSet, v model.ParticleToolInvocationResult) graphql.Marshaler {
+	return ec._ParticleToolInvocationResult(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNParticleToolInvocationResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParticleToolInvocationResult(ctx context.Context, sel ast.SelectionSet, v *model.ParticleToolInvocationResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ParticleToolInvocationResult(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNProfileParameter2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameter(ctx context.Context, v any) (model.ProfileParameter, error) {
 	var res model.ProfileParameter
 	err := res.UnmarshalGQL(v)
@@ -52144,6 +54714,22 @@ func (ec *executionContext) marshalNProfileParameter2ᚕgithubᚗcomᚋpartite�
 
 func (ec *executionContext) marshalNRoute2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐRoute(ctx context.Context, sel ast.SelectionSet, v configuration.Route) graphql.Marshaler {
 	return ec._Route(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNRoute2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐRouteᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.Route) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNRoute2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐRoute(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNRoute2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐRoute(ctx context.Context, sel ast.SelectionSet, v *configuration.Route) graphql.Marshaler {
@@ -53539,11 +56125,107 @@ func (ec *executionContext) unmarshalOMcpConnectionOauthClientCredentials2ᚖgit
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) unmarshalOMcpConnectionStdioTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionStdioTransportSettings(ctx context.Context, v any) (*model.McpConnectionStdioTransportSettings, error) {
+func (ec *executionContext) unmarshalOMcpConnectionSettingsOverrides2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSettingsOverrides(ctx context.Context, v any) (*model.McpConnectionSettingsOverrides, error) {
 	if v == nil {
 		return nil, nil
 	}
-	res, err := ec.unmarshalInputMcpConnectionStdioTransportSettings(ctx, v)
+	res, err := ec.unmarshalInputMcpConnectionSettingsOverrides(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOMcpConnectionSubscriptionCriterionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionInputᚄ(ctx context.Context, v any) ([]*model.McpConnectionSubscriptionCriterionInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.McpConnectionSubscriptionCriterionInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMcpConnectionSubscriptionCriterionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionCriterionInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMcpConnectionSubscriptionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.McpConnectionSubscription], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.McpConnectionSubscription])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMcpConnectionSubscriptionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.McpConnectionSubscription]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) unmarshalOMcpConnectionSubscriptionSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionSettingsᚄ(ctx context.Context, v any) ([]*model.McpConnectionSubscriptionSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.McpConnectionSubscriptionSettings, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMcpConnectionSubscriptionSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionSubscriptionSettings(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMcpConnectionTunnelKeyID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.McpConnectionTunnelKey], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.McpConnectionTunnelKey], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOMcpConnectionTunnelKeyID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.McpConnectionTunnelKey]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNMcpConnectionTunnelKeyID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalOMcpConnectionTunnelTransportSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionTunnelTransportSettings(ctx context.Context, v any) (*model.McpConnectionTunnelTransportSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputMcpConnectionTunnelTransportSettings(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -53960,6 +56642,24 @@ func (ec *executionContext) marshalOMeshID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmesh
 		return graphql.Null
 	}
 	return v
+}
+
+func (ec *executionContext) unmarshalOMeshRouteSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshRouteSettingsᚄ(ctx context.Context, v any) ([]*model.MeshRouteSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MeshRouteSettings, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMeshRouteSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshRouteSettings(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) marshalOMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx context.Context, sel ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
@@ -54649,6 +57349,22 @@ func (ec *executionContext) marshalORoute2ᚖgithubᚗcomᚋpartiteᚑaiᚋmesh�
 	return ec._Route(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalORouteID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.Route], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.Route])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalORouteID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.Route]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
 func (ec *executionContext) unmarshalOSchemaRefType2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐSchemaRefType(ctx context.Context, v any) (*model.SchemaRefType, error) {
 	if v == nil {
 		return nil, nil
@@ -54699,26 +57415,12 @@ func (ec *executionContext) marshalOSerializableValue2githubᚗcomᚋpartiteᚑa
 	return graphql.WrapContextMarshaler(ctx, res)
 }
 
-func (ec *executionContext) marshalOServerInitiatedHttpMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐServerInitiatedHTTPMcpTransport(ctx context.Context, sel ast.SelectionSet, v *model.ServerInitiatedHTTPMcpTransport) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	return ec._ServerInitiatedHttpMcpTransport(ctx, sel, v)
-}
-
 func (ec *executionContext) unmarshalOSigningKeyParticleCredentialInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐSigningKeyParticleCredentialInput(ctx context.Context, v any) (*model.SigningKeyParticleCredentialInput, error) {
 	if v == nil {
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputSigningKeyParticleCredentialInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalOStdioMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐStdioMcpTransport(ctx context.Context, sel ast.SelectionSet, v *model.StdioMcpTransport) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	return ec._StdioMcpTransport(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐTagᚄ(ctx context.Context, v any) ([]*common.Tag, error) {
@@ -54914,6 +57616,13 @@ func (ec *executionContext) marshalOTraceUserSystemInstructions2ᚕᚖgithubᚗc
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalOTunnelMcpTransport2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTunnelMcpTransport(ctx context.Context, sel ast.SelectionSet, v *model.TunnelMcpTransport) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TunnelMcpTransport(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOUpdateMcpConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMcpConnection(ctx context.Context, v any) (*model.UpdateMcpConnection, error) {

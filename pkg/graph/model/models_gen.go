@@ -287,14 +287,173 @@ type McpConnectionOauthClientCredentials struct {
 	Scopes       graphql.Omittable[[]string] `json:"scopes,omitempty"`
 }
 
-type McpConnectionStdioTransportSettings struct {
-	Command     string                      `json:"command"`
-	Arguments   graphql.Omittable[[]string] `json:"arguments,omitempty"`
-	Environment graphql.Omittable[[]string] `json:"environment,omitempty"`
+// Settings supplied in place of a connection's stored ones, for an operation that
+// reads or calls a connection rather than saving it.
+//
+// Every field is optional and what is left out comes from the stored connection, so
+// a connection being edited can be exercised before the edit is saved. With no
+// stored connection named, the overrides are the whole connection.
+//
+// The overrides describe an HTTP connection. A tunnel connection is exercised as it
+// is stored, except for tags, which decide the subscriptions it is served from.
+type McpConnectionSettingsOverrides struct {
+	// Replaces the connection's endpoint.
+	TargetURL graphql.Omittable[*string] `json:"targetUrl,omitempty"`
+	// Replaces the headers sent on every request. Supplying an empty list sends none;
+	// leaving the field out keeps the connection's own headers.
+	Headers graphql.Omittable[[]*McpConnectionHTTPHeaderInput] `json:"headers,omitempty"`
+	// Replaces the connection's credentials. At most one may be given, and none of
+	// them may be combined with noCredentials.
+	OauthClientCredentials            graphql.Omittable[*McpConnectionOauthClientCredentials]            `json:"oauthClientCredentials,omitempty"`
+	OauthAuthorizationCodeCredentials graphql.Omittable[*McpConnectionOauthAuthorizationCodeCredentials] `json:"oauthAuthorizationCodeCredentials,omitempty"`
+	BasicCredentials                  graphql.Omittable[*McpConnectionBasicCredentials]                  `json:"basicCredentials,omitempty"`
+	HeaderCredentials                 graphql.Omittable[*McpConnectionHeaderCredentials]                 `json:"headerCredentials,omitempty"`
+	// Runs the operation with no credentials at all, which is how a stored
+	// connection's credentials are set aside.
+	NoCredentials graphql.Omittable[*bool] `json:"noCredentials,omitempty"`
+	// Tags standing in for a conversation's, which is what decides the subscriptions
+	// a tunnel serves the operation from. No tags matches only a subscription with no
+	// criteria, so a connection that routes needs these supplied.
+	Tags graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
 }
 
+type McpConnectionSubscriptionChanges struct {
+	Name graphql.Omittable[*string] `json:"name,omitempty"`
+	// Setting this to null clears every criterion, which makes the subscription
+	// match every conversation. Leaving it out leaves the criteria unchanged.
+	Criteria graphql.Omittable[[]*McpConnectionSubscriptionCriterionInput] `json:"criteria,omitempty"`
+	// Unattached keys to attach to this subscription. Keys already attached stay
+	// attached; this adds to them. Removing a key is revoking it.
+	AddTunnelKeyIDs graphql.Omittable[[]common.EntityID[configuration.McpConnectionTunnelKey]] `json:"addTunnelKeyIDs,omitempty"`
+}
+
+type McpConnectionSubscriptionCriterion struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type McpConnectionSubscriptionCriterionInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type McpConnectionSubscriptionSettings struct {
+	// Omitted to create a subscription, supplied to update the one it names.
+	ID   graphql.Omittable[*common.EntityID[configuration.McpConnectionSubscription]] `json:"id,omitempty"`
+	Name string                                                                       `json:"name"`
+	// Every criterion must be satisfied for a conversation to be eligible. An empty
+	// list matches every conversation, which is what a connection that does no
+	// routing has.
+	Criteria graphql.Omittable[[]*McpConnectionSubscriptionCriterionInput] `json:"criteria,omitempty"`
+	// Keys to attach to this subscription. A key is minted unattached and
+	// authenticates nothing until it is attached here, which is what lets the secret
+	// be shown when it is asked for rather than after a save.
+	//
+	// Keys already attached stay attached; this adds to them. Removing a key is
+	// revoking it.
+	TunnelKeyIDs graphql.Omittable[[]common.EntityID[configuration.McpConnectionTunnelKey]] `json:"tunnelKeyIDs,omitempty"`
+}
+
+// A tool an MCP server offers, as the server described it.
 type McpConnectionTool struct {
 	Name string `json:"name"`
+	// A display name the server suggests, when it suggests one.
+	Title       *string `json:"title,omitempty"`
+	Description *string `json:"description,omitempty"`
+	// JSON Schema for the tool's arguments, as the server published it.
+	InputSchema any `json:"inputSchema"`
+	// JSON Schema for the tool's structured output, when the tool declares one. A
+	// tool without one returns content blocks only.
+	OutputSchema any `json:"outputSchema,omitempty"`
+	// What the server says calling the tool does. These are advisory: a server can
+	// claim anything here and nothing enforces it.
+	Annotations *McpConnectionToolAnnotations `json:"annotations"`
+}
+
+type McpConnectionToolAnnotations struct {
+	Title       *string `json:"title,omitempty"`
+	ReadOnly    bool    `json:"readOnly"`
+	Destructive bool    `json:"destructive"`
+	Idempotent  bool    `json:"idempotent"`
+	OpenWorld   bool    `json:"openWorld"`
+}
+
+// A relay credential.
+//
+// A key names exactly one subscription and a relay names nothing, so there is no
+// subscription parameter for mesh to validate and no way for a relay to reach
+// anything else.
+type McpConnectionTunnelKey struct {
+	ID common.EntityID[configuration.McpConnectionTunnelKey] `json:"id"`
+	// False until a subscription has taken this key. An unattached key authenticates
+	// nothing, and is discarded if nothing claims it.
+	Attached bool `json:"attached"`
+	// Names the key for an operator, so laptop-bob can be told from ci without
+	// resolving anything.
+	Label      string     `json:"label"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+type McpConnectionTunnelTransportSettings struct {
+	// The connection's subscriptions. This is a set, not a sequence: subscriptions do
+	// not rank against each other, so the order of the list means nothing and a
+	// conversation eligible for several is served by whichever relay polls first.
+	//
+	// It is the whole set. An item with an id is updated, an item without one is
+	// created, and a subscription the list leaves out is deleted. Leaving the field
+	// out entirely keeps the existing subscriptions unchanged.
+	//
+	// Saving them with the connection makes a save one call rather than a series of
+	// creates, updates and deletes that can half-fail.
+	Subscriptions graphql.Omittable[[]*McpConnectionSubscriptionSettings] `json:"subscriptions,omitempty"`
+}
+
+// What a tool call returned.
+//
+// A tool that reports failure is a result and not an error: the call was made and
+// the server answered. An error means the call could not be made.
+type McpToolInvocationResult struct {
+	// True when the server said the tool itself failed.
+	IsError bool `json:"isError"`
+	// The content blocks the server returned, in MCP's own form. This is the wire
+	// shape rather than mesh's rendering of it, because what is being asked is what
+	// the server said.
+	Content any `json:"content"`
+	// Present when the tool declares an output schema and returned structured output.
+	StructuredContent any `json:"structuredContent,omitempty"`
+}
+
+// One relay attached to a subscription.
+//
+// This is what mesh observed when the relay attached, and it is reporting rather
+// than protocol: nothing routes on it, because which relay serves a call is decided
+// by whichever one polls first.
+type McpTunnelRelay struct {
+	// When this relay attached. A relay that reconnects reports a new time, so this
+	// measures the current stream and not how long the relay has been running.
+	AttachedAt time.Time `json:"attachedAt"`
+	// The peer address of the relay's stream. Behind a proxy this is the proxy.
+	RemoteAddress string `json:"remoteAddress"`
+	// What a proxy in front of mesh said the relay's address was. It is reported by
+	// the proxy and not verified, which is why it is offered alongside remoteAddress
+	// rather than in place of it. Null when nothing reported one.
+	ForwardedFor *string `json:"forwardedFor,omitempty"`
+	// The key this relay authenticated with, so exactly this relay can be revoked.
+	TunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey] `json:"tunnelKeyID"`
+	// The key's label, so a relay can be named without a second lookup.
+	TunnelKeyLabel string `json:"tunnelKeyLabel"`
+	// What the relay called itself, if it said. A relay need not, and nothing routes
+	// on the answer: it is here so an operator reading a list of them can tell a
+	// bespoke integration from the standard relay, and which build of it.
+	ClientName    *string `json:"clientName,omitempty"`
+	ClientVersion *string `json:"clientVersion,omitempty"`
+	// The tools this relay declared when it attached. Relays on one subscription are
+	// meant to be interchangeable, so a difference here is a deployment that has
+	// drifted rather than a configuration.
+	Tools []*McpConnectionTool `json:"tools"`
 }
 
 // One part of the text of a document. A chunk is what a search selects.
@@ -734,6 +893,16 @@ type MeshEdge struct {
 	Cursor string              `json:"cursor"`
 }
 
+type MeshRouteSettings struct {
+	// Omitted to create a route, supplied to update the one it names.
+	ID          graphql.Omittable[*common.EntityID[configuration.Route]] `json:"id,omitempty"`
+	Name        string                                                   `json:"name"`
+	Description graphql.Omittable[*string]                               `json:"description,omitempty"`
+	// How this route splits traffic. The segments have to add up to 100, and a segment
+	// of zero takes no traffic.
+	Segments []*NewRouteSegment `json:"segments"`
+}
+
 type MeshVersionEdge struct {
 	Node   *configuration.MeshVersion `json:"node"`
 	Cursor string                     `json:"cursor"`
@@ -1002,7 +1171,7 @@ type NewMcpConnection struct {
 	Name                              string                                                             `json:"name"`
 	Transport                         McpTransport                                                       `json:"transport"`
 	HTTPTransport                     graphql.Omittable[*McpConnectionHTTPTransportSettings]             `json:"httpTransport,omitempty"`
-	StdioTransport                    graphql.Omittable[*McpConnectionStdioTransportSettings]            `json:"stdioTransport,omitempty"`
+	TunnelTransport                   graphql.Omittable[*McpConnectionTunnelTransportSettings]           `json:"tunnelTransport,omitempty"`
 	OauthClientCredentials            graphql.Omittable[*McpConnectionOauthClientCredentials]            `json:"oauthClientCredentials,omitempty"`
 	OauthAuthorizationCodeCredentials graphql.Omittable[*McpConnectionOauthAuthorizationCodeCredentials] `json:"oauthAuthorizationCodeCredentials,omitempty"`
 	BasicCredentials                  graphql.Omittable[*McpConnectionBasicCredentials]                  `json:"basicCredentials,omitempty"`
@@ -1022,6 +1191,35 @@ type NewMcpConnectionAgentAssociation struct {
 	ToolNames graphql.Omittable[[]string] `json:"toolNames,omitempty"`
 	// A regex pattern to match tool names against. Only applicable if filterType is PATTERN. Required to be a valid regex if filterType is PATTERN.
 	ToolNamePattern graphql.Omittable[*string] `json:"toolNamePattern,omitempty"`
+}
+
+type NewMcpConnectionSubscription struct {
+	McpConnectionID common.EntityID[configuration.McpConnection]                  `json:"mcpConnectionID"`
+	Name            string                                                        `json:"name"`
+	Criteria        graphql.Omittable[[]*McpConnectionSubscriptionCriterionInput] `json:"criteria,omitempty"`
+	// Unattached keys to attach to this subscription as it is created.
+	TunnelKeyIDs graphql.Omittable[[]common.EntityID[configuration.McpConnectionTunnelKey]] `json:"tunnelKeyIDs,omitempty"`
+}
+
+type NewMcpConnectionTunnelKey struct {
+	Label     string                        `json:"label"`
+	ExpiresAt graphql.Omittable[*time.Time] `json:"expiresAt,omitempty"`
+	// The subscription to attach this key to. Left out, the key is created
+	// unattached: it exists and its secret is returned, but it authenticates nothing
+	// until a subscription takes it.
+	//
+	// That is what lets a key be minted before the subscription it will serve has
+	// been saved, so the secret can be shown at the moment it is asked for. An
+	// unattached key is discarded if nothing claims it.
+	McpConnectionSubscriptionID graphql.Omittable[*common.EntityID[configuration.McpConnectionSubscription]] `json:"mcpConnectionSubscriptionID,omitempty"`
+}
+
+// A newly created relay credential. The secret exists in this form once and is
+// never readable again.
+type NewMcpConnectionTunnelKeyResult struct {
+	TunnelKey *McpConnectionTunnelKey `json:"tunnelKey"`
+	// The credential to configure on a relay, as a single string.
+	Credential string `json:"credential"`
 }
 
 type NewMemoryInteractionProfile struct {
@@ -1094,6 +1292,11 @@ type NewMesh struct {
 	Inputs graphql.Omittable[[]*NewMeshInput] `json:"inputs,omitempty"`
 	// The links of this mesh: what one agent can send to another.
 	Links graphql.Omittable[[]*NewMeshLink] `json:"links,omitempty"`
+	// The routes of this mesh: how traffic is split across its versions.
+	//
+	// A new mesh has only a draft version, so a route created here names it by leaving
+	// a segment's meshVersionID out.
+	Routes graphql.Omittable[[]*MeshRouteSettings] `json:"routes,omitempty"`
 }
 
 type NewMeshAgent struct {
@@ -1174,14 +1377,19 @@ type NewParticleAgentAssociation struct {
 type NewRoute struct {
 	Name        string                              `json:"name"`
 	Description graphql.Omittable[*string]          `json:"description,omitempty"`
-	Enabled     bool                                `json:"enabled"`
 	Segments    []*NewRouteSegment                  `json:"segments"`
 	MeshID      common.EntityID[configuration.Mesh] `json:"meshID"`
 }
 
 type NewRouteSegment struct {
+	// The version this share of the traffic goes to. Left out, it is the draft.
 	MeshVersionID graphql.Omittable[*common.EntityID[configuration.MeshVersion]] `json:"meshVersionID,omitempty"`
-	Weight        int                                                            `json:"weight"`
+	// This segment's share of the traffic, as a percentage. A route's segments have to
+	// add up to 100.
+	//
+	// Zero is allowed and means the segment takes no traffic, which is how a version is
+	// kept in a route without being served.
+	Weight int `json:"weight"`
 }
 
 type NewTaskAgentAssociation struct {
@@ -1400,6 +1608,16 @@ type ParticleTool struct {
 	InputSchema any     `json:"inputSchema"`
 }
 
+// What a particle tool returned.
+type ParticleToolInvocationResult struct {
+	// True when the tool reported failure.
+	IsError bool `json:"isError"`
+	// The tool's return value. Null when it returned nothing.
+	Output any `json:"output,omitempty"`
+	// Why the tool failed, when it failed.
+	Message *string `json:"message,omitempty"`
+}
+
 type RawParticleCredentialInput struct {
 	Value string `json:"value"`
 }
@@ -1410,10 +1628,16 @@ type RouteEdge struct {
 }
 
 type RouteSegment struct {
+	// The version this share of the traffic goes to. Null means the draft.
 	MeshVersionID *common.EntityID[configuration.MeshVersion] `json:"meshVersionID,omitempty"`
-	Weight        int                                         `json:"weight"`
-	Ordinal       *int                                        `json:"ordinal,omitempty"`
-	Label         *string                                     `json:"label,omitempty"`
+	// This segment's share of the traffic, as a percentage. A route's segments add up
+	// to 100.
+	//
+	// Zero is allowed and means the segment takes no traffic. That is how a version is
+	// kept in a route, named and ready, without being served.
+	Weight  int     `json:"weight"`
+	Ordinal *int    `json:"ordinal,omitempty"`
+	Label   *string `json:"label,omitempty"`
 }
 
 type RoutesConnection struct {
@@ -1422,19 +1646,9 @@ type RoutesConnection struct {
 	Edges      []*RouteEdge `json:"edges"`
 }
 
-type ServerInitiatedHTTPMcpTransport struct {
-	Placeholder *string `json:"placeholder,omitempty"`
-}
-
 type SigningKeyParticleCredentialInput struct {
 	Algorithm string `json:"algorithm"`
 	Key       string `json:"key"`
-}
-
-type StdioMcpTransport struct {
-	Command     string   `json:"command"`
-	Arguments   []string `json:"arguments,omitempty"`
-	Environment []string `json:"environment,omitempty"`
 }
 
 type TaskDefinitionConnection struct {
@@ -1499,6 +1713,13 @@ type TraceMessageParts struct {
 type TraceUserSystemInstructions struct {
 	SectionName *string `json:"sectionName,omitempty"`
 	Text        *string `json:"text,omitempty"`
+}
+
+type TunnelMcpTransport struct {
+	// Subscriptions decide which relays serve which conversations. A conversation
+	// tagged env=dev reaches a development relay, one tagged developer=bob reaches
+	// Bob's workstation, one tagged region=eu reaches the deployment there.
+	Subscriptions []*McpConnectionSubscription `json:"subscriptions"`
 }
 
 type UpdateAgent struct {
@@ -1587,7 +1808,7 @@ type UpdateMcpConnection struct {
 	Name                              graphql.Omittable[*string]                                         `json:"name,omitempty"`
 	Transport                         graphql.Omittable[*McpTransport]                                   `json:"transport,omitempty"`
 	HTTPTransport                     graphql.Omittable[*McpConnectionHTTPTransportSettings]             `json:"httpTransport,omitempty"`
-	StdioTransport                    graphql.Omittable[*McpConnectionStdioTransportSettings]            `json:"stdioTransport,omitempty"`
+	TunnelTransport                   graphql.Omittable[*McpConnectionTunnelTransportSettings]           `json:"tunnelTransport,omitempty"`
 	OauthClientCredentials            graphql.Omittable[*McpConnectionOauthClientCredentials]            `json:"oauthClientCredentials,omitempty"`
 	OauthAuthorizationCodeCredentials graphql.Omittable[*McpConnectionOauthAuthorizationCodeCredentials] `json:"oauthAuthorizationCodeCredentials,omitempty"`
 	BasicCredentials                  graphql.Omittable[*McpConnectionBasicCredentials]                  `json:"basicCredentials,omitempty"`
@@ -1644,6 +1865,13 @@ type UpdateMesh struct {
 	// leaves the mesh with no memory, and leaving the field out leaves what it has.
 	// The store and its records stay either way.
 	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
+	// The mesh's routes, as a whole set. A route with an id is updated, one without an
+	// id is created, and a route the list leaves out is deleted. Leaving the field out
+	// leaves the routes alone.
+	//
+	// Saving them with the mesh makes shifting traffic one call rather than a series
+	// that can half-fail and leave a split that does not add up.
+	Routes graphql.Omittable[[]*MeshRouteSettings] `json:"routes,omitempty"`
 }
 
 type UpdateMeshAgent struct {
@@ -1700,7 +1928,6 @@ type UpdateModelSet struct {
 type UpdateRoute struct {
 	Name        graphql.Omittable[*string]            `json:"name,omitempty"`
 	Description graphql.Omittable[*string]            `json:"description,omitempty"`
-	Enabled     graphql.Omittable[*bool]              `json:"enabled,omitempty"`
 	Segments    graphql.Omittable[[]*NewRouteSegment] `json:"segments,omitempty"`
 }
 
@@ -2120,20 +2347,20 @@ func (e McpConnectionOrderBy) MarshalJSON() ([]byte, error) {
 type McpTransport string
 
 const (
-	McpTransportHTTP                McpTransport = "HTTP"
-	McpTransportStdio               McpTransport = "STDIO"
-	McpTransportServerInitiatedHTTP McpTransport = "SERVER_INITIATED_HTTP"
+	McpTransportHTTP McpTransport = "HTTP"
+	// The server connects outwards to mesh and requests are queued for it, so it needs
+	// no inbound endpoint. A relay speaks this on the server's behalf.
+	McpTransportTunnel McpTransport = "TUNNEL"
 )
 
 var AllMcpTransport = []McpTransport{
 	McpTransportHTTP,
-	McpTransportStdio,
-	McpTransportServerInitiatedHTTP,
+	McpTransportTunnel,
 }
 
 func (e McpTransport) IsValid() bool {
 	switch e {
-	case McpTransportHTTP, McpTransportStdio, McpTransportServerInitiatedHTTP:
+	case McpTransportHTTP, McpTransportTunnel:
 		return true
 	}
 	return false

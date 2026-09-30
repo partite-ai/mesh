@@ -27,6 +27,8 @@ type LinkResponseID = common.EntityID[LinkResponse]
 type MeshID = common.EntityID[Mesh]
 type MeshVersionID = common.EntityID[MeshVersion]
 type McpConnectionID = common.EntityID[McpConnection]
+type McpConnectionSubscriptionID = common.EntityID[McpConnectionSubscription]
+type McpConnectionTunnelKeyID = common.EntityID[McpConnectionTunnelKey]
 type ApiKeyID = common.EntityID[ApiKey]
 type WebhookDestinationID = common.EntityID[WebhookDestination]
 type WebhookHandlerID = common.EntityID[WebhookHandler]
@@ -81,6 +83,8 @@ func init() {
 	common.RegisterIDType[Mesh]("cmsh")
 	common.RegisterIDType[MeshVersion]("cmsv")
 	common.RegisterIDType[McpConnection]("cmco")
+	common.RegisterIDType[McpConnectionSubscription]("csub")
+	common.RegisterIDType[McpConnectionTunnelKey]("ptk")
 	common.RegisterIDType[ApiKey]("ckey")
 	common.RegisterIDType[WebhookDestination]("chkd")
 	common.RegisterIDType[ModelProvider]("cmpo")
@@ -403,34 +407,92 @@ const (
 
 func (*McpConnectionTransportHTTP) isMcpConnectionTransport() {}
 
-type McpConnectionTransportServerInitiatedHTTP struct {
+// McpConnectionTransportTunnel is a connection whose server reaches mesh by
+// connecting outwards, so it needs no inbound endpoint. A relay speaks the tunnel
+// protocol on the server's behalf, and the connection's subscriptions decide which
+// relays serve which conversations.
+type McpConnectionTransportTunnel struct {
 }
 
-func (*McpConnectionTransportServerInitiatedHTTP) isMcpConnectionTransport() {}
+func (*McpConnectionTransportTunnel) isMcpConnectionTransport() {}
 
-type McpConnectionTransportStdio struct {
-	Command     string
-	Arguments   []string `modelg:"converter:json"`
-	Environment []string `modelg:"converter:json"`
+// McpConnectionSubscription is a named set of selection criteria over
+// conversation tags, deciding which relays serve which conversations.
+//
+// Subscriptions do not rank against each other. A conversation may be eligible for
+// several, and whichever relay polls first takes the message, so there is no
+// ordering to configure.
+//
+// Subscriptions are configured rather than declared by whoever attaches, for two
+// reasons. It gives a tunnel key something to name. And it keeps a mistyped tag,
+// which matches nothing and is a mistake, distinguishable from a relay that is
+// merely offline, which is the good path.
+type McpConnectionSubscription struct {
+	ID           McpConnectionSubscriptionID `modelg:"pk,computed"`
+	ConnectionID McpConnectionID             `modelg:"immutable"`
+	Name         string
+
+	// Criteria must all be satisfied for a message to be eligible. Empty matches
+	// every conversation, which is what a connection that does no routing has.
+	Criteria []McpConnectionSubscriptionCriterion `modelg:"converter:json"`
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
 }
 
-func (*McpConnectionTransportStdio) isMcpConnectionTransport() {}
-
-// GetArguments and GetEnvironment read through a nil transport, so a caller
-// carrying values forward from a connection that was not previously stdio does
-// not have to check first.
-func (t *McpConnectionTransportStdio) GetArguments() []string {
-	if t == nil {
-		return nil
-	}
-	return t.Arguments
+// McpConnectionSubscriptionCriterion is one tag a conversation must carry.
+type McpConnectionSubscriptionCriterion struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
-func (t *McpConnectionTransportStdio) GetEnvironment() []string {
-	if t == nil {
-		return nil
-	}
-	return t.Environment
+// McpConnectionTunnelKey is a relay credential.
+//
+// A key names exactly one subscription and a relay names nothing, so there is no
+// subscription parameter for mesh to validate and no way for a relay to widen
+// what it can reach. Several keys may name the same subscription: only the
+// forward direction has to be single-valued, and many-to-one is what allows
+// rotation with an overlap window and one credential per relay.
+type McpConnectionTunnelKey struct {
+	ID McpConnectionTunnelKeyID `modelg:"pk,computed"`
+
+	// SubscriptionID is unset until a subscription takes this key. An unattached
+	// key authenticates nothing, because resolution joins to the subscription and
+	// finds no row.
+	//
+	// That is what lets a key be minted before the subscription it will serve has
+	// been saved, so its secret can be shown when it is asked for rather than
+	// after an unrelated save.
+	SubscriptionID optional.Optional[McpConnectionSubscriptionID]
+
+	// Label names the key for an operator, so laptop-bob can be told from ci
+	// without resolving anything.
+	Label string
+
+	// Kid travels inside the presented credential so the key can be looked up
+	// before its secret is verified.
+	Kid        string `modelg:"immutable"`
+	SecretHash []byte `modelg:"immutable"`
+
+	ExpiresAt  optional.Optional[time.Time]
+	RevokedAt  optional.Optional[time.Time]
+	LastUsedAt optional.Optional[time.Time]
+	CreatedAt  time.Time `modelg:"computed"`
+	UpdatedAt  time.Time `modelg:"computed"`
+}
+
+// McpConnectionTunnelKeyResolution is what a presented credential resolves to.
+//
+// The connection comes from the subscription rather than from the key, so an
+// unattached key produces no resolution at all.
+type McpConnectionTunnelKeyResolution struct {
+	ID             McpConnectionTunnelKeyID
+	ConnectionID   McpConnectionID
+	SubscriptionID McpConnectionSubscriptionID
+	Label          string
+	SecretHash     []byte
+	ExpiresAt      optional.Optional[time.Time]
+	RevokedAt      optional.Optional[time.Time]
 }
 
 type McpConnectionOAuthClient struct {
@@ -473,16 +535,11 @@ type mcpConnectionDBState struct {
 	HttpUrl                optional.Optional[string]
 	HttpAuthenticationType optional.Optional[McpConnectionAuthenticationType]
 	HttpHeaders            []McpConnectionHTTPHeader `modelg:"converter:json"`
-
-	StdioCommand     optional.Optional[string]
-	StdioArguments   []string `modelg:"converter:json"`
-	StdioEnvironment []string `modelg:"converter:json"`
 }
 
 type mcpConnectionQueries interface {
 	createMcpConnection(ctx context.Context, name string, transport string) (*mcpConnectionCreateResult, error)
 	createMcpConnectionHttpSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportHTTP) error
-	createMcpConnectionStdioSettings(ctx context.Context, connectionID McpConnectionID, params *McpConnectionTransportStdio) error
 
 	updateMcpConnection(ctx context.Context, id McpConnectionID, name, transport optional.Optional[string]) error
 
@@ -536,6 +593,37 @@ type mcpConnectionAgentAssociationCreateParams struct {
 	AgentVersionID  AgentVersionID
 	McpConnectionID McpConnectionID
 	ToolFilter      *McpConnectionToolFilterSpec `modelg:"converter:json"`
+}
+
+type mcpConnectionSubscriptionQueries interface {
+	CreateMcpConnectionSubscription(ctx context.Context, params *McpConnectionSubscriptionCreateParams) (*McpConnectionSubscription, error)
+	UpdateMcpConnectionSubscription(ctx context.Context, id McpConnectionSubscriptionID, params *McpConnectionSubscriptionUpdateParams) error
+	DeleteMcpConnectionSubscription(ctx context.Context, id McpConnectionSubscriptionID) error
+	GetMcpConnectionSubscription(ctx context.Context, id McpConnectionSubscriptionID) (*McpConnectionSubscription, error)
+	FindMcpConnectionSubscriptions(ctx context.Context, connectionID McpConnectionID) ([]*McpConnectionSubscription, error)
+}
+
+type mcpConnectionTunnelKeyQueries interface {
+	CreateMcpConnectionTunnelKey(ctx context.Context, subscriptionID optional.Optional[McpConnectionSubscriptionID], label string, kid string, secretHash []byte, expiresAt optional.Optional[time.Time]) (*McpConnectionTunnelKey, error)
+	FindMcpConnectionTunnelKeys(ctx context.Context, subscriptionID McpConnectionSubscriptionID) ([]*McpConnectionTunnelKey, error)
+	GetMcpConnectionTunnelKey(ctx context.Context, id McpConnectionTunnelKeyID) (*McpConnectionTunnelKey, error)
+	GetMcpConnectionTunnelKeyByKid(ctx context.Context, kid string) (*McpConnectionTunnelKeyResolution, error)
+
+	// LocateMcpConnectionTunnelKey reads a key by its kid, attached or not, for a
+	// caller that has to find the row before it is in a position to resolve the
+	// credential. It verifies no secret.
+	LocateMcpConnectionTunnelKey(ctx context.Context, kid string) (*McpConnectionTunnelKey, error)
+	RevokeMcpConnectionTunnelKey(ctx context.Context, id McpConnectionTunnelKeyID, revokedAt time.Time) error
+	TouchMcpConnectionTunnelKey(ctx context.Context, id McpConnectionTunnelKeyID, lastUsedAt time.Time) error
+
+	// AttachMcpConnectionTunnelKey claims an unattached key for a subscription.
+	// It matches only a key nothing has claimed, so attaching cannot move a key
+	// from one subscription to another.
+	AttachMcpConnectionTunnelKey(ctx context.Context, id McpConnectionTunnelKeyID, subscriptionID McpConnectionSubscriptionID) (McpConnectionTunnelKeyID, error)
+
+	// DeleteUnattachedMcpConnectionTunnelKeys discards keys nothing claimed, for
+	// the page that was filled in and then abandoned.
+	DeleteUnattachedMcpConnectionTunnelKeys(ctx context.Context, createdBefore time.Time) error
 }
 
 type mcpConnectionAgentAssociationQueries interface {
@@ -1062,7 +1150,13 @@ type particleAgentAssociationQueries interface {
 	DeleteParticleAgentAssociationsByInstalledParticle(ctx context.Context, installedParticleID InstalledParticleID) error
 }
 
+// RouteSegment is one share of a route's traffic.
+//
+// Weight is a percentage and a route's segments add up to 100. Zero is a valid
+// weight and means the segment takes no traffic, which is how a version stays named
+// in a route without being served.
 type RouteSegment struct {
+	// MeshVersionID is unset for the draft.
 	MeshVersionID optional.Optional[MeshVersionID]
 	Weight        int
 }
@@ -1071,7 +1165,6 @@ type Route struct {
 	ID          RouteID `modelg:"pk,computed"`
 	Name        string
 	Description optional.Optional[string]
-	Enabled     bool
 	MeshID      MeshID         `modelg:"immutable"`
 	Segments    []RouteSegment `modelg:"converter:json"`
 	CreatedAt   time.Time      `modelg:"computed"`
@@ -1080,6 +1173,7 @@ type Route struct {
 
 type routeQueries interface {
 	Get(ctx context.Context, id RouteID) (*Route, error)
+	FindByMesh(ctx context.Context, meshID MeshID) ([]*Route, error)
 	Create(ctx context.Context, params *RouteCreateParams) (*Route, error)
 	Update(ctx context.Context, id RouteID, params *RouteUpdateParams) (*Route, error)
 	Delete(ctx context.Context, id RouteID) error

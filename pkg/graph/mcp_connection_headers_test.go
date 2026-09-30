@@ -154,12 +154,12 @@ func TestResolvedHTTPHeadersTriState(t *testing.T) {
 	})
 
 	t.Run("omitted while becoming HTTP has nothing to keep", func(t *testing.T) {
-		wasStdio := &configuration.McpConnection{
-			Transport: &configuration.McpConnectionTransportStdio{Command: "server"},
+		wasTunnel := &configuration.McpConnection{
+			Transport: &configuration.McpConnectionTransportTunnel{},
 		}
 		var omitted graphql.Omittable[[]*model.McpConnectionHTTPHeaderInput]
 
-		headers, err := resolvedHTTPHeaders(omitted, wasStdio)
+		headers, err := resolvedHTTPHeaders(omitted, wasTunnel)
 		if err != nil {
 			t.Fatalf("resolvedHTTPHeaders: %v", err)
 		}

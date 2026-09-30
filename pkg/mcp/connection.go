@@ -14,7 +14,21 @@ type ConnectionStore interface {
 
 type Connection interface {
 	ID() string
-	createSession(ctx context.Context) (ConnectionSession, error)
+	newTransport(ctx context.Context, req *TransportRequest) (ConnectionTransport, error)
+}
+
+// TransportRequest describes the conversation a session is being created for.
+//
+// Most transports ignore it. A tunnel uses it to pick the subscription that
+// serves this conversation and to stamp the tags a relay's criteria are matched
+// against.
+type TransportRequest struct {
+	ConversationID string
+
+	// Tags are the conversation's tags, not the request's. A session is cached
+	// per conversation, so choosing a subscription from a single request's tags
+	// would be wrong for the next request in the same conversation.
+	Tags []Tag
 }
 
 type AuthFlow int
@@ -39,10 +53,10 @@ type TestableConnection interface {
 	Test(ctx context.Context) error
 }
 
-// ConnectionSession is a live session with one MCP server. Transports differ in
+// ConnectionTransport is a live session with one MCP server. Transports differ in
 // how they carry messages and which protocol revision they negotiate; this
 // interface is in terms of what the gateway needs from them.
-type ConnectionSession interface {
+type ConnectionTransport interface {
 	// start opens the session, performing whatever handshake the transport and
 	// negotiated protocol version require.
 	start(ctx context.Context) error
@@ -57,18 +71,34 @@ type ConnectionSession interface {
 	getTools(ctx context.Context) ([]*ToolDefinition, error)
 
 	// callTool invokes a tool and waits for its result.
-	callTool(ctx context.Context, params *sdk.CallToolParams) (*sdk.CallToolResult, error)
+	callTool(ctx context.Context, call *ToolCall) (*sdk.CallToolResult, error)
 
 	// destroy releases the session's resources.
-	destroy(ctx context.Context) error
+	close(ctx context.Context) error
 }
 
-// asyncSession is implemented by transports that can hand a tool call off for
+// asyncTransport is implemented by transports that can hand a tool call off for
 // another process to deliver, instead of holding a request open for the result.
-type asyncSession interface {
-	ConnectionSession
+type asyncTransport interface {
+	ConnectionTransport
 
 	// callToolAsync queues a tool call. The result is delivered out of band and
 	// correlated back to the caller with responseCorrelationKey.
-	callToolAsync(ctx context.Context, params *sdk.CallToolParams, responseCorrelationKey serializable.Value) error
+	callToolAsync(ctx context.Context, call *ToolCall, responseCorrelationKey serializable.Value) error
+}
+
+// ToolCall is one invocation: what to call, and which definition of it the
+// arguments were built from.
+//
+// The hash travels with the call because the model answers in the shape of the
+// definition it was shown, and only a provider offering that same definition can
+// serve those arguments. A transport with one peer checks it; the tunnel routes
+// on it.
+type ToolCall struct {
+	Params *sdk.CallToolParams
+
+	// DefinitionHash is [ToolDefinition.Hash] of the definition the caller was
+	// shown. It is empty for a call that did not come from a declared tool list,
+	// such as a connection test.
+	DefinitionHash string
 }

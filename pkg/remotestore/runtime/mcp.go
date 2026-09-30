@@ -16,11 +16,10 @@ import (
 )
 
 type McpConnectionStore struct {
-	rsc                 *remoteStoreClient
-	requestStore        mcp.QueueRequestStore
-	sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore
-	stdioExecutor       mcp.StdioExecutor
-	httpRoundTripper    http.RoundTripper
+	rsc               *remoteStoreClient
+	requestStore      mcp.QueueRequestStore
+	relaySessionStore mcp.RelaySessionStore
+	httpRoundTripper  http.RoundTripper
 }
 
 var _ mcp.ConnectionStore = (*McpConnectionStore)(nil)
@@ -31,8 +30,7 @@ func NewMcpConnectionStore(
 	apiKeyID string,
 	apiKeySecret string,
 	requestStore mcp.QueueRequestStore,
-	sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore,
-	stdioExecutor mcp.StdioExecutor,
+	relaySessionStore mcp.RelaySessionStore,
 	httpRoundTripper http.RoundTripper,
 ) *McpConnectionStore {
 	return &McpConnectionStore{
@@ -41,10 +39,9 @@ func NewMcpConnectionStore(
 			apiKeyID:     apiKeyID,
 			apiKeySecret: apiKeySecret,
 		},
-		requestStore:        requestStore,
-		sihRuntimeInfoStore: sihRuntimeInfoStore,
-		stdioExecutor:       stdioExecutor,
-		httpRoundTripper:    httpRoundTripper,
+		requestStore:      requestStore,
+		relaySessionStore: relaySessionStore,
+		httpRoundTripper:  httpRoundTripper,
 	}
 }
 
@@ -59,14 +56,8 @@ func (cs *McpConnectionStore) GetConnection(ctx context.Context, id string) (mcp
 	}
 
 	switch connectionInfo.TransportType {
-	case remotestore.McpConnectionTransportTypeServerInitiatedHTTP:
-		return mcp.NewServerInitiatedHTTPConnection(id, cs.requestStore, cs.sihRuntimeInfoStore), nil
-	case remotestore.McpConnectionTransportTypeStdio:
-		var ts remotestore.McpConnectionTransportStdio
-		if err := json.Unmarshal(connectionInfo.TransportInfo, &ts); err != nil {
-			return nil, fmt.Errorf("error unmarshalling stdio transport info: %w", err)
-		}
-		return mcp.NewStdioConnection(id, cs.stdioExecutor, ts.Command, ts.Arguments, ts.Environment), nil
+	case remotestore.McpConnectionTransportTypeTunnel:
+		return mcp.NewTunnelConnection(id, cs.requestStore, cs.relaySessionStore, cs), nil
 	case remotestore.McpConnectionTransportTypeHTTP:
 		config, err := cs.streamableHTTPConfig(id, connectionInfo.TransportInfo)
 		if err != nil {
@@ -181,6 +172,9 @@ func (cs *McpConnectionStore) streamableHTTPConfig(id string, transportInfo json
 	config := &mcp.StreamableHTTPConfig{
 		ID:       id,
 		Endpoint: endpointURL,
+		// The stored configuration, so its transport may be kept open between
+		// uses. A configuration assembled for one operation is not.
+		Poolable: true,
 		ClientInfoStore: &oauthClientInfoStore{
 			rsc:          cs.rsc,
 			connectionID: id,
@@ -230,3 +224,27 @@ func httpHeaders(configured []remotestore.McpConnectionHTTPHeader) []mcp.HTTPHea
 	}
 	return headers
 }
+
+// GetSubscriptions reads a connection's subscriptions from the configuration
+// server, so a runtime node routes the same way the control plane does.
+func (cs *McpConnectionStore) GetSubscriptions(ctx context.Context, connectionID string) ([]*mcp.Subscription, error) {
+	var stored []*remotestore.McpConnectionSubscription
+	if err := cs.rsc.Get(ctx, requestInfo{
+		Path:   fmt.Sprintf("/mcpconnections/%s/subscriptions", url.PathEscape(connectionID)),
+		Target: &stored,
+	}); err != nil {
+		return nil, fmt.Errorf("error fetching subscriptions: %w", err)
+	}
+
+	out := make([]*mcp.Subscription, 0, len(stored))
+	for _, sub := range stored {
+		criteria := make([]mcp.Tag, 0, len(sub.Criteria))
+		for _, c := range sub.Criteria {
+			criteria = append(criteria, mcp.Tag{Name: c.Name, Value: c.Value})
+		}
+		out = append(out, &mcp.Subscription{ID: sub.ID, Name: sub.Name, Criteria: criteria})
+	}
+	return out, nil
+}
+
+var _ mcp.SubscriptionStore = (*McpConnectionStore)(nil)

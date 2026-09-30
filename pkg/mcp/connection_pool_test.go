@@ -1,0 +1,165 @@
+package mcp
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// stubSession records whether it was destroyed, and can be marked dead.
+type stubSession struct {
+	toolCache
+	destroyed atomic.Bool
+	dead      atomic.Bool
+}
+
+func (s *stubSession) start(context.Context) error { return nil }
+
+func (s *stubSession) alive() bool { return !s.dead.Load() && !s.destroyed.Load() }
+
+func (s *stubSession) getTools(context.Context) ([]*ToolDefinition, error) { return nil, nil }
+
+func (s *stubSession) callTool(context.Context, *ToolCall) (*sdk.CallToolResult, error) {
+	return &sdk.CallToolResult{}, nil
+}
+
+func (s *stubSession) close(context.Context) error {
+	s.destroyed.Store(true)
+	return nil
+}
+
+// stubConnection hands out stub sessions and can say whether it is poolable.
+type stubConnection struct {
+	key      string
+	sessions []*stubSession
+}
+
+func (c *stubConnection) ID() string { return "conn-1" }
+
+func (c *stubConnection) newTransport(context.Context, *TransportRequest) (ConnectionTransport, error) {
+	session := &stubSession{}
+	c.sessions = append(c.sessions, session)
+	return session, nil
+}
+
+func (c *stubConnection) poolKey() string { return c.key }
+
+var _ PoolableConnection = (*stubConnection)(nil)
+
+// A poolable connection reuses one transport, because a transport belongs to the
+// connection rather than to whoever is calling over it.
+func TestPoolReusesOneSessionPerConnection(t *testing.T) {
+	pool := NewConnectionPool(time.Minute)
+	defer pool.Close()
+
+	connection := &stubConnection{key: "conn-1"}
+	ctx := context.Background()
+
+	first, release, err := pool.Transport(ctx, connection, &TransportRequest{ConversationID: "convo-a"})
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	release()
+
+	// A different conversation, which the pool knows nothing about.
+	second, release, err := pool.Transport(ctx, connection, &TransportRequest{ConversationID: "convo-b"})
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	release()
+
+	if first != second {
+		t.Fatal("a poolable connection should reuse its transport")
+	}
+	if len(connection.sessions) != 1 {
+		t.Fatalf("expected one session to be opened, got %d", len(connection.sessions))
+	}
+	if connection.sessions[0].destroyed.Load() {
+		t.Fatal("releasing a pooled session must not destroy it")
+	}
+}
+
+// A connection assembled for one operation carries credentials that are not the
+// stored ones, so its transport is never shared and is released when done.
+func TestPoolDoesNotShareUnpoolableConnections(t *testing.T) {
+	pool := NewConnectionPool(time.Minute)
+	defer pool.Close()
+
+	connection := &stubConnection{}
+	ctx := context.Background()
+
+	first, releaseFirst, err := pool.Transport(ctx, connection, nil)
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	second, releaseSecond, err := pool.Transport(ctx, connection, nil)
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	if first == second {
+		t.Fatal("an unpoolable connection must not share a transport")
+	}
+
+	releaseFirst()
+	releaseSecond()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if connection.sessions[0].destroyed.Load() && connection.sessions[1].destroyed.Load() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("releasing an unpoolable session should destroy it")
+}
+
+// Nothing revives a transport whose peer has gone, so the pool replaces it
+// rather than handing it out again.
+func TestPoolReplacesADeadSession(t *testing.T) {
+	pool := NewConnectionPool(time.Minute)
+	defer pool.Close()
+
+	connection := &stubConnection{key: "conn-1"}
+	ctx := context.Background()
+
+	first, release, err := pool.Transport(ctx, connection, nil)
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	release()
+	first.(*stubSession).dead.Store(true)
+
+	second, release, err := pool.Transport(ctx, connection, nil)
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	release()
+
+	if first == second {
+		t.Fatal("a dead transport was handed out")
+	}
+	if !first.(*stubSession).destroyed.Load() {
+		t.Fatal("the dead transport was not released")
+	}
+}
+
+// Closing the pool releases what it holds, so a shutdown does not leave
+// transports open.
+func TestPoolCloseReleasesSessions(t *testing.T) {
+	pool := NewConnectionPool(time.Minute)
+	connection := &stubConnection{key: "conn-1"}
+
+	_, release, err := pool.Transport(context.Background(), connection, nil)
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	release()
+
+	pool.Close()
+	if !connection.sessions[0].destroyed.Load() {
+		t.Fatal("closing the pool should release its transports")
+	}
+}

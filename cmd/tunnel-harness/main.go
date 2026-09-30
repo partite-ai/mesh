@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"time"
 
 	_ "modernc.org/sqlite" // Import the SQLite driver
 	"zombiezen.com/go/sqlite/sqlitex"
 
-	"github.com/partite-ai/mesh/pkg/authz"
 	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -72,12 +72,17 @@ func run(ctx context.Context) error {
 
 	mcpRequestStore := mcpqruntime.NewMcpRequestStore(mcpqDb, txp.ChangeNotifier())
 
-	sihRuntimeInfoStore := mcp.NewMemSIHRuntimeInfoStore()
+	sessionStore := mcp.NewMemRelaySessionStore(0)
 
-	endpoints := mcp.NewMcpSIHEndpoints(
+	// A harness accepts any credential and routes everything to one subscription,
+	// so a relay can be pointed at it without provisioning anything.
+	harnessStore := &harnessTunnelStore{}
+
+	endpoints := mcp.NewMcpTunnelEndpoints(
 		mcpRequestStore,
-		&authz.AllowAllScopeChecker{},
-		sihRuntimeInfoStore,
+		sessionStore,
+		harnessStore,
+		harnessStore,
 	)
 
 	serverErr := make(chan error, 1)
@@ -107,26 +112,20 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	err = mcpRequestStore.CreateRequest(ctx, "1", "ping1", nil, &mcp.QueueRequest{
-		SessionID: "session-1",
-		Message:   pingreq,
+	_, err = mcpRequestStore.SendSynchronousRequest(ctx, "1", "ping1", &mcp.QueueRequest{
+		ConversationID: "conv-1",
+		Message:        pingreq,
 	})
-
 	if err != nil {
 		return err
 	}
 
-	_, err = mcpRequestStore.AwaitResponse(ctx, "1", "ping1")
+	declared, err := sessionStore.Declaration(ctx, "1", harnessSubscriptionID)
 	if err != nil {
 		return err
 	}
 
-	ri, err := sihRuntimeInfoStore.GetConnectionRuntimeInfo(ctx, "1")
-	if err != nil {
-		return err
-	}
-
-	for _, tool := range ri.Tools {
+	for _, tool := range declared.Tools {
 		fmt.Println(tool.Name)
 	}
 
@@ -152,16 +151,13 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("failed to marshal tool invocation request: %w", err)
 		}
 
-		if err := mcpRequestStore.CreateRequest(ctx, "1", "toolcall", nil, &mcp.QueueRequest{
-			SessionID: "session-1",
-			Message:   toolreq,
-		}); err != nil {
-			return fmt.Errorf("failed to invoke tool %s: %w", toolName, err)
-		}
 		fmt.Printf("Tool %s invoked with params: %v\n", toolName, params)
-		resp, err := mcpRequestStore.AwaitResponse(ctx, "1", "toolcall")
+		resp, err := mcpRequestStore.SendSynchronousRequest(ctx, "1", "toolcall", &mcp.QueueRequest{
+			ConversationID: "conv-1",
+			Message:        toolreq,
+		})
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to invoke tool %s: %w", toolName, err)
 		}
 
 		fmt.Println(string(resp.Message))
@@ -169,3 +165,29 @@ func run(ctx context.Context) error {
 
 	return nil
 }
+
+// harnessTunnelStore accepts any credential and offers a single subscription
+// that matches every conversation. It exists so the tunnel protocol can be
+// exercised without a configuration database.
+type harnessTunnelStore struct{}
+
+const harnessSubscriptionID = "harness"
+
+func (h *harnessTunnelStore) GetSubscriptions(context.Context, string) ([]*mcp.Subscription, error) {
+	return []*mcp.Subscription{{ID: harnessSubscriptionID, Name: "harness"}}, nil
+}
+
+func (h *harnessTunnelStore) ResolveTunnelKey(_ context.Context, kid, _ string) (*mcp.TunnelKey, error) {
+	return &mcp.TunnelKey{
+		ID:             kid,
+		ConnectionID:   "harness",
+		SubscriptionID: harnessSubscriptionID,
+		Label:          "harness",
+	}, nil
+}
+
+func (h *harnessTunnelStore) IsTunnelKeyValid(context.Context, string) (bool, error) {
+	return true, nil
+}
+
+func (h *harnessTunnelStore) TouchTunnelKey(context.Context, string, time.Time) error { return nil }

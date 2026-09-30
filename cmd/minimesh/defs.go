@@ -169,12 +169,6 @@ func (m *mcpServerWrapper) UnmarshalJSON(content []byte) error {
 	}
 
 	switch typName.Type {
-	case "stdio":
-		var server StdioMcpServer
-		if err := json.Unmarshal(content, &server); err != nil {
-			return err
-		}
-		m.Server = &server
 	case "http":
 		var server HttpMcpServer
 		if err := json.Unmarshal(content, &server); err != nil {
@@ -185,17 +179,6 @@ func (m *mcpServerWrapper) UnmarshalJSON(content []byte) error {
 		return fmt.Errorf("unknown mcp server type: %s", typName.Type)
 	}
 	return nil
-}
-
-type StdioMcpServer struct {
-	// The command to run the MCP connection.
-	Command string `json:"command"`
-
-	// The arguments to the command.
-	Args []string `json:"args,omitempty"`
-
-	// The environment variables to set.
-	Env map[string]string `json:"env,omitempty"`
 }
 
 type HttpMcpServer struct {

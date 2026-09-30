@@ -22,6 +22,12 @@ type remoteConfigProvider struct {
 	apiKeyID     string
 	apiKeySecret string
 
+	// mcpConnectionStore reads connections and their subscriptions over HTTP, and
+	// tunnelKeyStore has the configuration server check the credentials relays
+	// present. Both are kept so the several callers that need them share one.
+	mcpConnectionStore *remoteruntime.McpConnectionStore
+	tunnelKeyStore     *remoteruntime.McpTunnelKeyStore
+
 	particleService *particle.Service
 	particleLoader  particle.Loader
 	memoryService   *memory.Service
@@ -56,16 +62,30 @@ func (p *remoteConfigProvider) MemoryService() *memory.Service {
 	return p.memoryService
 }
 
-func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore {
-	return remoteruntime.NewMcpConnectionStore(
+func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, relaySessionStore mcp.RelaySessionStore) mcp.ConnectionStore {
+	p.mcpConnectionStore = remoteruntime.NewMcpConnectionStore(
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
 		mcpRequestStore,
-		sihRuntimeInfoStore,
-		mcp.NewLocalStdioExecutor(),
+		relaySessionStore,
 		nil,
 	)
+	return p.mcpConnectionStore
+}
+
+// TunnelStores reads both from the configuration server.
+//
+// A relay attaches to the engine wherever configuration lives, because the engine
+// holds the queue its work is waiting in and the record of which relays are
+// attached. Subscriptions and credentials are configuration, so they are read
+// from the server that holds them — the credentials by asking it to check one,
+// never by copying it here.
+func (p *remoteConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.TunnelKeyStore) {
+	if p.tunnelKeyStore == nil {
+		p.tunnelKeyStore = remoteruntime.NewMcpTunnelKeyStore(p.serverURL, p.apiKeyID, p.apiKeySecret)
+	}
+	return p.mcpConnectionStore, p.tunnelKeyStore
 }
 
 func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider {
