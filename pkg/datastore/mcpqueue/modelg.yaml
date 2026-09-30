@@ -1,6 +1,5 @@
 models:
   - name: McpQueueRequest
-  - name: McpInboundRequest
 converters:
   - name: json
     database: sqlite

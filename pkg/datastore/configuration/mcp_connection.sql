@@ -15,30 +15,17 @@ INSERT INTO mcp_connection (
 INSERT INTO mcp_connection_http_settings (
     connection_id,
     url,
-    authentication_type
+    authentication_type,
+    headers
 ) VALUES (
     :connection_id,
     :url,
-    :authentication_type
+    :authentication_type,
+    :headers
 ) ON CONFLICT (connection_id) DO UPDATE SET
     url = :url,
-    authentication_type = :authentication_type;
-
--- name: createMcpConnectionStdioSettings
-INSERT INTO mcp_connection_stdio_settings (
-    connection_id,
-    command,
-    arguments,
-    environment
-) VALUES (
-    :connection_id,
-    :command,
-    :arguments,
-    :environment
-) ON CONFLICT (connection_id) DO UPDATE SET
-    command = :command,
-    arguments = :arguments,
-    environment = :environment;
+    authentication_type = :authentication_type,
+    headers = :headers;
 
 -- name: updateMcpConnection
 UPDATE mcp_connection
@@ -63,12 +50,9 @@ SELECT
     mcp_connection.updated_at AS updated_at,
     mcp_connection_http_settings.url AS http_url,
     mcp_connection_http_settings.authentication_type AS http_authentication_type,
-    mcp_connection_stdio_settings.command AS stdio_command,
-    mcp_connection_stdio_settings.arguments AS stdio_arguments,
-    mcp_connection_stdio_settings.environment AS stdio_environment
+    mcp_connection_http_settings.headers AS http_headers
 FROM mcp_connection
 LEFT JOIN mcp_connection_http_settings ON mcp_connection.id = mcp_connection_http_settings.connection_id
-LEFT JOIN mcp_connection_stdio_settings ON mcp_connection.id = mcp_connection_stdio_settings.connection_id
 WHERE mcp_connection.id = :id;
 
 -- name: DeleteMcpConnection
@@ -84,15 +68,12 @@ SELECT
     mcp_connection.updated_at AS updated_at,
     mcp_connection_http_settings.url AS http_url,
     mcp_connection_http_settings.authentication_type AS http_authentication_type,
-    mcp_connection_stdio_settings.command AS stdio_command,
-    mcp_connection_stdio_settings.arguments AS stdio_arguments,
-    mcp_connection_stdio_settings.environment AS stdio_environment,
+    mcp_connection_http_settings.headers AS http_headers,
     :order_by! AS __cursor,
     lead(id) OVER (ORDER BY :order_by! :order!)  IS NULL AS __last
 FROM
     mcp_connection
 LEFT JOIN mcp_connection_http_settings ON mcp_connection.id = mcp_connection_http_settings.connection_id
-LEFT JOIN mcp_connection_stdio_settings ON mcp_connection.id = mcp_connection_stdio_settings.connection_id
 WHERE --<when :cursor.IsSet
     :order_by! :order!compare :cursor
 AND --+when :query.IsSet

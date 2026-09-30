@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -73,8 +72,7 @@ func (h *AsyncDeliveryHandler) poll() {
 }
 
 func (h *AsyncDeliveryHandler) deliver(ctx context.Context, resp *QueueRequest, corr serializable.Value) error {
-	var responseMessage JSONRPCResponse
-	err := json.Unmarshal(resp.Message, &responseMessage)
+	result, err := DecodeQueuedToolResult(resp.Message)
 	if err != nil {
 		return err
 	}
@@ -105,7 +103,7 @@ func (h *AsyncDeliveryHandler) deliver(ctx context.Context, resp *QueueRequest, 
 		return fmt.Errorf("failed to get conversation mesh: %w", err)
 	}
 
-	toolResponse, err := h.gateway.CreateToolCallResponse(ctx, connectionID, responseMessage.Result)
+	toolResponse, err := h.gateway.CreateToolCallResponse(ctx, connectionID, result)
 	if err != nil {
 		return fmt.Errorf("failed to create tool call response: %w", err)
 	}

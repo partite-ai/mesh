@@ -1,18 +1,100 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/sse"
 )
+
+// UnauthorizedError reports that a server was reached and refused the
+// authorization the connection carries, as distinct from a failure to reach it at
+// all. Recover it with errors.As.
+type UnauthorizedError struct {
+	// StatusCode is what the server refused with: 401 when it asked to be
+	// authenticated to, 403 when it accepted the credentials and refused the
+	// request anyway, which usually means a missing permission.
+	StatusCode int
+
+	// Err is the underlying failure, which carries transport detail worth logging
+	// and not worth showing to a user.
+	Err error
+}
+
+func (e *UnauthorizedError) Error() string {
+	return fmt.Sprintf("the server refused the connection's authorization with status %d: %v", e.StatusCode, e.Err)
+}
+
+func (e *UnauthorizedError) Unwrap() error { return e.Err }
+
+// StreamableHTTPConfigStore exposes the configuration behind a stored HTTP
+// connection. It lets a caller vary parts of a connection — its endpoint or its
+// credentials — without reconstructing the credential storage the connection
+// depends on, which is what testing a proposed change to a connection needs.
+type StreamableHTTPConfigStore interface {
+	GetStreamableHTTPConfig(ctx context.Context, id string) (*StreamableHTTPConfig, error)
+}
+
+// StreamableHTTPConfig describes an MCP connection over the Streamable HTTP
+// transport.
+type StreamableHTTPConfig struct {
+	ID       string
+	Endpoint *url.URL
+
+	AuthFlow        AuthFlow
+	ClientInfoStore OAuthClientInfoStore
+	TokenStore      OAuthTokenStore
+	RoundTripper    http.RoundTripper
+
+	// Username and Password apply to AuthFlowBasic.
+	Username string
+	Password string
+
+	// HeaderName and HeaderValue apply to AuthFlowHeader.
+	HeaderName  string
+	HeaderValue string
+
+	// Headers are sent on every request in addition to whatever AuthFlow adds.
+	// A header the authentication already set is not replaced.
+	Headers []HTTPHeader
+
+	// EnableServerNotifications opens a standalone SSE stream so a server on a
+	// revision before 2026-07-28 can push notifications such as
+	// notifications/tools/list_changed. It costs one long-lived connection per
+	// transport, so it is off by default; the tool list is otherwise refreshed
+	// when its cache expires.
+	EnableServerNotifications bool
+
+	// Poolable says this configuration is the connection's stored one, so its
+	// transport may be kept open and shared.
+	//
+	// It is set by the connection store and by nothing else. A configuration
+	// assembled for one operation — an explore call supplying its own credentials
+	// — carries credentials that are not the connection's, and sharing a transport
+	// opened against those would serve later callers as whoever supplied them.
+	Poolable bool
+}
+
+// poolKey identifies the configuration this connection was built from.
+//
+// Only a stored configuration is poolable, so the connection id is enough: an
+// ad-hoc one answers with no key and is never shared. Editing a connection
+// produces a new store entry, and the old transport is reaped when it goes idle.
+func (c *streamableHTTPConnection) poolKey() string {
+	if !c.poolable {
+		return ""
+	}
+	return c.id
+}
 
 type streamableHTTPConnection struct {
 	id              string
@@ -21,299 +103,216 @@ type streamableHTTPConnection struct {
 	authFlow        AuthFlow
 	clientInfoStore OAuthClientInfoStore
 	tokenStore      OAuthTokenStore
+
+	// oauthHandler is set for the OAuth flows. The transport asks it for a token
+	// on each request and calls it again when the server rejects one.
+	oauthHandler *storedTokenHandler
+
+	enableServerNotifications bool
+
+	// poolable says this came from the connection's stored configuration, so its
+	// transport may be kept open and shared.
+	poolable bool
 }
 
-func NewStreamableHTTPConnection(
-	id string,
-	url *url.URL,
-	flow AuthFlow,
-	clientInfoStore OAuthClientInfoStore,
-	tokenStore OAuthTokenStore,
-	roundTripper http.RoundTripper,
-	username string,
-	password string,
-	headerName string,
-	headerValue string,
-) *streamableHTTPConnection {
+func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnection {
+	if cfg.RoundTripper == nil {
+		// The auth round trippers wrap this one unconditionally, so leaving it nil
+		// would fail on the first request rather than here.
+		cfg.RoundTripper = http.DefaultTransport
+	}
 
-	var client *http.Client
-	switch flow {
-	case AuthFlowOAuthAuthorizationCode:
-		client = NewOAuthAuthorizationCodeClient(clientInfoStore, tokenStore, roundTripper)
-	case AuthFlowOAuthClientCredentials:
-		client = NewOAuthClientCredentialsClient(clientInfoStore.GetOAuthClientInfo, roundTripper)
-	case AuthFlowBasic:
-		client = NewBasicAuthenticationClient(username, password, roundTripper)
-	case AuthFlowHeader:
-		client = NewHeaderAuthenticationClient(headerName, headerValue, roundTripper)
-	default:
-		client = &http.Client{
-			Transport: roundTripper,
+	// Configured headers go underneath authentication, so a request already
+	// carrying an authorization header keeps it.
+	if len(cfg.Headers) > 0 {
+		cfg.RoundTripper = &staticHeaderTransport{
+			headers:      cfg.Headers,
+			roundTripper: cfg.RoundTripper,
 		}
 	}
-	conn := &streamableHTTPConnection{
-		id:              id,
-		url:             url,
-		httpClient:      client,
-		authFlow:        flow,
-		clientInfoStore: clientInfoStore,
-		tokenStore:      tokenStore,
+
+	var client *http.Client
+	var oauthHandler *storedTokenHandler
+
+	switch cfg.AuthFlow {
+	case AuthFlowOAuthAuthorizationCode, AuthFlowOAuthClientCredentials:
+		// Bearer tokens are supplied through the transport's OAuth handler
+		// rather than baked into the HTTP client, so the transport can ask for a
+		// fresh one when the server rejects a request.
+		oauthHandler = newStoredTokenHandler(cfg.AuthFlow, cfg.ClientInfoStore, cfg.TokenStore)
+		client = &http.Client{Transport: cfg.RoundTripper}
+	case AuthFlowBasic:
+		client = NewBasicAuthenticationClient(cfg.Username, cfg.Password, cfg.RoundTripper)
+	case AuthFlowHeader:
+		client = NewHeaderAuthenticationClient(cfg.HeaderName, cfg.HeaderValue, cfg.RoundTripper)
+	default:
+		client = &http.Client{Transport: cfg.RoundTripper}
 	}
-	return conn
+
+	return &streamableHTTPConnection{
+		id:                        cfg.ID,
+		url:                       cfg.Endpoint,
+		httpClient:                client,
+		authFlow:                  cfg.AuthFlow,
+		clientInfoStore:           cfg.ClientInfoStore,
+		tokenStore:                cfg.TokenStore,
+		oauthHandler:              oauthHandler,
+		enableServerNotifications: cfg.EnableServerNotifications,
+		poolable:                  cfg.Poolable,
+	}
 }
 
-var _ OAuthConnection = (*streamableHTTPConnection)(nil)
+var _ TestableConnection = (*streamableHTTPConnection)(nil)
 
 func (c *streamableHTTPConnection) ID() string {
 	return c.id
 }
 
-func (c *streamableHTTPConnection) TestCredentials(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+// Test verifies the connection by opening a real transport and tearing it
+// down again. Probing with a bare request would report any reachable web server
+// as working, since only a handshake distinguishes an MCP endpoint from a page
+// that happens to answer.
+func (c *streamableHTTPConnection) Test(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url.String(), nil)
+	transport, err := c.newTransport(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
+		return err
 	}
-	resp, err := c.httpClient.Do(req)
+	defer func() {
+		if err := transport.close(ctx); err != nil {
+			log.Debug(ctx, "failed to release a credential test transport", "error", err)
+		}
+	}()
+
+	// start negotiates a protocol version, completes whichever handshake that
+	// version requires, and checks the server exposes tools. Its error is already
+	// classified, so a rejection is reported as one.
+	return transport.start(ctx)
+}
+
+func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *TransportRequest) (ConnectionTransport, error) {
+	// The recorder lets a failed handshake report the HTTP status, which the SDK
+	// surfaces only as status text.
+	status := &statusRecordingRoundTripper{inner: c.httpClient.Transport}
+	httpClient := &http.Client{
+		Transport:     status,
+		CheckRedirect: c.httpClient.CheckRedirect,
+		Jar:           c.httpClient.Jar,
+		Timeout:       c.httpClient.Timeout,
+	}
+
+	transport := &sdk.StreamableClientTransport{
+		Endpoint:             c.url.String(),
+		HTTPClient:           httpClient,
+		DisableStandaloneSSE: !c.enableServerNotifications,
+	}
+	if c.oauthHandler != nil {
+		transport.OAuthHandler = c.oauthHandler
+	}
+
+	return newSDKTransport(transport, func(err error) error {
+		if code := status.status(); code != 0 {
+			return describeHandshakeFailure(
+				fmt.Errorf("%w: %w", &responseStatusError{code: code}, err),
+				status.offeredBearerChallenge(),
+			)
+		}
+		if status.sawResponse.Load() {
+			// The endpoint answered, but not as an MCP server. Reaching a web page
+			// is the common way to get here, so say so rather than surfacing a
+			// decoding error.
+			return errors.WithMessage(err, "This URL answered, but not as an MCP server. Check that it is the server's MCP endpoint.")
+		}
+		return err
+	}), nil
+}
+
+// describeHandshakeFailure classifies a failed handshake by the status the
+// endpoint answered with, so a caller can tell a rejected credential from a URL
+// that is not an MCP endpoint.
+func describeHandshakeFailure(err error, offeredBearerChallenge bool) error {
+	var statusErr *responseStatusError
+	if !errors.As(err, &statusErr) {
+		return err
+	}
+
+	switch statusErr.StatusCode() {
+	case http.StatusUnauthorized:
+		// Unambiguous: the server asked to be authenticated to.
+		return &UnauthorizedError{StatusCode: statusErr.StatusCode(), Err: err}
+	case http.StatusForbidden:
+		// A 403 answers both an insufficient scope and a rejected Origin. Only the
+		// former invites the client to authenticate.
+		if offeredBearerChallenge {
+			return &UnauthorizedError{StatusCode: statusErr.StatusCode(), Err: err}
+		}
+		return errors.WithMessage(err, "The server refused the request (status 403) without asking for credentials, so this is not an authorization problem.")
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone:
+		// Either the URL is not an MCP endpoint at all, which is the common case,
+		// or it is the withdrawn HTTP+SSE endpoint of one.
+		return errors.WithMessage(err, fmt.Sprintf(
+			"This URL did not accept an MCP request (status %d). Check that it is the server's MCP endpoint; if it is a deprecated HTTP+SSE endpoint, use the server's Streamable HTTP endpoint instead.",
+			statusErr.StatusCode(),
+		))
+	}
+	return err
+}
+
+// statusRecordingRoundTripper remembers the first failing HTTP status so a
+// handshake error can explain it.
+type statusRecordingRoundTripper struct {
+	inner http.RoundTripper
+	// code is the first failing status, and sawResponse records whether the
+	// endpoint answered at all. Together they separate an unreachable endpoint
+	// from one that answered without speaking MCP.
+	code        atomic.Int64
+	recorded    atomic.Bool
+	sawResponse atomic.Bool
+	// challenge holds the WWW-Authenticate header of the first failing response.
+	challenge atomic.Value
+}
+
+func (t *statusRecordingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	inner := t.inner
+	if inner == nil {
+		inner = http.DefaultTransport
+	}
+	resp, err := inner.RoundTrip(req)
+	if err == nil {
+		t.sawResponse.Store(true)
+		if resp.StatusCode >= 400 && t.recorded.CompareAndSwap(false, true) {
+			t.code.Store(int64(resp.StatusCode))
+			t.challenge.Store(resp.Header.Values("WWW-Authenticate"))
+		}
+	}
+	return resp, err
+}
+
+func (t *statusRecordingRoundTripper) status() int {
+	return int(t.code.Load())
+}
+
+// offeredBearerChallenge reports whether the failing response invited the client
+// to authenticate. A server that rejects a request on some other ground — an
+// Origin check, which the transport requires it to answer 403 to — sends no
+// challenge, and that is not a credential problem.
+func (t *statusRecordingRoundTripper) offeredBearerChallenge() bool {
+	headers, ok := t.challenge.Load().([]string)
+	if !ok || len(headers) == 0 {
+		return false
+	}
+	challenges, err := oauthex.ParseWWWAuthenticate(headers)
 	if err != nil {
-		return fmt.Errorf("failed to send request: %w", err)
+		return false
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("unauthorized: %s", resp.Status)
-	}
-
-	return nil
-}
-
-func (c *streamableHTTPConnection) AuthFlow() AuthFlow {
-	return c.authFlow
-}
-
-func (c *streamableHTTPConnection) OAuthConnectionInfo() *OAuthConnectionInfo {
-	return &OAuthConnectionInfo{
-		BaseURL:         authBaseURL(c.url),
-		ClientInfoStore: c.clientInfoStore,
-		TokenStore:      c.tokenStore,
-	}
-}
-
-func (c *streamableHTTPConnection) ResumeSession(ctx context.Context, state *SessionState, cacheHooks SessionCacheHooks) StatefulSession {
-	return &streamableHTTPSession{
-		baseSession: baseSession{
-			cacheHooks:   cacheHooks,
-			sessionState: *state,
-		},
-		url:    c.url,
-		client: c.httpClient,
-	}
-}
-
-func (c *streamableHTTPConnection) createSession(ctx context.Context) (ConnectionSession, error) {
-	session := &streamableHTTPSession{
-		url:    c.url,
-		client: c.httpClient,
-	}
-
-	return session, nil
-}
-
-type streamableHTTPSession struct {
-	baseSession
-	url    *url.URL
-	client *http.Client
-}
-
-var _ ConnectionSession = (*streamableHTTPSession)(nil)
-var _ StatefulSession = (*streamableHTTPSession)(nil)
-
-func (s *streamableHTTPSession) start(ctx context.Context) error {
-	return nil
-}
-
-func (s *streamableHTTPSession) getTools(ctx context.Context) ([]*ToolDefinition, error) {
-	return s.baseSession.getTools(ctx, s.sendRequest)
-}
-
-func (s *streamableHTTPSession) sendRequest(
-	ctx context.Context,
-	mcpRequest *jsonRPCRequest,
-) (*JSONRPCResponse, error) {
-	requestContent, err := json.Marshal(mcpRequest)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	// Create HTTP request
-	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url.String(), bytes.NewReader(requestContent))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	// Set headers
-	httpRequest.Header.Set("Content-Type", "application/json")
-	httpRequest.Header.Set("Accept", "application/json, text/event-stream")
-
-	if s.sessionState.SessionID != "" {
-		httpRequest.Header.Set("Mcp-Session-Id", s.sessionState.SessionID)
-	}
-
-	resp, err := s.client.Do(httpRequest)
-	if err != nil {
-		return nil, fmt.Errorf("failed to send request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Error(ctx, "failed to send request", "status", resp.Status)
-		return nil, &responseStatusError{code: resp.StatusCode}
-	}
-
-	if sessionID := resp.Header.Get("Mcp-Session-Id"); mcpRequest.Method == "initialize" && s.sessionState.SessionID == "" {
-		s.setSessionID(ctx, sessionID)
-	}
-
-	contentType := resp.Header.Get("Content-Type")
-	switch contentType {
-	case "application/json":
-		var response JSONRPCResponse
-		if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-			return nil, fmt.Errorf("failed to decode JSON response: %w", err)
-		}
-		return &response, nil
-	case "text/event-stream":
-		return s.handleEventStream(resp.Body)
-	default:
-		return nil, fmt.Errorf("unsupported content type: %s", contentType)
-	}
-}
-
-func (s *streamableHTTPSession) handleEventStream(body io.Reader) (*JSONRPCResponse, error) {
-	for event, err := range sse.ReadEventStream(body) {
-		if err != nil {
-			return nil, fmt.Errorf("failed to read SSE stream: %w", err)
-		}
-
-		// TODO: support resuming session on error
-
-		var message struct {
-			JSONRPC string          `json:"jsonrpc"`
-			ID      json.RawMessage `json:"id"`
-			Method  string          `json:"method"`
-			Params  json.RawMessage `json:"params"`
-			Result  json.RawMessage `json:"result"`
-			Error   json.RawMessage `json:"error"`
-		}
-
-		if err := json.Unmarshal([]byte(event.Data), &message); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal SSE event: %w", err)
-		}
-		if message.JSONRPC != "2.0" {
-			return nil, fmt.Errorf("invalid JSON-RPC version: %s", message.JSONRPC)
-		}
-		if message.Result != nil {
-			return &JSONRPCResponse{
-				JSONRPC: message.JSONRPC,
-				ID:      string(message.ID),
-				Result:  message.Result,
-			}, nil
-		}
-
-		if message.Error != nil {
-			var errResponse jsonRPCError
-			if err := json.Unmarshal(message.Error, &errResponse); err != nil {
-				return nil, fmt.Errorf("failed to unmarshal error response: %w", err)
-			}
-			return &JSONRPCResponse{
-				JSONRPC: message.JSONRPC,
-				ID:      string(message.ID),
-				Error:   &errResponse,
-			}, nil
-		}
-
-		if message.Method != "" {
-			if message.ID != nil {
-				// FUTURE: handle inbound requests
-			} else {
-				// Notification
-				switch message.Method {
-				case "notifications/tools/list_changed":
-					s.resetTools()
-				}
-			}
+	for _, challenge := range challenges {
+		if challenge.Scheme == "bearer" {
+			return true
 		}
 	}
-
-	return nil, fmt.Errorf("no response received")
-}
-
-func (s *streamableHTTPSession) sendNotification(
-	ctx context.Context,
-	notif *jsonRPCNotification,
-) error {
-	requestContent, err := json.Marshal(notif)
-	if err != nil {
-		return fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	// Create HTTP request
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url.String(), bytes.NewReader(requestContent))
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	// Set headers
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-
-	if s.sessionState.SessionID != "" {
-		req.Header.Set("Mcp-Session-Id", s.sessionState.SessionID)
-	}
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("failed to send request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusAccepted {
-		buf := make([]byte, 1024)
-		n, _ := io.ReadFull(resp.Body, buf)
-		log.Error(ctx, "failed to send request", "status", resp.Status, "body", string(buf[:n]))
-		return fmt.Errorf("failed to send request: %s", resp.Status)
-	}
-
-	return nil
-}
-
-func (s *streamableHTTPSession) destroy(ctx context.Context) error {
-	s.baseSession.onDestroy(ctx)
-	if s.sessionState.SessionID != "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.url.String(), nil)
-		if err != nil {
-			return fmt.Errorf("failed to create delete request: %w", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("Mcp-Session-Id", s.sessionState.SessionID)
-		resp, err := s.client.Do(req)
-		if err != nil {
-			return fmt.Errorf("failed to send delete request: %w", err)
-		}
-		defer resp.Body.Close()
-	}
-	return nil
-}
-
-func (s *streamableHTTPSession) isValid() bool {
-	return true
-}
-
-func (s *streamableHTTPSession) Terminate(ctx context.Context) error {
-	return s.destroy(ctx)
+	return false
 }
 
 type responseStatusError struct {

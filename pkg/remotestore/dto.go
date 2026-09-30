@@ -23,12 +23,57 @@ type McpConnection struct {
 type McpConnectionTransportType string
 
 const (
-	McpConnectionTransportTypeServerInitiatedHTTP McpConnectionTransportType = "server_initiated_http"
-	McpConnectionTransportTypeStdio               McpConnectionTransportType = "stdio"
-	McpConnectionTransportTypeHTTP                McpConnectionTransportType = "http"
+	McpConnectionTransportTypeTunnel McpConnectionTransportType = "tunnel"
+	McpConnectionTransportTypeStdio  McpConnectionTransportType = "stdio"
+	McpConnectionTransportTypeHTTP   McpConnectionTransportType = "http"
 )
 
-type McpConnectionTransportServerInitiatedHTTP struct{}
+type McpConnectionTransportTunnel struct{}
+
+// McpConnectionSubscription is a named set of selection criteria over
+// conversation tags, deciding which relay serves which conversation.
+type McpConnectionSubscription struct {
+	ID       string                               `json:"id"`
+	Name     string                               `json:"name"`
+	Criteria []McpConnectionSubscriptionCriterion `json:"criteria"`
+}
+
+// TunnelKeyPresentation is a credential a relay presented, for the configuration
+// server to check.
+//
+// The engine sends what it was given rather than holding a copy of the keys: it
+// has no way to verify a secret against a hash it should never see, and the
+// server that issued the credential is the one that can say whether it is good.
+type TunnelKeyPresentation struct {
+	KeyID  string `json:"kid"`
+	Secret string `json:"secret"`
+}
+
+// TunnelKey is what a presented credential resolved to. It carries no secret and
+// no hash.
+type TunnelKey struct {
+	ID             string `json:"id"`
+	ConnectionID   string `json:"connection_id"`
+	SubscriptionID string `json:"subscription_id"`
+	Label          string `json:"label,omitempty"`
+}
+
+// TunnelKeyStatus answers whether an already-resolved key is still usable, which
+// is what the dispatch-time revocation check asks.
+type TunnelKeyStatus struct {
+	Valid bool `json:"valid"`
+}
+
+// TunnelKeyUse records that a key was used. It is advisory.
+type TunnelKeyUse struct {
+	At time.Time `json:"at"`
+}
+
+// McpConnectionSubscriptionCriterion is one tag a conversation must carry.
+type McpConnectionSubscriptionCriterion struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
 
 type McpConnectionTransportStdio struct {
 	Command     string   `json:"command"`
@@ -40,6 +85,15 @@ type McpConnectionTransportHTTP struct {
 	URL                    string                          `json:"url"`
 	AuthenticationType     McpConnectionAuthenticationType `json:"authentication_type"`
 	AuthenticationSettings json.RawMessage                 `json:"authentication_settings,omitempty"`
+	// Headers are sent on every request in addition to whatever the
+	// authentication supplies.
+	Headers []McpConnectionHTTPHeader `json:"headers,omitempty"`
+}
+
+// McpConnectionHTTPHeader is one configured header on an HTTP MCP connection.
+type McpConnectionHTTPHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type McpConnectionAuthenticationType string
@@ -112,10 +166,10 @@ type MemoryInteractionProfileInfo struct {
 	Name                       string `json:"name"`
 
 	ConversationHistory *memory.ConversationHistoryInjection `json:"conversation_history,omitempty"`
-	ContextInjections   []memory.ContextInjection   `json:"context_injections,omitempty"`
-	QueryTools          []memory.QueryTool          `json:"query_tools,omitempty"`
-	WriteTools          []memory.WriteTool          `json:"write_tools,omitempty"`
-	AllowExpansion      bool                        `json:"allow_expansion"`
+	ContextInjections   []memory.ContextInjection            `json:"context_injections,omitempty"`
+	QueryTools          []memory.QueryTool                   `json:"query_tools,omitempty"`
+	WriteTools          []memory.WriteTool                   `json:"write_tools,omitempty"`
+	AllowExpansion      bool                                 `json:"allow_expansion"`
 }
 
 type TaskDefinitionInfo struct {

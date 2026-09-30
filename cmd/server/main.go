@@ -69,12 +69,15 @@ type config struct {
 	ParticleToolCallTimeout  time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
 	McpQueueDBPoolSize       int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
 	RequireAuth              bool          `env:"REQUIRE_AUTH" default:"false"`
-	McpSessionCacheDuration  time.Duration `env:"MCP_SESSION_CACHE_DURATION" default:"30m"`
-	MaxIterationsPerRequest  int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
-	MaxToolFailures          int           `env:"MAX_TOOL_FAILURES" default:"10"`
-	MaxToolFailuresPerTool   int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
-	FilestoreRootDir         string        `env:"FILESTORE_ROOT_DIR" default:""`
-	DownloadLinkTTL          time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
+	// McpTransportIdleTimeout is how long an open transport to an MCP server is
+	// kept between uses. The environment variable keeps its old name so a
+	// deployment setting it does not silently fall back to the default.
+	McpTransportIdleTimeout time.Duration `env:"MCP_SESSION_CACHE_DURATION" default:"30m"`
+	MaxIterationsPerRequest int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
+	MaxToolFailures         int           `env:"MAX_TOOL_FAILURES" default:"10"`
+	MaxToolFailuresPerTool  int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
+	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
+	DownloadLinkTTL         time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
 }
 
 func main() {
@@ -361,6 +364,25 @@ func run(ctx context.Context) error {
 			}
 		}()
 
+		// Discard tunnel keys nothing claimed. A key is minted the moment an
+		// operator asks for one, so its secret can be shown then; if the page is
+		// abandoned the key is never attached to a subscription and this removes it.
+		go func() {
+			tunnelStore := confruntime.NewMcpTunnelStore(txDB)
+			ticker := time.NewTicker(1 * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := tunnelStore.DiscardUnattachedTunnelKeys(ctx); err != nil {
+						log.Error(ctx, "unattached tunnel key sweep failed", "error", err)
+					}
+				}
+			}
+		}()
+
 		configProvider, err = newLocalConfigProvider(ctx, txDB, particleService,
 			workspaceReg, conf.DownloadLinkTTL, memorySettings)
 		if err != nil {
@@ -431,8 +453,24 @@ func run(ctx context.Context) error {
 	)
 	assetStore := convruntime.NewAssetStore(txDB)
 	mcpRequestStore := mcpQueueProvider.McpRequestStore(mcpTxp.ChangeNotifier())
-	sihRuntimeInfoStore := mcpQueueProvider.SIHRuntimeInfoStore()
-	mcpConnectionStore := configProvider.McpConnectionStore(mcpRequestStore, sihRuntimeInfoStore)
+	relaySessionStore := mcpQueueProvider.RelaySessionStore()
+	mcpConnectionStore := configProvider.McpConnectionStore(mcpRequestStore, relaySessionStore)
+	if local, ok := mcpQueueProvider.(*localMcpQueueProvider); ok {
+		local.tunnelStores = configProvider.TunnelStores
+	}
+
+	// Fails tool calls pinned to a definition no relay now serving offers.
+	//
+	// The queue is runtime and belongs to this engine whichever configuration mode
+	// it runs in, so the sweep over it runs here. Subscriptions are configuration
+	// and come from wherever that lives. One process serves this queue, so
+	// scheduling is a ticker and there is nobody to coordinate with.
+	tunnelSubscriptions, _ := configProvider.TunnelStores()
+	go runTunnelSweeps(ctx, mcp.NewTunnelSweeper(
+		mcpRequestStore,
+		tunnelSubscriptions,
+		relaySessionStore,
+	))
 
 	// Tracing wiring:
 	//   - local mode always traces against the local trace store.
@@ -460,7 +498,7 @@ func run(ctx context.Context) error {
 
 	mcpGateway := mcp.NewGateway(
 		mcpConnectionStore,
-		mcp.NewMemorySessionCache(conf.McpSessionCacheDuration),
+		mcp.NewConnectionPool(conf.McpTransportIdleTimeout),
 		assetStore,
 	)
 
@@ -542,6 +580,25 @@ func run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// tunnelSweepInterval is how often stranded tool calls are looked for.
+const tunnelSweepInterval = 30 * time.Second
+
+func runTunnelSweeps(ctx context.Context, sweeper *mcp.TunnelSweeper) {
+	ticker := time.NewTicker(tunnelSweepInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if err := sweeper.Sweep(ctx); err != nil && ctx.Err() == nil {
+			log.Error(ctx, "failed to sweep stalled tool calls", "error", err)
+		}
+	}
 }
 
 func serve(ctx context.Context, port string, handler http.Handler) error {

@@ -36,9 +36,10 @@ import (
 )
 
 type localMcpQueueProvider struct {
-	db                  *tx.DB
-	requestStore        mcp.QueueRequestStore
-	sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore
+	db                *tx.DB
+	requestStore      mcp.QueueRequestStore
+	relaySessionStore mcp.RelaySessionStore
+	tunnelStores      func() (mcp.SubscriptionStore, mcp.TunnelKeyStore)
 }
 
 func (p *localMcpQueueProvider) McpRequestStore(changeNotifier changenotifier.ChangeNotifier) mcp.QueueRequestStore {
@@ -50,19 +51,23 @@ func (p *localMcpQueueProvider) McpRequestStore(changeNotifier changenotifier.Ch
 	return dbMcpRequestStore
 }
 
-func (p *localMcpQueueProvider) SIHRuntimeInfoStore() mcp.SIHConnectionRuntimeInfoStore {
-	if p.sihRuntimeInfoStore != nil {
-		return p.sihRuntimeInfoStore
+func (p *localMcpQueueProvider) RelaySessionStore() mcp.RelaySessionStore {
+	if p.relaySessionStore != nil {
+		return p.relaySessionStore
 	}
-	sihRuntimeInfoStore := mcp.NewMemSIHRuntimeInfoStore()
-	p.sihRuntimeInfoStore = sihRuntimeInfoStore
-	return sihRuntimeInfoStore
+	store := mcp.NewMemRelaySessionStore(0)
+	p.relaySessionStore = store
+	return store
 }
 
 func (p *localMcpQueueProvider) RegisterMcpQueueAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, changeNotifier changenotifier.ChangeNotifier) {
 	mcpRequestStore := p.McpRequestStore(changeNotifier)
-	sihRuntimeInfoStore := p.SIHRuntimeInfoStore()
-	mux.Handle("/mcp/sih/", mcp.NewMcpSIHEndpoints(mcpRequestStore, scopeChecker, sihRuntimeInfoStore))
+	sessionStore := p.RelaySessionStore()
+	subscriptionStore, keyStore := p.tunnelStores()
+
+	// The relay-facing endpoints authenticate with a tunnel key rather than an API
+	// key scope, so they are not behind the scope checker.
+	mux.Handle("/mcp/tunnel/", mcp.NewMcpTunnelEndpoints(mcpRequestStore, sessionStore, subscriptionStore, keyStore))
 }
 
 type localConfigProvider struct {
@@ -99,14 +104,24 @@ func (p *localConfigProvider) MemoryService() *memory.Service {
 	return p.memoryService
 }
 
-func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, sihRuntimeInfoStore mcp.SIHConnectionRuntimeInfoStore) mcp.ConnectionStore {
+func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, relaySessionStore mcp.RelaySessionStore) mcp.ConnectionStore {
 	return confruntime.NewMcpConnectionStore(
 		p.db, mcpRequestStore,
-		sihRuntimeInfoStore,
-		mcp.NewLocalStdioExecutor(),
+		relaySessionStore,
 		nil,
 	)
 }
+
+// TunnelStores returns the subscription and credential stores a relay is
+// authenticated and routed by.
+func (p *localConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.TunnelKeyStore) {
+	store := confruntime.NewMcpTunnelStore(p.db)
+	return store, store
+}
+
+// oauthCallbackPath is where the shared OAuth callback handler is mounted. The
+// authorization-code flow sends it as its redirect_uri, so the two must agree.
+const oauthCallbackPath = "/oauth/callback"
 
 func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider {
 	return confruntime.NewMeshProvider(
@@ -143,9 +158,12 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	oauthExchangeStore := oauth.NewMemExchangeStore()
 	p.oauthExchangeStore = oauthExchangeStore
 
+	// A local development server has no publicly reachable metadata document, so
+	// it registers clients dynamically.
 	oauthClient := mcp.NewOAuthClient(
 		http.DefaultClient,
 		oauthExchangeStore,
+		nil,
 	)
 
 	downloadGrants := download.NewMemGrantStore(p.db, p.workspaceRegistry)
@@ -155,7 +173,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		mcpConnectionStore,
 		oauthClient,
 		oauthExchangeStore,
-		"/oauth/callback", // baseurl middleware composes the absolute URL at request time
+		oauthCallbackPath, // baseurl middleware composes the absolute URL at request time
 		mcpGateway,
 		nil,
 		p.particleService,
@@ -228,7 +246,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	mux.Handle("GET /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
-	mux.Handle("/oauth/callback", oauth.NewCallbackHandler(oauthExchangeStore, p.db))
+	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, p.db))
 
 	// Deliberately outside RequireScopeMiddleware: the download token in
 	// the URL is the whole credential, because the process redeeming it

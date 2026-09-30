@@ -51,11 +51,17 @@ func (m *AgentToolsProvider) GetAgentToolDefinitions(ctx context.Context, conver
 				return nil, fmt.Errorf("failed to parse input schema for tool %s: %w", toolDef.Name, err)
 			}
 			tools = append(tools, &externaltool.Definition{
+				// The hash of the definition the model is about to be shown rides
+				// back on the URL at execution, which is the only place the two are
+				// tied together: a tool call names a tool, not the definition it was
+				// built from. It is what lets the call be served by a provider
+				// offering that same definition and nobody else.
 				URL: &url.URL{
-					Scheme:  "mcp",
-					Host:    connection.ConnectionID(),
-					Path:    "/" + toolDef.Name,
-					RawPath: "/" + url.PathEscape(toolDef.Name),
+					Scheme:   "mcp",
+					Host:     connection.ConnectionID(),
+					Path:     "/" + toolDef.Name,
+					RawPath:  "/" + url.PathEscape(toolDef.Name),
+					RawQuery: url.Values{"h": {toolDef.Hash()}}.Encode(),
 				},
 				Name:        toolDef.Name,
 				Description: toolDef.Description,

@@ -2,6 +2,9 @@ package conversation
 
 import (
 	"context"
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -13,25 +16,46 @@ import (
 //go:generate go run github.com/partite-ai/modelg/cmd/modelg
 
 type McpQueueRequestID = common.EntityID[McpQueueRequest]
-type McpInboundRequestID = common.EntityID[McpInboundRequest]
 
 func init() {
 	common.RegisterIDType[McpQueueRequest]("qreq")
-	common.RegisterIDType[McpInboundRequest]("qirq")
 }
 
 type McpQueueRequest struct {
-	ID                     McpQueueRequestID         `modelg:"pk,computed"`
-	RequestType            McpRequestType            `modelg:"immutable"`
-	ConnectionID           string                    `modelg:"immutable"`
-	RequestID              optional.Optional[string] `modelg:"immutable"`
-	Status                 McpRequestStatus          `modelg:"immutable"`
-	Message                *mcp.QueueRequest         `modelg:"immutable,converter:json"`
-	ResponseCorrelationKey serializable.Value        `modelg:"immutable"`
-	Response               *mcp.QueueRequest         `modelg:"converter:json"`
-	RedeliverAt            optional.Optional[time.Time]
-	CreatedAt              time.Time `modelg:"computed"`
-	UpdatedAt              time.Time `modelg:"computed"`
+	ID           McpQueueRequestID         `modelg:"pk,computed"`
+	RequestType  McpRequestType            `modelg:"immutable"`
+	ConnectionID string                    `modelg:"immutable"`
+	RequestID    optional.Optional[string] `modelg:"immutable"`
+	Status       McpRequestStatus          `modelg:"immutable"`
+	Message      *mcp.QueueRequest         `modelg:"immutable,converter:json"`
+
+	// Tags are the tags of the conversation that produced this request, copied
+	// here when it is queued. A subscription's criteria are matched against them
+	// in the statement that claims the request.
+	Tags McpQueueTags `modelg:"immutable,converter:json"`
+
+	// RequiredTool is the tool this request calls, and RequiredToolHash the hash
+	// of the definition it was built from. Both are unset for anything that is
+	// not a tool call.
+	//
+	// The hash is what the claim matches on: only a relay declaring that exact
+	// definition may serve the call, so a relay running an older schema cannot
+	// take arguments shaped for a newer one. The name is carried alongside it for
+	// logs and for the sweep that fails calls no attached relay can serve.
+	RequiredTool     optional.Optional[string] `modelg:"immutable"`
+	RequiredToolHash optional.Optional[string] `modelg:"immutable"`
+
+	ResponseCorrelationKey serializable.Value `modelg:"immutable"`
+	Response               *mcp.QueueRequest  `modelg:"converter:json"`
+
+	// ReceiptHandle is minted when the request is delivered. Completing,
+	// extending or releasing it presents the handle, which fences out a relay
+	// whose lease expired and authorizes the submission by itself.
+	ReceiptHandle optional.Optional[string]
+
+	RedeliverAt optional.Optional[time.Time]
+	CreatedAt   time.Time `modelg:"computed"`
+	UpdatedAt   time.Time `modelg:"computed"`
 }
 
 type DeliverMcpQueueRequestForConnectionResult struct {
@@ -39,24 +63,101 @@ type DeliverMcpQueueRequestForConnectionResult struct {
 	Message     *mcp.QueueRequest `modelg:"converter:json"`
 }
 
+// StalledMcpQueueToolCall is a queued call that has not been claimed, and what
+// the sweep needs to decide whether anything can still serve it.
+type StalledMcpQueueToolCall struct {
+	ID               McpQueueRequestID
+	ConnectionID     string
+	RequestID        optional.Optional[string]
+	Tags             McpQueueTags `modelg:"converter:json"`
+	RequiredTool     optional.Optional[string]
+	RequiredToolHash optional.Optional[string]
+}
+
 type GetQueueResponseResult struct {
 	Response               *mcp.QueueRequest `modelg:"converter:json"`
 	ResponseCorrelationKey serializable.Value
 }
 
-type DeliverMcpQueueResponseParams struct {
-	ConnectionID string
-	RequestID    string
-	Response     *mcp.QueueRequest `modelg:"converter:json"`
+type CompleteMcpQueueRequestParams struct {
+	ReceiptHandle string
+	Response      *mcp.QueueRequest `modelg:"converter:json"`
 }
 
 type mcpQueueRequestQueries interface {
-	UpdateMcpQueueRequestRedeliverAt(ctx context.Context, connectionID, requestID string, redeliverAt time.Time) error
-	DeliverMcpQueueResponseForConnectionRequestID(ctx context.Context, params *DeliverMcpQueueResponseParams) error
-	DeliverMcpQueueRequestForConnection(ctx context.Context, connectionID string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error)
+	// Delivery is one statement: matching and claiming together.
+	ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error)
+
+	// The three ways a delivered request ends, all keyed by its receipt.
+	CompleteMcpQueueRequest(ctx context.Context, params *CompleteMcpQueueRequestParams) (McpQueueRequestID, error)
+	ExtendMcpQueueRequestLease(ctx context.Context, receiptHandle string, redeliverAt time.Time) (McpQueueRequestID, error)
+	ReleaseMcpQueueRequest(ctx context.Context, receiptHandle string) (McpQueueRequestID, error)
+
+	// LocateMcpQueueRequest reads the request a receipt was minted for, for a caller
+	// that has to find the delivery before it is in a position to act on it. The three
+	// statements above match on the receipt without reading the row.
+	LocateMcpQueueRequest(ctx context.Context, receiptHandle string) (*McpQueueRequest, error)
+
+	FindStalledMcpQueueToolCalls(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueToolCall, error)
+	FailMcpQueueRequest(ctx context.Context, id McpQueueRequestID, response *mcp.QueueRequest) (McpQueueRequestID, error)
+
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
 	GetQueueRequestResponse(ctx context.Context, connectionID, requestID string) (*GetQueueResponseResult, error)
 	DeliverAsyncResponse(ctx context.Context) (*GetQueueResponseResult, error)
+}
+
+// McpQueueTags is a message's tags as they are stored: a flat array of
+// `name=value` strings rather than of objects.
+//
+// Flat is what makes the column worth indexing — one hash per tag rather than one
+// per object path — and it is what the claim's containment test compares.
+type McpQueueTags []mcp.Tag
+
+func (t McpQueueTags) MarshalJSON() ([]byte, error) {
+	return json.Marshal(mcp.TagStrings(t))
+}
+
+func (t *McpQueueTags) UnmarshalJSON(raw []byte) error {
+	var values []string
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return fmt.Errorf("reading stored tags: %w", err)
+	}
+	*t = mcp.TagsFromStrings(values)
+	return nil
+}
+
+// McpQueueToolHashes is the set of tool definitions a relay declared, compared
+// against a request's required hash.
+type McpQueueToolHashes []string
+
+// Value renders the hashes as the JSON the containment test expects.
+func (h McpQueueToolHashes) Value() (driver.Value, error) {
+	if len(h) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal([]string(h))
+	if err != nil {
+		return nil, fmt.Errorf("encoding relay tool hashes: %w", err)
+	}
+	return string(raw), nil
+}
+
+// McpQueueTagCriteria is a subscription's criteria, compared against a request's
+// tags with jsonb_contains.
+type McpQueueTagCriteria []mcp.Tag
+
+// Value renders the criteria in the same flat form the tags column holds. An
+// empty set becomes an empty array, which is contained in anything, so a
+// subscription with no criteria matches every message without a separate query.
+func (c McpQueueTagCriteria) Value() (driver.Value, error) {
+	if len(c) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(mcp.TagStrings(c))
+	if err != nil {
+		return nil, fmt.Errorf("encoding subscription criteria: %w", err)
+	}
+	return string(raw), nil
 }
 
 type McpRequestStatus int
@@ -73,21 +174,4 @@ type McpRequestType int
 const (
 	McpRequestTypeRequest McpRequestType = iota
 	McpRequestTypeNotification
-	McpRequestTypeSessionTermination
 )
-
-type McpInboundRequest struct {
-	ID           McpInboundRequestID `modelg:"pk,computed"`
-	ConnectionID string              `modelg:"immutable"`
-	SessionID    string              `modelg:"immutable"`
-	Message      *mcp.QueueRequest   `modelg:"immutable,converter:json"`
-	CreatedAt    time.Time           `modelg:"computed"`
-}
-
-type DeliverMcpInboundRequestForConnectionResult struct {
-	Message *mcp.QueueRequest `modelg:"converter:json"`
-}
-
-type mcpInboundRequestQueries interface {
-	DeliverMcpInboundRequestForConnection(ctx context.Context, connectionID, sessionID string) (*DeliverMcpInboundRequestForConnectionResult, error)
-}

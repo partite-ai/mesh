@@ -1,0 +1,461 @@
+package runtime_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"zombiezen.com/go/sqlite/sqlitex"
+
+	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
+	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
+	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/mcp"
+	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
+
+	_ "modernc.org/sqlite"
+)
+
+var registerStdlibOnce sync.Once
+
+func setup(t *testing.T) (*mcpqruntime.McpRequestStore, changenotifier.ChangeNotifier) {
+	t.Helper()
+	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
+
+	dbURL := "file:" + t.TempDir() + "/queue.db?_pragma=foreign_keys(1)"
+	migrator, err := sql.Open("sqlite", dbURL)
+	if err != nil {
+		t.Fatalf("open migrator: %v", err)
+	}
+	if err := mcpqmigrations.Migrate(migrator, "sqlite"); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	migrator.Close()
+
+	pool, err := sqlitex.NewPool(dbURL, sqlitex.PoolOptions{
+		PoolSize: 4,
+		PrepareConn: pkgsqlite.InitConnection(
+			pkgsqlite.ConfigureConnection,
+			pkgsqlite.RegisterCustomFunctions,
+		),
+	})
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(func() { pool.Close() })
+
+	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
+	db := tx.NewDB(txp)
+	return mcpqruntime.NewMcpRequestStore(db, txp.ChangeNotifier()), txp.ChangeNotifier()
+}
+
+func queueRequest(t *testing.T, store *mcpqruntime.McpRequestStore, requestID string, tags []mcp.Tag) {
+	t.Helper()
+	err := store.CreateRequest(context.Background(), "conn-1", requestID, nil, &mcp.QueueRequest{
+		ConversationID: "convo-1",
+		Message:        json.RawMessage(`{"jsonrpc":"2.0","id":"` + requestID + `","method":"tools/list"}`),
+		Tags:           tags,
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest(%s): %v", requestID, err)
+	}
+}
+
+func take(t *testing.T, store *mcpqruntime.McpRequestStore, subscription *mcp.Subscription, toolHashes []string, lease time.Duration) *mcp.DeliveredRequest {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	delivered, err := store.TakeOutboundRequest(ctx, "conn-1", subscription, toolHashes, optional.Of(lease))
+	if err != nil {
+		t.Fatalf("TakeOutboundRequest: %v", err)
+	}
+	if delivered == nil {
+		t.Fatal("expected a delivery")
+	}
+	return delivered
+}
+
+// Delivery is oldest first, and each one mints its own receipt.
+func TestDeliveryIsInOrderWithDistinctReceipts(t *testing.T) {
+	store, _ := setup(t)
+
+	queueRequest(t, store, "req-1", nil)
+	queueRequest(t, store, "req-2", nil)
+
+	first := take(t, store, nil, nil, time.Minute)
+	if err := store.CompleteRequest(context.Background(), first.Receipt, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`),
+	}); err != nil {
+		t.Fatalf("CompleteRequest: %v", err)
+	}
+
+	second := take(t, store, nil, nil, time.Minute)
+	if first.Receipt == second.Receipt {
+		t.Fatal("each delivery must mint its own receipt")
+	}
+	if first.Receipt == "" || second.Receipt == "" {
+		t.Fatal("a delivery must carry a receipt")
+	}
+}
+
+// A receipt is retired by completion, so a second submission cannot overwrite a
+// result that already landed.
+func TestCompletingTwiceIsRefused(t *testing.T) {
+	store, _ := setup(t)
+	queueRequest(t, store, "req-1", nil)
+
+	delivered := take(t, store, nil, nil, time.Minute)
+	reply := &mcp.QueueRequest{Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`)}
+
+	if err := store.CompleteRequest(context.Background(), delivered.Receipt, reply); err != nil {
+		t.Fatalf("CompleteRequest: %v", err)
+	}
+	if err := store.CompleteRequest(context.Background(), delivered.Receipt, reply); !errors.Is(err, mcp.ErrUnknownReceipt) {
+		t.Fatalf("expected ErrUnknownReceipt on the second completion, got %v", err)
+	}
+}
+
+// An expired lease does not by itself retire a receipt. A relay that was merely
+// slow, or briefly disconnected, still lands its result — which is better than
+// running the tool a second time.
+func TestLateSubmissionSucceedsWhenNothingReclaimed(t *testing.T) {
+	store, _ := setup(t)
+	queueRequest(t, store, "req-1", nil)
+
+	// A lease that has already expired by the time the submission arrives.
+	delivered := take(t, store, nil, nil, time.Nanosecond)
+	time.Sleep(5 * time.Millisecond)
+
+	err := store.CompleteRequest(context.Background(), delivered.Receipt, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`),
+	})
+	if err != nil {
+		t.Fatalf("a late submission should be accepted when nothing reclaimed the request: %v", err)
+	}
+}
+
+// Once another relay has taken the request, the previous holder is fenced out:
+// claiming writes a fresh receipt, so the old one matches nothing.
+func TestReclaimFencesOutThePreviousHolder(t *testing.T) {
+	store, _ := setup(t)
+	queueRequest(t, store, "req-1", nil)
+
+	first := take(t, store, nil, nil, time.Nanosecond)
+	time.Sleep(5 * time.Millisecond)
+
+	// The lease has expired, so the request is available again.
+	second := take(t, store, nil, nil, time.Minute)
+	if second.Receipt == first.Receipt {
+		t.Fatal("reclaiming must mint a new receipt")
+	}
+
+	err := store.CompleteRequest(context.Background(), first.Receipt, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{"stale":true}}`),
+	})
+	if !errors.Is(err, mcp.ErrUnknownReceipt) {
+		t.Fatalf("expected the stale receipt to be refused, got %v", err)
+	}
+
+	// The current holder still can.
+	if err := store.CompleteRequest(context.Background(), second.Receipt, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`),
+	}); err != nil {
+		t.Fatalf("the current holder should be able to complete: %v", err)
+	}
+}
+
+// Releasing hands the request straight back, so another relay takes it now rather
+// than when the lease would have expired.
+func TestReleaseMakesTheRequestAvailableAgain(t *testing.T) {
+	store, _ := setup(t)
+	queueRequest(t, store, "req-1", nil)
+
+	first := take(t, store, nil, nil, time.Hour)
+	if err := store.ReleaseRequest(context.Background(), first.Receipt); err != nil {
+		t.Fatalf("ReleaseRequest: %v", err)
+	}
+
+	// Available immediately, despite the hour-long lease it was taken under.
+	second := take(t, store, nil, nil, time.Minute)
+	if second.Receipt == first.Receipt {
+		t.Fatal("re-delivery must mint a new receipt")
+	}
+
+	// And the released receipt is retired.
+	if err := store.CompleteRequest(context.Background(), first.Receipt, &mcp.QueueRequest{}); !errors.Is(err, mcp.ErrUnknownReceipt) {
+		t.Fatalf("expected the released receipt to be refused, got %v", err)
+	}
+}
+
+// Extending keeps a request from being offered elsewhere while it is still being
+// served.
+func TestExtendKeepsTheRequestHeld(t *testing.T) {
+	store, _ := setup(t)
+	queueRequest(t, store, "req-1", nil)
+
+	delivered := take(t, store, nil, nil, time.Nanosecond)
+	if err := store.ExtendRequestLease(context.Background(), delivered.Receipt, optional.Of(time.Hour)); err != nil {
+		t.Fatalf("ExtendRequestLease: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected no delivery while the lease is held, got %v", err)
+	}
+}
+
+// Matching happens at poll time, against the tags the message carries.
+func TestSubscriptionCriteriaSelectWhichMessageIsTaken(t *testing.T) {
+	store, _ := setup(t)
+
+	queueRequest(t, store, "req-prod", []mcp.Tag{{Name: "env", Value: "prod"}})
+	queueRequest(t, store, "req-dev", []mcp.Tag{{Name: "env", Value: "dev"}})
+
+	dev := &mcp.Subscription{ID: "sub-dev", Name: "dev", Criteria: []mcp.Tag{{Name: "env", Value: "dev"}}}
+
+	// The dev subscription skips the older prod message.
+	delivered := take(t, store, dev, nil, time.Minute)
+	if !bytesContain(delivered.Request.Message, "req-dev") {
+		t.Fatalf("expected the dev message, got %s", delivered.Request.Message)
+	}
+
+	// And with the dev message taken, there is nothing else for it.
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", dev, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected no further delivery for the dev subscription, got %v", err)
+	}
+
+	// An unconstrained subscription still takes the prod message.
+	remaining := take(t, store, &mcp.Subscription{ID: "sub-all", Name: "all"}, nil, time.Minute)
+	if !bytesContain(remaining.Request.Message, "req-prod") {
+		t.Fatalf("expected the prod message, got %s", remaining.Request.Message)
+	}
+}
+
+// A synchronous request queues and waits as one operation, and the reply it waits for
+// is keyed by its request id rather than by the receipt.
+func TestSynchronousRequestSeesACompletedReply(t *testing.T) {
+	store, _ := setup(t)
+
+	done := make(chan *mcp.QueueRequest, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		reply, err := store.SendSynchronousRequest(ctx, "conn-1", "req-1", &mcp.QueueRequest{
+			ConversationID: "convo-1",
+			Message:        json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"tools/list"}`),
+		})
+		if err != nil {
+			close(done)
+			return
+		}
+		done <- reply
+	}()
+
+	// The request has to be visible to this side, which is what makes queueing and
+	// waiting one operation rather than two.
+	delivered := take(t, store, nil, nil, time.Minute)
+
+	if err := store.CompleteRequest(context.Background(), delivered.Receipt, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{"ok":true}}`),
+	}); err != nil {
+		t.Fatalf("CompleteRequest: %v", err)
+	}
+
+	select {
+	case reply := <-done:
+		if reply == nil || !bytesContain(reply.Message, `"ok":true`) {
+			t.Fatalf("expected the completed reply, got %v", reply)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("AwaitResponse never saw the reply")
+	}
+}
+
+func bytesContain(haystack json.RawMessage, needle string) bool {
+	return strings.Contains(string(haystack), needle)
+}
+
+// A backlog of messages a subscription does not accept must not hide the one
+// behind them.
+//
+// This is why matching belongs in the claim. A scan that read a bounded batch and
+// filtered it in memory would stop before reaching the matching message and report
+// that there was no work, starving the subscription for as long as the backlog
+// stood.
+func TestABacklogDoesNotStarveASubscription(t *testing.T) {
+	store, _ := setup(t)
+
+	for i := range 500 {
+		queueRequest(t, store, fmt.Sprintf("req-prod-%d", i), []mcp.Tag{{Name: "env", Value: "prod"}})
+	}
+	queueRequest(t, store, "req-dev", []mcp.Tag{{Name: "env", Value: "dev"}})
+
+	dev := &mcp.Subscription{ID: "sub-dev", Name: "dev", Criteria: []mcp.Tag{{Name: "env", Value: "dev"}}}
+	delivered := take(t, store, dev, nil, time.Minute)
+
+	if !bytesContain(delivered.Request.Message, "req-dev") {
+		t.Fatalf("expected the dev message from behind the backlog, got %s", delivered.Request.Message)
+	}
+}
+
+// Several criteria all have to be satisfied.
+func TestEveryCriterionMustMatch(t *testing.T) {
+	store, _ := setup(t)
+
+	queueRequest(t, store, "req-partial", []mcp.Tag{{Name: "env", Value: "dev"}})
+	queueRequest(t, store, "req-full", []mcp.Tag{
+		{Name: "env", Value: "dev"},
+		{Name: "developer", Value: "bob"},
+	})
+
+	bob := &mcp.Subscription{ID: "sub-bob", Name: "bob", Criteria: []mcp.Tag{
+		{Name: "env", Value: "dev"},
+		{Name: "developer", Value: "bob"},
+	}}
+
+	delivered := take(t, store, bob, nil, time.Minute)
+	if !bytesContain(delivered.Request.Message, "req-full") {
+		t.Fatalf("expected only the fully matching message, got %s", delivered.Request.Message)
+	}
+}
+
+// Containment, not equality: a conversation carrying more tags than the criteria
+// ask for still matches, including a tag name that holds several values.
+func TestExtraTagsStillMatch(t *testing.T) {
+	store, _ := setup(t)
+
+	queueRequest(t, store, "req-1", []mcp.Tag{
+		{Name: "env", Value: "dev"},
+		{Name: "env", Value: "staging"},
+		{Name: "channel", Value: "slack"},
+	})
+
+	dev := &mcp.Subscription{ID: "sub-dev", Name: "dev", Criteria: []mcp.Tag{{Name: "env", Value: "dev"}}}
+	delivered := take(t, store, dev, nil, time.Minute)
+	if !bytesContain(delivered.Request.Message, "req-1") {
+		t.Fatalf("expected the message to match, got %s", delivered.Request.Message)
+	}
+}
+
+// Two relays polling the same subscription each get their own message rather than
+// both claiming one.
+func TestConcurrentClaimsDoNotCollide(t *testing.T) {
+	store, _ := setup(t)
+
+	queueRequest(t, store, "req-1", nil)
+	queueRequest(t, store, "req-2", nil)
+
+	type result struct {
+		delivered *mcp.DeliveredRequest
+		err       error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			delivered, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, optional.Of(time.Minute))
+			results <- result{delivered, err}
+		}()
+	}
+
+	seen := map[string]bool{}
+	for range 2 {
+		got := <-results
+		if got.err != nil {
+			t.Fatalf("TakeOutboundRequest: %v", got.err)
+		}
+		if seen[got.delivered.Receipt] {
+			t.Fatal("two claims returned the same receipt")
+		}
+		seen[got.delivered.Receipt] = true
+	}
+	if len(seen) != 2 {
+		t.Fatalf("expected two distinct deliveries, got %d", len(seen))
+	}
+}
+
+// A tool call carries the hash of the definition it was built from, and only a
+// relay declaring that exact definition may claim it. That is what stops a relay
+// running an older schema taking arguments shaped for a newer one.
+func TestClaimMatchesTheRequiredToolHash(t *testing.T) {
+	store, _ := setup(t)
+
+	err := store.CreateRequest(context.Background(), "conn-1", "req-1", nil, &mcp.QueueRequest{
+		ConversationID:   "convo-1",
+		Message:          json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"tools/call"}`),
+		RequiredTool:     "search",
+		RequiredToolHash: "hash-new",
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+
+	// A relay on the old definition sees nothing, however long it waits.
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, []string{"hash-old"}, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a relay without the definition must not claim the call, got %v", err)
+	}
+
+	// A relay declaring it takes it.
+	delivered := take(t, store, nil, []string{"hash-old", "hash-new"}, time.Minute)
+	if delivered.Receipt == "" {
+		t.Fatal("expected the matching relay to claim the call")
+	}
+}
+
+// Anything that is not a tool call carries no hash, and any relay may take it.
+func TestClaimTakesUnhashedMessages(t *testing.T) {
+	store, _ := setup(t)
+	queueRequest(t, store, "req-1", nil)
+
+	delivered := take(t, store, nil, []string{"hash-unrelated"}, time.Minute)
+	if delivered.Receipt == "" {
+		t.Fatal("a message with no required tool should be claimable by anyone")
+	}
+}
+
+// Tags are compared in their flattened form, so a name carrying the separator
+// must not be able to look like a different tag. Without escaping, a message
+// tagged {"a=b": "c"} and a subscription selecting {"a": "b=c"} would both render
+// as "a=b=c" and the message would be delivered to a subscription it does not
+// belong to.
+func TestTagsWithSeparatorsDoNotCollide(t *testing.T) {
+	store, _ := setup(t)
+
+	err := store.CreateRequest(context.Background(), "conn-1", "req-1", nil, &mcp.QueueRequest{
+		ConversationID: "convo-1",
+		Message:        json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"tools/list"}`),
+		Tags:           []mcp.Tag{{Name: "a=b", Value: "c"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+
+	lookalike := &mcp.Subscription{ID: "sub-1", Name: "lookalike", Criteria: []mcp.Tag{{Name: "a", Value: "b=c"}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", lookalike, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a differently named tag must not match, got %v", err)
+	}
+
+	// The subscription that really does select it takes it.
+	exact := &mcp.Subscription{ID: "sub-2", Name: "exact", Criteria: []mcp.Tag{{Name: "a=b", Value: "c"}}}
+	if delivered := take(t, store, exact, nil, time.Minute); delivered.Receipt == "" {
+		t.Fatal("the matching subscription should have taken it")
+	}
+}

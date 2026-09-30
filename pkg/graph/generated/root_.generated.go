@@ -40,6 +40,7 @@ type ResolverRoot interface {
 	LinkResponseSnapshot() LinkResponseSnapshotResolver
 	McpConnection() McpConnectionResolver
 	McpConnectionAgentAssociation() McpConnectionAgentAssociationResolver
+	McpConnectionSubscription() McpConnectionSubscriptionResolver
 	MemoryChunk() MemoryChunkResolver
 	MemoryFact() MemoryFactResolver
 	MemoryInteractionProfile() MemoryInteractionProfileResolver
@@ -264,6 +265,7 @@ type ComplexityRoot struct {
 
 	HttpMcpTransport struct {
 		AuthFlow func(childComplexity int) int
+		Headers  func(childComplexity int) int
 		URL      func(childComplexity int) int
 	}
 
@@ -395,16 +397,15 @@ type ComplexityRoot struct {
 	}
 
 	McpConnection struct {
-		AgentUsageCount              func(childComplexity int) int
-		CreatedAt                    func(childComplexity int) int
-		CurrentTools                 func(childComplexity int) int
-		HTTPTransport                func(childComplexity int) int
-		ID                           func(childComplexity int) int
-		Name                         func(childComplexity int) int
-		ServerInitiatedHTTPTransport func(childComplexity int) int
-		StdioTransport               func(childComplexity int) int
-		Transport                    func(childComplexity int) int
-		UpdatedAt                    func(childComplexity int) int
+		AgentUsageCount func(childComplexity int) int
+		CreatedAt       func(childComplexity int) int
+		CurrentTools    func(childComplexity int) int
+		HTTPTransport   func(childComplexity int) int
+		ID              func(childComplexity int) int
+		Name            func(childComplexity int) int
+		Transport       func(childComplexity int) int
+		TunnelTransport func(childComplexity int) int
+		UpdatedAt       func(childComplexity int) int
 	}
 
 	McpConnectionAgentAssociation struct {
@@ -425,8 +426,68 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
+	McpConnectionHttpHeader struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
+	}
+
+	McpConnectionSubscription struct {
+		CreatedAt  func(childComplexity int) int
+		Criteria   func(childComplexity int) int
+		ID         func(childComplexity int) int
+		Name       func(childComplexity int) int
+		Relays     func(childComplexity int) int
+		TunnelKeys func(childComplexity int) int
+		UpdatedAt  func(childComplexity int) int
+	}
+
+	McpConnectionSubscriptionCriterion struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
+	}
+
 	McpConnectionTool struct {
-		Name func(childComplexity int) int
+		Annotations  func(childComplexity int) int
+		Description  func(childComplexity int) int
+		InputSchema  func(childComplexity int) int
+		Name         func(childComplexity int) int
+		OutputSchema func(childComplexity int) int
+		Title        func(childComplexity int) int
+	}
+
+	McpConnectionToolAnnotations struct {
+		Destructive func(childComplexity int) int
+		Idempotent  func(childComplexity int) int
+		OpenWorld   func(childComplexity int) int
+		ReadOnly    func(childComplexity int) int
+		Title       func(childComplexity int) int
+	}
+
+	McpConnectionTunnelKey struct {
+		Attached   func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		ExpiresAt  func(childComplexity int) int
+		ID         func(childComplexity int) int
+		Label      func(childComplexity int) int
+		LastUsedAt func(childComplexity int) int
+		RevokedAt  func(childComplexity int) int
+	}
+
+	McpToolInvocationResult struct {
+		Content           func(childComplexity int) int
+		IsError           func(childComplexity int) int
+		StructuredContent func(childComplexity int) int
+	}
+
+	McpTunnelRelay struct {
+		AttachedAt     func(childComplexity int) int
+		ClientName     func(childComplexity int) int
+		ClientVersion  func(childComplexity int) int
+		ForwardedFor   func(childComplexity int) int
+		RemoteAddress  func(childComplexity int) int
+		Tools          func(childComplexity int) int
+		TunnelKeyID    func(childComplexity int) int
+		TunnelKeyLabel func(childComplexity int) int
 	}
 
 	MemoryChunk struct {
@@ -734,6 +795,7 @@ type ComplexityRoot struct {
 		Labels       func(childComplexity int) int
 		MemoryStore  func(childComplexity int) int
 		Name         func(childComplexity int) int
+		Routes       func(childComplexity int) int
 		Tags         func(childComplexity int) int
 		UpdatedAt    func(childComplexity int) int
 		Versions     func(childComplexity int, first int, after *string, order model.Order, query *string) int
@@ -939,89 +1001,101 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		AddInputResponse                func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) int
-		AddLinkResponse                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) int
-		AddMeshInput                    func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.NewInput) int
-		AddMeshLink                     func(childComplexity int, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) int
-		BeginParticleOAuthExchange      func(childComplexity int, input model.BeginParticleOAuthExchangeInput) int
-		CopyAgent                       func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
-		CopyMesh                        func(childComplexity int, meshID common.EntityID[configuration.Mesh]) int
-		CreateAPIKey                    func(childComplexity int, name string, description *string, scopes []string) int
-		CreateAgent                     func(childComplexity int, input model.NewAgent) int
-		CreateEmbeddingProfile          func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
-		CreateInstalledParticle         func(childComplexity int, input model.CreateInstalledParticleInput) int
-		CreateMcpConnection             func(childComplexity int, input model.NewMcpConnection) int
-		CreateMemoryInteractionProfile  func(childComplexity int, input model.NewMemoryInteractionProfile) int
-		CreateMemoryStore               func(childComplexity int, input model.NewMemoryStore) int
-		CreateMemoryStoreScope          func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], input model.NewMemoryStoreScope) int
-		CreateMesh                      func(childComplexity int, input model.NewMesh) int
-		CreateModelProfile              func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) int
-		CreateModelProvider             func(childComplexity int, input model.NewModelProvider) int
-		CreateModelSet                  func(childComplexity int, input model.NewModelSet) int
-		CreateRoute                     func(childComplexity int, input model.NewRoute) int
-		CreateTaskDefinition            func(childComplexity int, input model.NewTaskDefinition) int
-		CreateWebhookDestination        func(childComplexity int, input model.NewWebhookDestination) int
-		CreateWorkspace                 func(childComplexity int, input model.NewWorkspace) int
-		CreateWorkspaceFolder           func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
-		DeleteAPIKeys                   func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
-		DeleteAgentVerions              func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
-		DeleteAgents                    func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
-		DeleteEmbeddingProfiles         func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
-		DeleteInstalledParticles        func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
-		DeleteMcpConnections            func(childComplexity int, mcpConnectionIDs []common.EntityID[configuration.McpConnection]) int
-		DeleteMemoryDocuments           func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], documentIDs []string) int
-		DeleteMemoryFacts               func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], factIDs []string) int
-		DeleteMemoryInteractionProfiles func(childComplexity int, memoryInteractionProfileIDs []common.EntityID[configuration.MemoryInteractionProfile]) int
-		DeleteMemoryObservations        func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], observationIDs []string) int
-		DeleteMemoryStoreScopes         func(childComplexity int, memoryStoreScopeIDs []common.EntityID[configuration.MemoryStoreScope]) int
-		DeleteMemoryStores              func(childComplexity int, memoryStoreIDs []common.EntityID[configuration.MemoryStore]) int
-		DeleteMeshVersions              func(childComplexity int, meshVersionIDs []common.EntityID[configuration.MeshVersion]) int
-		DeleteMeshes                    func(childComplexity int, meshIDs []common.EntityID[configuration.Mesh]) int
-		DeleteModelProfiles             func(childComplexity int, modelProfileIDs []common.EntityID[configuration.ModelProfile]) int
-		DeleteModelProviders            func(childComplexity int, modelProviderIDs []common.EntityID[configuration.ModelProvider]) int
-		DeleteModelSets                 func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
-		DeleteRoutes                    func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
-		DeleteTaskDefinitions           func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
-		DeleteTraces                    func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
-		DeleteWebhookDestinations       func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
-		DeleteWorkspaceFile             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
-		DeleteWorkspaceKeyValue         func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
-		DeleteWorkspaces                func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
-		InitiateOAuthExchange           func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) int
-		LabelAgentVersion               func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
-		LabelMeshVersion                func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
-		MakeDraftMeshVersion            func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
-		RemoveInputResponse             func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) int
-		RemoveLinkResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) int
-		RemoveMeshInput                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string) int
-		RemoveMeshLink                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
-		RemoveMeshLinkByStableID        func(childComplexity int, stableID configuration.LinkStableID) int
-		RenameWorkspace                 func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
-		SetWorkspaceKeyValue            func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
-		UpdateAPIKey                    func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
-		UpdateAgent                     func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
-		UpdateEmbeddingProfile          func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
-		UpdateInput                     func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
-		UpdateInputResponse             func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
-		UpdateInstalledParticle         func(childComplexity int, input model.UpdateInstalledParticleInput) int
-		UpdateLink                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) int
-		UpdateLinkByStableID            func(childComplexity int, stableID configuration.LinkStableID, input model.UpdateLink) int
-		UpdateLinkResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) int
-		UpdateMcpConnection             func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) int
-		UpdateMemoryInteractionProfile  func(childComplexity int, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) int
-		UpdateMemoryStore               func(childComplexity int, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) int
-		UpdateMemoryStoreScope          func(childComplexity int, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) int
-		UpdateMesh                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) int
-		UpdateMeshAgent                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) int
-		UpdateMeshAgentVersion          func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) int
-		UpdateModelProfile              func(childComplexity int, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) int
-		UpdateModelProvider             func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
-		UpdateModelSet                  func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
-		UpdateRoute                     func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
-		UpdateTaskDefinition            func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
-		UpdateWebhookDestination        func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
-		UploadParticleArtifact          func(childComplexity int, bytes graphql.Upload) int
-		UploadWorkspaceFile             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
+		AddInputResponse                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) int
+		AddLinkResponse                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) int
+		AddMeshInput                     func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.NewInput) int
+		AddMeshLink                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) int
+		BeginParticleOAuthExchange       func(childComplexity int, input model.BeginParticleOAuthExchangeInput) int
+		CopyAgent                        func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
+		CopyMesh                         func(childComplexity int, meshID common.EntityID[configuration.Mesh]) int
+		CreateAPIKey                     func(childComplexity int, name string, description *string, scopes []string) int
+		CreateAgent                      func(childComplexity int, input model.NewAgent) int
+		CreateEmbeddingProfile           func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
+		CreateInstalledParticle          func(childComplexity int, input model.CreateInstalledParticleInput) int
+		CreateMcpConnection              func(childComplexity int, input model.NewMcpConnection) int
+		CreateMcpConnectionSubscription  func(childComplexity int, input model.NewMcpConnectionSubscription) int
+		CreateMcpConnectionTunnelKey     func(childComplexity int, input model.NewMcpConnectionTunnelKey) int
+		CreateMemoryInteractionProfile   func(childComplexity int, input model.NewMemoryInteractionProfile) int
+		CreateMemoryStore                func(childComplexity int, input model.NewMemoryStore) int
+		CreateMemoryStoreScope           func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], input model.NewMemoryStoreScope) int
+		CreateMesh                       func(childComplexity int, input model.NewMesh) int
+		CreateModelProfile               func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) int
+		CreateModelProvider              func(childComplexity int, input model.NewModelProvider) int
+		CreateModelSet                   func(childComplexity int, input model.NewModelSet) int
+		CreateRoute                      func(childComplexity int, input model.NewRoute) int
+		CreateTaskDefinition             func(childComplexity int, input model.NewTaskDefinition) int
+		CreateWebhookDestination         func(childComplexity int, input model.NewWebhookDestination) int
+		CreateWorkspace                  func(childComplexity int, input model.NewWorkspace) int
+		CreateWorkspaceFolder            func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		DeleteAPIKeys                    func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
+		DeleteAgentVerions               func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
+		DeleteAgents                     func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
+		DeleteEmbeddingProfiles          func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
+		DeleteInstalledParticles         func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
+		DeleteMcpConnectionSubscriptions func(childComplexity int, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) int
+		DeleteMcpConnections             func(childComplexity int, mcpConnectionIDs []common.EntityID[configuration.McpConnection]) int
+		DeleteMemoryDocuments            func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], documentIDs []string) int
+		DeleteMemoryFacts                func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], factIDs []string) int
+		DeleteMemoryInteractionProfiles  func(childComplexity int, memoryInteractionProfileIDs []common.EntityID[configuration.MemoryInteractionProfile]) int
+		DeleteMemoryObservations         func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], observationIDs []string) int
+		DeleteMemoryStoreScopes          func(childComplexity int, memoryStoreScopeIDs []common.EntityID[configuration.MemoryStoreScope]) int
+		DeleteMemoryStores               func(childComplexity int, memoryStoreIDs []common.EntityID[configuration.MemoryStore]) int
+		DeleteMeshVersions               func(childComplexity int, meshVersionIDs []common.EntityID[configuration.MeshVersion]) int
+		DeleteMeshes                     func(childComplexity int, meshIDs []common.EntityID[configuration.Mesh]) int
+		DeleteModelProfiles              func(childComplexity int, modelProfileIDs []common.EntityID[configuration.ModelProfile]) int
+		DeleteModelProviders             func(childComplexity int, modelProviderIDs []common.EntityID[configuration.ModelProvider]) int
+		DeleteModelSets                  func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
+		DeleteRoutes                     func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
+		DeleteTaskDefinitions            func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
+		DeleteTraces                     func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
+		DeleteWebhookDestinations        func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
+		DeleteWorkspaceFile              func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
+		DeleteWorkspaceKeyValue          func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
+		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
+		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
+		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
+		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
+		RemoveInputResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) int
+		RemoveLinkResponse               func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) int
+		RemoveMeshInput                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string) int
+		RemoveMeshLink                   func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
+		RemoveMeshLinkByStableID         func(childComplexity int, stableID configuration.LinkStableID) int
+		RenameWorkspace                  func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
+		RevokeMcpConnectionTunnelKey     func(childComplexity int, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) int
+		SetWorkspaceKeyValue             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
+		UpdateAPIKey                     func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
+		UpdateAgent                      func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
+		UpdateEmbeddingProfile           func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
+		UpdateInput                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
+		UpdateInputResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
+		UpdateInstalledParticle          func(childComplexity int, input model.UpdateInstalledParticleInput) int
+		UpdateLink                       func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) int
+		UpdateLinkByStableID             func(childComplexity int, stableID configuration.LinkStableID, input model.UpdateLink) int
+		UpdateLinkResponse               func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) int
+		UpdateMcpConnection              func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) int
+		UpdateMcpConnectionSubscription  func(childComplexity int, mcpConnectionSubscriptionID common.EntityID[configuration.McpConnectionSubscription], changes model.McpConnectionSubscriptionChanges) int
+		UpdateMemoryInteractionProfile   func(childComplexity int, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) int
+		UpdateMemoryStore                func(childComplexity int, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) int
+		UpdateMemoryStoreScope           func(childComplexity int, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) int
+		UpdateMesh                       func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) int
+		UpdateMeshAgent                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) int
+		UpdateMeshAgentVersion           func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) int
+		UpdateModelProfile               func(childComplexity int, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) int
+		UpdateModelProvider              func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
+		UpdateModelSet                   func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
+		UpdateRoute                      func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
+		UpdateTaskDefinition             func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
+		UpdateWebhookDestination         func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
+		UploadParticleArtifact           func(childComplexity int, bytes graphql.Upload) int
+		UploadWorkspaceFile              func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
+	}
+
+	NewMcpConnectionTunnelKeyResult struct {
+		Credential func(childComplexity int) int
+		TunnelKey  func(childComplexity int) int
 	}
 
 	OAuthExchangeInitiateResult struct {
@@ -1153,6 +1227,12 @@ type ComplexityRoot struct {
 		Name        func(childComplexity int) int
 	}
 
+	ParticleToolInvocationResult struct {
+		IsError func(childComplexity int) int
+		Message func(childComplexity int) int
+		Output  func(childComplexity int) int
+	}
+
 	Query struct {
 		APIKey                            func(childComplexity int, id common.EntityID[configuration.ApiKey]) int
 		APIKeys                           func(childComplexity int, first int, after *string, orderBy model.APIKeyOrderBy, order model.Order, query *string) int
@@ -1166,6 +1246,7 @@ type ComplexityRoot struct {
 		InstalledParticle                 func(childComplexity int, id common.EntityID[configuration.InstalledParticle]) int
 		InstalledParticles                func(childComplexity int, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) int
 		McpConnection                     func(childComplexity int, id common.EntityID[configuration.McpConnection]) int
+		McpConnectionTools                func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides) int
 		McpConnections                    func(childComplexity int, first int, after *string, orderBy model.McpConnectionOrderBy, order model.Order, query *string) int
 		MemoryChunk                       func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
 		MemoryDocument                    func(childComplexity int, memoryStoreID common.EntityID[configuration.MemoryStore], id string) int
@@ -1203,8 +1284,7 @@ type ComplexityRoot struct {
 		TaskDefinition                    func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
 		TaskDefinitionByName              func(childComplexity int, name string) int
 		TaskDefinitions                   func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
-		TestHTTPConnectionCredentials     func(childComplexity int, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) int
-		TestMcpConnectionCredentials      func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection]) int
+		TestMcpConnection                 func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) int
 		Trace                             func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
 		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) int
 		WebhookDestination                func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
@@ -1221,7 +1301,6 @@ type ComplexityRoot struct {
 	Route struct {
 		CreatedAt   func(childComplexity int) int
 		Description func(childComplexity int) int
-		Enabled     func(childComplexity int) int
 		ID          func(childComplexity int) int
 		Mesh        func(childComplexity int) int
 		MeshID      func(childComplexity int) int
@@ -1246,16 +1325,6 @@ type ComplexityRoot struct {
 		Edges      func(childComplexity int) int
 		PageInfo   func(childComplexity int) int
 		TotalCount func(childComplexity int) int
-	}
-
-	ServerInitiatedHttpMcpTransport struct {
-		Placeholder func(childComplexity int) int
-	}
-
-	StdioMcpTransport struct {
-		Arguments   func(childComplexity int) int
-		Command     func(childComplexity int) int
-		Environment func(childComplexity int) int
 	}
 
 	TaskAgentAssociation struct {
@@ -1383,6 +1452,10 @@ type ComplexityRoot struct {
 	TraceUserSystemInstructions struct {
 		SectionName func(childComplexity int) int
 		Text        func(childComplexity int) int
+	}
+
+	TunnelMcpTransport struct {
+		Subscriptions func(childComplexity int) int
 	}
 
 	WebhookDestination struct {
@@ -2281,6 +2354,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.HttpMcpTransport.AuthFlow(childComplexity), true
 
+	case "HttpMcpTransport.headers":
+		if e.ComplexityRoot.HttpMcpTransport.Headers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.HttpMcpTransport.Headers(childComplexity), true
+
 	case "HttpMcpTransport.url":
 		if e.ComplexityRoot.HttpMcpTransport.URL == nil {
 			break
@@ -2888,26 +2968,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.McpConnection.Name(childComplexity), true
 
-	case "McpConnection.serverInitiatedHttpTransport":
-		if e.ComplexityRoot.McpConnection.ServerInitiatedHTTPTransport == nil {
-			break
-		}
-
-		return e.ComplexityRoot.McpConnection.ServerInitiatedHTTPTransport(childComplexity), true
-
-	case "McpConnection.stdioTransport":
-		if e.ComplexityRoot.McpConnection.StdioTransport == nil {
-			break
-		}
-
-		return e.ComplexityRoot.McpConnection.StdioTransport(childComplexity), true
-
 	case "McpConnection.transport":
 		if e.ComplexityRoot.McpConnection.Transport == nil {
 			break
 		}
 
 		return e.ComplexityRoot.McpConnection.Transport(childComplexity), true
+
+	case "McpConnection.tunnelTransport":
+		if e.ComplexityRoot.McpConnection.TunnelTransport == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnection.TunnelTransport(childComplexity), true
 
 	case "McpConnection.updatedAt":
 		if e.ComplexityRoot.McpConnection.UpdatedAt == nil {
@@ -2979,12 +3052,285 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.McpConnectionEdge.Node(childComplexity), true
 
+	case "McpConnectionHttpHeader.name":
+		if e.ComplexityRoot.McpConnectionHttpHeader.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionHttpHeader.Name(childComplexity), true
+
+	case "McpConnectionHttpHeader.value":
+		if e.ComplexityRoot.McpConnectionHttpHeader.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionHttpHeader.Value(childComplexity), true
+
+	case "McpConnectionSubscription.createdAt":
+		if e.ComplexityRoot.McpConnectionSubscription.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.CreatedAt(childComplexity), true
+
+	case "McpConnectionSubscription.criteria":
+		if e.ComplexityRoot.McpConnectionSubscription.Criteria == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.Criteria(childComplexity), true
+
+	case "McpConnectionSubscription.id":
+		if e.ComplexityRoot.McpConnectionSubscription.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.ID(childComplexity), true
+
+	case "McpConnectionSubscription.name":
+		if e.ComplexityRoot.McpConnectionSubscription.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.Name(childComplexity), true
+
+	case "McpConnectionSubscription.relays":
+		if e.ComplexityRoot.McpConnectionSubscription.Relays == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.Relays(childComplexity), true
+
+	case "McpConnectionSubscription.tunnelKeys":
+		if e.ComplexityRoot.McpConnectionSubscription.TunnelKeys == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.TunnelKeys(childComplexity), true
+
+	case "McpConnectionSubscription.updatedAt":
+		if e.ComplexityRoot.McpConnectionSubscription.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscription.UpdatedAt(childComplexity), true
+
+	case "McpConnectionSubscriptionCriterion.name":
+		if e.ComplexityRoot.McpConnectionSubscriptionCriterion.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscriptionCriterion.Name(childComplexity), true
+
+	case "McpConnectionSubscriptionCriterion.value":
+		if e.ComplexityRoot.McpConnectionSubscriptionCriterion.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionSubscriptionCriterion.Value(childComplexity), true
+
+	case "McpConnectionTool.annotations":
+		if e.ComplexityRoot.McpConnectionTool.Annotations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTool.Annotations(childComplexity), true
+
+	case "McpConnectionTool.description":
+		if e.ComplexityRoot.McpConnectionTool.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTool.Description(childComplexity), true
+
+	case "McpConnectionTool.inputSchema":
+		if e.ComplexityRoot.McpConnectionTool.InputSchema == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTool.InputSchema(childComplexity), true
+
 	case "McpConnectionTool.name":
 		if e.ComplexityRoot.McpConnectionTool.Name == nil {
 			break
 		}
 
 		return e.ComplexityRoot.McpConnectionTool.Name(childComplexity), true
+
+	case "McpConnectionTool.outputSchema":
+		if e.ComplexityRoot.McpConnectionTool.OutputSchema == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTool.OutputSchema(childComplexity), true
+
+	case "McpConnectionTool.title":
+		if e.ComplexityRoot.McpConnectionTool.Title == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTool.Title(childComplexity), true
+
+	case "McpConnectionToolAnnotations.destructive":
+		if e.ComplexityRoot.McpConnectionToolAnnotations.Destructive == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionToolAnnotations.Destructive(childComplexity), true
+
+	case "McpConnectionToolAnnotations.idempotent":
+		if e.ComplexityRoot.McpConnectionToolAnnotations.Idempotent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionToolAnnotations.Idempotent(childComplexity), true
+
+	case "McpConnectionToolAnnotations.openWorld":
+		if e.ComplexityRoot.McpConnectionToolAnnotations.OpenWorld == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionToolAnnotations.OpenWorld(childComplexity), true
+
+	case "McpConnectionToolAnnotations.readOnly":
+		if e.ComplexityRoot.McpConnectionToolAnnotations.ReadOnly == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionToolAnnotations.ReadOnly(childComplexity), true
+
+	case "McpConnectionToolAnnotations.title":
+		if e.ComplexityRoot.McpConnectionToolAnnotations.Title == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionToolAnnotations.Title(childComplexity), true
+
+	case "McpConnectionTunnelKey.attached":
+		if e.ComplexityRoot.McpConnectionTunnelKey.Attached == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.Attached(childComplexity), true
+
+	case "McpConnectionTunnelKey.createdAt":
+		if e.ComplexityRoot.McpConnectionTunnelKey.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.CreatedAt(childComplexity), true
+
+	case "McpConnectionTunnelKey.expiresAt":
+		if e.ComplexityRoot.McpConnectionTunnelKey.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.ExpiresAt(childComplexity), true
+
+	case "McpConnectionTunnelKey.id":
+		if e.ComplexityRoot.McpConnectionTunnelKey.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.ID(childComplexity), true
+
+	case "McpConnectionTunnelKey.label":
+		if e.ComplexityRoot.McpConnectionTunnelKey.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.Label(childComplexity), true
+
+	case "McpConnectionTunnelKey.lastUsedAt":
+		if e.ComplexityRoot.McpConnectionTunnelKey.LastUsedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.LastUsedAt(childComplexity), true
+
+	case "McpConnectionTunnelKey.revokedAt":
+		if e.ComplexityRoot.McpConnectionTunnelKey.RevokedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpConnectionTunnelKey.RevokedAt(childComplexity), true
+
+	case "McpToolInvocationResult.content":
+		if e.ComplexityRoot.McpToolInvocationResult.Content == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpToolInvocationResult.Content(childComplexity), true
+
+	case "McpToolInvocationResult.isError":
+		if e.ComplexityRoot.McpToolInvocationResult.IsError == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpToolInvocationResult.IsError(childComplexity), true
+
+	case "McpToolInvocationResult.structuredContent":
+		if e.ComplexityRoot.McpToolInvocationResult.StructuredContent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpToolInvocationResult.StructuredContent(childComplexity), true
+
+	case "McpTunnelRelay.attachedAt":
+		if e.ComplexityRoot.McpTunnelRelay.AttachedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.AttachedAt(childComplexity), true
+
+	case "McpTunnelRelay.clientName":
+		if e.ComplexityRoot.McpTunnelRelay.ClientName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.ClientName(childComplexity), true
+
+	case "McpTunnelRelay.clientVersion":
+		if e.ComplexityRoot.McpTunnelRelay.ClientVersion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.ClientVersion(childComplexity), true
+
+	case "McpTunnelRelay.forwardedFor":
+		if e.ComplexityRoot.McpTunnelRelay.ForwardedFor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.ForwardedFor(childComplexity), true
+
+	case "McpTunnelRelay.remoteAddress":
+		if e.ComplexityRoot.McpTunnelRelay.RemoteAddress == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.RemoteAddress(childComplexity), true
+
+	case "McpTunnelRelay.tools":
+		if e.ComplexityRoot.McpTunnelRelay.Tools == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.Tools(childComplexity), true
+
+	case "McpTunnelRelay.tunnelKeyID":
+		if e.ComplexityRoot.McpTunnelRelay.TunnelKeyID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.TunnelKeyID(childComplexity), true
+
+	case "McpTunnelRelay.tunnelKeyLabel":
+		if e.ComplexityRoot.McpTunnelRelay.TunnelKeyLabel == nil {
+			break
+		}
+
+		return e.ComplexityRoot.McpTunnelRelay.TunnelKeyLabel(childComplexity), true
 
 	case "MemoryChunk.document":
 		if e.ComplexityRoot.MemoryChunk.Document == nil {
@@ -4379,6 +4725,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mesh.Name(childComplexity), true
 
+	case "Mesh.routes":
+		if e.ComplexityRoot.Mesh.Routes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mesh.Routes(childComplexity), true
+
 	case "Mesh.tags":
 		if e.ComplexityRoot.Mesh.Tags == nil {
 			break
@@ -5354,6 +5707,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateMcpConnection(childComplexity, args["input"].(model.NewMcpConnection)), true
 
+	case "Mutation.createMcpConnectionSubscription":
+		if e.ComplexityRoot.Mutation.CreateMcpConnectionSubscription == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createMcpConnectionSubscription_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateMcpConnectionSubscription(childComplexity, args["input"].(model.NewMcpConnectionSubscription)), true
+
+	case "Mutation.createMcpConnectionTunnelKey":
+		if e.ComplexityRoot.Mutation.CreateMcpConnectionTunnelKey == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createMcpConnectionTunnelKey_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateMcpConnectionTunnelKey(childComplexity, args["input"].(model.NewMcpConnectionTunnelKey)), true
+
 	case "Mutation.createMemoryInteractionProfile":
 		if e.ComplexityRoot.Mutation.CreateMemoryInteractionProfile == nil {
 			break
@@ -5557,6 +5934,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteInstalledParticles(childComplexity, args["installedParticleIDs"].([]common.EntityID[configuration.InstalledParticle])), true
+
+	case "Mutation.deleteMcpConnectionSubscriptions":
+		if e.ComplexityRoot.Mutation.DeleteMcpConnectionSubscriptions == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteMcpConnectionSubscriptions_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteMcpConnectionSubscriptions(childComplexity, args["mcpConnectionSubscriptionIDs"].([]common.EntityID[configuration.McpConnectionSubscription])), true
 
 	case "Mutation.deleteMcpConnections":
 		if e.ComplexityRoot.Mutation.DeleteMcpConnections == nil {
@@ -5796,7 +6185,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InitiateOAuthExchange(childComplexity, args["targetUrl"].(string), args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["clientID"].(*string), args["scopes"].([]string)), true
+		return e.ComplexityRoot.Mutation.InitiateOAuthExchange(childComplexity, args["targetUrl"].(string), args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["clientID"].(*string), args["clientSecret"].(*string), args["scopes"].([]string)), true
+
+	case "Mutation.invokeInstalledParticleTool":
+		if e.ComplexityRoot.Mutation.InvokeInstalledParticleTool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_invokeInstalledParticleTool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+
+	case "Mutation.invokeMcpConnectionTool":
+		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_invokeMcpConnectionTool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -5905,6 +6318,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RenameWorkspace(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["name"].(string)), true
+
+	case "Mutation.revokeMcpConnectionTunnelKey":
+		if e.ComplexityRoot.Mutation.RevokeMcpConnectionTunnelKey == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_revokeMcpConnectionTunnelKey_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RevokeMcpConnectionTunnelKey(childComplexity, args["mcpConnectionTunnelKeyID"].(common.EntityID[configuration.McpConnectionTunnelKey])), true
 
 	case "Mutation.setWorkspaceKeyValue":
 		if e.ComplexityRoot.Mutation.SetWorkspaceKeyValue == nil {
@@ -6037,6 +6462,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateMcpConnection(childComplexity, args["mcpConnectionID"].(common.EntityID[configuration.McpConnection]), args["input"].(*model.UpdateMcpConnection)), true
+
+	case "Mutation.updateMcpConnectionSubscription":
+		if e.ComplexityRoot.Mutation.UpdateMcpConnectionSubscription == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateMcpConnectionSubscription_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateMcpConnectionSubscription(childComplexity, args["mcpConnectionSubscriptionID"].(common.EntityID[configuration.McpConnectionSubscription]), args["changes"].(model.McpConnectionSubscriptionChanges)), true
 
 	case "Mutation.updateMemoryInteractionProfile":
 		if e.ComplexityRoot.Mutation.UpdateMemoryInteractionProfile == nil {
@@ -6205,6 +6642,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UploadWorkspaceFile(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string), args["bytes"].(graphql.Upload)), true
+
+	case "NewMcpConnectionTunnelKeyResult.credential":
+		if e.ComplexityRoot.NewMcpConnectionTunnelKeyResult.Credential == nil {
+			break
+		}
+
+		return e.ComplexityRoot.NewMcpConnectionTunnelKeyResult.Credential(childComplexity), true
+
+	case "NewMcpConnectionTunnelKeyResult.tunnelKey":
+		if e.ComplexityRoot.NewMcpConnectionTunnelKeyResult.TunnelKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.NewMcpConnectionTunnelKeyResult.TunnelKey(childComplexity), true
 
 	case "OAuthExchangeInitiateResult.id":
 		if e.ComplexityRoot.OAuthExchangeInitiateResult.ID == nil {
@@ -6689,6 +7140,27 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ParticleTool.Name(childComplexity), true
 
+	case "ParticleToolInvocationResult.isError":
+		if e.ComplexityRoot.ParticleToolInvocationResult.IsError == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleToolInvocationResult.IsError(childComplexity), true
+
+	case "ParticleToolInvocationResult.message":
+		if e.ComplexityRoot.ParticleToolInvocationResult.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleToolInvocationResult.Message(childComplexity), true
+
+	case "ParticleToolInvocationResult.output":
+		if e.ComplexityRoot.ParticleToolInvocationResult.Output == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleToolInvocationResult.Output(childComplexity), true
+
 	case "Query.apiKey":
 		if e.ComplexityRoot.Query.APIKey == nil {
 			break
@@ -6832,6 +7304,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.McpConnection(childComplexity, args["id"].(common.EntityID[configuration.McpConnection])), true
+
+	case "Query.mcpConnectionTools":
+		if e.ComplexityRoot.Query.McpConnectionTools == nil {
+			break
+		}
+
+		args, err := ec.field_Query_mcpConnectionTools_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.McpConnectionTools(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides)), true
 
 	case "Query.mcpConnections":
 		if e.ComplexityRoot.Query.McpConnections == nil {
@@ -7277,29 +7761,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.TaskDefinitions(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.TaskDefinitionOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
-	case "Query.testHttpConnectionCredentials":
-		if e.ComplexityRoot.Query.TestHTTPConnectionCredentials == nil {
+	case "Query.testMcpConnection":
+		if e.ComplexityRoot.Query.TestMcpConnection == nil {
 			break
 		}
 
-		args, err := ec.field_Query_testHttpConnectionCredentials_args(ctx, rawArgs)
+		args, err := ec.field_Query_testMcpConnection_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.TestHTTPConnectionCredentials(childComplexity, args["targetUrl"].(string), args["oauthClientCredentials"].(*model.McpConnectionOauthClientCredentials), args["basicCredentials"].(*model.McpConnectionBasicCredentials), args["headerCredentials"].(*model.McpConnectionHeaderCredentials)), true
-
-	case "Query.testMcpConnectionCredentials":
-		if e.ComplexityRoot.Query.TestMcpConnectionCredentials == nil {
-			break
-		}
-
-		args, err := ec.field_Query_testMcpConnectionCredentials_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.TestMcpConnectionCredentials(childComplexity, args["mcpConnectionID"].(common.EntityID[configuration.McpConnection])), true
+		return e.ComplexityRoot.Query.TestMcpConnection(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["targetUrl"].(*string), args["oauthClientCredentials"].(*model.McpConnectionOauthClientCredentials), args["oauthAuthorizationCodeCredentials"].(*model.McpConnectionOauthAuthorizationCodeCredentials), args["basicCredentials"].(*model.McpConnectionBasicCredentials), args["headerCredentials"].(*model.McpConnectionHeaderCredentials), args["noCredentials"].(*bool)), true
 
 	case "Query.trace":
 		if e.ComplexityRoot.Query.Trace == nil {
@@ -7447,13 +7919,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Route.Description(childComplexity), true
 
-	case "Route.enabled":
-		if e.ComplexityRoot.Route.Enabled == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Route.Enabled(childComplexity), true
-
 	case "Route.id":
 		if e.ComplexityRoot.Route.ID == nil {
 			break
@@ -7558,34 +8023,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RoutesConnection.TotalCount(childComplexity), true
-
-	case "ServerInitiatedHttpMcpTransport.placeholder":
-		if e.ComplexityRoot.ServerInitiatedHttpMcpTransport.Placeholder == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ServerInitiatedHttpMcpTransport.Placeholder(childComplexity), true
-
-	case "StdioMcpTransport.arguments":
-		if e.ComplexityRoot.StdioMcpTransport.Arguments == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StdioMcpTransport.Arguments(childComplexity), true
-
-	case "StdioMcpTransport.command":
-		if e.ComplexityRoot.StdioMcpTransport.Command == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StdioMcpTransport.Command(childComplexity), true
-
-	case "StdioMcpTransport.environment":
-		if e.ComplexityRoot.StdioMcpTransport.Environment == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StdioMcpTransport.Environment(childComplexity), true
 
 	case "TaskAgentAssociation.taskDefinition":
 		if e.ComplexityRoot.TaskAgentAssociation.TaskDefinition == nil {
@@ -8140,6 +8577,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceUserSystemInstructions.Text(childComplexity), true
 
+	case "TunnelMcpTransport.subscriptions":
+		if e.ComplexityRoot.TunnelMcpTransport.Subscriptions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TunnelMcpTransport.Subscriptions(childComplexity), true
+
 	case "WebhookDestination.createdAt":
 		if e.ComplexityRoot.WebhookDestination.CreatedAt == nil {
 			break
@@ -8422,10 +8866,15 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputEmbeddingProfileEdit,
 		ec.unmarshalInputMcpConnectionBasicCredentials,
 		ec.unmarshalInputMcpConnectionHeaderCredentials,
+		ec.unmarshalInputMcpConnectionHttpHeaderInput,
 		ec.unmarshalInputMcpConnectionHttpTransportSettings,
 		ec.unmarshalInputMcpConnectionOauthAuthorizationCodeCredentials,
 		ec.unmarshalInputMcpConnectionOauthClientCredentials,
-		ec.unmarshalInputMcpConnectionStdioTransportSettings,
+		ec.unmarshalInputMcpConnectionSettingsOverrides,
+		ec.unmarshalInputMcpConnectionSubscriptionChanges,
+		ec.unmarshalInputMcpConnectionSubscriptionCriterionInput,
+		ec.unmarshalInputMcpConnectionSubscriptionSettings,
+		ec.unmarshalInputMcpConnectionTunnelTransportSettings,
 		ec.unmarshalInputMemoryContextInjectionInput,
 		ec.unmarshalInputMemoryConversationHistoryInput,
 		ec.unmarshalInputMemoryEffortLevelInput,
@@ -8437,6 +8886,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputMemoryTagInput,
 		ec.unmarshalInputMemoryTagMappingInput,
 		ec.unmarshalInputMemoryWriteToolInput,
+		ec.unmarshalInputMeshRouteSettings,
 		ec.unmarshalInputModelProfileConfigInput,
 		ec.unmarshalInputModelProfileEdit,
 		ec.unmarshalInputModelProviderConfigInput,
@@ -8458,6 +8908,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewLinkResponse,
 		ec.unmarshalInputNewMcpConnection,
 		ec.unmarshalInputNewMcpConnectionAgentAssociation,
+		ec.unmarshalInputNewMcpConnectionSubscription,
+		ec.unmarshalInputNewMcpConnectionTunnelKey,
 		ec.unmarshalInputNewMemoryInteractionProfile,
 		ec.unmarshalInputNewMemoryInteractionProfileAgentAssociation,
 		ec.unmarshalInputNewMemoryStore,
@@ -8667,6 +9119,16 @@ scalar McpConnectionID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar McpConnectionSubscriptionID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionSubscriptionID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar McpConnectionTunnelKeyID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.McpConnectionTunnelKeyID"
+  )
+  @jsonSchema(schema: { type: "string" })
 scalar WebhookDestinationID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookDestinationID"
@@ -8844,8 +9306,12 @@ enum McpAuthFlow {
 
 enum McpTransport {
   HTTP
-  STDIO
-  SERVER_INITIATED_HTTP
+
+  """
+  The server connects outwards to mesh and requests are queued for it, so it needs
+  no inbound endpoint. A relay speaks this on the server's behalf.
+  """
+  TUNNEL
 }
 
 enum ModelProviderType {
@@ -9112,6 +9578,14 @@ type Mesh
   attachment is not versioned: every version of the mesh reads the same memory.
   """
   memoryStore: MemoryStore
+
+  """
+  How this mesh splits traffic across its versions.
+
+  Routes are a set rather than a sequence: each one describes a whole split of its
+  own, and they do not rank against each other.
+  """
+  routes: [Route!]!
 }
 
 type MeshesConnection {
@@ -9161,8 +9635,7 @@ type McpConnection
   transport: McpTransport!
 
   httpTransport: HttpMcpTransport
-  stdioTransport: StdioMcpTransport
-  serverInitiatedHttpTransport: ServerInitiatedHttpMcpTransport
+  tunnelTransport: TunnelMcpTransport
 
   currentTools: [McpConnectionTool!]!
   agentUsageCount: Int!
@@ -9171,26 +9644,282 @@ type McpConnection
   updatedAt: Time!
 }
 
+"""
+A tool an MCP server offers, as the server described it.
+"""
 type McpConnectionTool {
   name: String!
+
+  "A display name the server suggests, when it suggests one."
+  title: String
+
+  description: String
+
+  "JSON Schema for the tool's arguments, as the server published it."
+  inputSchema: JSON!
+
+  """
+  JSON Schema for the tool's structured output, when the tool declares one. A
+  tool without one returns content blocks only.
+  """
+  outputSchema: JSON
+
+  """
+  What the server says calling the tool does. These are advisory: a server can
+  claim anything here and nothing enforces it.
+  """
+  annotations: McpConnectionToolAnnotations!
+}
+
+type McpConnectionToolAnnotations {
+  title: String
+  readOnly: Boolean!
+  destructive: Boolean!
+  idempotent: Boolean!
+  openWorld: Boolean!
 }
 
 type HttpMcpTransport {
   url: String!
   authFlow: McpAuthFlow!
+
+  """
+  Headers sent on every request to this server, in addition to whatever its
+  authentication supplies. A header the authentication sets is not replaced by
+  one configured here.
+  """
+  headers: [McpConnectionHttpHeader!]!
 }
 
-type ServerInitiatedHttpMcpTransport {
-  placeholder: String
-    @deprecated(
-      reason: "Placeholder for future server-initiated HTTP transport support"
-    )
+"""
+What a tool call returned.
+
+A tool that reports failure is a result and not an error: the call was made and
+the server answered. An error means the call could not be made.
+"""
+type McpToolInvocationResult {
+  "True when the server said the tool itself failed."
+  isError: Boolean!
+
+  """
+  The content blocks the server returned, in MCP's own form. This is the wire
+  shape rather than mesh's rendering of it, because what is being asked is what
+  the server said.
+  """
+  content: JSON!
+
+  "Present when the tool declares an output schema and returned structured output."
+  structuredContent: JSON
 }
 
-type StdioMcpTransport {
-  command: String!
-  arguments: [String!]
-  environment: [String!]
+"""
+What a particle tool returned.
+"""
+type ParticleToolInvocationResult {
+  "True when the tool reported failure."
+  isError: Boolean!
+
+  "The tool's return value. Null when it returned nothing."
+  output: JSON
+
+  "Why the tool failed, when it failed."
+  message: String
+}
+
+type McpConnectionHttpHeader {
+  name: String!
+  value: String!
+}
+
+type TunnelMcpTransport {
+  """
+  Subscriptions decide which relays serve which conversations. A conversation
+  tagged env=dev reaches a development relay, one tagged developer=bob reaches
+  Bob's workstation, one tagged region=eu reaches the deployment there.
+  """
+  subscriptions: [McpConnectionSubscription!]!
+}
+
+"""
+A named set of selection criteria over conversation tags.
+
+Matching happens when a relay polls, not when a message is queued, so a message
+is never bound to a subscription: a newly configured subscription immediately
+drains work already waiting, and overlapping subscriptions are eligibility rather
+than ambiguity. Subscriptions do not rank against each other; whichever eligible
+relay polls first takes the message.
+"""
+type McpConnectionSubscription
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/graph/model.McpConnectionSubscription"
+  ) {
+  id: McpConnectionSubscriptionID!
+  name: String!
+
+  """
+  Every criterion must be satisfied for a conversation to be eligible. An empty
+  list matches every conversation, which is what a connection that does no
+  routing has.
+  """
+  criteria: [McpConnectionSubscriptionCriterion!]!
+
+  """
+  Credentials issued for this subscription. Several may exist at once, which is
+  what allows rotation with an overlap window and one credential per relay. The
+  secret is returned only when a key is created.
+  """
+  tunnelKeys: [McpConnectionTunnelKey!]!
+
+  """
+  The relays attached to this subscription right now, one entry per attached
+  stream. An empty list is an ordinary state rather than a fault: a relay on a
+  workstation is attached only while that workstation is running, and a call made
+  in the meantime waits in the queue.
+  """
+  relays: [McpTunnelRelay!]!
+
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type McpConnectionSubscriptionCriterion {
+  name: String!
+  value: String!
+}
+
+"""
+One relay attached to a subscription.
+
+This is what mesh observed when the relay attached, and it is reporting rather
+than protocol: nothing routes on it, because which relay serves a call is decided
+by whichever one polls first.
+"""
+type McpTunnelRelay {
+  """
+  When this relay attached. A relay that reconnects reports a new time, so this
+  measures the current stream and not how long the relay has been running.
+  """
+  attachedAt: Time!
+
+  "The peer address of the relay's stream. Behind a proxy this is the proxy."
+  remoteAddress: String!
+
+  """
+  What a proxy in front of mesh said the relay's address was. It is reported by
+  the proxy and not verified, which is why it is offered alongside remoteAddress
+  rather than in place of it. Null when nothing reported one.
+  """
+  forwardedFor: String
+
+  "The key this relay authenticated with, so exactly this relay can be revoked."
+  tunnelKeyID: McpConnectionTunnelKeyID!
+
+  "The key's label, so a relay can be named without a second lookup."
+  tunnelKeyLabel: String!
+
+  """
+  What the relay called itself, if it said. A relay need not, and nothing routes
+  on the answer: it is here so an operator reading a list of them can tell a
+  bespoke integration from the standard relay, and which build of it.
+  """
+  clientName: String
+  clientVersion: String
+
+  """
+  The tools this relay declared when it attached. Relays on one subscription are
+  meant to be interchangeable, so a difference here is a deployment that has
+  drifted rather than a configuration.
+  """
+  tools: [McpConnectionTool!]!
+}
+
+"""
+A relay credential.
+
+A key names exactly one subscription and a relay names nothing, so there is no
+subscription parameter for mesh to validate and no way for a relay to reach
+anything else.
+"""
+type McpConnectionTunnelKey {
+  id: McpConnectionTunnelKeyID!
+
+  """
+  False until a subscription has taken this key. An unattached key authenticates
+  nothing, and is discarded if nothing claims it.
+  """
+  attached: Boolean!
+
+  """
+  Names the key for an operator, so laptop-bob can be told from ci without
+  resolving anything.
+  """
+  label: String!
+
+  expiresAt: Time
+  revokedAt: Time
+  lastUsedAt: Time
+  createdAt: Time!
+}
+
+"""
+A newly created relay credential. The secret exists in this form once and is
+never readable again.
+"""
+type NewMcpConnectionTunnelKeyResult {
+  tunnelKey: McpConnectionTunnelKey!
+
+  """
+  The credential to configure on a relay, as a single string.
+  """
+  credential: String!
+}
+
+input NewMcpConnectionSubscription {
+  mcpConnectionID: McpConnectionID!
+  name: String!
+  criteria: [McpConnectionSubscriptionCriterionInput!]
+
+  """
+  Unattached keys to attach to this subscription as it is created.
+  """
+  tunnelKeyIDs: [McpConnectionTunnelKeyID!]
+}
+
+input McpConnectionSubscriptionCriterionInput {
+  name: String!
+  value: String!
+}
+
+input McpConnectionSubscriptionChanges {
+  name: String
+
+  """
+  Setting this to null clears every criterion, which makes the subscription
+  match every conversation. Leaving it out leaves the criteria unchanged.
+  """
+  criteria: [McpConnectionSubscriptionCriterionInput!]
+
+  """
+  Unattached keys to attach to this subscription. Keys already attached stay
+  attached; this adds to them. Removing a key is revoking it.
+  """
+  addTunnelKeyIDs: [McpConnectionTunnelKeyID!]
+}
+
+input NewMcpConnectionTunnelKey {
+  label: String!
+  expiresAt: Time
+
+  """
+  The subscription to attach this key to. Left out, the key is created
+  unattached: it exists and its secret is returned, but it authenticates nothing
+  until a subscription takes it.
+
+  That is what lets a key be minted before the subscription it will serve has
+  been saved, so the secret can be shown at the moment it is asked for. An
+  unattached key is discarded if nothing claims it.
+  """
+  mcpConnectionSubscriptionID: McpConnectionSubscriptionID
 }
 
 type McpConnectionConnection {
@@ -9723,10 +10452,22 @@ type InstalledParticleEdge {
 }
 
 type RouteSegment {
-	meshVersionID: MeshVersionID
-	weight:         Int!
-  ordinal:        Int
-  label:          String
+  """
+  The version this share of the traffic goes to. Null means the draft.
+  """
+  meshVersionID: MeshVersionID
+
+  """
+  This segment's share of the traffic, as a percentage. A route's segments add up
+  to 100.
+
+  Zero is allowed and means the segment takes no traffic. That is how a version is
+  kept in a route, named and ready, without being served.
+  """
+  weight: Int!
+
+  ordinal: Int
+  label: String
 }
 
 type Route
@@ -9736,7 +10477,6 @@ type Route
   id: RouteID! @goField(name: "ID")
   name: String!
   description: String
-  enabled: Boolean!
   segments: [RouteSegment!]!
   meshID: MeshID!
   mesh: Mesh!
@@ -9801,16 +10541,55 @@ type Query {
   ): McpConnectionConnection!
   mcpConnection(id: McpConnectionID!): McpConnection
 
-  testMcpConnectionCredentials(
-    mcpConnectionID: McpConnectionID!
-  ): AuthenticationResult!
+  """
+  Tests an MCP connection: whether the endpoint is reachable, speaks MCP, and
+  accepts the authorization it is given. A session is established and torn down,
+  so a URL that merely answers HTTP does not pass.
 
-  testHttpConnectionCredentials(
-    targetUrl: String!
+  Supply mcpConnectionID to test a stored connection as it is configured, and
+  optionally override individual pieces of it: targetUrl replaces its endpoint,
+  and a credential argument replaces its credentials. Omit mcpConnectionID to
+  test a connection that does not exist yet, in which case targetUrl is
+  required.
+
+  At least one of mcpConnectionID or targetUrl must be given. At most one
+  credential argument may be given, and noCredentials: true cannot be combined
+  with one; it tests the endpoint without any credentials, which is how a stored
+  connection's credentials are cleared for the purposes of the test. When no
+  credential argument and no noCredentials flag are given, a stored connection's
+  own credentials are used, and omitting mcpConnectionID as well is an error
+  because there would be nothing to authorize with.
+
+  oauthAuthorizationCodeCredentials names a completed authorization exchange.
+  The exchange is read but not consumed, so the connection can still be saved
+  with it afterwards.
+  """
+  testMcpConnection(
+    mcpConnectionID: McpConnectionID
+    targetUrl: String
     oauthClientCredentials: McpConnectionOauthClientCredentials
+    oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
     basicCredentials: McpConnectionBasicCredentials
     headerCredentials: McpConnectionHeaderCredentials
+    noCredentials: Boolean
   ): AuthenticationResult!
+
+  """
+  The tools an MCP connection offers, read from the server now rather than from
+  anything stored. A session is opened for the call and closed afterwards.
+
+  Supply mcpConnectionID to browse a stored connection as it is configured, and
+  overrides to browse it as it would be if the pending edits were saved. Omit
+  mcpConnectionID to browse a connection that does not exist yet, in which case
+  the overrides have to describe it completely.
+
+  A tunnel answers from what its relays declared when they attached, so it
+  answers whether or not a relay is attached right now.
+  """
+  mcpConnectionTools(
+    mcpConnectionID: McpConnectionID
+    overrides: McpConnectionSettingsOverrides
+  ): [McpConnectionTool!]!
 
   oauthExchangeResult(id: ID!): AuthenticationResult!
 
@@ -10119,6 +10898,14 @@ input NewMesh {
 
   "The links of this mesh: what one agent can send to another."
   links: [NewMeshLink!]
+
+  """
+  The routes of this mesh: how traffic is split across its versions.
+
+  A new mesh has only a draft version, so a route created here names it by leaving
+  a segment's meshVersionID out.
+  """
+  routes: [MeshRouteSettings!]
 }
 
 """
@@ -10169,6 +10956,30 @@ input UpdateMesh {
   The store and its records stay either way.
   """
   memoryStoreID: MemoryStoreID
+
+  """
+  The mesh's routes, as a whole set. A route with an id is updated, one without an
+  id is created, and a route the list leaves out is deleted. Leaving the field out
+  leaves the routes alone.
+
+  Saving them with the mesh makes shifting traffic one call rather than a series
+  that can half-fail and leave a split that does not add up.
+  """
+  routes: [MeshRouteSettings!]
+}
+
+input MeshRouteSettings {
+  "Omitted to create a route, supplied to update the one it names."
+  id: RouteID
+
+  name: String!
+  description: String
+
+  """
+  How this route splits traffic. The segments have to add up to 100, and a segment
+  of zero takes no traffic.
+  """
+  segments: [NewRouteSegment!]!
 }
 
 input NewInput {
@@ -10377,7 +11188,7 @@ input NewMcpConnection {
   transport: McpTransport!
 
   httpTransport: McpConnectionHttpTransportSettings
-  stdioTransport: McpConnectionStdioTransportSettings
+  tunnelTransport: McpConnectionTunnelTransportSettings
 
   oauthClientCredentials: McpConnectionOauthClientCredentials
   oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
@@ -10388,12 +11199,108 @@ input NewMcpConnection {
 input McpConnectionHttpTransportSettings {
   url: String!
   authFlow: McpAuthFlow!
+
+  """
+  Headers sent on every request to this server. On an update, leaving this out
+  keeps the connection's existing headers; passing null or an empty list clears
+  them; passing a list replaces them.
+
+  A name must be a valid HTTP field name, a value cannot contain a line break,
+  and a name cannot repeat. A header the connection's authentication sets is not
+  replaced by one configured here.
+  """
+  headers: [McpConnectionHttpHeaderInput!]
 }
 
-input McpConnectionStdioTransportSettings {
-  command: String!
-  arguments: [String!]
-  environment: [String!]
+input McpConnectionHttpHeaderInput {
+  name: String!
+  value: String!
+}
+
+input McpConnectionTunnelTransportSettings {
+  """
+  The connection's subscriptions. This is a set, not a sequence: subscriptions do
+  not rank against each other, so the order of the list means nothing and a
+  conversation eligible for several is served by whichever relay polls first.
+
+  It is the whole set. An item with an id is updated, an item without one is
+  created, and a subscription the list leaves out is deleted. Leaving the field
+  out entirely keeps the existing subscriptions unchanged.
+
+  Saving them with the connection makes a save one call rather than a series of
+  creates, updates and deletes that can half-fail.
+  """
+  subscriptions: [McpConnectionSubscriptionSettings!]
+}
+
+input McpConnectionSubscriptionSettings {
+  """
+  Omitted to create a subscription, supplied to update the one it names.
+  """
+  id: McpConnectionSubscriptionID
+
+  name: String!
+
+  """
+  Every criterion must be satisfied for a conversation to be eligible. An empty
+  list matches every conversation, which is what a connection that does no
+  routing has.
+  """
+  criteria: [McpConnectionSubscriptionCriterionInput!]
+
+  """
+  Keys to attach to this subscription. A key is minted unattached and
+  authenticates nothing until it is attached here, which is what lets the secret
+  be shown when it is asked for rather than after a save.
+
+  Keys already attached stay attached; this adds to them. Removing a key is
+  revoking it.
+  """
+  tunnelKeyIDs: [McpConnectionTunnelKeyID!]
+}
+
+"""
+Settings supplied in place of a connection's stored ones, for an operation that
+reads or calls a connection rather than saving it.
+
+Every field is optional and what is left out comes from the stored connection, so
+a connection being edited can be exercised before the edit is saved. With no
+stored connection named, the overrides are the whole connection.
+
+The overrides describe an HTTP connection. A tunnel connection is exercised as it
+is stored, except for tags, which decide the subscriptions it is served from.
+"""
+input McpConnectionSettingsOverrides {
+  "Replaces the connection's endpoint."
+  targetUrl: String
+
+  """
+  Replaces the headers sent on every request. Supplying an empty list sends none;
+  leaving the field out keeps the connection's own headers.
+  """
+  headers: [McpConnectionHttpHeaderInput!]
+
+  """
+  Replaces the connection's credentials. At most one may be given, and none of
+  them may be combined with noCredentials.
+  """
+  oauthClientCredentials: McpConnectionOauthClientCredentials
+  oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
+  basicCredentials: McpConnectionBasicCredentials
+  headerCredentials: McpConnectionHeaderCredentials
+
+  """
+  Runs the operation with no credentials at all, which is how a stored
+  connection's credentials are set aside.
+  """
+  noCredentials: Boolean
+
+  """
+  Tags standing in for a conversation's, which is what decides the subscriptions
+  a tunnel serves the operation from. No tags matches only a subscription with no
+  criteria, so a connection that routes needs these supplied.
+  """
+  tags: [Tag!]
 }
 
 input McpConnectionOauthClientCredentials {
@@ -10421,7 +11328,7 @@ input UpdateMcpConnection {
   transport: McpTransport
 
   httpTransport: McpConnectionHttpTransportSettings
-  stdioTransport: McpConnectionStdioTransportSettings
+  tunnelTransport: McpConnectionTunnelTransportSettings
 
   oauthClientCredentials: McpConnectionOauthClientCredentials
   oauthAuthorizationCodeCredentials: McpConnectionOauthAuthorizationCodeCredentials
@@ -10642,14 +11549,22 @@ input NewMeshAgent {
 }
 
 input NewRouteSegment {
-	meshVersionID: MeshVersionID
-	weight:        Int!
+  "The version this share of the traffic goes to. Left out, it is the draft."
+  meshVersionID: MeshVersionID
+
+  """
+  This segment's share of the traffic, as a percentage. A route's segments have to
+  add up to 100.
+
+  Zero is allowed and means the segment takes no traffic, which is how a version is
+  kept in a route without being served.
+  """
+  weight: Int!
 }
 
 input NewRoute {
   name: String!
   description: String
-  enabled: Boolean!
   segments: [NewRouteSegment!]!
   meshID: MeshID!
 }
@@ -10657,7 +11572,6 @@ input NewRoute {
 input UpdateRoute {
   name: String
   description: String
-  enabled: Boolean
   segments: [NewRouteSegment!]
 }
 
@@ -10766,10 +11680,81 @@ type Mutation {
 
   deleteMcpConnections(mcpConnectionIDs: [McpConnectionID!]!): DeleteResults!
 
+  createMcpConnectionSubscription(
+    input: NewMcpConnectionSubscription!
+  ): McpConnectionSubscription!
+
+  updateMcpConnectionSubscription(
+    mcpConnectionSubscriptionID: McpConnectionSubscriptionID!
+    changes: McpConnectionSubscriptionChanges!
+  ): McpConnectionSubscription!
+
+  deleteMcpConnectionSubscriptions(
+    mcpConnectionSubscriptionIDs: [McpConnectionSubscriptionID!]!
+  ): DeleteResults!
+
+  """
+  Issues a relay credential. The secret is in the result and is never readable
+  again, so it has to be stored when it is returned.
+  """
+  createMcpConnectionTunnelKey(
+    input: NewMcpConnectionTunnelKey!
+  ): NewMcpConnectionTunnelKeyResult!
+
+  """
+  Withdraws a relay credential. It takes effect on the next message dispatched to
+  any relay holding it, rather than by closing connections.
+  """
+  revokeMcpConnectionTunnelKey(
+    mcpConnectionTunnelKeyID: McpConnectionTunnelKeyID!
+  ): McpConnectionTunnelKey!
+
+  """
+  Calls one of an MCP connection's tools and returns what the server answered.
+
+  This is the real tool against the real server: it is how an operator sees what
+  a tool does, so whatever the tool does, it does. The connection is named and
+  overridden the same way as for mcpConnectionTools.
+
+  A tunnel queues the call and waits for a relay to take it, so a call to a relay
+  that is not attached waits rather than failing.
+  """
+  invokeMcpConnectionTool(
+    mcpConnectionID: McpConnectionID
+    overrides: McpConnectionSettingsOverrides
+    toolName: String!
+    arguments: JSON
+  ): McpToolInvocationResult!
+
+  """
+  Calls one of an installed particle's tools and returns what it produced.
+
+  The particle runs with its own configured credentials and workspace bindings,
+  which is what makes this worth doing: the answer is what an agent would get.
+  """
+  invokeInstalledParticleTool(
+    installedParticleID: InstalledParticleID!
+    toolName: String!
+    arguments: JSON
+  ): ParticleToolInvocationResult!
+
+  """
+  Starts an OAuth authorization-code exchange against an MCP endpoint.
+
+  A client is identified one of three ways. Supplying clientID uses an
+  already-registered client, with clientSecret when it is confidential. Failing
+  that, a deployment configured with a client ID metadata document uses it, if
+  the authorization server accepts one. Failing that, a client is registered
+  dynamically.
+
+  When mcpConnectionID names a connection that already has a client, that
+  client and its secret are reused unless clientID is supplied here.
+  """
   initiateOAuthExchange(
     targetUrl: String!
     mcpConnectionID: McpConnectionID
     clientID: String
+    clientSecret: String
     scopes: [String!]
   ): OAuthExchangeInitiateResult!
 
@@ -12906,6 +13891,8 @@ func (ec *executionContext) childFields_HttpMcpTransport(ctx context.Context, fi
 		return ec.fieldContext_HttpMcpTransport_url(ctx, field)
 	case "authFlow":
 		return ec.fieldContext_HttpMcpTransport_authFlow(ctx, field)
+	case "headers":
+		return ec.fieldContext_HttpMcpTransport_headers(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type HttpMcpTransport", field.Name)
 }
@@ -13150,10 +14137,8 @@ func (ec *executionContext) childFields_McpConnection(ctx context.Context, field
 		return ec.fieldContext_McpConnection_transport(ctx, field)
 	case "httpTransport":
 		return ec.fieldContext_McpConnection_httpTransport(ctx, field)
-	case "stdioTransport":
-		return ec.fieldContext_McpConnection_stdioTransport(ctx, field)
-	case "serverInitiatedHttpTransport":
-		return ec.fieldContext_McpConnection_serverInitiatedHttpTransport(ctx, field)
+	case "tunnelTransport":
+		return ec.fieldContext_McpConnection_tunnelTransport(ctx, field)
 	case "currentTools":
 		return ec.fieldContext_McpConnection_currentTools(ctx, field)
 	case "agentUsageCount":
@@ -13202,12 +14187,132 @@ func (ec *executionContext) childFields_McpConnectionEdge(ctx context.Context, f
 	return nil, fmt.Errorf("no field named %q was found under type McpConnectionEdge", field.Name)
 }
 
+func (ec *executionContext) childFields_McpConnectionHttpHeader(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_McpConnectionHttpHeader_name(ctx, field)
+	case "value":
+		return ec.fieldContext_McpConnectionHttpHeader_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpConnectionHttpHeader", field.Name)
+}
+
+func (ec *executionContext) childFields_McpConnectionSubscription(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_McpConnectionSubscription_id(ctx, field)
+	case "name":
+		return ec.fieldContext_McpConnectionSubscription_name(ctx, field)
+	case "criteria":
+		return ec.fieldContext_McpConnectionSubscription_criteria(ctx, field)
+	case "tunnelKeys":
+		return ec.fieldContext_McpConnectionSubscription_tunnelKeys(ctx, field)
+	case "relays":
+		return ec.fieldContext_McpConnectionSubscription_relays(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_McpConnectionSubscription_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_McpConnectionSubscription_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpConnectionSubscription", field.Name)
+}
+
+func (ec *executionContext) childFields_McpConnectionSubscriptionCriterion(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_McpConnectionSubscriptionCriterion_name(ctx, field)
+	case "value":
+		return ec.fieldContext_McpConnectionSubscriptionCriterion_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpConnectionSubscriptionCriterion", field.Name)
+}
+
 func (ec *executionContext) childFields_McpConnectionTool(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "name":
 		return ec.fieldContext_McpConnectionTool_name(ctx, field)
+	case "title":
+		return ec.fieldContext_McpConnectionTool_title(ctx, field)
+	case "description":
+		return ec.fieldContext_McpConnectionTool_description(ctx, field)
+	case "inputSchema":
+		return ec.fieldContext_McpConnectionTool_inputSchema(ctx, field)
+	case "outputSchema":
+		return ec.fieldContext_McpConnectionTool_outputSchema(ctx, field)
+	case "annotations":
+		return ec.fieldContext_McpConnectionTool_annotations(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type McpConnectionTool", field.Name)
+}
+
+func (ec *executionContext) childFields_McpConnectionToolAnnotations(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "title":
+		return ec.fieldContext_McpConnectionToolAnnotations_title(ctx, field)
+	case "readOnly":
+		return ec.fieldContext_McpConnectionToolAnnotations_readOnly(ctx, field)
+	case "destructive":
+		return ec.fieldContext_McpConnectionToolAnnotations_destructive(ctx, field)
+	case "idempotent":
+		return ec.fieldContext_McpConnectionToolAnnotations_idempotent(ctx, field)
+	case "openWorld":
+		return ec.fieldContext_McpConnectionToolAnnotations_openWorld(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpConnectionToolAnnotations", field.Name)
+}
+
+func (ec *executionContext) childFields_McpConnectionTunnelKey(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_McpConnectionTunnelKey_id(ctx, field)
+	case "attached":
+		return ec.fieldContext_McpConnectionTunnelKey_attached(ctx, field)
+	case "label":
+		return ec.fieldContext_McpConnectionTunnelKey_label(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_McpConnectionTunnelKey_expiresAt(ctx, field)
+	case "revokedAt":
+		return ec.fieldContext_McpConnectionTunnelKey_revokedAt(ctx, field)
+	case "lastUsedAt":
+		return ec.fieldContext_McpConnectionTunnelKey_lastUsedAt(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_McpConnectionTunnelKey_createdAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpConnectionTunnelKey", field.Name)
+}
+
+func (ec *executionContext) childFields_McpToolInvocationResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "isError":
+		return ec.fieldContext_McpToolInvocationResult_isError(ctx, field)
+	case "content":
+		return ec.fieldContext_McpToolInvocationResult_content(ctx, field)
+	case "structuredContent":
+		return ec.fieldContext_McpToolInvocationResult_structuredContent(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpToolInvocationResult", field.Name)
+}
+
+func (ec *executionContext) childFields_McpTunnelRelay(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "attachedAt":
+		return ec.fieldContext_McpTunnelRelay_attachedAt(ctx, field)
+	case "remoteAddress":
+		return ec.fieldContext_McpTunnelRelay_remoteAddress(ctx, field)
+	case "forwardedFor":
+		return ec.fieldContext_McpTunnelRelay_forwardedFor(ctx, field)
+	case "tunnelKeyID":
+		return ec.fieldContext_McpTunnelRelay_tunnelKeyID(ctx, field)
+	case "tunnelKeyLabel":
+		return ec.fieldContext_McpTunnelRelay_tunnelKeyLabel(ctx, field)
+	case "clientName":
+		return ec.fieldContext_McpTunnelRelay_clientName(ctx, field)
+	case "clientVersion":
+		return ec.fieldContext_McpTunnelRelay_clientVersion(ctx, field)
+	case "tools":
+		return ec.fieldContext_McpTunnelRelay_tools(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type McpTunnelRelay", field.Name)
 }
 
 func (ec *executionContext) childFields_MemoryChunk(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -13826,6 +14931,8 @@ func (ec *executionContext) childFields_Mesh(ctx context.Context, field graphql.
 		return ec.fieldContext_Mesh_labels(ctx, field)
 	case "memoryStore":
 		return ec.fieldContext_Mesh_memoryStore(ctx, field)
+	case "routes":
+		return ec.fieldContext_Mesh_routes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Mesh", field.Name)
 }
@@ -14174,6 +15281,16 @@ func (ec *executionContext) childFields_ModelSetsConnection(ctx context.Context,
 	return nil, fmt.Errorf("no field named %q was found under type ModelSetsConnection", field.Name)
 }
 
+func (ec *executionContext) childFields_NewMcpConnectionTunnelKeyResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "tunnelKey":
+		return ec.fieldContext_NewMcpConnectionTunnelKeyResult_tunnelKey(ctx, field)
+	case "credential":
+		return ec.fieldContext_NewMcpConnectionTunnelKeyResult_credential(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type NewMcpConnectionTunnelKeyResult", field.Name)
+}
+
 func (ec *executionContext) childFields_OAuthExchangeInitiateResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -14432,6 +15549,18 @@ func (ec *executionContext) childFields_ParticleTool(ctx context.Context, field 
 	return nil, fmt.Errorf("no field named %q was found under type ParticleTool", field.Name)
 }
 
+func (ec *executionContext) childFields_ParticleToolInvocationResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "isError":
+		return ec.fieldContext_ParticleToolInvocationResult_isError(ctx, field)
+	case "output":
+		return ec.fieldContext_ParticleToolInvocationResult_output(ctx, field)
+	case "message":
+		return ec.fieldContext_ParticleToolInvocationResult_message(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ParticleToolInvocationResult", field.Name)
+}
+
 func (ec *executionContext) childFields_Route(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -14440,8 +15569,6 @@ func (ec *executionContext) childFields_Route(ctx context.Context, field graphql
 		return ec.fieldContext_Route_name(ctx, field)
 	case "description":
 		return ec.fieldContext_Route_description(ctx, field)
-	case "enabled":
-		return ec.fieldContext_Route_enabled(ctx, field)
 	case "segments":
 		return ec.fieldContext_Route_segments(ctx, field)
 	case "meshID":
@@ -14490,26 +15617,6 @@ func (ec *executionContext) childFields_RoutesConnection(ctx context.Context, fi
 		return ec.fieldContext_RoutesConnection_edges(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RoutesConnection", field.Name)
-}
-
-func (ec *executionContext) childFields_ServerInitiatedHttpMcpTransport(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "placeholder":
-		return ec.fieldContext_ServerInitiatedHttpMcpTransport_placeholder(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type ServerInitiatedHttpMcpTransport", field.Name)
-}
-
-func (ec *executionContext) childFields_StdioMcpTransport(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "command":
-		return ec.fieldContext_StdioMcpTransport_command(ctx, field)
-	case "arguments":
-		return ec.fieldContext_StdioMcpTransport_arguments(ctx, field)
-	case "environment":
-		return ec.fieldContext_StdioMcpTransport_environment(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type StdioMcpTransport", field.Name)
 }
 
 func (ec *executionContext) childFields_TaskAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -14764,6 +15871,14 @@ func (ec *executionContext) childFields_TraceUserSystemInstructions(ctx context.
 		return ec.fieldContext_TraceUserSystemInstructions_text(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TraceUserSystemInstructions", field.Name)
+}
+
+func (ec *executionContext) childFields_TunnelMcpTransport(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "subscriptions":
+		return ec.fieldContext_TunnelMcpTransport_subscriptions(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TunnelMcpTransport", field.Name)
 }
 
 func (ec *executionContext) childFields_WebhookDestination(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -333,10 +334,8 @@ func (r *mcpConnectionResolver) Transport(ctx context.Context, obj *configuratio
 	switch obj.Transport.(type) {
 	case *configuration.McpConnectionTransportHTTP:
 		return model.McpTransportHTTP, nil
-	case *configuration.McpConnectionTransportStdio:
-		return model.McpTransportStdio, nil
-	case *configuration.McpConnectionTransportServerInitiatedHTTP:
-		return model.McpTransportServerInitiatedHTTP, nil
+	case *configuration.McpConnectionTransportTunnel:
+		return model.McpTransportTunnel, nil
 	default:
 		return model.McpTransport(""), fmt.Errorf("unknown transport type: %T", obj.Transport)
 	}
@@ -360,32 +359,34 @@ func (r *mcpConnectionResolver) HTTPTransport(ctx context.Context, obj *configur
 			authFlow = model.McpAuthFlowHeader
 		}
 
+		headers := make([]*model.McpConnectionHTTPHeader, 0, len(transport.Headers))
+		for _, header := range transport.Headers {
+			headers = append(headers, &model.McpConnectionHTTPHeader{
+				Name:  header.Name,
+				Value: header.Value,
+			})
+		}
+
 		return &model.HTTPMcpTransport{
 			URL:      transport.URL,
 			AuthFlow: authFlow,
+			Headers:  headers,
 		}, nil
 	}
 	return nil, nil
 }
 
-// StdioTransport is the resolver for the stdioTransport field.
-func (r *mcpConnectionResolver) StdioTransport(ctx context.Context, obj *configuration.McpConnection) (*model.StdioMcpTransport, error) {
-	if transport, ok := obj.Transport.(*configuration.McpConnectionTransportStdio); ok {
-		return &model.StdioMcpTransport{
-			Command:     transport.Command,
-			Arguments:   transport.Arguments,
-			Environment: transport.Environment,
-		}, nil
+// TunnelTransport is the resolver for the tunnelTransport field.
+func (r *mcpConnectionResolver) TunnelTransport(ctx context.Context, obj *configuration.McpConnection) (*model.TunnelMcpTransport, error) {
+	if _, ok := obj.Transport.(*configuration.McpConnectionTransportTunnel); !ok {
+		return nil, nil
 	}
-	return nil, nil
-}
 
-// ServerInitiatedHTTPTransport is the resolver for the serverInitiatedHttpTransport field.
-func (r *mcpConnectionResolver) ServerInitiatedHTTPTransport(ctx context.Context, obj *configuration.McpConnection) (*model.ServerInitiatedHTTPMcpTransport, error) {
-	if _, ok := obj.Transport.(*configuration.McpConnectionTransportServerInitiatedHTTP); ok {
-		return &model.ServerInitiatedHTTPMcpTransport{}, nil
+	subscriptions, err := r.subscriptionsForConnection(ctx, obj.ID)
+	if err != nil {
+		return nil, err
 	}
-	return nil, nil
+	return &model.TunnelMcpTransport{Subscriptions: subscriptions}, nil
 }
 
 // CurrentTools is the resolver for the currentTools field.
@@ -396,14 +397,7 @@ func (r *mcpConnectionResolver) CurrentTools(ctx context.Context, obj *configura
 	if err != nil {
 		return nil, err
 	}
-
-	var tools []*model.McpConnectionTool
-	for _, td := range toolDefs {
-		tools = append(tools, &model.McpConnectionTool{
-			Name: td.Name,
-		})
-	}
-	return tools, nil
+	return mcpToolModels(toolDefs), nil
 }
 
 // AgentUsageCount is the resolver for the agentUsageCount field.
@@ -452,6 +446,30 @@ func (r *mcpConnectionAgentAssociationResolver) ToolNamePattern(ctx context.Cont
 		return nil, nil
 	}
 	return &obj.ToolFilter.ToolPattern, nil
+}
+
+// Relays is the resolver for the relays field.
+func (r *mcpConnectionSubscriptionResolver) Relays(ctx context.Context, obj *model.McpConnectionSubscription) ([]*model.McpTunnelRelay, error) {
+	connection, err := r.mcpConnectionStore.GetConnection(ctx, obj.ConnectionID.ExternalRepresentation())
+	if err != nil {
+		log.Error(ctx, "failed to get MCP connection", "mcpConnectionID", obj.ConnectionID, "error", err)
+		return nil, err
+	}
+
+	tunnel, ok := connection.(mcp.TunnelConnection)
+	if !ok {
+		// The connection stopped being a tunnel while its subscriptions were still
+		// stored. Nothing is attached, which is the truthful answer.
+		return nil, nil
+	}
+
+	attached, err := tunnel.AttachedRelays(ctx, obj.ID.ExternalRepresentation())
+	if err != nil {
+		log.Error(ctx, "failed to list attached relays",
+			"mcpConnectionID", obj.ConnectionID, "mcpConnectionSubscriptionID", obj.ID, "error", err)
+		return nil, err
+	}
+	return relayModels(attached)
 }
 
 // Document is the resolver for the document field.
@@ -733,6 +751,13 @@ func (r *meshResolver) MemoryStore(ctx context.Context, obj *configuration.Mesh)
 	).LogError(ctx, "failed to get the memory store of a mesh", "meshID", obj.ID)
 }
 
+// Routes is the resolver for the routes field.
+func (r *meshResolver) Routes(ctx context.Context, obj *configuration.Mesh) ([]*configuration.Route, error) {
+	return log.Check(
+		r.routeQueries.FindByMesh(ctx, obj.ID),
+	).LogError(ctx, "failed to get the mesh's routes", "meshID", obj.ID)
+}
+
 // MeshID is the resolver for the meshID field.
 func (r *meshSnapshotResolver) MeshID(ctx context.Context, obj *trace1.MeshSnapshot) (*common.EntityID[configuration.Mesh], error) {
 	mesh, err := r.meshQueries.FindMeshForVersion(ctx, obj.VersionID)
@@ -887,35 +912,14 @@ func (r *modelSetRuleResolver) Complexity(ctx context.Context, obj *configuratio
 
 // CreateRoute is the resolver for the createRoute field.
 func (r *mutationResolver) CreateRoute(ctx context.Context, input model.NewRoute) (*configuration.Route, error) {
-	segments, err := routeSegmentsFromInput(input.Segments)
+	segments, err := r.validatedRouteSegments(ctx, input.MeshID, input.Segments)
 	if err != nil {
 		return nil, err
-	}
-
-	sum := 0
-	for _, segment := range segments {
-		sum += segment.Weight
-
-		if segment.MeshVersionID.HasValue() {
-			isValid, err := r.meshVersionQueries.IsMeshVersion(ctx, input.MeshID, segment.MeshVersionID.Value())
-			if err != nil {
-				return nil, err
-			}
-
-			if !isValid {
-				return nil, fmt.Errorf("mesh_version (%v) invalid for mesh_id %v", input.MeshID, segment.MeshVersionID.Value())
-			}
-		}
-	}
-
-	if sum != 100 {
-		return nil, fmt.Errorf("the total of all route segments must equal 100")
 	}
 
 	return log.Check(r.routeQueries.Create(ctx, &configuration.RouteCreateParams{
 		Name:        input.Name,
 		Description: OptOfOmittable(input.Description),
-		Enabled:     input.Enabled,
 		MeshID:      input.MeshID,
 		Segments:    segments,
 	})).LogError(ctx, "failed to create route")
@@ -925,17 +929,24 @@ func (r *mutationResolver) CreateRoute(ctx context.Context, input model.NewRoute
 func (r *mutationResolver) UpdateRoute(ctx context.Context, routeID common.EntityID[configuration.Route], input model.UpdateRoute) (*configuration.Route, error) {
 	var segments optional.Optional[[]configuration.RouteSegment]
 	if input.Segments.IsSet() {
-		parsedSegments, err := routeSegmentsFromInput(input.Segments.Value())
+		// The existing route says which mesh the versions must belong to, and an
+		// update has to add up to 100 just as a create does. Without this an update
+		// could leave a split that serves nothing.
+		existing, err := r.routeQueries.Get(ctx, routeID)
 		if err != nil {
 			return nil, err
 		}
-		segments = optional.Of(parsedSegments)
+
+		parsed, err := r.validatedRouteSegments(ctx, existing.MeshID, input.Segments.Value())
+		if err != nil {
+			return nil, err
+		}
+		segments = optional.Of(parsed)
 	}
 
 	return log.Check(r.routeQueries.Update(ctx, routeID, &configuration.RouteUpdateParams{
 		Name:        OptOfOmittable(input.Name),
 		Description: OptOfOmittable(input.Description),
-		Enabled:     OptOfOmittable(input.Enabled),
 		Segments:    segments,
 	})).LogError(ctx, "failed to update route", "routeID", routeID)
 }
@@ -1788,6 +1799,12 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 		}
 	}
 
+	// A new mesh has only a draft version, so a route created here reaches it by
+	// leaving a segment's meshVersionID out.
+	if err := r.applyMeshRouteSettings(ctx, mesh.ID, input.Routes.Value()); err != nil {
+		return nil, err
+	}
+
 	return log.Check(
 		r.meshVersionQueries.GetDraftMeshVersion(ctx, mesh.ID),
 	).LogError(ctx, "failed to get draft mesh version")
@@ -1821,6 +1838,12 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	// Routes save with the mesh, so shifting traffic across its versions is one
+	// call rather than a series that can half-fail.
+	if err := r.applyMeshRouteSettings(ctx, meshID, input.Routes.Value()); err != nil {
+		return nil, err
 	}
 
 	return dv, err
@@ -2458,22 +2481,18 @@ func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.
 			authType = configuration.McpConnectionAuthenticationTypeHeaders
 		}
 
+		headers, err := configuredHTTPHeaders(http.Headers.Value())
+		if err != nil {
+			return nil, err
+		}
+
 		transport = &configuration.McpConnectionTransportHTTP{
 			URL:                http.URL,
 			AuthenticationType: authType,
+			Headers:            headers,
 		}
-	case model.McpTransportStdio:
-		stdio := input.StdioTransport.Value()
-		if stdio == nil {
-			return nil, fmt.Errorf("stdio transport settings are required for stdio connections")
-		}
-		transport = &configuration.McpConnectionTransportStdio{
-			Command:     stdio.Command,
-			Arguments:   stdio.Arguments.Value(),
-			Environment: stdio.Environment.Value(),
-		}
-	case model.McpTransportServerInitiatedHTTP:
-		transport = &configuration.McpConnectionTransportServerInitiatedHTTP{}
+	case model.McpTransportTunnel:
+		transport = &configuration.McpConnectionTransportTunnel{}
 	default:
 		return nil, fmt.Errorf("unknown transport type: %s", input.Transport)
 	}
@@ -2486,6 +2505,14 @@ func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.
 	if err != nil {
 		log.Error(ctx, "failed to create mcp connection", "error", err)
 		return nil, err
+	}
+
+	// A tunnel can be created with its subscriptions and their keys in this one
+	// call, so a new connection is usable without a second round trip.
+	if sih := input.TunnelTransport.Value(); sih != nil {
+		if err := r.applySubscriptionSettings(ctx, conn.ID, sih.Subscriptions.Value()); err != nil {
+			return nil, err
+		}
 	}
 
 	switch transport := transport.(type) {
@@ -2588,6 +2615,14 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 		return nil, fmt.Errorf("failed to get MCP connection: %w", err)
 	}
 
+	// Subscriptions save with the connection, so the whole page is one call rather
+	// than a series of creates, updates and deletes that can half-fail.
+	if sih := input.TunnelTransport.Value(); sih != nil {
+		if err := r.applySubscriptionSettings(ctx, mcpConnectionID, sih.Subscriptions.Value()); err != nil {
+			return nil, err
+		}
+	}
+
 	if input.Name.IsSet() || input.Transport.IsSet() {
 		var updatedName optional.Optional[string]
 		if input.Name.IsSet() && input.Name.Value() != nil {
@@ -2616,22 +2651,18 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 					authType = configuration.McpConnectionAuthenticationTypeHeaders
 				}
 
+				headers, err := resolvedHTTPHeaders(http.Headers, existingConn)
+				if err != nil {
+					return nil, err
+				}
+
 				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportHTTP{
 					URL:                http.URL,
 					AuthenticationType: authType,
+					Headers:            headers,
 				})
-			case model.McpTransportStdio:
-				stdio := input.StdioTransport.Value()
-				if stdio == nil {
-					return nil, fmt.Errorf("stdio transport settings are required for stdio connections")
-				}
-				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportStdio{
-					Command:     stdio.Command,
-					Arguments:   stdio.Arguments.Value(),
-					Environment: stdio.Environment.Value(),
-				})
-			case model.McpTransportServerInitiatedHTTP:
-				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportServerInitiatedHTTP{})
+			case model.McpTransportTunnel:
+				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportTunnel{})
 			default:
 				return nil, fmt.Errorf("unknown transport type: %s", input.Transport.Value())
 			}
@@ -2758,8 +2789,169 @@ func (r *mutationResolver) DeleteMcpConnections(ctx context.Context, mcpConnecti
 	return &model.DeleteResults{Ids: results}, nil
 }
 
+// CreateMcpConnectionSubscription is the resolver for the createMcpConnectionSubscription field.
+func (r *mutationResolver) CreateMcpConnectionSubscription(ctx context.Context, input model.NewMcpConnectionSubscription) (*model.McpConnectionSubscription, error) {
+	created, err := r.mcpConnectionSubscriptionQueries.CreateMcpConnectionSubscription(ctx, &configuration.McpConnectionSubscriptionCreateParams{
+		ConnectionID: input.McpConnectionID,
+		Name:         input.Name,
+		Criteria:     criteriaFromInput(input.Criteria.Value()),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create subscription: %w", err)
+	}
+
+	if err := r.mcpTunnelStore.AttachTunnelKeys(ctx, created.ID, input.TunnelKeyIDs.Value()); err != nil {
+		return nil, err
+	}
+	return r.subscriptionModel(ctx, created)
+}
+
+// UpdateMcpConnectionSubscription is the resolver for the updateMcpConnectionSubscription field.
+func (r *mutationResolver) UpdateMcpConnectionSubscription(ctx context.Context, mcpConnectionSubscriptionID common.EntityID[configuration.McpConnectionSubscription], changes model.McpConnectionSubscriptionChanges) (*model.McpConnectionSubscription, error) {
+	params := &configuration.McpConnectionSubscriptionUpdateParams{}
+	if name := changes.Name.Value(); name != nil {
+		params.Name = optional.Of(*name)
+	}
+	// Supplying criteria replaces them, and supplying an empty list clears them,
+	// which makes the subscription match every conversation. Leaving the field out
+	// leaves the criteria alone.
+	if changes.Criteria.IsSet() {
+		params.Criteria = optional.Of(criteriaFromInput(changes.Criteria.Value()))
+	}
+
+	if err := r.mcpConnectionSubscriptionQueries.UpdateMcpConnectionSubscription(ctx, mcpConnectionSubscriptionID, params); err != nil {
+		return nil, fmt.Errorf("failed to update subscription: %w", err)
+	}
+
+	if err := r.mcpTunnelStore.AttachTunnelKeys(ctx, mcpConnectionSubscriptionID, changes.AddTunnelKeyIDs.Value()); err != nil {
+		return nil, err
+	}
+
+	updated, err := r.mcpConnectionSubscriptionQueries.GetMcpConnectionSubscription(ctx, mcpConnectionSubscriptionID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the updated subscription: %w", err)
+	}
+	return r.subscriptionModel(ctx, updated)
+}
+
+// DeleteMcpConnectionSubscriptions is the resolver for the deleteMcpConnectionSubscriptions field.
+func (r *mutationResolver) DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error) {
+	ids := make([]string, len(mcpConnectionSubscriptionIDs))
+	for i, id := range mcpConnectionSubscriptionIDs {
+		if err := r.mcpConnectionSubscriptionQueries.DeleteMcpConnectionSubscription(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete mcp connection subscription", "subscriptionID", id, "error", err)
+			return nil, err
+		}
+		ids[i] = id.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: ids}, nil
+}
+
+// CreateMcpConnectionTunnelKey is the resolver for the createMcpConnectionTunnelKey field.
+func (r *mutationResolver) CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error) {
+	// A key may be minted before the subscription it will serve exists. It then
+	// authenticates nothing until a subscription takes it, which is what lets the
+	// secret be shown when it is asked for rather than after a save.
+	subscriptionID := optional.Optional[configuration.McpConnectionSubscriptionID]{}
+	if id := input.McpConnectionSubscriptionID.Value(); id != nil {
+		if _, err := r.mcpConnectionSubscriptionQueries.GetMcpConnectionSubscription(ctx, *id); err != nil {
+			return nil, fmt.Errorf("failed to read the subscription: %w", err)
+		}
+		subscriptionID = optional.Of(*id)
+	}
+
+	expiresAt := optional.Optional[time.Time]{}
+	if at := input.ExpiresAt.Value(); at != nil {
+		expiresAt = optional.Of(*at)
+	}
+
+	// The credential is returned once here and is never readable again: only its
+	// hash is stored.
+	key, credential, err := r.mcpTunnelStore.CreateTunnelKey(ctx, subscriptionID, input.Label, expiresAt)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create the tunnel key: %w", err)
+	}
+
+	return &model.NewMcpConnectionTunnelKeyResult{
+		TunnelKey:  tunnelKeyModel(key),
+		Credential: credential,
+	}, nil
+}
+
+// RevokeMcpConnectionTunnelKey is the resolver for the revokeMcpConnectionTunnelKey field.
+func (r *mutationResolver) RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error) {
+	// Revocation takes effect when the next message is dispatched to a relay
+	// holding this key, rather than by closing its stream.
+	if err := r.mcpConnectionTunnelKeyQueries.RevokeMcpConnectionTunnelKey(ctx, mcpConnectionTunnelKeyID, time.Now()); err != nil {
+		return nil, fmt.Errorf("failed to revoke the tunnel key: %w", err)
+	}
+
+	key, err := r.mcpConnectionTunnelKeyQueries.GetMcpConnectionTunnelKey(ctx, mcpConnectionTunnelKeyID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the revoked tunnel key: %w", err)
+	}
+	return tunnelKeyModel(key), nil
+}
+
+// InvokeMcpConnectionTool is the resolver for the invokeMcpConnectionTool field.
+func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error) {
+	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
+	if err != nil {
+		return nil, err
+	}
+
+	argumentsJSON, err := json.Marshal(orEmptyArguments(arguments))
+	if err != nil {
+		return nil, fmt.Errorf("failed to render the arguments: %w", err)
+	}
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, mcpInvokeTimeout)
+	defer cancel()
+
+	result, err := r.gateway.InvokeTool(timeoutCtx, target, toolName, argumentsJSON)
+	if err != nil {
+		return nil, describeExploreTimeout(ctx, timeoutCtx, mcpInvokeTimeout, err)
+	}
+	return mcpToolInvocationResult(result)
+}
+
+// InvokeInstalledParticleTool is the resolver for the invokeInstalledParticleTool field.
+func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error) {
+	argumentsJSON, err := json.Marshal(orEmptyArguments(arguments))
+	if err != nil {
+		return nil, fmt.Errorf("failed to render the arguments: %w", err)
+	}
+
+	access, err := probeAccess()
+	if err != nil {
+		return nil, err
+	}
+
+	output, toolErr, err := r.particleService.CallTool(ctx,
+		particle.ID(installedParticleID.ExternalRepresentation()), toolName, argumentsJSON, access)
+	if err != nil {
+		if errors.Is(err, particle.ErrInstallNotFound) {
+			return nil, perrors.New("there is no installed particle with that id")
+		}
+		log.Error(ctx, "failed to call a particle tool",
+			"installedParticleID", installedParticleID, "toolName", toolName, "error", err)
+		return nil, err
+	}
+	if toolErr != nil {
+		// The tool ran and failed, which is a result rather than a transport error.
+		message := toolErr.Error()
+		return &model.ParticleToolInvocationResult{IsError: true, Message: &message}, nil
+	}
+
+	result := &model.ParticleToolInvocationResult{}
+	if len(output) > 0 {
+		result.Output = json.RawMessage(output)
+	}
+	return result, nil
+}
+
 // InitiateOAuthExchange is the resolver for the initiateOAuthExchange field.
-func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, scopes []string) (*model.OAuthExchangeInitiateResult, error) {
+func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error) {
 	parsedURL, err := url.Parse(targetURL)
 	if err != nil {
 		log.Error(ctx, "failed to parse target URL", "url", targetURL, "error", err)
@@ -2770,28 +2962,44 @@ func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL 
 		return nil, perrors.New("URL must be absolute")
 	}
 
-	var clientIDOpt optional.Optional[string]
-	if clientID != nil {
+	if clientSecret != nil && clientID == nil {
+		return nil, perrors.New("clientSecret requires clientID")
+	}
+
+	var clientIDOpt, clientSecretOpt optional.Optional[string]
+	switch {
+	case clientID != nil:
 		clientIDOpt = optional.Of(*clientID)
-	} else if mcpConnectionID != nil {
+		if clientSecret != nil {
+			clientSecretOpt = optional.Of(*clientSecret)
+		}
+
+	case mcpConnectionID != nil:
+		// Re-authorizing a connection reuses the client it already has, secret
+		// included: a confidential client cannot complete the token request
+		// without it, whether it was registered dynamically or supplied.
 		client, err := r.mcpConnectionQueries.GetMcpConnectionOAuthClient(ctx, *mcpConnectionID)
 		if err != nil && !perrors.Is(err, sql.ErrNoRows) {
 			log.Error(ctx, "failed to get MCP connection OAuth client", "mcpConnectionID", mcpConnectionID, "error", err)
 			return nil, fmt.Errorf("failed to get MCP connection OAuth client: %w", err)
 		}
 
-		if client != nil {
+		if client != nil && client.ClientID != "" {
 			clientIDOpt = optional.Of(client.ClientID)
+			if client.ClientSecret != "" {
+				clientSecretOpt = optional.Of(client.ClientSecret)
+			}
 		}
 	}
 
 	baseURL := baseurl.BaseURL(ctx)
 	redirectURL, exchangeID, err := r.oauthClient.InitiateOAuth2Authorization(ctx, parsedURL, &mcp.OAuthClientRegistrationInfo{
-		ClientID:    clientIDOpt,
-		ClientName:  "Partite AI",
-		ClientURI:   baseURL.String(),
-		RedirectURL: baseURL.JoinPath("/mcp/auth/callback").String(),
-		Scopes:      scopes,
+		ClientID:     clientIDOpt,
+		ClientSecret: clientSecretOpt,
+		ClientName:   "Partite AI",
+		ClientURI:    baseURL.String(),
+		RedirectURL:  baseURL.JoinPath(r.oauthCallbackURL).String(),
+		Scopes:       scopes,
 	})
 
 	if err != nil {
@@ -2904,7 +3112,14 @@ func (r *mutationResolver) CreateAPIKey(ctx context.Context, name string, descri
 		desc = optional.Of(*description)
 	}
 
-	apiKey, secret, err := r.apiKeyQueries.CreateApiKey(ctx, name, desc, scopes)
+	// A scope the system does not define would be stored and never match, leaving a
+	// key that looks configured and authorises nothing.
+	parsed, err := authz.ParseScopes(scopes)
+	if err != nil {
+		return nil, err
+	}
+
+	apiKey, secret, err := r.apiKeyQueries.CreateApiKey(ctx, name, desc, authz.ScopeStrings(parsed))
 	if err != nil {
 		log.Error(ctx, "failed to create API key", "name", name, "error", err)
 		return nil, fmt.Errorf("failed to create API key: %w", err)
@@ -2919,7 +3134,11 @@ func (r *mutationResolver) CreateAPIKey(ctx context.Context, name string, descri
 func (r *mutationResolver) UpdateAPIKey(ctx context.Context, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) (*configuration.ApiKey, error) {
 	var scopesOpt optional.Optional[[]string]
 	if scopes != nil {
-		scopesOpt = optional.Of(scopes)
+		parsed, err := authz.ParseScopes(scopes)
+		if err != nil {
+			return nil, err
+		}
+		scopesOpt = optional.Of(authz.ScopeStrings(parsed))
 	}
 	var nameOpt optional.Optional[string]
 	if name != nil {
@@ -4826,105 +5045,85 @@ func (r *queryResolver) McpConnection(ctx context.Context, id common.EntityID[co
 	return conn, nil
 }
 
-// TestMcpConnectionCredentials is the resolver for the testMcpConnectionCredentials field.
-func (r *queryResolver) TestMcpConnectionCredentials(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection]) (*model.AuthenticationResult, error) {
-	conn, err := r.mcpConnectionStore.GetConnection(ctx, mcpConnectionID.ExternalRepresentation())
-	if err != nil {
-		log.Error(ctx, "failed to get mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
-		return nil, fmt.Errorf("failed to get MCP connection: %w", err)
+// TestMcpConnection is the resolver for the testMcpConnection field.
+func (r *queryResolver) TestMcpConnection(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) (*model.AuthenticationResult, error) {
+	settings := &mcpSettingsOverrides{
+		targetURL: targetURL,
+		credentials: mcpCredentials{
+			oauthClient:            oauthClientCredentials,
+			oauthAuthorizationCode: oauthAuthorizationCodeCredentials,
+			basic:                  basicCredentials,
+			header:                 headerCredentials,
+			none:                   noCredentials != nil && *noCredentials,
+		},
 	}
-
-	if conn, ok := conn.(mcp.AuthenticatingConnection); ok {
-		err := conn.TestCredentials(ctx)
-		if err != nil {
-			msg := fmt.Sprintf("failed to authenticate with MCP connection: %s", err.Error())
-			return &model.AuthenticationResult{
-				Authenticated: false,
-				Message:       &msg,
-			}, nil
-		}
-		return &model.AuthenticationResult{
-			Authenticated: true,
-		}, nil
-	}
-
-	return nil, fmt.Errorf("connection does not support authentication testing: %v", mcpConnectionID)
-}
-
-// TestHTTPConnectionCredentials is the resolver for the testHttpConnectionCredentials field.
-func (r *queryResolver) TestHTTPConnectionCredentials(ctx context.Context, targetURL string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials) (*model.AuthenticationResult, error) {
-	var client *http.Client
-
-	parsedURL, err := url.Parse(targetURL)
-	if err != nil {
-		log.Error(ctx, "failed to parse target URL", "url", targetURL, "error", err)
-		return nil, fmt.Errorf("invalid URL: %w", err)
-	}
-
-	if !parsedURL.IsAbs() {
-		return nil, perrors.New("URL must be absolute")
-	}
-
-	var credsCount int
-	if oauthClientCredentials != nil {
-		credsCount++
-		client = mcp.NewOAuthClientCredentialsClient(func(ctx context.Context) (*mcp.OAuthClientInfo, error) {
-			authURLs, err := r.oauthClient.GetAuthURLs(ctx, parsedURL)
-			if err != nil {
-				log.Error(ctx, "failed to get auth URLs", "url", parsedURL.String(), "error", err)
-				return nil, fmt.Errorf("failed to get auth URLs: %w", err)
-			}
-			return &mcp.OAuthClientInfo{
-				ClientID:     oauthClientCredentials.ClientID,
-				ClientSecret: oauthClientCredentials.ClientSecret,
-				Scopes:       oauthClientCredentials.Scopes.Value(),
-				TokenURL:     authURLs.TokenEndpoint,
-			}, nil
-		}, r.mcpRoundTripper)
-	}
-
-	if basicCredentials != nil {
-		credsCount++
-		client = mcp.NewBasicAuthenticationClient(basicCredentials.Username, basicCredentials.Password, r.mcpRoundTripper)
-	}
-
-	if headerCredentials != nil {
-		credsCount++
-		client = mcp.NewHeaderAuthenticationClient(headerCredentials.Name, headerCredentials.Value, r.mcpRoundTripper)
-	}
-
-	if credsCount != 1 {
-		return nil, fmt.Errorf("exactly one authentication method must be specified, got %d", credsCount)
-	}
-
-	resp, err := client.Get(targetURL)
-	if err != nil {
-		log.Error(ctx, "failed to test HTTP connection credentials", "url", targetURL, "error", err)
-		if dnsErr, ok := perrors.AsT[*net.DNSError](err); ok {
-			if dnsErr.IsNotFound {
-				return nil, perrors.WithMessage(err, "Cannot resolve hostname "+parsedURL.Hostname()+".")
-			}
-		}
-		if netErr, ok := perrors.AsT[*net.OpError](err); ok {
-			if netErr.Op == "dial" || netErr.Op == "connect" {
-				return nil, perrors.WithMessage(err, "Cannot connect to "+parsedURL.Hostname()+".")
-			}
-		}
+	if err := settings.credentials.validate(); err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		msg := fmt.Sprintf("HTTP connection failed with status code %d", resp.StatusCode)
-		return &model.AuthenticationResult{
-			Authenticated: false,
-			Message:       &msg,
-		}, nil
+	// A test asks a question about credentials, so it has to know which ones to
+	// ask about. Everything else may be defaulted from a stored connection.
+	switch {
+	case mcpConnectionID == nil && targetURL == nil:
+		return nil, perrors.New("either mcpConnectionID or targetUrl must be supplied")
+	case mcpConnectionID == nil && settings.credentials.supplied() == 0 && !settings.credentials.none:
+		return nil, perrors.New("supply credentials or set noCredentials when testing a URL with no stored connection")
+	}
+
+	config, err := r.mcpHTTPConfig(ctx, mcpConnectionID, settings)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := mcp.NewStreamableHTTPConnection(*config).Test(ctx); err != nil {
+		// A rejection is an answer to the question asked; anything else means the
+		// question could not be put.
+		var unauthorized *mcp.UnauthorizedError
+		if perrors.As(err, &unauthorized) {
+			// The detail belongs in the log; what reaches the user is the outcome.
+			log.Info(ctx, "MCP connection refused the supplied authorization",
+				"url", config.Endpoint.String(), "status", unauthorized.StatusCode, "error", err)
+
+			message := "The server rejected these credentials."
+			if unauthorized.StatusCode == http.StatusForbidden {
+				message = "The server accepted these credentials but refused the request. They may be missing a permission it requires."
+			}
+			return &model.AuthenticationResult{
+				Authenticated: false,
+				Message:       &message,
+			}, nil
+		}
+
+		log.Error(ctx, "failed to test MCP connection", "url", config.Endpoint.String(), "error", err)
+		if dnsErr, ok := perrors.AsT[*net.DNSError](err); ok && dnsErr.IsNotFound {
+			return nil, perrors.WithMessage(err, "Cannot resolve hostname "+config.Endpoint.Hostname()+".")
+		}
+		if netErr, ok := perrors.AsT[*net.OpError](err); ok && (netErr.Op == "dial" || netErr.Op == "connect") {
+			return nil, perrors.WithMessage(err, "Cannot connect to "+config.Endpoint.Hostname()+".")
+		}
+		return nil, err
 	}
 
 	return &model.AuthenticationResult{
 		Authenticated: true,
 	}, nil
+}
+
+// McpConnectionTools is the resolver for the mcpConnectionTools field.
+func (r *queryResolver) McpConnectionTools(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides) ([]*model.McpConnectionTool, error) {
+	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
+	if err != nil {
+		return nil, err
+	}
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, mcpBrowseTimeout)
+	defer cancel()
+
+	definitions, err := r.gateway.InspectTools(timeoutCtx, target)
+	if err != nil {
+		return nil, describeExploreTimeout(ctx, timeoutCtx, mcpBrowseTimeout, err)
+	}
+	return mcpToolModels(definitions), nil
 }
 
 // OauthExchangeResult is the resolver for the oauthExchangeResult field.
@@ -6498,6 +6697,11 @@ func (r *Resolver) McpConnectionAgentAssociation() generated.McpConnectionAgentA
 	return &mcpConnectionAgentAssociationResolver{r}
 }
 
+// McpConnectionSubscription returns generated.McpConnectionSubscriptionResolver implementation.
+func (r *Resolver) McpConnectionSubscription() generated.McpConnectionSubscriptionResolver {
+	return &mcpConnectionSubscriptionResolver{r}
+}
+
 // MemoryChunk returns generated.MemoryChunkResolver implementation.
 func (r *Resolver) MemoryChunk() generated.MemoryChunkResolver { return &memoryChunkResolver{r} }
 
@@ -6620,6 +6824,7 @@ type linkResolver struct{ *Resolver }
 type linkResponseSnapshotResolver struct{ *Resolver }
 type mcpConnectionResolver struct{ *Resolver }
 type mcpConnectionAgentAssociationResolver struct{ *Resolver }
+type mcpConnectionSubscriptionResolver struct{ *Resolver }
 type memoryChunkResolver struct{ *Resolver }
 type memoryFactResolver struct{ *Resolver }
 type memoryInteractionProfileResolver struct{ *Resolver }

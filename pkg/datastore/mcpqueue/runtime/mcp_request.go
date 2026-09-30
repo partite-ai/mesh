@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -16,21 +17,31 @@ import (
 )
 
 type McpRequestStore struct {
-	db                       *tx.DB
-	mcpQueueRequestQueries   mcpqdb.McpQueueRequestQueries
-	mcpInboundRequestQueries mcpqdb.McpInboundRequestQueries
-	changeNotifier           changenotifier.ChangeNotifier
+	db                     *tx.DB
+	mcpQueueRequestQueries mcpqdb.McpQueueRequestQueries
+	changeNotifier         changenotifier.ChangeNotifier
 }
 
 func NewMcpRequestStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier) *McpRequestStore {
-	mcpRequestQueries := mcpqdb.NewMcpQueueRequestQueries(db)
-	mcpInboundRequestQueries := mcpqdb.NewMcpInboundRequestQueries(db)
 	return &McpRequestStore{
-		db:                       db,
-		mcpQueueRequestQueries:   mcpRequestQueries,
-		mcpInboundRequestQueries: mcpInboundRequestQueries,
-		changeNotifier:           changeNotifier,
+		db:                     db,
+		mcpQueueRequestQueries: mcpqdb.NewMcpQueueRequestQueries(db),
+		changeNotifier:         changeNotifier,
 	}
+}
+
+// tagSet renders a request's tags for the column the claim matches against.
+//
+// The claim tests set containment, and an absent set has to be the empty set rather
+// than a JSON null: containment against null is neither true nor false, so an untagged
+// request would never be claimed and its tool call would never reach a relay. A nil
+// slice marshals to null, so it is replaced here, at the one place the column is
+// written.
+func tagSet(tags []mcp.Tag) []mcp.Tag {
+	if len(tags) == 0 {
+		return []mcp.Tag{}
+	}
+	return tags
 }
 
 func (s *McpRequestStore) CreateRequest(ctx context.Context, connectionID, requestID string, responseCorrelationKey serializable.Value, message *mcp.QueueRequest) error {
@@ -46,7 +57,56 @@ func (s *McpRequestStore) CreateRequest(ctx context.Context, connectionID, reque
 		Status:                 mcpqdb.McpRequestStatusNew,
 		RequestID:              optional.Of(requestID),
 		Message:                message,
+		Tags:                   tagSet(message.Tags),
+		RequiredTool:           optionalString(message.RequiredTool),
+		RequiredToolHash:       optionalString(message.RequiredToolHash),
 		ResponseCorrelationKey: responseCorrelationKey,
+	})
+	if err != nil {
+		return err
+	}
+	return commit()
+}
+
+// SendSynchronousRequest queues a request and waits for the reply.
+//
+// The enqueue gets a transaction of its own rather than the caller's, because the wait
+// that follows is a wait for another process: a relay cannot claim a row the caller has
+// not committed, and the caller would be holding open the very transaction hiding it.
+// That is why this is one operation and not two.
+func (s *McpRequestStore) SendSynchronousRequest(
+	ctx context.Context,
+	connectionID, requestID string,
+	message *mcp.QueueRequest,
+) (*mcp.QueueRequest, error) {
+	if err := s.queueSynchronousRequest(ctx, connectionID, requestID, message); err != nil {
+		return nil, err
+	}
+	return s.awaitResponse(ctx, connectionID, requestID)
+}
+
+func (s *McpRequestStore) queueSynchronousRequest(
+	ctx context.Context,
+	connectionID, requestID string,
+	message *mcp.QueueRequest,
+) error {
+	ctx, commit, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ForceNewTransaction: true})
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	// No correlation key: nobody is resumed for this reply, so it stays for the caller
+	// rather than going to the deliverer.
+	_, err = s.mcpQueueRequestQueries.CreateMcpQueueRequest(ctx, &mcpqdb.McpQueueRequestCreateParams{
+		RequestType:      mcpqdb.McpRequestTypeRequest,
+		ConnectionID:     connectionID,
+		Status:           mcpqdb.McpRequestStatusNew,
+		RequestID:        optional.Of(requestID),
+		Message:          message,
+		Tags:             tagSet(message.Tags),
+		RequiredTool:     optionalString(message.RequiredTool),
+		RequiredToolHash: optionalString(message.RequiredToolHash),
 	})
 	if err != nil {
 		return err
@@ -66,6 +126,7 @@ func (s *McpRequestStore) CreateNotification(ctx context.Context, connectionID s
 		ConnectionID: connectionID,
 		Status:       mcpqdb.McpRequestStatusNew,
 		Message:      message,
+		Tags:         tagSet(message.Tags),
 	})
 	if err != nil {
 		return err
@@ -73,121 +134,147 @@ func (s *McpRequestStore) CreateNotification(ctx context.Context, connectionID s
 	return commit()
 }
 
-func (s *McpRequestStore) CreateSessionTermination(ctx context.Context, connectionID, sessionID string) error {
-	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer done()
+// claimAttempts bounds retries when two relays select the same row and one loses
+// the claim. It is a tight retry on a single statement, not a rescan.
+const claimAttempts = 5
 
-	_, err = s.mcpQueueRequestQueries.CreateMcpQueueRequest(ctx, &mcpqdb.McpQueueRequestCreateParams{
-		RequestType:  mcpqdb.McpRequestTypeSessionTermination,
-		ConnectionID: connectionID,
-		Status:       mcpqdb.McpRequestStatusNew,
-		Message: &mcp.QueueRequest{
-			SessionID: sessionID,
-			Message:   nil,
-		},
-	})
-	if err != nil {
-		return err
-	}
-	return commit()
-}
-
-func (s *McpRequestStore) TakeOutboundRequest(ctx context.Context, connectionID string, leaseTime optional.Optional[time.Duration]) (string, *mcp.QueueRequest, error) {
-	computeRedeliveryTime := func() time.Time {
-		redeliverAt := time.Now()
-		if leaseTime.HasValue() {
-			redeliverAt = redeliverAt.Add(leaseTime.Value())
-		} else {
-			redeliverAt = redeliverAt.Add(30 * time.Second) // Default lease time if not specified
-		}
-		return redeliverAt
+func (s *McpRequestStore) TakeOutboundRequest(
+	ctx context.Context,
+	connectionID string,
+	subscription *mcp.Subscription,
+	toolHashes []string,
+	leaseTime optional.Optional[time.Duration],
+) (*mcp.DeliveredRequest, error) {
+	var criteria mcpqdb.McpQueueTagCriteria
+	if subscription != nil {
+		criteria = mcpqdb.McpQueueTagCriteria(subscription.Criteria)
 	}
 
 	w := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_queue_request", changenotifier.StringEq("connection_id", connectionID))
 	defer w.Close()
 
-	request, err := changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, bool, error) {
-		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.DeliveredRequest, bool, error) {
+		return s.claim(ctx, connectionID, criteria, mcpqdb.McpQueueToolHashes(toolHashes), redeliverAt(leaseTime))
+	})
+}
+
+// optionalString drops an empty string, so a message that is not a tool call
+// leaves the column null and any relay may take it.
+func optionalString(v string) optional.Optional[string] {
+	if v == "" {
+		return optional.Optional[string]{}
+	}
+	return optional.Of(v)
+}
+
+func redeliverAt(leaseTime optional.Optional[time.Duration]) time.Time {
+	lease := 30 * time.Second
+	if leaseTime.HasValue() && leaseTime.Value() > 0 {
+		lease = leaseTime.Value()
+	}
+	return time.Now().Add(lease)
+}
+
+// claim takes the oldest request the subscription accepts, in one statement.
+//
+// Matching happens in the query, so a backlog of messages this subscription does
+// not accept cannot hide the one behind them, and nothing is read that is not
+// claimed.
+func (s *McpRequestStore) claim(
+	ctx context.Context,
+	connectionID string,
+	criteria mcpqdb.McpQueueTagCriteria,
+	toolHashes mcpqdb.McpQueueToolHashes,
+	redeliverAt time.Time,
+) (*mcp.DeliveredRequest, bool, error) {
+	for range claimAttempts {
+		receipt, err := mcp.GenerateReceipt()
 		if err != nil {
 			return nil, false, err
 		}
-		defer done()
 
-		request, err := s.mcpQueueRequestQueries.DeliverMcpQueueRequestForConnection(ctx, connectionID, computeRedeliveryTime())
+		claimed, err := func() (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, error) {
+			ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			defer done()
+
+			claimed, err := s.mcpQueueRequestQueries.ClaimMcpQueueRequest(ctx, connectionID, criteria, toolHashes, receipt, redeliverAt)
+			if err != nil {
+				return nil, err
+			}
+			if err := commit(); err != nil {
+				return nil, err
+			}
+			return claimed, nil
+		}()
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil, false, nil // No request available
+				// Either there is nothing for this subscription, or another relay
+				// claimed the row first. Retrying distinguishes them: a lost race
+				// finds the next message, an empty queue keeps finding nothing.
+				continue
 			}
-			return nil, false, err // Some other error
-		}
-
-		err = commit()
-		if err != nil {
 			return nil, false, err
 		}
-		return request, true, nil // Request found
-	})
 
-	if err != nil {
-		return "", nil, err
+		return &mcp.DeliveredRequest{
+			Receipt: receipt,
+			Request: claimed.Message,
+		}, true, nil
 	}
-
-	var requestType string
-	switch request.RequestType {
-	case mcpqdb.McpRequestTypeRequest:
-		requestType = "request"
-	case mcpqdb.McpRequestTypeNotification:
-		requestType = "notification"
-	case mcpqdb.McpRequestTypeSessionTermination:
-		requestType = "session_termination"
-	}
-	return requestType, request.Message, nil
+	return nil, false, nil
 }
 
-func (s *McpRequestStore) ExtendOutboundRequestLease(ctx context.Context, connectionID, requestID string, leaseTime optional.Optional[time.Duration]) error {
+// CompleteRequest records a reply against the receipt the request was delivered
+// under.
+func (s *McpRequestStore) CompleteRequest(ctx context.Context, receipt string, content *mcp.QueueRequest) error {
+	return s.byReceipt(ctx, func(ctx context.Context) error {
+		_, err := s.mcpQueueRequestQueries.CompleteMcpQueueRequest(ctx, &mcpqdb.CompleteMcpQueueRequestParams{
+			ReceiptHandle: receipt,
+			Response:      content,
+		})
+		return err
+	})
+}
+
+func (s *McpRequestStore) ExtendRequestLease(ctx context.Context, receipt string, leaseTime optional.Optional[time.Duration]) error {
+	return s.byReceipt(ctx, func(ctx context.Context) error {
+		_, err := s.mcpQueueRequestQueries.ExtendMcpQueueRequestLease(ctx, receipt, redeliverAt(leaseTime))
+		return err
+	})
+}
+
+func (s *McpRequestStore) ReleaseRequest(ctx context.Context, receipt string) error {
+	return s.byReceipt(ctx, func(ctx context.Context) error {
+		_, err := s.mcpQueueRequestQueries.ReleaseMcpQueueRequest(ctx, receipt)
+		return err
+	})
+}
+
+// byReceipt runs an update that matches on a receipt, reporting a receipt that
+// matched nothing as ErrUnknownReceipt.
+//
+// Matching nothing is the fence doing its job: the request was already completed,
+// released, or handed to another relay when this one's lease expired.
+func (s *McpRequestStore) byReceipt(ctx context.Context, fn func(context.Context) error) error {
 	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer done()
 
-	redeliverAt := time.Now()
-	if leaseTime.HasValue() {
-		redeliverAt = redeliverAt.Add(leaseTime.Value())
-	} else {
-		redeliverAt = redeliverAt.Add(30 * time.Second) // Default lease time if not specified
-	}
-
-	err = s.mcpQueueRequestQueries.UpdateMcpQueueRequestRedeliverAt(ctx, connectionID, requestID, redeliverAt)
-	if err != nil {
+	if err := fn(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return mcp.ErrUnknownReceipt
+		}
 		return err
 	}
 	return commit()
 }
 
-func (s *McpRequestStore) AddInboundResponse(ctx context.Context, connectionID, requestID string, content *mcp.QueueRequest) error {
-	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer done()
-
-	err = s.mcpQueueRequestQueries.DeliverMcpQueueResponseForConnectionRequestID(ctx, &mcpqdb.DeliverMcpQueueResponseParams{
-		ConnectionID: connectionID,
-		RequestID:    requestID,
-		Response:     content,
-	})
-	if err != nil {
-		return err
-	}
-
-	return commit()
-}
-
-func (s *McpRequestStore) AwaitResponse(ctx context.Context, connectionID, requestID string) (*mcp.QueueRequest, error) {
+func (s *McpRequestStore) awaitResponse(ctx context.Context, connectionID, requestID string) (*mcp.QueueRequest, error) {
 	reqID, err := func() (mcpqdb.McpQueueRequestID, error) {
 		ctx, _, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
 		if err != nil {
@@ -217,49 +304,6 @@ func (s *McpRequestStore) AwaitResponse(ctx context.Context, connectionID, reque
 		}
 
 		return resp.Response, true, nil // Response found
-	})
-}
-
-func (s *McpRequestStore) AddInboundRequest(ctx context.Context, connectionID string, content *mcp.QueueRequest) error {
-	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer done()
-
-	_, err = s.mcpInboundRequestQueries.CreateMcpInboundRequest(ctx, &mcpqdb.McpInboundRequestCreateParams{
-		ConnectionID: connectionID,
-		SessionID:    content.SessionID,
-		Message:      content,
-	})
-	if err != nil {
-		return err
-	}
-
-	return commit()
-}
-
-func (s *McpRequestStore) TakeInboundRequest(ctx context.Context, connectionID, sessionID string) (*mcp.QueueRequest, error) {
-	w := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_inbound_request", changenotifier.StringEq("connection_id", connectionID), changenotifier.StringEq("session_id", sessionID))
-	defer w.Close()
-	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.QueueRequest, bool, error) {
-		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
-		if err != nil {
-			return nil, false, err
-		}
-		defer done()
-		result, err := s.mcpInboundRequestQueries.DeliverMcpInboundRequestForConnection(ctx, connectionID, sessionID)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, false, nil // No inbound request available
-			}
-			return nil, false, err // Some other error
-		}
-		err = commit()
-		if err != nil {
-			return nil, false, err
-		}
-		return result.Message, true, nil // Inbound request found
 	})
 }
 
@@ -296,4 +340,56 @@ func (s *McpRequestStore) TakeAsyncResponse(ctx context.Context) (*mcp.QueueRequ
 		return nil, nil, nil, err
 	}
 	return resp.Response, resp.ResponseCorrelationKey, completeResponse, nil
+}
+
+// FindStalledToolCalls returns queued tool calls that have waited without being
+// claimed, for the sweep that decides whether anything can still serve them.
+func (s *McpRequestStore) FindStalledToolCalls(ctx context.Context, stalledBefore time.Time) ([]*mcp.StalledToolCall, error) {
+	ctx, _, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	stalled, err := s.mcpQueueRequestQueries.FindStalledMcpQueueToolCalls(ctx, stalledBefore)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]*mcp.StalledToolCall, 0, len(stalled))
+	for _, row := range stalled {
+		out = append(out, &mcp.StalledToolCall{
+			ID:               row.ID.ExternalRepresentation(),
+			ConnectionID:     row.ConnectionID,
+			RequestID:        row.RequestID.Value(),
+			Tags:             row.Tags,
+			RequiredTool:     row.RequiredTool.Value(),
+			RequiredToolHash: row.RequiredToolHash.Value(),
+		})
+	}
+	return out, nil
+}
+
+// FailRequest answers a request that was never delivered, so the run waiting on
+// it resumes with an error rather than waiting for a relay that cannot serve it.
+func (s *McpRequestStore) FailRequest(ctx context.Context, id string, content *mcp.QueueRequest) error {
+	requestID, err := common.ParseID[mcpqdb.McpQueueRequest](id)
+	if err != nil {
+		return err
+	}
+
+	ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	if _, err := s.mcpQueueRequestQueries.FailMcpQueueRequest(ctx, requestID, content); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			// Another node got there first, or it was claimed in the meantime.
+			return nil
+		}
+		return err
+	}
+	return commit()
 }
