@@ -985,20 +985,29 @@ type ModelProfileSummaryEdge struct {
 	Cursor string                             `json:"cursor"`
 }
 
+// What every provider of one type supports.
+type ModelProviderCapabilities struct {
+	SupportsModelProfiles     bool `json:"supportsModelProfiles"`
+	SupportsEmbeddingProfiles bool `json:"supportsEmbeddingProfiles"`
+	// The parameters a model profile of this provider type may set.
+	SupportedParameters []ProfileParameter `json:"supportedParameters"`
+}
+
+// A provider's stored configuration. Secret fields are not returned; each has a boolean that says whether it is set.
 type ModelProviderConfigAnthropic struct {
-	APIKey string `json:"apiKey"`
+	APIKeySet bool `json:"apiKeySet"`
 }
 
 func (ModelProviderConfigAnthropic) IsModelProviderConfig() {}
 
 type ModelProviderConfigCerebras struct {
-	APIKey string `json:"apiKey"`
+	APIKeySet bool `json:"apiKeySet"`
 }
 
 func (ModelProviderConfigCerebras) IsModelProviderConfig() {}
 
 type ModelProviderConfigFireworks struct {
-	APIKey string `json:"apiKey"`
+	APIKeySet bool `json:"apiKeySet"`
 	// Fireworks account id. When set, the model list includes this account's models.
 	AccountID *string `json:"accountID,omitempty"`
 }
@@ -1013,13 +1022,13 @@ type ModelProviderConfigGoogleGenAi struct {
 func (ModelProviderConfigGoogleGenAi) IsModelProviderConfig() {}
 
 type ModelProviderConfigGoogleGenAIGeminiAPI struct {
-	APIKey string `json:"apiKey"`
+	APIKeySet bool `json:"apiKeySet"`
 }
 
 type ModelProviderConfigGoogleGenAIVertex struct {
-	ServiceAccountKey string `json:"serviceAccountKey"`
-	ProjectID         string `json:"projectID"`
-	Location          string `json:"location"`
+	ServiceAccountKeySet bool   `json:"serviceAccountKeySet"`
+	ProjectID            string `json:"projectID"`
+	Location             string `json:"location"`
 }
 
 type ModelProviderConfigInput struct {
@@ -1069,14 +1078,15 @@ type ModelProviderConfigInputOpenAICompatible struct {
 }
 
 type ModelProviderConfigOpenAi struct {
-	APIKey string `json:"apiKey"`
+	APIKeySet bool `json:"apiKeySet"`
 }
 
 func (ModelProviderConfigOpenAi) IsModelProviderConfig() {}
 
 type ModelProviderConfigOpenAICompatible struct {
-	URL      string  `json:"url"`
-	APIToken *string `json:"apiToken,omitempty"`
+	URL string `json:"url"`
+	// False when the provider sends no token.
+	APITokenSet bool `json:"apiTokenSet"`
 }
 
 func (ModelProviderConfigOpenAICompatible) IsModelProviderConfig() {}
@@ -1085,6 +1095,14 @@ type ModelProviderConnection struct {
 	TotalCount int                  `json:"totalCount"`
 	PageInfo   *PageInfo            `json:"pageInfo"`
 	Edges      []*ModelProviderEdge `json:"edges"`
+}
+
+// Where an operation reads a provider's credentials. Set exactly one member.
+type ModelProviderCredentials struct {
+	// A saved provider. The server reads its stored configuration; the client sends no secret.
+	ProviderID graphql.Omittable[*common.EntityID[configuration.ModelProvider]] `json:"providerID,omitempty"`
+	// Credentials that are not saved: a new provider, or a changed key on a saved one.
+	Unsaved graphql.Omittable[*UnsavedModelProviderCredentials] `json:"unsaved,omitempty"`
 }
 
 type ModelProviderEdge struct {
@@ -1638,6 +1656,13 @@ type ParticleToolInvocationResult struct {
 	Message *string `json:"message,omitempty"`
 }
 
+// The vendor's answer to probeModelProfile or probeEmbeddingProfile.
+type ProfileProbeResult struct {
+	Outcome ProbeOutcome `json:"outcome"`
+	// When REJECTED, the vendor's message or the validation message. When UNVERIFIED, why the vendor gave no answer. Null when ACCEPTED.
+	Message *string `json:"message,omitempty"`
+}
+
 type RawParticleCredentialInput struct {
 	Value string `json:"value"`
 }
@@ -1778,6 +1803,11 @@ type TunnelMcpTransport struct {
 	// tagged env=dev reaches a development relay, one tagged developer=bob reaches
 	// Bob's workstation, one tagged region=eu reaches the deployment there.
 	Subscriptions []*McpConnectionSubscription `json:"subscriptions"`
+}
+
+type UnsavedModelProviderCredentials struct {
+	ProviderType   ModelProviderType         `json:"providerType"`
+	ProviderConfig *ModelProviderConfigInput `json:"providerConfig"`
 }
 
 type UpdateAgent struct {
@@ -1959,10 +1989,11 @@ type UpdateModelProfile struct {
 }
 
 type UpdateModelProvider struct {
-	Name           graphql.Omittable[*string]       `json:"name,omitempty"`
-	Description    graphql.Omittable[*string]       `json:"description,omitempty"`
-	ProviderConfig *ModelProviderConfigInput        `json:"providerConfig"`
-	Tags           graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	Name        graphql.Omittable[*string] `json:"name,omitempty"`
+	Description graphql.Omittable[*string] `json:"description,omitempty"`
+	// The new configuration. Omitted, or set with no member, keeps the stored one.
+	ProviderConfig graphql.Omittable[*ModelProviderConfigInput] `json:"providerConfig,omitempty"`
+	Tags           graphql.Omittable[[]*common.Tag]             `json:"tags,omitempty"`
 	// Model profiles to remove with this update.
 	DeleteProfileIDs graphql.Omittable[[]common.EntityID[configuration.ModelProfile]] `json:"deleteProfileIDs,omitempty"`
 	// Model profiles to change with this update.
@@ -4081,6 +4112,66 @@ func (e *ParticlePingStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e ParticlePingStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type ProbeOutcome string
+
+const (
+	// The provider answered the request.
+	ProbeOutcomeAccepted ProbeOutcome = "ACCEPTED"
+	// The provider rejected the request, or the profile failed validation.
+	ProbeOutcomeRejected ProbeOutcome = "REJECTED"
+	// The vendor gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason.
+	ProbeOutcomeUnverified ProbeOutcome = "UNVERIFIED"
+)
+
+var AllProbeOutcome = []ProbeOutcome{
+	ProbeOutcomeAccepted,
+	ProbeOutcomeRejected,
+	ProbeOutcomeUnverified,
+}
+
+func (e ProbeOutcome) IsValid() bool {
+	switch e {
+	case ProbeOutcomeAccepted, ProbeOutcomeRejected, ProbeOutcomeUnverified:
+		return true
+	}
+	return false
+}
+
+func (e ProbeOutcome) String() string {
+	return string(e)
+}
+
+func (e *ProbeOutcome) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ProbeOutcome(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ProbeOutcome", str)
+	}
+	return nil
+}
+
+func (e ProbeOutcome) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ProbeOutcome) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ProbeOutcome) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -19,6 +19,7 @@ import (
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -227,4 +228,46 @@ func TestSamplingCutoffAgainstTheRealAPI(t *testing.T) {
 	if err := pager.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// This test spends one listing and one short generation on the account of
+// ANTHROPIC_API_KEY.
+func TestProbesAgainstTheRealAPI(t *testing.T) {
+	key := os.Getenv("ANTHROPIC_API_KEY")
+	if key == "" {
+		t.Skip("ANTHROPIC_API_KEY not set")
+	}
+	ctx := context.Background()
+	raw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key})
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeAnthropic, raw); err != nil {
+		t.Fatalf("good key: %v", err)
+	}
+
+	bad := key[:len(key)-1] + flip(key[len(key)-1])
+	badRaw, _ := json.Marshal(&ModelProviderConfig{ApiKey: bad})
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeAnthropic, badRaw)
+	t.Logf("bad key: %v", err)
+	if !errors.Is(err, provider.ErrCredentialsRejected) {
+		t.Fatalf("bad key: %v", err)
+	}
+
+	if err := provider.ProbeModel(ctx, model.ProviderTypeAnthropic, raw,
+		&model.ProfileConfig{Model: "claude-haiku-4-5", MaxTokens: optional.Of(16)}); err != nil {
+		t.Fatalf("known-good profile: %v", err)
+	}
+	err = provider.ProbeModel(ctx, model.ProviderTypeAnthropic, raw,
+		&model.ProfileConfig{Model: "no-such-model", MaxTokens: optional.Of(16)})
+	t.Logf("unknown model: %v", err)
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("unknown model: %v", err)
+	}
+}
+
+// flip returns another character of the same class, so a key stays the
+// same length and shape and differs in one position.
+func flip(c byte) string {
+	if c == 'a' {
+		return "b"
+	}
+	return "a"
 }

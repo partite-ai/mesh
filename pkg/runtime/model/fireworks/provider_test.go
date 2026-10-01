@@ -3,14 +3,17 @@ package fireworks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 func accountsServer(t *testing.T, fail bool) (*httptest.Server, *[]string) {
@@ -188,5 +191,67 @@ func TestTheProviderReportsTheChatParameters(t *testing.T) {
 	}
 	if err := (&ModelProviderConfig{}).Validate(); err == nil {
 		t.Fatal("empty key should fail")
+	}
+}
+
+// listAccount uses net/http and not an SDK, so it returns the status in a
+// VendorStatusError. Without it, isRejection cannot read a 403.
+func TestARefusedAccountRouteCarriesItsStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "not your account", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
+	_, err := p.listAccount(context.Background(), "k", "acme", servedForAccount)
+	var statusErr *provider.VendorStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusForbidden {
+		t.Fatalf("got %v", err)
+	}
+	if !strings.Contains(err.Error(), "acme") || !strings.Contains(err.Error(), "not your account") {
+		t.Fatalf("the message lost the account or the body: %q", err.Error())
+	}
+}
+
+// If both routes fail, ListModels joins both errors in one error.
+// vendorStatuses walks every branch, so the 401 from the documented route
+// counts as a refusal next to the 404 from the inference route. Both errors
+// must stay in the chain.
+func TestAJoinedListingErrorCarriesBothRoutesAnswers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/accounts/") {
+			http.Error(w, "bad key", http.StatusUnauthorized)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
+	_, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	var statusErr *provider.VendorStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the documented route's answer is lost: %v", err)
+	}
+	if !errors.Is(err, provider.ErrNoModelListing) {
+		t.Fatalf("the inference route's answer is lost: %v", err)
+	}
+}
+
+// Fireworks answers an unknown account id with a 404 on the documented
+// route. isRejection reads the 404 as a rejection.
+func TestProbesAgainstTheRealAPI(t *testing.T) {
+	key := os.Getenv("FIREWORKS_API_KEY")
+	if key == "" {
+		t.Skip("FIREWORKS_API_KEY not set")
+	}
+	ctx := context.Background()
+	raw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key})
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeFireworks, raw); err != nil {
+		t.Fatalf("good key: %v", err)
+	}
+	badRaw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key, AccountID: "no-such-account-partite-probe"})
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeFireworks, badRaw)
+	t.Logf("unknown account: %v", err)
+	if !errors.Is(err, provider.ErrCredentialsRejected) {
+		t.Fatalf("unknown account: %v", err)
 	}
 }

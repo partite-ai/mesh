@@ -1038,12 +1038,13 @@ union ModelProviderConfig =
   | ModelProviderConfigFireworks
   | ModelProviderConfigCerebras
 
+"A provider's stored configuration. Secret fields are not returned; each has a boolean that says whether it is set."
 type ModelProviderConfigAnthropic {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConfigOpenAI {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConfigGoogleGenAI {
@@ -1052,28 +1053,29 @@ type ModelProviderConfigGoogleGenAI {
 }
 
 type ModelProviderConfigGoogleGenAIGeminiApi {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConfigGoogleGenAIVertex {
-  serviceAccountKey: String!
+  serviceAccountKeySet: Boolean!
   projectID: String!
   location: String!
 }
 
 type ModelProviderConfigOpenAICompatible {
   url: String!
-  apiToken: String
+  "False when the provider sends no token."
+  apiTokenSet: Boolean!
 }
 
 type ModelProviderConfigFireworks {
-  apiKey: String!
+  apiKeySet: Boolean!
   "Fireworks account id. When set, the model list includes this account's models."
   accountID: String
 }
 
 type ModelProviderConfigCerebras {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConnection {
@@ -1391,6 +1393,30 @@ type ModelInfo {
   defaults: ModelProfileConfigDefaults!
 }
 
+"What every provider of one type supports."
+type ModelProviderCapabilities {
+  supportsModelProfiles: Boolean!
+  supportsEmbeddingProfiles: Boolean!
+  "The parameters a model profile of this provider type may set."
+  supportedParameters: [ProfileParameter!]!
+}
+
+"The vendor's answer to probeModelProfile or probeEmbeddingProfile."
+type ProfileProbeResult {
+  outcome: ProbeOutcome!
+  "When REJECTED, the vendor's message or the validation message. When UNVERIFIED, why the vendor gave no answer. Null when ACCEPTED."
+  message: String
+}
+
+enum ProbeOutcome {
+  "The provider answered the request."
+  ACCEPTED
+  "The provider rejected the request, or the profile failed validation."
+  REJECTED
+  "The vendor gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason."
+  UNVERIFIED
+}
+
 type ModelProfileSummaryConnection {
   totalCount: Int!
   pageInfo: PageInfo!
@@ -1651,9 +1677,11 @@ type Query {
 
   modelProfile(id: ModelProfileID!): ModelProfile!
   "The models a provider serves, read from the vendor on each call."
-  modelProviderModels(providerID: ModelProviderID!): [ModelInfo!]!
+  modelProviderModels(credentials: ModelProviderCredentials!): [ModelInfo!]!
   "The embedding models a provider serves. Empty for a provider that does not embed."
-  modelProviderEmbeddingModels(providerID: ModelProviderID!): [ModelInfo!]!
+  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ModelInfo!]!
+  "What every provider of a type supports. A client can read it before a provider of that type exists."
+  modelProviderCapabilities(providerType: ModelProviderType!): ModelProviderCapabilities!
   modelProfileByProviderAndName(
     providerID: ModelProviderID!
     name: String!
@@ -2495,7 +2523,8 @@ input NewModelProvider {
 input UpdateModelProvider {
   name: String
   description: String
-  providerConfig: ModelProviderConfigInput!
+  "The new configuration. Omitted, or set with no member, keeps the stored one."
+  providerConfig: ModelProviderConfigInput
   tags: [Tag!]
 
   "Model profiles to remove with this update."
@@ -2515,6 +2544,19 @@ input UpdateModelProvider {
 
   "Embedding profiles to write with this update."
   createEmbeddingProfiles: [NewEmbeddingProfile!]
+}
+
+"Where an operation reads a provider's credentials. Set exactly one member."
+input ModelProviderCredentials {
+  "A saved provider. The server reads its stored configuration; the client sends no secret."
+  providerID: ModelProviderID
+  "Credentials that are not saved: a new provider, or a changed key on a saved one."
+  unsaved: UnsavedModelProviderCredentials
+}
+
+input UnsavedModelProviderCredentials {
+  providerType: ModelProviderType!
+  providerConfig: ModelProviderConfigInput!
 }
 
 """
@@ -2909,6 +2951,23 @@ type Mutation {
     id: ModelProfileID!
     input: UpdateModelProfile!
   ): ModelProfile!
+  """
+  Builds the profile's model under these credentials and sends one request.
+  Writes nothing. No vendor call is made when the profile fails validation;
+  the result then carries the validation message.
+  """
+  probeModelProfile(
+    credentials: ModelProviderCredentials!
+    configuration: ModelProfileConfigInput!
+  ): ProfileProbeResult!
+  """
+  Builds the profile's embedder under these credentials and embeds one text.
+  Writes nothing.
+  """
+  probeEmbeddingProfile(
+    credentials: ModelProviderCredentials!
+    configuration: EmbeddingProfileConfigInput!
+  ): ProfileProbeResult!
   deleteModelProfiles(modelProfileIDs: [ModelProfileID!]!): DeleteResults!
 
   createModelSet(input: NewModelSet!): ModelSet!

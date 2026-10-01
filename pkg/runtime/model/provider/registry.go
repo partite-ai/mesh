@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 var (
@@ -17,7 +20,32 @@ var (
 	ErrNoEmbeddingProvider  = errors.New("model provider type serves no embedding model")
 	ErrUnsupportedParameter = errors.New("unsupported parameter")
 	ErrEmptyProviderConfig  = errors.New("provider config is empty")
+
+	// ErrNoModelListing marks a 404 from a server that has no models route,
+	// when the protocol makes that route optional. The provider keeps the
+	// vendor's text but not the HTTP status, so ProbeCredentials returns
+	// ErrProbeUnverified and not ErrCredentialsRejected.
+	ErrNoModelListing = errors.New("the server serves no model listing")
+
+	ErrProbeFailed = errors.New("the provider rejected the profile")
+
+	// ErrProbeUnverified wraps the cause when the vendor gave no answer
+	// about the profile or the credentials. For a profile, that is no HTTP
+	// status, a 408, a 429, a 5xx, or the end of probeTimeout. For
+	// credentials, it is any error that is not a rejection.
+	ErrProbeUnverified = errors.New("the probe could not verify the profile")
+
+	ErrCredentialsRejected = errors.New("the provider refused the credentials")
 )
+
+// probeTimeout is how long ProbeModel, ProbeEmbedder, and ProbeCredentials
+// wait for a rejection, not for a full answer. A rejection arrives in the
+// first seconds. The bound leaves time for a queued request and for the SDK
+// retries of a 429 or a 5xx. A reasoning profile can generate for minutes,
+// and the probe does not wait for it. A test can shorten the variable.
+var probeTimeout = 30 * time.Second
+
+const probePrompt = "Reply with the word OK."
 
 // A providerEntry erases the config type of one registered provider.
 type providerEntry struct {
@@ -267,6 +295,104 @@ func (r *Registry) ListEmbeddingModels(ctx context.Context, t model.ProviderType
 	return entry.listEmbeddingModels(ctx, raw)
 }
 
+// ProbeModel builds the profile's model with NewModel and sends one
+// request. It returns nil when the provider answers, ErrProbeFailed
+// wrapping the cause when the provider rejects the request, and
+// ErrProbeUnverified wrapping the cause otherwise. A validation error from
+// NewModel is returned as is. It cancels the request when probeTimeout
+// passes; the caller's own cancellation is returned as is.
+func (r *Registry) ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) error {
+	m, err := r.NewModel(ctx, t, raw, profile)
+	if err != nil {
+		return err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	_, err = m.HandleRequest(probeCtx, model.NewRequest(model.NewUserMessagePart(serializable.VString(probePrompt))))
+	return probeResult(ctx, err, profile.Model, describeParameters(profile))
+}
+
+// ProbeEmbedder builds the profile's embedder with NewEmbedder and embeds
+// one text. The embedder checks the vector size against the profile, so a
+// wrong dimensions value fails here with model.ErrDimensionMismatch, which
+// counts as a rejection.
+func (r *Registry) ProbeEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) error {
+	e, err := r.NewEmbedder(ctx, t, raw, profile)
+	if err != nil {
+		return err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	_, err = e.Embed(probeCtx, []string{probePrompt})
+	return probeResult(ctx, err, profile.Model, describeEmbeddingParameters(profile))
+}
+
+// ProbeCredentials lists the provider's models with the configuration. It
+// returns nil when the provider answers, ErrCredentialsRejected wrapping
+// the cause when isRejection holds, and ErrProbeUnverified wrapping the
+// cause on any other error. A provider-config validation error is
+// returned as is. The function does not test for ErrNoModelListing: that
+// error carries no status, so it is unverified already, and a test on the
+// whole error would hide a refusal joined beside it.
+func (r *Registry) ProbeCredentials(ctx context.Context, t model.ProviderType, raw json.RawMessage) error {
+	if err := r.ValidateProviderConfig(t, raw); err != nil {
+		return err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	_, err := r.ListModels(probeCtx, t, raw)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if isRejection(err) {
+		return fmt.Errorf("%w: %w", ErrCredentialsRejected, err)
+	}
+	return fmt.Errorf("%w: %w", ErrProbeUnverified, err)
+}
+
+// probeResult classifies the error from ProbeModel or ProbeEmbedder. ctx is
+// the caller's context, not the one that probeTimeout limits. If ctx is
+// done, the caller cancelled, and probeResult returns its error unchanged.
+func probeResult(ctx context.Context, err error, modelID, parameters string) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	sentinel := ErrProbeUnverified
+	if isRejection(err) || errors.Is(err, model.ErrDimensionMismatch) {
+		sentinel = ErrProbeFailed
+	}
+	return fmt.Errorf("%w: model %s with %s: %w", sentinel, modelID, parameters, err)
+}
+
+func describeParameters(profile *model.ProfileConfig) string {
+	set := profile.SetParameters()
+	if len(set) == 0 {
+		return "no parameters"
+	}
+	names := make([]string, len(set))
+	for i, p := range set {
+		names[i] = string(p)
+	}
+	return strings.Join(names, ", ")
+}
+
+func describeEmbeddingParameters(profile *model.EmbeddingProfileConfig) string {
+	out := fmt.Sprintf("dimensions %d", profile.Dimensions)
+	if profile.SendDimensions {
+		out += ", sendDimensions"
+	}
+	if profile.TaskType != "" {
+		out += ", taskType " + profile.TaskType
+	}
+	return out
+}
+
 // Package-level functions act on Default.
 
 func Register[PC ProviderConfig](p Provider[PC])                   { RegisterIn(Default, p) }
@@ -294,4 +420,13 @@ func NewEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage,
 }
 func ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ModelInfo, error) {
 	return Default.ListEmbeddingModels(ctx, t, raw)
+}
+func ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) error {
+	return Default.ProbeModel(ctx, t, raw, profile)
+}
+func ProbeEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) error {
+	return Default.ProbeEmbedder(ctx, t, raw, profile)
+}
+func ProbeCredentials(ctx context.Context, t model.ProviderType, raw json.RawMessage) error {
+	return Default.ProbeCredentials(ctx, t, raw)
 }

@@ -1,6 +1,14 @@
 package model
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrDimensionMismatch marks an embedder error for a vector whose size is
+// not the profile's dimensions. provider.Registry.ProbeEmbedder reports it as
+// a rejection of the profile, not as unverified.
+var ErrDimensionMismatch = errors.New("the vector has a different size from the profile's dimensions")
 
 // EmbeddingFormat is the model that produced an embedding and the number of
 // dimensions it produced.

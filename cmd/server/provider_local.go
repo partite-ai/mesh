@@ -187,10 +187,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		}),
 	)
 
-	gqlSrv.AddTransport(transport.Options{})
-	gqlSrv.AddTransport(transport.GET{})
-	gqlSrv.AddTransport(transport.POST{})
-	gqlSrv.AddTransport(transport.MultipartForm{})
+	addTransports(gqlSrv)
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 	gqlSrv.Use(extension.Introspection{})
 
@@ -259,4 +256,13 @@ func (p *localConfigProvider) Close() {
 		p.oauthExchangeStore.Close()
 	}
 	p.memoryService.Close()
+}
+
+// addTransports leaves out transport.GET. A GET puts the query variables in
+// the URL and in access logs, and the variables can carry unsaved provider
+// credentials.
+func addTransports(gqlSrv *handler.Server) {
+	gqlSrv.AddTransport(transport.Options{})
+	gqlSrv.AddTransport(transport.POST{})
+	gqlSrv.AddTransport(transport.MultipartForm{})
 }

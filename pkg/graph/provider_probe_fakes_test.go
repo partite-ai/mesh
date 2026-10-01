@@ -1,0 +1,206 @@
+package graph
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+
+	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+)
+
+type fakeProbeConfig struct {
+	ApiKey string `json:"apiKey"`
+}
+
+func (c *fakeProbeConfig) Validate() error {
+	if c.ApiKey == "" {
+		return errors.New("apiKey is empty")
+	}
+	return nil
+}
+
+// fakeProbes sets what the fake Anthropic and OpenAI providers in registry
+// answer, and counts the calls they get.
+type fakeProbes struct {
+	registry *provider.Registry
+
+	mu sync.Mutex
+
+	modelErr error
+	embedErr error
+	listErr  error
+	// vector is what the fake embedder returns; nil means a vector of the
+	// profile's own size.
+	vector []float32
+	// block, when set, holds every model and embedder call until it is
+	// closed.
+	block chan struct{}
+	// answers, when it names a model, is what the fake model or embedder
+	// returns for that model instead of modelErr or embedErr.
+	answers map[string]error
+	// hold names models whose call never answers. Such a call ends only
+	// when its context is cancelled, and the fake counts the cancellation.
+	hold map[string]bool
+
+	profileProbes    int
+	credentialProbes int
+	inFlight         int
+	maxInFlight      int
+	cancelledProbes  int
+	probedModels     []string
+}
+
+func (f *fakeProbes) enter() func() {
+	f.mu.Lock()
+	f.profileProbes++
+	f.inFlight++
+	if f.inFlight > f.maxInFlight {
+		f.maxInFlight = f.inFlight
+	}
+	f.mu.Unlock()
+	return func() {
+		f.mu.Lock()
+		f.inFlight--
+		f.mu.Unlock()
+	}
+}
+
+// Tests set answers and hold before the plan starts, so wait and answer
+// read the maps without the lock.
+func (f *fakeProbes) wait(ctx context.Context, modelID string) error {
+	f.mu.Lock()
+	block := f.block
+	f.mu.Unlock()
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if f.hold[modelID] {
+		<-ctx.Done()
+		f.mu.Lock()
+		f.cancelledProbes++
+		f.mu.Unlock()
+		return ctx.Err()
+	}
+	return nil
+}
+
+func (f *fakeProbes) answer(modelID string, fallback error) error {
+	if err, ok := f.answers[modelID]; ok {
+		return err
+	}
+	return fallback
+}
+
+func (f *fakeProbes) count() (profiles, credentials, maxInFlight int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.profileProbes, f.credentialProbes, f.maxInFlight
+}
+
+func (f *fakeProbes) cancelled() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cancelledProbes
+}
+
+type fakeProbeModel struct {
+	f       *fakeProbes
+	profile *rtmodel.ProfileConfig
+}
+
+func (fakeProbeModel) CountTokens(context.Context, []rtmodel.MessagePart) (int, error) { return 0, nil }
+func (m fakeProbeModel) HandleRequest(ctx context.Context, _ *rtmodel.Request) ([]rtmodel.ModelResponsePart, error) {
+	leave := m.f.enter()
+	defer leave()
+	m.f.mu.Lock()
+	m.f.probedModels = append(m.f.probedModels, m.profile.Model)
+	m.f.mu.Unlock()
+	if err := m.f.wait(ctx, m.profile.Model); err != nil {
+		return nil, err
+	}
+	return nil, m.f.answer(m.profile.Model, m.f.modelErr)
+}
+
+type fakeProbeEmbedder struct {
+	f    *fakeProbes
+	conf *rtmodel.EmbeddingProfileConfig
+}
+
+func (e fakeProbeEmbedder) Format() rtmodel.EmbeddingFormat {
+	return rtmodel.EmbeddingFormat{Model: e.conf.Model, Dimensions: e.conf.Dimensions}
+}
+func (e fakeProbeEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	leave := e.f.enter()
+	defer leave()
+	if err := e.f.wait(ctx, e.conf.Model); err != nil {
+		return nil, err
+	}
+	if err := e.f.answer(e.conf.Model, e.f.embedErr); err != nil {
+		return nil, err
+	}
+	vector := e.f.vector
+	if vector == nil {
+		vector = make([]float32, e.conf.Dimensions)
+	}
+	if len(vector) != e.conf.Dimensions {
+		return nil, fmt.Errorf("%w: a vector of %d dimensions, want the %d the profile states",
+			rtmodel.ErrDimensionMismatch, len(vector), e.conf.Dimensions)
+	}
+	out := make([][]float32, len(texts))
+	for i := range texts {
+		out[i] = vector
+	}
+	return out, nil
+}
+
+// fakeProbeProvider does not support topK, so a test can reach a validation
+// failure. The registry rejects a profile that sets topK before it calls the
+// fake.
+type fakeProbeProvider struct {
+	typ rtmodel.ProviderType
+	f   *fakeProbes
+}
+
+func (p fakeProbeProvider) Type() rtmodel.ProviderType { return p.typ }
+func (p fakeProbeProvider) SupportedParameters() []rtmodel.Parameter {
+	return slices.DeleteFunc(slices.Clone(rtmodel.AllParameters), func(q rtmodel.Parameter) bool {
+		return q == rtmodel.ParameterTopK
+	})
+}
+func (p fakeProbeProvider) SecretFields() []string                       { return []string{"apiKey"} }
+func (p fakeProbeProvider) ValidateProfile(*rtmodel.ProfileConfig) error { return nil }
+func (p fakeProbeProvider) NewModel(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.ProfileConfig) (rtmodel.Model, error) {
+	return fakeProbeModel{f: p.f, profile: profile}, nil
+}
+func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig) ([]provider.ModelInfo, error) {
+	p.f.mu.Lock()
+	p.f.credentialProbes++
+	p.f.mu.Unlock()
+	if p.f.listErr != nil {
+		return nil, p.f.listErr
+	}
+	return []provider.ModelInfo{{ID: "m", DisplayName: "M"}}, nil
+}
+func (p fakeProbeProvider) NewEmbedder(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.EmbeddingProfileConfig) (rtmodel.Embedder, error) {
+	return fakeProbeEmbedder{f: p.f, conf: profile}, nil
+}
+func (p fakeProbeProvider) ListEmbeddingModels(context.Context, *fakeProbeConfig) ([]provider.ModelInfo, error) {
+	return nil, nil
+}
+
+// newFakeProbes registers the fakes in a new registry, not in
+// provider.Default, so tests that use it can run in parallel.
+func newFakeProbes() *fakeProbes {
+	f := &fakeProbes{registry: provider.NewRegistry()}
+	provider.RegisterIn[*fakeProbeConfig](f.registry, fakeProbeProvider{typ: rtmodel.ProviderTypeAnthropic, f: f})
+	provider.RegisterIn[*fakeProbeConfig](f.registry, fakeProbeProvider{typ: rtmodel.ProviderTypeOpenAI, f: f})
+	provider.RegisterEmbeddingIn[*fakeProbeConfig](f.registry, fakeProbeProvider{typ: rtmodel.ProviderTypeOpenAI, f: f})
+	return f
+}

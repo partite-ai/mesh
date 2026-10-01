@@ -3,10 +3,13 @@ package graph
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
@@ -50,6 +53,7 @@ func TestMembersAreCounted(t *testing.T) {
 
 func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 	acme := "acme"
+	tok := "t"
 	cases := []struct {
 		typ  rtmodel.ProviderType
 		in   *model.ModelProviderConfigInput
@@ -57,19 +61,21 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 		want model.ModelProviderConfig
 	}{
 		{rtmodel.ProviderTypeAnthropic, &model.ModelProviderConfigInput{Anthropic: graphql.OmittableOf(&model.ModelProviderConfigInputAnthropic{APIKey: "a"})}, `{"apiKey":"a"}`,
-			&model.ModelProviderConfigAnthropic{APIKey: "a"}},
+			&model.ModelProviderConfigAnthropic{APIKeySet: true}},
 		{rtmodel.ProviderTypeOpenAI, &model.ModelProviderConfigInput{OpenAi: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAi{APIKey: "o"})}, `{"apiKey":"o"}`,
-			&model.ModelProviderConfigOpenAi{APIKey: "o"}},
+			&model.ModelProviderConfigOpenAi{APIKeySet: true}},
 		{rtmodel.ProviderTypeOpenAICompatible, &model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1"})}, `{"url":"http://x/v1","apiToken":null}`,
-			&model.ModelProviderConfigOpenAICompatible{URL: "http://x/v1"}},
+			&model.ModelProviderConfigOpenAICompatible{URL: "http://x/v1", APITokenSet: false}},
+		{rtmodel.ProviderTypeOpenAICompatible, &model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1", APIToken: graphql.OmittableOf(&tok)})}, `{"url":"http://x/v1","apiToken":"t"}`,
+			&model.ModelProviderConfigOpenAICompatible{URL: "http://x/v1", APITokenSet: true}},
 		{rtmodel.ProviderTypeGoogleGenAI, &model.ModelProviderConfigInput{GoogleGenAi: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAi{Gemini: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAIGeminiAPI{APIKey: "g"})})}, `{"gemini":{"apiKey":"g"}}`,
-			&model.ModelProviderConfigGoogleGenAi{Gemini: &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKey: "g"}}},
+			&model.ModelProviderConfigGoogleGenAi{Gemini: &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: true}}},
 		{rtmodel.ProviderTypeGoogleGenAI, &model.ModelProviderConfigInput{GoogleGenAi: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAi{Vertex: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAIVertex{ProjectID: "p", Location: "l", ServiceAccountKey: "k"})})}, `{"vertex":{"projectId":"p","location":"l","serviceAccountKey":"k"}}`,
-			&model.ModelProviderConfigGoogleGenAi{Vertex: &model.ModelProviderConfigGoogleGenAIVertex{ProjectID: "p", Location: "l", ServiceAccountKey: "k"}}},
+			&model.ModelProviderConfigGoogleGenAi{Vertex: &model.ModelProviderConfigGoogleGenAIVertex{ProjectID: "p", Location: "l", ServiceAccountKeySet: true}}},
 		{rtmodel.ProviderTypeFireworks, &model.ModelProviderConfigInput{Fireworks: graphql.OmittableOf(&model.ModelProviderConfigInputFireworks{APIKey: "f", AccountID: graphql.OmittableOf(ptr("acme"))})}, `{"apiKey":"f","accountId":"acme"}`,
-			&model.ModelProviderConfigFireworks{APIKey: "f", AccountID: &acme}},
+			&model.ModelProviderConfigFireworks{APIKeySet: true, AccountID: &acme}},
 		{rtmodel.ProviderTypeCerebras, &model.ModelProviderConfigInput{Cerebras: graphql.OmittableOf(&model.ModelProviderConfigInputCerebras{APIKey: "c"})}, `{"apiKey":"c"}`,
-			&model.ModelProviderConfigCerebras{APIKey: "c"}},
+			&model.ModelProviderConfigCerebras{APIKeySet: true}},
 	}
 	for _, c := range cases {
 		a, err := adapterFor(c.typ)
@@ -89,6 +95,72 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Fatalf("%s: read back %#v want %#v", c.typ, got, c.want)
+		}
+	}
+}
+
+// The adapters do not validate, so the test can build a row with an empty
+// key.
+func TestAnEmptyStoredSecretReadsBackAsNotSet(t *testing.T) {
+	a, _ := adapterFor(rtmodel.ProviderTypeAnthropic)
+	got, err := a.providerConfigToGraphQL(json.RawMessage(`{"apiKey":""}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.(*model.ModelProviderConfigAnthropic).APIKeySet {
+		t.Fatal("an empty key reads back as set")
+	}
+}
+
+// configTypeNames maps each vendor to its member of the ModelProviderConfig
+// union. A new vendor must be added here, or the test below fails, so no
+// vendor's secret can reach the API unchecked.
+var configTypeNames = map[rtmodel.ProviderType]string{
+	rtmodel.ProviderTypeAnthropic:        "ModelProviderConfigAnthropic",
+	rtmodel.ProviderTypeOpenAI:           "ModelProviderConfigOpenAI",
+	rtmodel.ProviderTypeGoogleGenAI:      "ModelProviderConfigGoogleGenAI",
+	rtmodel.ProviderTypeOpenAICompatible: "ModelProviderConfigOpenAICompatible",
+	rtmodel.ProviderTypeFireworks:        "ModelProviderConfigFireworks",
+	rtmodel.ProviderTypeCerebras:         "ModelProviderConfigCerebras",
+}
+
+// A SecretFields path is dotted, for example "gemini.apiKey". The test reads
+// the gqlgen schema, so it checks the fields that a client can select.
+func TestNoSecretFieldReachesTheOutputTypes(t *testing.T) {
+	schema := generated.NewExecutableSchema(generated.Config{}).Schema()
+	union := schema.Types["ModelProviderConfig"]
+	if union == nil {
+		t.Fatal("no ModelProviderConfig union")
+	}
+	if len(union.Types) != len(configTypeNames) {
+		t.Fatalf("the union has %d members, configTypeNames %d", len(union.Types), len(configTypeNames))
+	}
+	for _, providerType := range provider.Types() {
+		name, ok := configTypeNames[providerType]
+		if !ok {
+			t.Fatalf("%s has no entry in configTypeNames", providerType)
+		}
+		if !slices.Contains(union.Types, name) {
+			t.Fatalf("%s is not a member of ModelProviderConfig", name)
+		}
+		secrets, err := provider.SecretFields(providerType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range secrets {
+			typ := schema.Types[name]
+			segments := strings.Split(path, ".")
+			for _, segment := range segments[:len(segments)-1] {
+				field := typ.Fields.ForName(segment)
+				if field == nil {
+					t.Fatalf("%s: %s has no field %s on the way to %s", providerType, typ.Name, segment, path)
+				}
+				typ = schema.Types[field.Type.Name()]
+			}
+			last := segments[len(segments)-1]
+			if typ.Fields.ForName(last) != nil {
+				t.Errorf("%s: %s.%s exposes the secret %s", providerType, typ.Name, last, path)
+			}
 		}
 	}
 }

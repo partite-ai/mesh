@@ -1,0 +1,147 @@
+package graph
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/99designs/gqlgen/graphql"
+
+	"github.com/partite-ai/optional"
+
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+)
+
+func newAnthropicProvider(key string, profiles ...*model.NewModelProfile) model.NewModelProvider {
+	in := model.NewModelProvider{Name: "a", ProviderType: model.ModelProviderTypeAnthropic, ProviderConfig: anthropicInput(key)}
+	if len(profiles) > 0 {
+		in.Profiles = graphql.OmittableOf(profiles)
+	}
+	return in
+}
+
+func providerCount(t *testing.T, txDB *tx.DB) int {
+	t.Helper()
+	n, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (int, error) {
+		return configuration.NewModelProviderQueries(txDB).FindAllModelProvidersCount(ctx, optional.Uninitialized[string]())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestCreateProbesTheCredentialsFirstAndWritesNothingWhenRefused(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.listErr = vendorStatus(401)
+	_, err := (&mutationResolver{r}).CreateModelProvider(context.Background(),
+		newAnthropicProvider("bad", anthropicProfileInput("p")))
+	if !errors.Is(err, provider.ErrCredentialsRejected) {
+		t.Fatalf("got %v", err)
+	}
+	if profiles, credentials, _ := f.count(); credentials != 1 || profiles != 0 {
+		t.Fatalf("credential probes %d, profile probes %d", credentials, profiles)
+	}
+	if providerCount(t, txDB) != 0 {
+		t.Fatal("a provider was written")
+	}
+}
+
+func TestCreateProbesEveryNestedProfileAndWritesNothingWhenOneFails(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.modelErr = vendorStatus(404)
+	_, err := (&mutationResolver{r}).CreateModelProvider(context.Background(),
+		newAnthropicProvider("k", anthropicProfileInput("p"), anthropicProfileInput("q")))
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("got %v", err)
+	}
+	if providerCount(t, txDB) != 0 {
+		t.Fatal("a provider was written")
+	}
+}
+
+func TestCreateWritesTheProviderAndProfilesWhenEveryProbeAnswers(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	created, err := (&mutationResolver{r}).CreateModelProvider(context.Background(),
+		newAnthropicProvider("k", anthropicProfileInput("p"), anthropicProfileInput("q")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles, credentials, _ := f.count(); credentials != 1 || profiles != 2 {
+		t.Fatalf("credential probes %d, profile probes %d", credentials, profiles)
+	}
+	held, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) ([]*configuration.ModelProfile, error) {
+		return r.modelProfileQueries.GetModelProfilesByProvider(ctx, created.ID)
+	})
+	if err != nil || len(held) != 2 {
+		t.Fatalf("got %d profiles, %v", len(held), err)
+	}
+}
+
+func TestCreateModelProfileProbesTheProfile(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.modelErr = vendorStatus(400)
+	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	_, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return (&mutationResolver{r}).CreateModelProfile(ctx, stored.ID, *anthropicProfileInput("p"))
+	})
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return (&mutationResolver{r}).CreateModelProfile(ctx, stored.ID, *anthropicProfileInput("p"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.modelErr = vendorStatus(400)
+	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{Name: omit("renamed")})
+	})
+	if err != nil {
+		t.Fatalf("a rename was probed: %v", err)
+	}
+	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{
+			Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048))}),
+		})
+	})
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestEmbeddingProfileMutationsProbeTheProfile(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	stored := storedProvider(t, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
+	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
+	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
+		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Name: "e", Configuration: &small})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.vector = []float32{1, 2}
+	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
+		return (&mutationResolver{r}).UpdateEmbeddingProfile(ctx, profile.ID, model.UpdateEmbeddingProfile{
+			Configuration: graphql.OmittableOf(&model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 512}),
+		})
+	})
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("got %v", err)
+	}
+	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
+		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Name: "f", Configuration: &small})
+	})
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("got %v", err)
+	}
+}

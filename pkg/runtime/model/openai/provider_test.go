@@ -3,13 +3,16 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 func TestTheCatalogKeepsChatModelsAndDropsTheRest(t *testing.T) {
@@ -151,5 +154,72 @@ func TestEnvironmentSettingsDoNotReachTheAPI(t *testing.T) {
 				t.Fatalf("request %d: %s %q came from the environment", i, name, got)
 			}
 		}
+	}
+}
+
+func TestAWrongVectorSizeIsADimensionMismatch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"object": "list",
+			"data":   []map[string]any{{"object": "embedding", "index": 0, "embedding": []float64{0.1, 0.2}}},
+			"model":  "text-embedding-3-small",
+			"usage":  map[string]any{"prompt_tokens": 1, "total_tokens": 1},
+		})
+	}))
+	defer srv.Close()
+	e, err := openAIProvider{baseURL: srv.URL}.NewEmbedder(context.Background(), &ModelProviderConfig{ApiKey: "k"},
+		&model.EmbeddingProfileConfig{Model: "text-embedding-3-small", Dimensions: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.Embed(context.Background(), []string{"x"})
+	if !errors.Is(err, model.ErrDimensionMismatch) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// This test spends one listing, two short generations, and one embedding on
+// the account of OPENAI_API_KEY. If the key cannot use o4-mini, set
+// reasoningModel to a reasoning model that the key can use. The test checks
+// that the vendor rejects temperature on a reasoning model.
+func TestProbesAgainstTheRealAPI(t *testing.T) {
+	key := os.Getenv("OPENAI_API_KEY")
+	if key == "" {
+		t.Skip("OPENAI_API_KEY not set")
+	}
+	const reasoningModel = "o4-mini"
+	ctx := context.Background()
+	raw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key})
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeOpenAI, raw); err != nil {
+		t.Fatalf("good key: %v", err)
+	}
+	badRaw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key[:len(key)-1] + "0"})
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeOpenAI, badRaw)
+	t.Logf("bad key: %v", err)
+	if !errors.Is(err, provider.ErrCredentialsRejected) {
+		t.Fatalf("bad key: %v", err)
+	}
+
+	if err := provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw,
+		&model.ProfileConfig{Model: "gpt-4.1-mini", MaxTokens: optional.Of(16)}); err != nil {
+		t.Fatalf("known-good profile: %v", err)
+	}
+	err = provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw,
+		&model.ProfileConfig{Model: reasoningModel, Temperature: optional.Of(0.5)})
+	t.Logf("temperature on a reasoning model: %v", err)
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("temperature on a reasoning model: %v", err)
+	}
+	err = provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw, &model.ProfileConfig{Model: "no-such-model"})
+	if !errors.Is(err, provider.ErrProbeFailed) {
+		t.Fatalf("unknown model: %v", err)
+	}
+
+	err = provider.ProbeEmbedder(ctx, model.ProviderTypeOpenAI, raw,
+		&model.EmbeddingProfileConfig{Model: "text-embedding-3-small", Dimensions: 7})
+	t.Logf("wrong dimensions: %v", err)
+	if !errors.Is(err, provider.ErrProbeFailed) || !errors.Is(err, model.ErrDimensionMismatch) {
+		t.Fatalf("wrong dimensions: %v", err)
 	}
 }

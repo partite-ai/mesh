@@ -1,16 +1,20 @@
 package graph
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/partite-ai/optional"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
+	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
@@ -22,6 +26,116 @@ func encodeProfileConfig(conf any, what string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("failed to marshal %s configuration: %w", what, err)
 	}
 	return json.RawMessage(encoded), nil
+}
+
+// credentialsFor returns the provider type and the stored configuration
+// that a ModelProviderCredentials input names.
+func credentialsFor(ctx context.Context, providers configuration.ModelProviderQueries,
+	in model.ModelProviderCredentials,
+) (rtmodel.ProviderType, json.RawMessage, error) {
+	hasID := in.ProviderID.IsSet() && in.ProviderID.Value() != nil
+	hasUnsaved := in.Unsaved.IsSet() && in.Unsaved.Value() != nil
+	if hasID == hasUnsaved {
+		return 0, nil, errors.New("credentials must set exactly one of providerID and unsaved")
+	}
+	if hasID {
+		modelProvider, err := providers.GetModelProvider(ctx, *in.ProviderID.Value())
+		if err != nil {
+			return 0, nil, fmt.Errorf("failed to get model provider: %w", err)
+		}
+		return modelProvider.ProviderType, modelProvider.ProviderConfig, nil
+	}
+	unsaved := in.Unsaved.Value()
+	adapter, err := adapterForGraphQL(unsaved.ProviderType)
+	if err != nil {
+		return 0, nil, err
+	}
+	if n := setProviderConfigMembers(unsaved.ProviderConfig); n != 1 {
+		return 0, nil, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
+	}
+	conf, err := adapter.providerConfigFromInput(unsaved.ProviderConfig)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := provider.ValidateProviderConfig(adapter.providerType(), conf); err != nil {
+		return 0, nil, err
+	}
+	return adapter.providerType(), conf, nil
+}
+
+// probeOutcome converts an error from ProbeModel or ProbeEmbedder to a
+// ProfileProbeResult. A validation error is REJECTED, the same as a vendor
+// rejection.
+func probeOutcome(err error) *model.ProfileProbeResult {
+	if err == nil {
+		return &model.ProfileProbeResult{Outcome: model.ProbeOutcomeAccepted}
+	}
+	message := err.Error()
+	outcome := model.ProbeOutcomeRejected
+	if errors.Is(err, provider.ErrProbeUnverified) {
+		outcome = model.ProbeOutcomeUnverified
+	}
+	return &model.ProfileProbeResult{Outcome: outcome, Message: &message}
+}
+
+// probeCredentials checks conf with the vendor before a mutation writes it.
+// An unverified result does not block the write.
+func probeCredentials(ctx context.Context, registry *provider.Registry, providerType rtmodel.ProviderType, conf json.RawMessage) error {
+	err := registry.ProbeCredentials(ctx, providerType, conf)
+	if errors.Is(err, provider.ErrProbeUnverified) {
+		log.Info(ctx, "credential probe unverified; the configuration saves", "providerType", providerType, "error", err)
+		return nil
+	}
+	return err
+}
+
+// probeModelProfile checks one profile with the vendor before a mutation
+// writes it. modelProvider can hold a configuration that the same mutation
+// has not written yet. An unverified result does not block the write.
+func probeModelProfile(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, conf json.RawMessage) error {
+	var profile rtmodel.ProfileConfig
+	if err := json.Unmarshal(conf, &profile); err != nil {
+		return fmt.Errorf("read model profile configuration: %w", err)
+	}
+	err := registry.ProbeModel(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, &profile)
+	if errors.Is(err, provider.ErrProbeUnverified) {
+		log.Info(ctx, "profile probe unverified; the profile saves", "model", profile.Model, "error", err)
+		return nil
+	}
+	return err
+}
+
+func probeEmbeddingProfile(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, conf json.RawMessage) error {
+	var profile rtmodel.EmbeddingProfileConfig
+	if err := json.Unmarshal(conf, &profile); err != nil {
+		return fmt.Errorf("read embedding profile configuration: %w", err)
+	}
+	err := registry.ProbeEmbedder(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, &profile)
+	if errors.Is(err, provider.ErrProbeUnverified) {
+		log.Info(ctx, "embedding profile probe unverified; the profile saves", "model", profile.Model, "error", err)
+		return nil
+	}
+	return err
+}
+
+// probeConcurrency limits how many profiles one mutation sends to the vendor
+// at the same time. A vendor that rate-limits a burst answers 429. The
+// registry reads a 429 as unverified, so an unlimited burst would save every
+// profile unchecked.
+const probeConcurrency = 4
+
+func probeProfiles(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
+	models, embeddings []json.RawMessage,
+) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(probeConcurrency)
+	for _, conf := range models {
+		group.Go(func() error { return probeModelProfile(groupCtx, registry, modelProvider, conf) })
+	}
+	for _, conf := range embeddings {
+		group.Go(func() error { return probeEmbeddingProfile(groupCtx, registry, modelProvider, conf) })
+	}
+	return group.Wait()
 }
 
 // tagsOfOmittable reads the tags an update gives, and nothing when it gives
@@ -186,7 +300,7 @@ type modelProviderPlan struct {
 // updatedConfig is the provider config the same update writes, if it writes
 // one. The nested profiles are checked against it, because that is the
 // config they will run under.
-func planModelProviderProfiles(ctx context.Context, modelProvider *configuration.ModelProvider,
+func planModelProviderProfiles(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
 	updatedConfig optional.Optional[json.RawMessage],
 	models []*configuration.ModelProfile, embeddings []*configuration.EmbeddingProfile,
 	in model.UpdateModelProvider,
@@ -293,6 +407,43 @@ func planModelProviderProfiles(ctx context.Context, modelProvider *configuration
 			return nil, err
 		}
 		out.addEmbeddings = append(out.addEmbeddings, params)
+	}
+
+	// Call the vendor only after every entry passes validation. Check the
+	// credentials first and alone, so a refused key gives one error and not
+	// one rejection for each profile.
+	if updatedConfig.HasValue() {
+		if err := probeCredentials(ctx, registry, modelProvider.ProviderType, modelProvider.ProviderConfig); err != nil {
+			return nil, err
+		}
+	}
+	storedModels := make(map[configuration.ModelProfileID]json.RawMessage, len(models))
+	for _, held := range models {
+		storedModels[held.ID] = held.ProfileConfig
+	}
+	storedEmbeddings := make(map[configuration.EmbeddingProfileID]json.RawMessage, len(embeddings))
+	for _, held := range embeddings {
+		storedEmbeddings[held.ID] = held.ProfileConfig
+	}
+	var probeModels, probeEmbeddings []json.RawMessage
+	for _, params := range out.addModels {
+		probeModels = append(probeModels, params.ProfileConfig)
+	}
+	for _, change := range out.changeModels {
+		if change.params.ProfileConfig.HasValue() && !bytes.Equal(change.params.ProfileConfig.Value(), storedModels[change.id]) {
+			probeModels = append(probeModels, change.params.ProfileConfig.Value())
+		}
+	}
+	for _, params := range out.addEmbeddings {
+		probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
+	}
+	for _, change := range out.changeEmbeddings {
+		if change.params.ProfileConfig.HasValue() && !bytes.Equal(change.params.ProfileConfig.Value(), storedEmbeddings[change.id]) {
+			probeEmbeddings = append(probeEmbeddings, change.params.ProfileConfig.Value())
+		}
+	}
+	if err := probeProfiles(ctx, registry, modelProvider, probeModels, probeEmbeddings); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

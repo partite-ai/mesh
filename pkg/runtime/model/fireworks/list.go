@@ -142,7 +142,10 @@ func (p fireworksProvider) fetchPage(ctx context.Context, apiKey, account, pageT
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list Fireworks models for account %s: %s: %s", account, resp.Status, body)
+		return nil, &provider.VendorStatusError{
+			StatusCode: resp.StatusCode,
+			Message:    fmt.Sprintf("list Fireworks models for account %s: %s: %s", account, resp.Status, body),
+		}
 	}
 	var page accountModelsPage
 	if err := json.Unmarshal(body, &page); err != nil {

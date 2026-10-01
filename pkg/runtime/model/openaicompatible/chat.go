@@ -2,7 +2,9 @@ package openaicompatible
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/openai/openai-go"
@@ -33,6 +35,15 @@ func ListChatModels(ctx context.Context, baseURL, apiKey string) ([]provider.Mod
 		out = append(out, provider.ModelInfo{ID: m.ID, DisplayName: m.ID})
 	}
 	if err := pager.Err(); err != nil {
+		// The chat completions protocol does not require a models route,
+		// so a 404 means that the server has none. Format the SDK error
+		// with %v, not %w, to keep its HTTP status out of the chain. Then
+		// ProbeCredentials does not read the 404 as a refusal of the
+		// credentials.
+		var apiErr *openai.Error
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			err = fmt.Errorf("%w: %v", provider.ErrNoModelListing, err)
+		}
 		parsed, parseErr := url.Parse(baseURL)
 		if parseErr != nil {
 			return nil, fmt.Errorf("list models at the configured URL: %w", err)
