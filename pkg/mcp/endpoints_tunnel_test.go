@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -388,14 +389,17 @@ func TestTunnelEndpointsDeliverAQueuedMessage(t *testing.T) {
 		t.Fatalf("polling returned %d", resp.StatusCode)
 	}
 
-	var envelope struct {
-		Receipt        string              `json:"receipt"`
-		ConversationID string              `json:"conversation_id"`
-		LeaseMS        int64               `json:"lease_ms"`
-		Headers        map[string][]string `json:"headers"`
-		Request        json.RawMessage     `json:"request"`
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading the envelope: %v", err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+	var envelope struct {
+		Receipt        string          `json:"receipt"`
+		ConversationID string          `json:"conversation_id"`
+		LeaseMS        int64           `json:"lease_ms"`
+		Request        json.RawMessage `json:"request"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
 		t.Fatalf("decoding the envelope: %v", err)
 	}
 	if envelope.ConversationID != "convo-1" {
@@ -412,11 +416,14 @@ func TestTunnelEndpointsDeliverAQueuedMessage(t *testing.T) {
 	if !strings.Contains(string(envelope.Request), `"tools/call"`) {
 		t.Fatalf("the request did not travel: %s", envelope.Request)
 	}
-	if got := envelope.Headers["Mcp-Method"]; len(got) != 1 || got[0] != "tools/call" {
-		t.Fatalf("expected an Mcp-Method header, got %v", envelope.Headers)
+	// The method and the tool name are in the request. Sending them again as
+	// headers told a relay nothing, so the field is gone.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatalf("decoding the envelope's fields: %v", err)
 	}
-	if got := envelope.Headers["Mcp-Name"]; len(got) != 1 || got[0] != "echo" {
-		t.Fatalf("expected an Mcp-Name header, got %v", envelope.Headers)
+	if _, ok := fields["headers"]; ok {
+		t.Fatalf("the envelope still carries headers: %s", body)
 	}
 
 	// Matching happens at poll time, against the subscription the key named and

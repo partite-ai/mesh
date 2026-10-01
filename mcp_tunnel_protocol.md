@@ -231,7 +231,6 @@ whether or not the engine is answering.
   "receipt": "…",
   "conversation_id": "…",
   "lease_ms": 30000,
-  "headers": { "Mcp-Method": ["tools/call"], "Mcp-Name": ["search"] },
   "request": { "jsonrpc": "2.0", "id": "…", "method": "tools/call", "params": {} }
 }
 ```
@@ -241,16 +240,13 @@ whether or not the engine is answering.
   [Conversations](#conversations).
 - `lease_ms` — how long this delivery is held. The clock the engine runs started
   slightly earlier, so treat it as running from the moment the response arrived.
-- `headers` — what MCP defines and the JSON-RPC request alone cannot express.
-- `request` — the JSON-RPC request to serve. Only requests are delivered.
-  Forward it as it is rather than re-originating it, so `_meta` and anything else
-  the engine sent arrives intact. Ids are unique across a session's deliveries,
-  so several may be in flight against one MCP server at once.
+- `request` — the JSON-RPC request to serve. Only requests are delivered. Ids are
+  unique across a session's deliveries, so several may be in flight against one
+  MCP server at once.
 
-The engine and the MCP server agree between themselves what `headers` means. A
-relay putting those values into a downstream protocol is the one place this
-protocol crosses a firewall, so it should treat them as it would any other
-untrusted input and is free to forward only what it recognises.
+A relay may forward the request as it stands or make the call again through an
+MCP client of its own. Either way it has to carry `params._meta` across, because
+the engine and the MCP server agree between themselves what travels there.
 
 **401** means the session is gone. Create a new one.
 

@@ -476,8 +476,6 @@ type tunnelEnvelope struct {
 	// arrived.
 	LeaseMS int64 `json:"lease_ms"`
 
-	Headers map[string][]string `json:"headers,omitempty"`
-
 	// Request is the JSON-RPC request to serve. Only requests are delivered.
 	Request json.RawMessage `json:"request"`
 }
@@ -542,7 +540,6 @@ func (s *McpTunnelEndpoints) handleWork(w http.ResponseWriter, r *http.Request, 
 		Receipt:        delivered.Receipt,
 		ConversationID: delivered.Request.ConversationID,
 		LeaseMS:        lease.Value().Milliseconds(),
-		Headers:        mcpHeadersFor(delivered.Request.Message),
 		Request:        delivered.Request.Message,
 	})
 }
@@ -568,26 +565,6 @@ func (s *McpTunnelEndpoints) take(
 		return nil, err
 	}
 	return delivered, nil
-}
-
-// mcpHeadersFor derives the headers MCP defines for a message, which the message
-// alone cannot express.
-func mcpHeadersFor(message json.RawMessage) map[string][]string {
-	var probe struct {
-		Method string `json:"method"`
-		Params struct {
-			Name string `json:"name"`
-		} `json:"params"`
-	}
-	if err := json.Unmarshal(message, &probe); err != nil || probe.Method == "" {
-		return nil
-	}
-
-	headers := map[string][]string{"Mcp-Method": {probe.Method}}
-	if probe.Params.Name != "" {
-		headers["Mcp-Name"] = []string{probe.Params.Name}
-	}
-	return headers
 }
 
 // handleResponse takes a relay's reply, ending the delivery.
