@@ -346,9 +346,10 @@ func as[T any](v Value) (T, bool) {
 		return t, true
 	}
 
+	targetType := reflect.TypeFor[T]()
 	rv := reflect.ValueOf(v)
-	if rv.Type().ConvertibleTo(reflect.TypeOf(t)) {
-		t = rv.Convert(reflect.TypeOf(t)).Interface().(T)
+	if rv.Type().ConvertibleTo(targetType) {
+		t = rv.Convert(targetType).Interface().(T)
 		return t, true
 	}
 	return t, false

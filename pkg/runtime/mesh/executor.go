@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"runtime/debug"
 
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -21,7 +23,7 @@ type ActionExecutor struct {
 }
 
 func (e *ActionExecutor) ExecuteTraverseLinkAction(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, actionID string, linkID LinkID, message serializable.VMap) error {
-	return catchPanic(func() error {
+	return catchPanic(ctx, func() error {
 		return e.doExecuteTraverseLinkAction(ctx, convo, requestID, checkpointID, actionID, linkID, message)
 	})
 }
@@ -73,7 +75,7 @@ func (e *ActionExecutor) doExecuteTraverseLinkAction(ctx context.Context, convo 
 }
 
 func (e *ActionExecutor) ExecuteCallToolAction(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, actionID string, toolURL *url.URL, message serializable.VMap) error {
-	return catchPanic(func() error {
+	return catchPanic(ctx, func() error {
 		return e.doExecuteCallToolAction(ctx, convo, requestID, checkpointID, actionID, toolURL, message)
 	})
 }
@@ -127,7 +129,7 @@ func (e *ActionExecutor) doExecuteCallToolAction(ctx context.Context, convo conv
 }
 
 func (e *ActionExecutor) ExecuteCompleteAction(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, actionID string, results []serializable.Value, isError bool) error {
-	return catchPanic(func() error {
+	return catchPanic(ctx, func() error {
 		return e.doExecuteCompleteAction(ctx, convo, requestID, checkpointID, actionID, results, isError)
 	})
 }
@@ -245,9 +247,12 @@ retryUntilPendingActions:
 	}
 }
 
-func catchPanic(f func() error) (err error) {
+func catchPanic(ctx context.Context, f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
+			// The returned error reaches the request, and from there the caller,
+			// so the stack goes to the log instead of into the message.
+			log.Error(ctx, "recovered from panic executing action", "panic", r, "stack", string(debug.Stack()))
 			if re, ok := r.(error); ok {
 				err = re
 			} else {
