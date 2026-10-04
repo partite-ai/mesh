@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,9 +11,9 @@ import (
 	"slices"
 
 	"github.com/partite-ai/mesh/pkg/jsonpointer"
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -56,8 +55,8 @@ func ValidateCitations(ctx context.Context, convo conversation.Conversation, his
 
 	for _, c := range citations {
 		var citationError error
-		if c.artifactURI != "" {
-			citationError = validateArtifactCitation(ctx, convo, c, se.sources)
+		if c.resourceHandle != "" {
+			citationError = validateResourceCitation(ctx, convo, c, se.sources)
 		} else if c.toolCallID != "" {
 			citationError = validateToolCallCitation(c, se.sources)
 		} else if c.textChunkID == "" {
@@ -116,72 +115,46 @@ func validateToolCallCitation(c *citation, sources []*source) error {
 	return nil
 }
 
-func validateArtifactCitation(ctx context.Context, convo conversation.Conversation, c *citation, sources []*source) error {
-	ru, err := url.Parse(c.artifactURI)
-	if err != nil {
-		return fmt.Errorf("invalid artifact_uri: %w", err)
-	}
-
-	if ru.Scheme != "artifact" {
-		return fmt.Errorf("invalid artifact_uri scheme: %s", ru.Scheme)
-	}
-
-	if ru.Host != "" {
-		return fmt.Errorf("invalid artifact_uri host: %s", ru.Host)
-	}
-
-	validArtifact := false
+// validateResourceCitation checks a citation of a resource: the resource must
+// be one the prompt referred to, and a json_pointer, if given, must select a
+// field of its metadata.
+func validateResourceCitation(ctx context.Context, convo conversation.Conversation, c *citation, sources []*source) error {
+	referred := false
 	for _, s := range sources {
-		if s.ref != nil && s.ref.Type() == "artifact" && s.ref.ID() == ru.Host {
-			validArtifact = true
+		if s.ref != nil && s.ref.Type() == resource.ReferenceType && s.ref.ID() == c.resourceHandle {
+			referred = true
 			break
 		}
 	}
-
-	if !validArtifact {
-		return fmt.Errorf("artifact not found: %s", ru.String())
+	if !referred {
+		return fmt.Errorf("resource not found: %s", c.resourceHandle)
 	}
-
 	if c.jsonPointer == "" {
-		return fmt.Errorf("missing json_pointer in citation")
+		return nil
 	}
 
 	ptr, err := jsonpointer.Parse(c.jsonPointer)
 	if err != nil {
 		return fmt.Errorf("invalid json_pointer: %w", err)
 	}
-
-	artifactHandles, err := convo.GetArtifacts(ctx)
+	resources, err := convo.Resources(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to get artifacts: %w", err)
+		return fmt.Errorf("failed to get resources: %w", err)
 	}
-
-	var art artifact.Artifact
-	for _, h := range artifactHandles {
-		if h.HandleID() == ru.Host {
-			art = h.GetArtifact()
-			break
+	for _, held := range resources {
+		if held.Handle != c.resourceHandle {
+			continue
 		}
-	}
-
-	if art == nil {
-		return fmt.Errorf("artifact not found: %s", ru.String())
-	}
-
-	if ru.Fragment == "metadata" {
-		resolved, err := ptr.Eval(art.Metadata())
+		resolved, err := ptr.Eval(held.Meta)
 		if err != nil {
 			return fmt.Errorf("failed to evaluate pointer: %w", err)
 		}
-
 		if c.validateText {
-			if err := validateTextualMatch(resolved, c.content); err != nil {
-				return err
-			}
+			return validateTextualMatch(resolved, c.content)
 		}
+		return nil
 	}
-
-	return nil
+	return fmt.Errorf("resource not found: %s", c.resourceHandle)
 }
 
 func validateTextChunkCitation(c *citation, sources []*source) error {

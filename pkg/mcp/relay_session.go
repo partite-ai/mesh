@@ -50,6 +50,12 @@ type RelaySession struct {
 	Tools      []*ToolDefinition
 	ToolHashes []string
 
+	// Capabilities are the names of the capabilities the relay's server
+	// declared, sorted, such as resources. A request that is not a tool call,
+	// such as a resources/read, goes only to a relay declaring the capability it
+	// needs.
+	Capabilities []string
+
 	// TunnelKeyID and TunnelKeyLabel identify the credential in use, so an
 	// operator can tell which relay this is and revoke exactly that one.
 	// TunnelKeyID is also what revocation is checked against, and what decides

@@ -21,6 +21,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -269,9 +270,9 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 		taskDefs = append(taskDefs, td)
 	}
 	toolExecutors := map[string]externaltool.ToolExecutor{
-		"mcp":          m.mcpGateway,
-		"mcp-artifact": m.mcpGateway,
-		"task":         task.NewToolHandler(taskDefs),
+		"mcp":                   m.mcpGateway,
+		resource.ReadToolScheme: m.mcpGateway.ResourceReadTool(),
+		"task":                  task.NewToolHandler(taskDefs),
 	}
 	if m.particleService != nil {
 		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService)

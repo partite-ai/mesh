@@ -27,71 +27,71 @@ func JsonSchemaFromType(t Type, opts ...JsonSchemaSerializerOption) SerializedTy
 	}
 	switch t := t.(type) {
 	case *TString:
-		var m orderedMap
-		m.append("type", VString("string"))
+		m := newOrderedMap(0)
+		m.set("type", VString("string"))
 
 		if t.MinLength.Set {
-			m.append("minLength", VFloat(t.MinLength.Value))
+			m.set("minLength", VFloat(t.MinLength.Value))
 		}
 
 		if t.MaxLength.Set {
-			m.append("maxLength", VFloat(t.MaxLength.Value))
+			m.set("maxLength", VFloat(t.MaxLength.Value))
 		}
 		return serializedType{m, raw}
 	case *TNumber[VInt]:
-		var m orderedMap
-		m.append("type", VString("integer"))
+		m := newOrderedMap(0)
+		m.set("type", VString("integer"))
 
 		if t.Minimum.Set {
-			m.append("minimum", VFloat(float64(t.Minimum.Value)))
+			m.set("minimum", VFloat(float64(t.Minimum.Value)))
 		}
 
 		if t.ExclusiveMinimum.Set {
-			m.append("exclusiveMinimum", VFloat(float64(t.ExclusiveMinimum.Value)))
+			m.set("exclusiveMinimum", VFloat(float64(t.ExclusiveMinimum.Value)))
 		}
 
 		if t.Maximum.Set {
-			m.append("maximum", VFloat(float64(t.Maximum.Value)))
+			m.set("maximum", VFloat(float64(t.Maximum.Value)))
 		}
 
 		if t.ExclusiveMaximum.Set {
-			m.append("exclusiveMaximum", VFloat(float64(t.ExclusiveMaximum.Value)))
+			m.set("exclusiveMaximum", VFloat(float64(t.ExclusiveMaximum.Value)))
 		}
 		return serializedType{m, raw}
 	case *TNumber[VFloat]:
-		var m orderedMap
-		m.append("type", VString("number"))
+		m := newOrderedMap(0)
+		m.set("type", VString("number"))
 
 		if t.Minimum.Set {
-			m.append("minimum", VFloat(t.Minimum.Value))
+			m.set("minimum", VFloat(t.Minimum.Value))
 		}
 
 		if t.ExclusiveMinimum.Set {
-			m.append("exclusiveMinimum", VFloat(t.ExclusiveMinimum.Value))
+			m.set("exclusiveMinimum", VFloat(t.ExclusiveMinimum.Value))
 		}
 
 		if t.Maximum.Set {
-			m.append("maximum", VFloat(t.Maximum.Value))
+			m.set("maximum", VFloat(t.Maximum.Value))
 		}
 
 		if t.ExclusiveMaximum.Set {
-			m.append("exclusiveMaximum", VFloat(t.ExclusiveMaximum.Value))
+			m.set("exclusiveMaximum", VFloat(t.ExclusiveMaximum.Value))
 		}
 		return serializedType{m, raw}
 	case *TBool:
-		var m orderedMap
-		m.append("type", VString("boolean"))
+		m := newOrderedMap(0)
+		m.set("type", VString("boolean"))
 		return serializedType{m, raw}
 	case *TList:
-		var m orderedMap
-		m.append("type", VString("array"))
-		m.append("items", JsonSchemaFromType(t.Items, opts...).AsVMap())
+		m := newOrderedMap(0)
+		m.set("type", VString("array"))
+		m.set("items", JsonSchemaFromType(t.Items, opts...).AsVMap())
 		return serializedType{m, raw}
 	case *TMap:
-		var m orderedMap
-		m.append("type", VString("object"))
+		m := newOrderedMap(0)
+		m.set("type", VString("object"))
 
-		var properties orderedMap
+		properties := newOrderedMap(0)
 		required := make(simpleList[Value], 0, len(t.Properties))
 		for _, prop := range t.Properties {
 			propType := JsonSchemaFromType(prop.Type, opts...).AsVMap().(orderedMap)
@@ -107,29 +107,29 @@ func JsonSchemaFromType(t Type, opts ...JsonSchemaSerializerOption) SerializedTy
 
 			propType.set("description", VString(desc.String()))
 			if prop.GroundingConfiguration != nil {
-				var groundingConfig orderedMap
+				groundingConfig := newOrderedMap(0)
 				groundingConfig.set("enabled", VBool(prop.GroundingConfiguration.Enabled))
 				groundingConfig.set("minimumCitationCount", VFloat(float64(prop.GroundingConfiguration.MinimumCitationCount)))
 				groundingConfig.set("validateText", VBool(prop.GroundingConfiguration.ValidateText))
 				groundingConfig.set("preserveCitations", VBool(prop.GroundingConfiguration.PreserveCitations))
 				propType.set("x-partite-grounding-config", groundingConfig)
 			}
-			properties.append(prop.Name, propType)
+			properties.set(prop.Name, propType)
 		}
 
-		m.append("properties", properties)
-		m.append("required", required)
+		m.set("properties", properties)
+		m.set("required", required)
 
 		if t.AdditionalProperties.HasValue() {
-			m.append("additionalProperties", VBool(t.AdditionalProperties.Value()))
+			m.set("additionalProperties", VBool(t.AdditionalProperties.Value()))
 		}
 
 		return serializedType{m, raw}
 	case *TReference:
-		var m orderedMap
-		m.append("type", VString("object"))
-		m.append("x-partite-ref-type", VString(t.ReferenceType))
-		m.append("format", VString("x-partite-ref"))
+		m := newOrderedMap(0)
+		m.set("type", VString("object"))
+		m.set("x-partite-ref-type", VString(t.ReferenceType))
+		m.set("format", VString("x-partite-ref"))
 		return serializedType{m, raw}
 	default:
 		panic("unsupported type")
@@ -457,12 +457,12 @@ func typeFromJsonSchema(schema VMap, raw Optional[[]byte]) (Type, error) {
 				for name, prop := range props.Items() {
 					propMap, ok := prop.(VMap)
 					if ok {
-						var propMapCopy orderedMap
+						propMapCopy := newOrderedMap(0)
 						for k, v := range propMap.Items() {
 							if k == "description" || k == "x-partite-grounding-config" {
 								continue
 							}
-							propMapCopy.append(k, v)
+							propMapCopy.set(k, v)
 						}
 
 						propType, err := typeFromJsonSchema(propMapCopy, Optional[[]byte]{})

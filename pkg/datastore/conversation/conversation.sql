@@ -15,3 +15,9 @@ UPDATE conversation
 SET last_turn_sequence = last_turn_sequence + 1
 WHERE id = :id
 RETURNING last_turn_sequence;
+
+-- name: IncrementConversationLastResourceNumber
+UPDATE conversation
+SET last_resource_number = last_resource_number + 1
+WHERE id = :id
+RETURNING last_resource_number;

@@ -212,7 +212,7 @@ func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *Transpor
 		transport.OAuthHandler = c.oauthHandler
 	}
 
-	return newSDKTransport(transport, func(err error) error {
+	return newSessionTransport(transport, func(err error) error {
 		if code := status.status(); code != 0 {
 			return describeHandshakeFailure(
 				fmt.Errorf("%w: %w", &responseStatusError{code: code}, err),

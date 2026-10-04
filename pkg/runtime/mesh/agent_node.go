@@ -1,14 +1,16 @@
 package mesh
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/agent"
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -141,8 +143,28 @@ func (n *agentNode) callAgent(ctx context.Context, request conversation.Request,
 		log.Error(ctx, "failed to get agent tool definitions", "error", err)
 		return nil, nil, err
 	}
-	requestTools = append(requestTools, toolDefs...)
 
+	resources, err := convo.Resources(ctx)
+	if err != nil {
+		log.Error(ctx, "failed to get resources", "error", err)
+		return nil, nil, err
+	}
+
+	// A tool that takes a resource is offered only once the conversation holds
+	// one it takes, and goes after every other tool, so the list grows at its
+	// end.
+	var resourceTakingTools []*externaltool.Definition
+	for _, def := range toolDefs {
+		if len(def.ResourceParameters) > 0 {
+			resourceTakingTools = append(resourceTakingTools, def)
+		} else {
+			requestTools = append(requestTools, def)
+		}
+	}
+
+	// The tools that end the turn. The agent is told to finish by calling one
+	// of them, so it gets them apart from the rest.
+	responseTools := make([]*externaltool.Definition, 0, len(responseLinks))
 	for _, responseLink := range responseLinks {
 		link := n.mesh.links[LinkID(responseLink.LinkID)]
 		response := link.responses[responseLink.ResponseName]
@@ -151,7 +173,7 @@ func (n *agentNode) callAgent(ctx context.Context, request conversation.Request,
 			Path:   response.Name,
 		}
 
-		requestTools = append(requestTools, &externaltool.Definition{
+		responseTools = append(responseTools, &externaltool.Definition{
 			URL:         linkURL,
 			Name:        response.Name,
 			Description: response.Description,
@@ -174,32 +196,11 @@ func (n *agentNode) callAgent(ctx context.Context, request conversation.Request,
 		})
 	}
 
-	var cr collectReferencesEncoder
-	for _, part := range convoState {
-		part.EncodeMessagePart(&cr)
-	}
-
-	artifactHandles, err := convo.GetArtifacts(ctx)
-	if err != nil {
-		log.Error(ctx, "failed to get artifacts", "error", err)
-		return nil, nil, err
-	}
-
-	visibleArtifactHandles := make([]artifact.Handle, 0, len(cr.refs))
-
-	for _, handle := range artifactHandles {
-		enabled := false
-		for _, ref := range cr.refs {
-			if ref.Type() == "artifact" && ref.ID() == handle.HandleID() {
-				enabled = true
-				break
-			}
-		}
-
-		if enabled {
-			visibleArtifactHandles = append(visibleArtifactHandles, handle)
-		}
-	}
+	visibleTools := visibleResourceTools(resourceTakingTools, resources)
+	requestTools = append(requestTools, visibleTools...)
+	// A tool that has just become visible is defined at the end of the
+	// history, where it became available.
+	convoState = append(slices.Clip(convoState), newToolDefinitions(convoState, visibleTools)...)
 
 	// The agent's bindings read the tags of this request and of its
 	// conversation. A tool call answered later looks its request's tags up
@@ -213,7 +214,8 @@ func (n *agentNode) callAgent(ctx context.Context, request conversation.Request,
 		ModelSet:            n.mesh.modelSet,
 		ConversationHistory: convoState,
 		Tools:               requestTools,
-		Artifacts:           visibleArtifactHandles,
+		ResponseTools:       responseTools,
+		Resources:           model.NewResources(ctx, resources, assetReader(convo), 0),
 		ConversationTags:    convo.Tags(),
 		RequestTags:         requestTags,
 		Interactor: &conversationInteractor{
@@ -476,6 +478,25 @@ func restoreMessageParts(v serializable.Value) ([]model.MessagePart, error) {
 				return nil, fmt.Errorf("missing is_error field in tool_output item")
 			}
 			parts = append(parts, model.NewToolOutputPart(callID, outputBlocks, isError))
+		case "tool_definition":
+			data, ok := serializable.GetMapValue[serializable.VMap](m, "data")
+			if !ok {
+				return nil, fmt.Errorf("missing data field in tool_definition item")
+			}
+			name, _ := serializable.GetMapValue[string](data, "name")
+			description, _ := serializable.GetMapValue[string](data, "description")
+			var schema model.ToolSchema
+			if held, ok := data.Get("schema"); ok && held != nil {
+				raw, err := serializable.AppendJSON(nil, held)
+				if err != nil {
+					return nil, fmt.Errorf("failed to read the schema of tool %s: %w", name, err)
+				}
+				schema, err = messagetype.MessageTypeFromRawJSONSchema(raw)
+				if err != nil {
+					return nil, fmt.Errorf("failed to read the schema of tool %s: %w", name, err)
+				}
+			}
+			parts = append(parts, model.NewToolDefinitionPart(name, description, schema))
 		default:
 			return nil, fmt.Errorf("unknown message state type: %s", itemType)
 		}
@@ -562,6 +583,39 @@ func (e *messageStateEncoder) EncodeConversationHistoryPart(turns []model.Conver
 	))
 }
 
+// EncodeToolDefinition saves a tool the history defines, at the point it
+// became available. The agent offers it as it is defined at the time of each
+// call, so what is saved is a record more than a source.
+func (e *messageStateEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
+	properties := []serializable.ObjectProperty{
+		{Key: "name", Value: serializable.VString(name)},
+		{Key: "description", Value: serializable.VString(description)},
+	}
+	if schema != nil {
+		raw, err := json.Marshal(schema.EncodeJSONSchema())
+		if err != nil {
+			e.err = fmt.Errorf("failed to save the schema of tool %s: %w", name, err)
+			return
+		}
+		held, err := serializable.ReadJSON(bytes.NewReader(raw))
+		if err != nil {
+			e.err = fmt.Errorf("failed to save the schema of tool %s: %w", name, err)
+			return
+		}
+		properties = append(properties, serializable.ObjectProperty{Key: "schema", Value: held})
+	}
+	e.vals = append(e.vals, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "type",
+			Value: serializable.VString("tool_definition"),
+		},
+		serializable.ObjectProperty{
+			Key:   "data",
+			Value: serializable.NewMap(properties...),
+		},
+	))
+}
+
 // storeTime writes a time, or nothing if it is unset.
 func storeTime(at time.Time) string {
 	if at.IsZero() {
@@ -625,46 +679,6 @@ func (e *messageStateEncoder) EncodeToolOutput(callID string, output []serializa
 	))
 }
 
-type collectReferencesEncoder struct {
-	model.NullMessagePartEncoder
-	refs []serializable.VReference
-}
-
-func (e *collectReferencesEncoder) String(v string) {}
-func (e *collectReferencesEncoder) Bool(v bool)     {}
-func (e *collectReferencesEncoder) Int(v int)       {}
-func (e *collectReferencesEncoder) Float(v float64) {}
-
-func (e *collectReferencesEncoder) EncodeUserPromptPart(data serializable.Value) {
-	data.Encode(e)
-}
-
-func (e *collectReferencesEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	for _, item := range output {
-		if item != nil {
-			item.Encode(e)
-		}
-	}
-}
-
-func (e *collectReferencesEncoder) List(v serializable.VList) {
-	for _, item := range v.Items(nil) {
-		if item != nil {
-			item.Encode(e)
-		}
-	}
-}
-func (e *collectReferencesEncoder) Map(v serializable.VMap) {
-	for _, item := range v.Items() {
-		if item != nil {
-			item.Encode(e)
-		}
-	}
-}
-func (e *collectReferencesEncoder) Reference(v serializable.VReference) {
-	e.refs = append(e.refs, v)
-}
-
 type conversationInteractor struct {
 	req  conversation.Request
 	node *agentNode
@@ -681,4 +695,7 @@ func (ci *conversationInteractor) SendThinking(ctx context.Context, thinking str
 		return ci.req.AddThinking(ctx, serializable.VString(thinking))
 	}
 	return nil
+}
+func (ci *conversationInteractor) SendProgressMessages() bool {
+	return ci.node.sendMessagesToUser
 }

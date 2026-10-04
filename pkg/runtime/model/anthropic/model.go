@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -57,7 +58,9 @@ func (m *AnthropicModel) CountTokens(ctx context.Context, input []model.MessageP
 }
 
 func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	var encoder partEncoder
+	// A request held to an output schema offers only the tool that gives the
+	// answer, so it adds none.
+	encoder := partEncoder{takesToolChanges: takesToolChanges(m.conf.Model) && request.OutputSchema == nil}
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}
@@ -103,7 +106,11 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 			},
 		}
 	}
-	streamResp := m.client.Messages.NewStreaming(ctx, req)
+	var requestOpts []option.RequestOption
+	if encoder.addsTools {
+		requestOpts = append(requestOpts, option.WithHeaderAdd("anthropic-beta", inlineToolsBeta))
+	}
+	streamResp := m.client.Messages.NewStreaming(ctx, req, requestOpts...)
 	defer streamResp.Close()
 
 	var message anthropic.Message
@@ -160,8 +167,8 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 			})
 		case contentParam.OfToolUse != nil:
 			var input serializable.VMap
-			if contentParam.OfToolUse.Input != nil {
-				v, err := serializable.ReadDeserializedJSON(contentParam.OfToolUse.Input)
+			if raw := content.AsToolUse().Input; len(raw) > 0 {
+				v, err := serializable.ReadJSON(bytes.NewReader(raw))
 				if err != nil {
 					return nil, err
 				}
@@ -200,39 +207,15 @@ const structuredOutputToolName = "respond"
 // structuredOutputTool returns the one tool that a request with an output
 // schema offers.
 func structuredOutputTool(schema model.ToolSchema) (anthropic.ToolUnionParam, error) {
-	jsonSchema, err := model.JSONSchemaMap(schema)
+	inputSchema, err := toolInputSchema(schema.EncodeJSONSchema())
 	if err != nil {
 		return anthropic.ToolUnionParam{}, err
-	}
-	var input anthropic.ToolInputSchemaParam
-	input.Properties = jsonSchema["properties"]
-	if required, ok := jsonSchema["required"].([]any); ok {
-		names := make([]string, 0, len(required))
-		for _, r := range required {
-			if name, ok := r.(string); ok {
-				names = append(names, name)
-			}
-		}
-		input.Required = names
-	}
-	// Every other keyword of the schema, such as the description of the object
-	// and additionalProperties, goes through as it is.
-	extra := make(map[string]any, len(jsonSchema))
-	for k, v := range jsonSchema {
-		switch k {
-		case "type", "properties", "required":
-			continue
-		}
-		extra[k] = v
-	}
-	if len(extra) > 0 {
-		input.ExtraFields = extra
 	}
 	return anthropic.ToolUnionParam{
 		OfTool: &anthropic.ToolParam{
 			Name:        structuredOutputToolName,
 			Description: param.NewOpt("Return the answer in the shape this tool describes."),
-			InputSchema: input,
+			InputSchema: inputSchema,
 		},
 	}, nil
 }
@@ -245,14 +228,44 @@ func structuredOutputOf(message anthropic.Message) (model.ModelResponsePart, err
 		if contentParam.OfToolUse == nil {
 			continue
 		}
-		if contentParam.OfToolUse.Input == nil {
+		raw := content.AsToolUse().Input
+		if len(raw) == 0 {
 			return model.NewStructuredOutputPart(serializable.NewMap()), nil
 		}
-		v, err := serializable.ReadDeserializedJSON(contentParam.OfToolUse.Input)
+		v, err := serializable.ReadJSON(bytes.NewReader(raw))
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
 		return model.NewStructuredOutputPart(v), nil
 	}
 	return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
+}
+
+// inlineToolsBeta lets a request add tools mid-conversation, each defined in
+// the message that adds it.
+const inlineToolsBeta = "inline-tools-2026-09-15"
+
+// noToolChangeModels are the models that take no tools added
+// mid-conversation, by the start of their IDs. The Models API reports no
+// capability for it, and models released after Claude Opus 4.8 take them,
+// Claude Sonnet 5 aside, so the list names the ones that do not.
+var noToolChangeModels = []string{
+	"claude-3",
+	"claude-haiku-4",
+	"claude-sonnet-4",
+	"claude-sonnet-5",
+	"claude-opus-4-1",
+	"claude-opus-4-2", // Claude Opus 4, whose IDs are dated, such as claude-opus-4-20250514
+	"claude-opus-4-5",
+	"claude-opus-4-6",
+	"claude-opus-4-7",
+}
+
+func takesToolChanges(modelID string) bool {
+	for _, prefix := range noToolChangeModels {
+		if strings.HasPrefix(modelID, prefix) {
+			return false
+		}
+	}
+	return true
 }

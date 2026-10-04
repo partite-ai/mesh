@@ -160,16 +160,6 @@ func (r *agentVersionResolver) MemoryInteractionProfiles(ctx context.Context, ob
 	).LogError(ctx, "failed to get the memory interaction profiles of an agent version", "agentVersionID", obj.ID)
 }
 
-// Metadata is the resolver for the Metadata field.
-func (r *artifactResolver) Metadata(ctx context.Context, obj *conversation.ConversationArtifact) (serializable.Value, error) {
-	return obj.Metadata, nil
-}
-
-// InputSchema is the resolver for the InputSchema field.
-func (r *artifactOperationResolver) InputSchema(ctx context.Context, obj *conversation.ConversationArtifactOperation) (any, error) {
-	return obj.InputSchema, nil
-}
-
 // Configuration is the resolver for the configuration field.
 func (r *embeddingProfileResolver) Configuration(ctx context.Context, obj *configuration.EmbeddingProfile) (*model.EmbeddingProfileConfig, error) {
 	var conf model1.EmbeddingProfileConfig
@@ -6119,6 +6109,14 @@ func (r *queryResolver) MemoryInteractionProfileByName(ctx context.Context, name
 	return log.Check(profile, err).LogError(ctx, "failed to get memory interaction profile by name")
 }
 
+// Meta is the resolver for the meta field.
+func (r *resourceResolver) Meta(ctx context.Context, obj *conversation.ConversationResource) (serializable.Value, error) {
+	if obj.Meta == nil {
+		return nil, nil
+	}
+	return obj.Meta, nil
+}
+
 // Segments is the resolver for the segments field.
 func (r *routeResolver) Segments(ctx context.Context, obj *configuration.Route) ([]*model.RouteSegment, error) {
 	segments := make([]*model.RouteSegment, 0, len(obj.Segments))
@@ -6201,8 +6199,8 @@ func (r *traceResolver) Requests(ctx context.Context, obj *trace.Trace) ([]*trac
 	).LogError(ctx, "failed to get mesh snapshot", "meshSnapshotID")
 }
 
-// Artifacts is the resolver for the artifacts field.
-func (r *traceResolver) Artifacts(ctx context.Context, obj *trace.Trace) ([]*conversation.ConversationArtifact, error) {
+// Resources is the resolver for the resources field.
+func (r *traceResolver) Resources(ctx context.Context, obj *trace.Trace) ([]*conversation.ConversationResource, error) {
 	convID, err := common.ParseID[conversation.Conversation](obj.ConversationID)
 	if err != nil {
 		return nil, err
@@ -6212,15 +6210,11 @@ func (r *traceResolver) Artifacts(ctx context.Context, obj *trace.Trace) ([]*con
 		return nil, fmt.Errorf("failed to find conversation by public ID: %w", err)
 	}
 
-	artifacts, err := r.conversationArtifactQueries.FindConversationArtifactsByConversationID(ctx, convo.ID)
+	resources, err := r.conversationResourceQueries.FindConversationResourcesByConversationID(ctx, convo.ID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil // No artifacts found, return empty slice
-		}
-		return nil, fmt.Errorf("failed to get conversation artifacts: %w", err)
+		return nil, fmt.Errorf("failed to get conversation resources: %w", err)
 	}
-
-	return artifacts, nil
+	return resources, nil
 }
 
 // ParentID is the resolver for the parentID field.
@@ -6314,38 +6308,24 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *trace.Trac
 		}
 	}
 
-	if v, ok := parts["artifacts"]; ok {
+	if v, ok := parts["resources"]; ok {
 		if arr, ok := v.([]any); ok {
-			artifacts := make([]*model.ArtifactPart, 0, len(arr))
+			resources := make([]*model.ResourcePart, 0, len(arr))
 			for _, v := range arr {
-				arty := v.(map[string]any)
-
-				artifact := &model.ArtifactPart{}
-				if uri, ok := arty["uri"]; ok {
-					artifact.URI = uri.(string)
+				record, ok := v.(map[string]any)
+				if !ok {
+					continue
 				}
-				if mimeType, ok := arty["mime_type"]; ok {
-					artifact.MimeType = mimeType.(string)
-				}
-				if promptInstructions, ok := arty["prompt_instructions"]; ok {
-					promptStr := promptInstructions.(string)
-					artifact.PromptInstructions = &promptStr
-				}
-				if metaData, ok := arty["metadata"]; ok {
-					artifact.Metadata = metaData
-				}
-				if operationNames, ok := arty["operation_names"]; ok {
-					namesArray := operationNames.([]any)
-					rv := make([]string, len(namesArray))
-
-					for _, name := range namesArray {
-						rv = append(rv, name.(string))
-					}
-					artifact.OperationNames = rv
-				}
-				artifacts = append(artifacts, artifact)
+				part := &model.ResourcePart{Metadata: record["metadata"]}
+				part.Handle, _ = record["handle"].(string)
+				part.Name, _ = record["name"].(string)
+				part.Description, _ = record["description"].(string)
+				part.MimeType, _ = record["mime_type"].(string)
+				part.Source, _ = record["source"].(string)
+				part.URI, _ = record["uri"].(string)
+				resources = append(resources, part)
 			}
-			rv.UserArtifacts = artifacts
+			rv.UserResources = resources
 		}
 	}
 
@@ -6645,14 +6625,6 @@ func (r *Resolver) AgentSnapshot() generated.AgentSnapshotResolver { return &age
 // AgentVersion returns generated.AgentVersionResolver implementation.
 func (r *Resolver) AgentVersion() generated.AgentVersionResolver { return &agentVersionResolver{r} }
 
-// Artifact returns generated.ArtifactResolver implementation.
-func (r *Resolver) Artifact() generated.ArtifactResolver { return &artifactResolver{r} }
-
-// ArtifactOperation returns generated.ArtifactOperationResolver implementation.
-func (r *Resolver) ArtifactOperation() generated.ArtifactOperationResolver {
-	return &artifactOperationResolver{r}
-}
-
 // EmbeddingProfile returns generated.EmbeddingProfileResolver implementation.
 func (r *Resolver) EmbeddingProfile() generated.EmbeddingProfileResolver {
 	return &embeddingProfileResolver{r}
@@ -6768,6 +6740,9 @@ func (r *Resolver) ParticleArtifact() generated.ParticleArtifactResolver {
 // Query returns generated.QueryResolver implementation.
 func (r *Resolver) Query() generated.QueryResolver { return &queryResolver{r} }
 
+// Resource returns generated.ResourceResolver implementation.
+func (r *Resolver) Resource() generated.ResourceResolver { return &resourceResolver{r} }
+
 // Route returns generated.RouteResolver implementation.
 func (r *Resolver) Route() generated.RouteResolver { return &routeResolver{r} }
 
@@ -6812,8 +6787,6 @@ func (r *Resolver) Workspace() generated.WorkspaceResolver { return &workspaceRe
 type agentResolver struct{ *Resolver }
 type agentSnapshotResolver struct{ *Resolver }
 type agentVersionResolver struct{ *Resolver }
-type artifactResolver struct{ *Resolver }
-type artifactOperationResolver struct{ *Resolver }
 type embeddingProfileResolver struct{ *Resolver }
 type embeddingProfileSummaryResolver struct{ *Resolver }
 type inputResolver struct{ *Resolver }
@@ -6843,6 +6816,7 @@ type mutationResolver struct{ *Resolver }
 type particleAgentAssociationResolver struct{ *Resolver }
 type particleArtifactResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
+type resourceResolver struct{ *Resolver }
 type routeResolver struct{ *Resolver }
 type taskAgentAssociationResolver struct{ *Resolver }
 type taskDefinitionResolver struct{ *Resolver }

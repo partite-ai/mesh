@@ -13,11 +13,11 @@ import (
 // sweepQueueStore records what the sweeper failed.
 type sweepQueueStore struct {
 	mu      sync.Mutex
-	stalled []*StalledToolCall
+	stalled []*StalledRequest
 	failed  map[string]*QueueRequest
 }
 
-func (s *sweepQueueStore) FindStalledToolCalls(context.Context, time.Time) ([]*StalledToolCall, error) {
+func (s *sweepQueueStore) FindStalledRequests(context.Context, time.Time) ([]*StalledRequest, error) {
 	return s.stalled, nil
 }
 
@@ -67,8 +67,8 @@ func newSweeper(queue *sweepQueueStore, subs []*Subscription, attached map[strin
 	}
 }
 
-func stalledCall(hash string, tags ...Tag) *StalledToolCall {
-	return &StalledToolCall{
+func stalledCall(hash string, tags ...Tag) *StalledRequest {
+	return &StalledRequest{
 		ID:               "qreq_1",
 		ConnectionID:     "conn-1",
 		RequestID:        "req-1",
@@ -81,7 +81,7 @@ func stalledCall(hash string, tags ...Tag) *StalledToolCall {
 // Nothing attached means the relay is offline, which is the good path: the call
 // waits and the run stays suspended until it comes back.
 func TestSweeperLeavesCallsWaitingWhenNothingIsAttached(t *testing.T) {
-	queue := &sweepQueueStore{stalled: []*StalledToolCall{stalledCall("hash-a")}}
+	queue := &sweepQueueStore{stalled: []*StalledRequest{stalledCall("hash-a")}}
 	sweeper := newSweeper(queue, []*Subscription{{ID: "sub-1", Name: "default"}}, nil)
 
 	if err := sweeper.Sweep(context.Background()); err != nil {
@@ -95,7 +95,7 @@ func TestSweeperLeavesCallsWaitingWhenNothingIsAttached(t *testing.T) {
 // A relay is attached and declares the definition, so the call is simply waiting
 // its turn.
 func TestSweeperLeavesCallsAnAttachedRelayCanServe(t *testing.T) {
-	queue := &sweepQueueStore{stalled: []*StalledToolCall{stalledCall("hash-a")}}
+	queue := &sweepQueueStore{stalled: []*StalledRequest{stalledCall("hash-a")}}
 	sweeper := newSweeper(queue,
 		[]*Subscription{{ID: "sub-1", Name: "default"}},
 		map[string][]*RelaySession{"sub-1": {{ToolHashes: []string{"hash-a"}}}})
@@ -111,7 +111,7 @@ func TestSweeperLeavesCallsAnAttachedRelayCanServe(t *testing.T) {
 // Relays are attached and none offers that definition, which is what a finished
 // rolling deploy looks like. The call would wait forever, so the model hears now.
 func TestSweeperFailsCallsNoAttachedRelayOffers(t *testing.T) {
-	queue := &sweepQueueStore{stalled: []*StalledToolCall{stalledCall("hash-old")}}
+	queue := &sweepQueueStore{stalled: []*StalledRequest{stalledCall("hash-old")}}
 	sweeper := newSweeper(queue,
 		[]*Subscription{{ID: "sub-1", Name: "default"}},
 		map[string][]*RelaySession{"sub-1": {{ToolHashes: []string{"hash-new"}}}})
@@ -144,7 +144,7 @@ func TestSweeperFailsCallsNoAttachedRelayOffers(t *testing.T) {
 // One matching subscription with nothing attached is enough to keep waiting on,
 // even when another has relays that cannot serve the call.
 func TestSweeperWaitsWhenAnyMatchingSubscriptionIsOffline(t *testing.T) {
-	queue := &sweepQueueStore{stalled: []*StalledToolCall{
+	queue := &sweepQueueStore{stalled: []*StalledRequest{
 		stalledCall("hash-a", Tag{Name: "env", Value: "dev"}),
 	}}
 	sweeper := newSweeper(queue,
@@ -159,5 +159,55 @@ func TestSweeperWaitsWhenAnyMatchingSubscriptionIsOffline(t *testing.T) {
 	}
 	if len(queue.failed) != 0 {
 		t.Fatal("a call whose other subscription is merely offline must keep waiting")
+	}
+}
+
+func stalledRead() *StalledRequest {
+	return &StalledRequest{ID: "qreq_2", ConnectionID: "conn-1", RequestID: "req-2", RequiredCapability: capabilityResources}
+}
+
+// A read waits while a relay that reads resources is attached, and also while
+// nothing is attached, since such a relay may come back.
+func TestSweeperKeepsReadsSomeRelayCanServe(t *testing.T) {
+	subs := []*Subscription{{ID: "sub-1", Name: "main"}}
+	for name, attached := range map[string]map[string][]*RelaySession{
+		"reading relay attached": {"sub-1": {{Capabilities: []string{"resources", "tools"}}}},
+		"nothing attached":       {},
+	} {
+		queue := &sweepQueueStore{stalled: []*StalledRequest{stalledRead()}}
+		if err := newSweeper(queue, subs, attached).Sweep(context.Background()); err != nil {
+			t.Fatalf("%s: Sweep: %v", name, err)
+		}
+		if len(queue.failed) != 0 {
+			t.Errorf("%s: the read was failed", name)
+		}
+	}
+}
+
+// A read fails once relays are attached and none of them reads resources.
+func TestSweeperFailsReadsNoAttachedRelayCanServe(t *testing.T) {
+	queue := &sweepQueueStore{stalled: []*StalledRequest{stalledRead()}}
+	sweeper := newSweeper(queue,
+		[]*Subscription{{ID: "sub-1", Name: "main"}},
+		map[string][]*RelaySession{"sub-1": {{ToolHashes: []string{"hash-a"}, Capabilities: []string{"tools"}}}})
+
+	if err := sweeper.Sweep(context.Background()); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	failed, ok := queue.failed["qreq_2"]
+	if !ok {
+		t.Fatal("the read was not failed")
+	}
+	var answer struct {
+		ID    string `json:"id"`
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(failed.Message, &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.ID != "req-2" || answer.Error.Message != "no attached relay can read resources" {
+		t.Errorf("answer = %+v", answer)
 	}
 }

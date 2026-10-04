@@ -4,17 +4,17 @@ import (
 	"context"
 	"fmt"
 	"iter"
-	"net/url"
+	"strconv"
 
+	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
-	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -199,16 +199,16 @@ func (c *Conversation) GetRequestOutput(ctx context.Context, requestID conversat
 	return c.conversationStore.GetRequestOutput(ctx, c.InternalID, parsedReqID, convdb.ConversationRequestOutputID(outputID))
 }
 
-func (c *Conversation) AddArtifact(ctx context.Context, art artifact.Artifact) (artifact.Handle, error) {
-	return c.conversationStore.AddArtifact(ctx, c.InternalID, art)
+func (c *Conversation) AddResource(ctx context.Context, r *resource.Descriptor) (*resource.Resource, error) {
+	return c.conversationStore.AddResource(ctx, c.InternalID, r)
 }
 
-func (c *Conversation) RemoveArtifact(ctx context.Context, handle artifact.Handle) error {
-	return c.conversationStore.RemoveArtifact(ctx, c.InternalID, handle)
+func (c *Conversation) Resources(ctx context.Context) ([]*resource.Resource, error) {
+	return c.conversationStore.Resources(ctx, c.InternalID)
 }
 
-func (c *Conversation) GetArtifacts(ctx context.Context) ([]artifact.Handle, error) {
-	return c.conversationStore.GetArtifacts(ctx, c.InternalID)
+func (c *Conversation) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
+	return (&AssetStore{queries: c.conversationStore.assetQueries}).GetAsset(ctx, id)
 }
 
 func (c *Conversation) CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {
@@ -342,7 +342,7 @@ type ConversationStore struct {
 	conversationQueries                  convdb.ConversationQueries
 	conversationRequestQueries           convdb.ConversationRequestQueries
 	conversationRequestOutputQueries     convdb.ConversationRequestOutputQueries
-	conversationArtifactQueries          convdb.ConversationArtifactQueries
+	conversationResourceQueries          convdb.ConversationResourceQueries
 	checkpointQueries                    convdb.CheckpointQueries
 	checkpointActionQueries              convdb.CheckpointActionQueries
 	assetQueries                         convdb.AssetQueries
@@ -373,7 +373,7 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 		conversationQueries:                  convdb.NewConversationQueries(db),
 		conversationRequestQueries:           convdb.NewConversationRequestQueries(db),
 		conversationRequestOutputQueries:     convdb.NewConversationRequestOutputQueries(db),
-		conversationArtifactQueries:          convdb.NewConversationArtifactQueries(db),
+		conversationResourceQueries:          convdb.NewConversationResourceQueries(db),
 		checkpointQueries:                    convdb.NewCheckpointQueries(db),
 		checkpointActionQueries:              convdb.NewCheckpointActionQueries(db),
 		assetQueries:                         convdb.NewAssetQueries(db),
@@ -682,74 +682,64 @@ func (cs *ConversationStore) queueNotification(ctx context.Context, channelID co
 	return cs.notificationChannelQueueQueries.CreateNotificationChannelQueueEntry(ctx, channelID, offset, outputID)
 }
 
-func (cs *ConversationStore) AddArtifact(ctx context.Context, conversationID convdb.ConversationID, rsc artifact.Artifact) (artifact.Handle, error) {
-	ops := rsc.Operations()
-	dbOps := make([]*convdb.ConversationArtifactOperation, 0, len(ops))
-	for _, o := range rsc.Operations() {
-		dbOps = append(dbOps, &convdb.ConversationArtifactOperation{
-			URL:         o.URL.String(),
-			Name:        o.Name,
-			Description: o.Description,
-			InputSchema: o.InputSchema.EncodeJSONSchema(),
-		})
+// AddResource takes a resource into a conversation. A resource already there
+// is returned as it is. Otherwise it is written with the next handle, from the
+// conversation's counter. Two writers adding the same resource at once both
+// take a number, and the one whose row is written second skips its number and
+// gets the first one's row.
+func (cs *ConversationStore) AddResource(ctx context.Context, conversationID convdb.ConversationID, r *resource.Descriptor) (*resource.Resource, error) {
+	existing, err := cs.conversationResourceQueries.FindConversationResourceBySourceAndURI(ctx, conversationID, r.Source, r.URI)
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) > 0 {
+		return resourceFromRow(existing[0]), nil
 	}
 
-	r, err := cs.conversationArtifactQueries.CreateConversationArtifact(ctx, &convdb.ConversationArtifactCreateParams{
-		ConversationID:     conversationID,
-		URL:                rsc.URL().String(),
-		MimeType:           rsc.MimeType(),
-		PromptInstructions: rsc.PromptInstructions(),
-		Metadata:           rsc.Metadata(),
-		Operations:         dbOps,
+	number, err := cs.conversationQueries.IncrementConversationLastResourceNumber(ctx, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	row, err := cs.conversationResourceQueries.CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
+		ConversationID: conversationID,
+		Handle:         "r" + strconv.FormatInt(number, 10),
+		Source:         r.Source,
+		URI:            r.URI,
+		Name:           r.Name,
+		Description:    r.Description,
+		MimeType:       r.MimeType,
+		Meta:           r.Meta,
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	return artifact.NewArtifactHandle(r.HandleID, rsc), nil
-}
-func (cs *ConversationStore) RemoveArtifact(ctx context.Context, conversationID convdb.ConversationID, handle artifact.Handle) error {
-	return cs.conversationArtifactQueries.DeleteConversationArtifactByHandleID(ctx, conversationID, handle.HandleID())
+	return resourceFromRow(row), nil
 }
 
-func (cs *ConversationStore) GetArtifacts(ctx context.Context, conversationID convdb.ConversationID) ([]artifact.Handle, error) {
-	artifacts, err := cs.conversationArtifactQueries.FindConversationArtifactsByConversationID(ctx, conversationID)
+func (cs *ConversationStore) Resources(ctx context.Context, conversationID convdb.ConversationID) ([]*resource.Resource, error) {
+	rows, err := cs.conversationResourceQueries.FindConversationResourcesByConversationID(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-
-	var res []artifact.Handle
-	for _, art := range artifacts {
-		u, err := url.Parse(art.URL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to parse artifact URL %q: %w", art.URL, err)
-		}
-		var ops []*artifact.Operation
-		for _, o := range art.Operations {
-			u, err := url.Parse(o.URL)
-			if err != nil {
-				return nil, fmt.Errorf("failed to parse operation URL %q: %w", o.URL, err)
-			}
-			schema, err := messagetype.MessageTypeFromJSONSchema(o.InputSchema)
-			if err != nil {
-				return nil, fmt.Errorf("failed to parse operation input schema %q: %w", o.InputSchema, err)
-			}
-			ops = append(ops, &artifact.Operation{
-				URL:         u,
-				Name:        o.Name,
-				Description: o.Description,
-				InputSchema: schema,
-			})
-		}
-		adapter := &conversationArtifactAdapter{
-			r:            art,
-			url:          u,
-			assetQueries: cs.assetQueries,
-			operations:   ops,
-		}
-		res = append(res, artifact.NewArtifactHandle(art.HandleID, adapter))
+	resources := make([]*resource.Resource, 0, len(rows))
+	for _, row := range rows {
+		resources = append(resources, resourceFromRow(row))
 	}
-	return res, nil
+	return resources, nil
+}
+
+func resourceFromRow(row *convdb.ConversationResource) *resource.Resource {
+	return &resource.Resource{
+		Handle: row.Handle,
+		Descriptor: resource.Descriptor{
+			Source:      row.Source,
+			URI:         row.URI,
+			Name:        row.Name,
+			Description: row.Description,
+			MimeType:    row.MimeType,
+			Meta:        row.Meta,
+		},
+	}
 }
 
 func (cs *ConversationStore) CreateCheckpoint(ctx context.Context, conversationID convdb.ConversationID, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {
@@ -863,48 +853,4 @@ func (cs *ConversationStore) UpdateRequestAttachment(ctx context.Context, conver
 		attachmentID,
 		newAttachment,
 	)
-}
-
-type conversationArtifactAdapter struct {
-	r            *convdb.ConversationArtifact
-	url          *url.URL
-	operations   []*artifact.Operation
-	assetQueries convdb.AssetQueries
-}
-
-func (c *conversationArtifactAdapter) URL() *url.URL {
-	return c.url
-}
-
-func (c *conversationArtifactAdapter) MimeType() string {
-	return c.r.MimeType
-}
-
-func (c *conversationArtifactAdapter) PromptInstructions() string {
-	return c.r.PromptInstructions
-}
-
-func (c *conversationArtifactAdapter) Metadata() serializable.VMap {
-	return c.r.Metadata
-}
-
-func (c *conversationArtifactAdapter) Operations() []*artifact.Operation {
-	return c.operations
-}
-
-func (c *conversationArtifactAdapter) HasContent() bool {
-	return c.url.Scheme == "asset"
-}
-
-func (c *conversationArtifactAdapter) ReadContent(ctx context.Context) ([]byte, error) {
-	if c.url.Scheme != "asset" {
-		return nil, fmt.Errorf("artifact %q does not have content", c.r.HandleID)
-	}
-
-	assetID, err := common.ParseID[convdb.Asset](c.url.Host)
-	if err != nil {
-		return nil, err
-	}
-
-	return c.assetQueries.GetAssetData(ctx, assetID)
 }

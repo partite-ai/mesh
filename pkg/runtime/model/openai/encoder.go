@@ -1,8 +1,12 @@
 package openai
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -11,19 +15,24 @@ import (
 	"github.com/tiktoken-go/tokenizer"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 type partEncoder struct {
-	toolDefs                   []responses.ToolUnionParam
-	identityParts              []string
-	taskInstructionsParts      []string
-	systemInstructionsParts    []systemInstructionsPart
-	artifacts                  []*model.Artifact
-	currentInputMessage        *responses.ResponseInputItemMessageParam
-	messages                   []responses.ResponseInputItemUnionParam
-	pendingArtifactResolutions []pendingArtifactResolution
-	err                        error
+	toolDefs                []responses.ToolUnionParam
+	identityParts           []string
+	taskInstructionsParts   []string
+	systemInstructionsParts []systemInstructionsPart
+	resources               *model.Resources
+	currentInputMessage     *responses.ResponseInputItemMessageParam
+	messages                []responses.ResponseInputItemUnionParam
+
+	// cacheBreakpoints says the model takes explicit cache breakpoints. The
+	// caller sets it before encoding.
+	cacheBreakpoints bool
+
+	err error
 }
 
 func (e *partEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
@@ -75,49 +84,56 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 	e.EncodeUserPromptPart(serializable.VString(model.RenderMemoriesXML(description, records)))
 }
 
+// EncodeUserPromptPart writes a part of the turn's input. Each resource it
+// refers to follows it, as its element and, for a resource whose bytes mesh
+// holds, its content.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
-	var refsEncoder extractArtifactRefsEncoder
-	data.Encode(&refsEncoder)
-
-	if refsEncoder.err != nil {
-		e.err = refsEncoder.err
+	var de dataEncoder
+	data.Encode(&de)
+	if de.err != nil {
+		e.err = de.err
 		return
 	}
 
-	var de dataEncoder
-	data.Encode(&de)
-
-	if de.err != nil {
-		e.err = de.err
-	}
-
-	var responseContents responses.ResponseInputMessageContentListParam
-
+	var contents responses.ResponseInputMessageContentListParam
 	if de.value != "" {
-		responseContents = append(responseContents, responses.ResponseInputContentParamOfInputText(de.value))
+		contents = append(contents, responses.ResponseInputContentParamOfInputText(de.value))
+	}
+	for _, handle := range model.ResourceHandles(data) {
+		held, ok := e.resources.Resource(handle)
+		if !ok {
+			contents = append(contents, responses.ResponseInputContentParamOfInputText(model.UnknownResourceElement(handle)))
+			continue
+		}
+		shown, err := e.resources.ShowInInput(held, contentLimits)
+		if err != nil {
+			e.err = err
+			return
+		}
+		contents = append(contents, responses.ResponseInputContentParamOfInputText(shown.Element))
+		if shown.Content != nil {
+			contents = append(contents, inputContent(held, shown.Content))
+		}
 	}
 
 	if e.currentInputMessage != nil {
-		e.currentInputMessage.Content = append(e.currentInputMessage.Content, responseContents...)
+		e.currentInputMessage.Content = append(e.currentInputMessage.Content, contents...)
 	} else {
 		var message responses.ResponseInputItemMessageParam
-		message.Content = append(message.Content, responseContents...)
+		message.Content = contents
 		message.Role = "user"
 		e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
 			OfInputMessage: &message,
 		})
 		e.currentInputMessage = &message
 	}
-
-	for _, ref := range refsEncoder.refs {
-		e.pendingArtifactResolutions = append(e.pendingArtifactResolutions, pendingArtifactResolution{
-			artifactURI: ref,
-			attachTo:    e.currentInputMessage,
-		})
-	}
 }
 
 func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
+	// What the model said ends the user message before it. A user prompt after
+	// it starts a new one, so the history only grows at the end.
+	e.currentInputMessage = nil
+
 	switch part := part.(type) {
 	case modelResponsePart:
 		switch variant := part.getOpenAIPart().AsAny().(type) {
@@ -163,58 +179,30 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	}
 }
 
+// EncodeToolOutput writes a tool's output. A function call output holds text
+// only, so content that is not text is noted in its place.
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
+	e.currentInputMessage = nil
+
+	text, err := e.resources.ToolOutputText(output)
+	if err != nil {
+		e.err = err
+		return
+	}
+	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 	if isError {
-		errorMessages := make([]string, len(output))
-		for i, v := range output {
-			var de dataEncoder
-			v.Encode(&de)
-			if de.err != nil {
-				e.err = de.err
-				return
-			}
-
-			errorMessages[i] = de.value
-		}
-
-		errorMessage := "ERROR: " + strings.Join(errorMessages, ", ")
-
-		e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
-			OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
-				CallID: callID,
-				Output: errorMessage,
-			},
-		})
-		return
+		message = "ERROR: " + text
 	}
-
-	var outItem serializable.Value
-	if len(output) == 1 {
-		outItem = output[0]
-	} else {
-		outItem = serializable.NewList(output...)
-	}
-
-	var de dataEncoder
-	outItem.Encode(&de)
-	if de.err != nil {
-		e.err = de.err
-		return
-	}
-
-	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, de.value)
 	e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
 		OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
 			CallID: callID,
 			Output: message,
 		},
 	})
-
-	e.currentInputMessage = nil
 }
 
-func (e *partEncoder) EncodeArtifact(art *model.Artifact) {
-	e.artifacts = append(e.artifacts, art)
+func (e *partEncoder) EncodeResources(resources *model.Resources) {
+	e.resources = resources
 }
 
 func (e *partEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
@@ -280,86 +268,24 @@ func (e *partEncoder) CreateRequest(ctx context.Context) (responses.ResponseNewP
 		})
 	}
 
-	if len(e.artifacts) > 0 {
-		var sb strings.Builder
-		sb.WriteString("<artifacts>\n")
-		for _, part := range e.artifacts {
-			sb.WriteString("\t<artifact>\n")
-			sb.WriteString("\t\t<artifact_uri>")
-			sb.WriteString(part.URI)
-			sb.WriteString("</artifact_uri>\n")
-			sb.WriteString("\t\t<mime_type>")
-			sb.WriteString(part.MimeType)
-			sb.WriteString("</mime_type>\n")
-			if part.PromptInstructions != "" {
-				sb.WriteString("\t\t<instructions>")
-				sb.WriteString(part.PromptInstructions)
-				sb.WriteString("</instructions>\n")
-			}
-			var de dataEncoder
-			part.Metadata.Encode(&de)
-			if de.err != nil {
-				e.err = de.err
-			}
-			sb.WriteString("\t\t<metadata>")
-			sb.WriteString(de.value)
-			sb.WriteString("</metadata>\n")
-			sb.WriteString("\t\t<valid_operations>")
-			sb.WriteString(strings.Join(part.OperationNames, ","))
-			sb.WriteString("</valid_operations>\n")
-			sb.WriteString("\t</artifact>\n")
-		}
-		sb.WriteString("</artifacts>\n")
-		system = append(system, responses.ResponseInputItemUnionParam{
+	// The model places a cache breakpoint at the latest message itself. One
+	// more ends the developer instructions, which requests with different
+	// conversations share, so they are read from the cache whatever follows.
+	if e.cacheBreakpoints && len(system) > 0 {
+		last := system[len(system)-1].OfMessage
+		text := responses.ResponseInputTextParam{Text: last.Content.OfString.Value}
+		text.SetExtraFields(map[string]any{
+			"prompt_cache_breakpoint": map[string]any{"mode": "explicit"},
+		})
+		system[len(system)-1] = responses.ResponseInputItemUnionParam{
 			OfMessage: &responses.EasyInputMessageParam{
-				Role: "developer",
+				Role: last.Role,
 				Content: responses.EasyInputMessageContentUnionParam{
-					OfString: param.NewOpt(sb.String()),
+					OfInputItemContentList: responses.ResponseInputMessageContentListParam{
+						{OfInputText: &text},
+					},
 				},
 			},
-		})
-	}
-
-	for _, res := range e.pendingArtifactResolutions {
-		for _, part := range e.artifacts {
-			if part.URI == res.artifactURI && part.ReadContent != nil {
-				content, err := part.ReadContent(ctx)
-				if err != nil {
-					return responses.ResponseNewParamsInputUnion{}, err
-				}
-				switch part.MimeType {
-				case "image/jpeg", "image/png", "image/gif", "image/webp":
-					var inputImage responses.ResponseInputImageParam
-					//data:[<media-type>][;base64],<data>
-					url := fmt.Sprintf("data:%s;base64,", part.MimeType)
-					url += base64.StdEncoding.EncodeToString(content)
-					inputImage.ImageURL = param.NewOpt(url)
-
-					res.attachTo.Content = append(res.attachTo.Content, responses.ResponseInputContentUnionParam{
-						OfInputImage: &inputImage,
-					})
-				case "application/pdf":
-					var inputDocument responses.ResponseInputFileParam
-					inputDocument.FileData = param.NewOpt(base64.StdEncoding.EncodeToString(content))
-					if filename, ok := serializable.GetMapValue[string](part.Metadata, "filename"); ok {
-						inputDocument.Filename = param.NewOpt(filename)
-					}
-					res.attachTo.Content = append(res.attachTo.Content, responses.ResponseInputContentUnionParam{
-						OfInputFile: &inputDocument,
-					})
-				default:
-					if part.MimeType == "application/json" || strings.HasPrefix(part.MimeType, "text/") {
-						var inputText responses.ResponseInputTextParam
-						inputText.Text = string(content)
-						res.attachTo.Content = append(res.attachTo.Content, responses.ResponseInputContentUnionParam{
-							OfInputText: &inputText,
-						})
-					} else {
-						return responses.ResponseNewParamsInputUnion{}, fmt.Errorf("unsupported mime type for exposing to model: %s", part.MimeType)
-					}
-				}
-				break
-			}
 		}
 	}
 
@@ -404,47 +330,68 @@ func (e *dataEncoder) Map(v serializable.VMap) {
 func (e *dataEncoder) Reference(v serializable.VReference) {
 }
 
-type extractArtifactRefsEncoder struct {
-	refs []string
-	err  error
+// OpenAI takes images up to 20 MB and files up to 32 MB.
+const (
+	maxImageBytes = 20 << 20
+	maxFileBytes  = 32 << 20
+)
+
+// contentLimits is what OpenAI can be shown in a message.
+var contentLimits = model.ContentLimits{
+	Takes: func(mediaType string) bool {
+		return isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType)
+	},
+	Fits: func(content *resource.Content) bool {
+		switch {
+		case isImage(content.MimeType):
+			return len(content.Blob) <= maxImageBytes
+		case isPDF(content.MimeType):
+			return len(content.Blob) <= maxFileBytes
+		}
+		return true
+	},
 }
 
-func (e *extractArtifactRefsEncoder) String(v string) {
-}
-func (e *extractArtifactRefsEncoder) Bool(v bool) {
-}
-func (e *extractArtifactRefsEncoder) Int(v int) {
-}
-func (e *extractArtifactRefsEncoder) Float(v float64) {
-}
-func (e *extractArtifactRefsEncoder) List(v serializable.VList) {
-	for _, item := range v.Items(&e.err) {
-		if e.err != nil {
-			return
-		}
-		if item != nil {
-			item.Encode(e)
-		}
+func isImage(mediaType string) bool {
+	switch normalized(mediaType) {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
 	}
+	return false
 }
-func (e *extractArtifactRefsEncoder) Map(v serializable.VMap) {
-	for _, v := range v.Items() {
-		if e.err != nil {
-			return
-		}
-		if v != nil {
-			v.Encode(e)
-		}
+
+func isPDF(mediaType string) bool {
+	return normalized(mediaType) == "application/pdf"
+}
+
+func normalized(mediaType string) string {
+	n, err := resource.NormalizeMediaType(mediaType)
+	if err != nil {
+		return ""
 	}
+	return n
 }
 
-func (e *extractArtifactRefsEncoder) Reference(v serializable.VReference) {
-	e.refs = append(e.refs, "artifact://"+v.ID())
+// inputContent is content as the block a message holds it in.
+func inputContent(held *resource.Resource, content *resource.Content) responses.ResponseInputContentUnionParam {
+	switch {
+	case isImage(content.MimeType):
+		var image responses.ResponseInputImageParam
+		image.ImageURL = param.NewOpt(dataURL(content))
+		return responses.ResponseInputContentUnionParam{OfInputImage: &image}
+	case isPDF(content.MimeType):
+		var file responses.ResponseInputFileParam
+		file.FileData = param.NewOpt(dataURL(content))
+		file.Filename = param.NewOpt(cmp.Or(held.Name, held.Handle+".pdf"))
+		return responses.ResponseInputContentUnionParam{OfInputFile: &file}
+	case resource.IsText(content.MimeType):
+		return responses.ResponseInputContentParamOfInputText(content.Text)
+	}
+	return responses.ResponseInputContentParamOfInputText(model.CannotShowContent(content.MimeType))
 }
 
-type pendingArtifactResolution struct {
-	artifactURI string
-	attachTo    *responses.ResponseInputItemMessageParam
+func dataURL(content *resource.Content) string {
+	return "data:" + normalized(content.MimeType) + ";base64," + base64.StdEncoding.EncodeToString(content.Blob)
 }
 
 type tokenCountEncoder struct {
@@ -571,10 +518,27 @@ func (e *tokenCountEncoder) EncodeToolOutput(callID string, output []serializabl
 	e.count += count + e.overhead
 }
 
-func (e *tokenCountEncoder) EncodeArtifact(art *model.Artifact) {
+func (e *tokenCountEncoder) EncodeResources(resources *model.Resources) {
 	// Do nothing we only want to count chat parts, not system message
 }
 
 func (e *tokenCountEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
 	// Do nothing we only want to count chat parts, not system message
+}
+
+// promptCacheKey names the prefix requests share: the tools and the developer
+// instructions. Before GPT-5.6, requests with one key go to the machines that
+// hold its cache, so requests that share the prefix share the cache.
+func (e *partEncoder) promptCacheKey() (string, error) {
+	prefix, err := json.Marshal(struct {
+		Tools              []responses.ToolUnionParam
+		Identity           []string
+		SystemInstructions []systemInstructionsPart
+		TaskInstructions   []string
+	}{e.toolDefs, e.identityParts, e.systemInstructionsParts, e.taskInstructionsParts})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(prefix)
+	return "mesh-prefix:" + hex.EncodeToString(sum[:16]), nil
 }

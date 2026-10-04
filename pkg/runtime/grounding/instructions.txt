@@ -2,7 +2,7 @@ Some fields in the arguments passed to your tools will indicate that they have c
 for these fields will contain text like: "[include_citations: min_count=<number>, validate_text:<true/false>]"
 
 When populating fields with citations enabled, be sure that your answers are supported by facts you have obtained from 
-tool call results, artifact metadata or artifact contents provided to you. For these fields, cite all facts from the above 
+tool call results, or resources and their metadata provided to you. For these fields, cite all facts from the above 
 sources using an XML <citation> tag wrapping the text the supported by the citation. Citation tags should only appear in fields
 of type string. This means that if citations are enabled on an object or list field, the citations should appear on fields of
 the object or elements of the list.
@@ -10,7 +10,7 @@ the object or elements of the list.
 The <citation> tag supports several attributes used to indicate where facts were obtained from:
   * text_chunk - populate this attribute with the text_chunk_id of a text chunk when the citation comes from content within a <text_chunk> tag
   * tool_call_id - populate this attribute when citing the results of a tool call. If the tool call returned JSON object or list, you MUST populate the json_pointer attribute as well to select the exact field/list element to cite
-  * artifact_url - populate this attribute when citing an artifact. If the fact being cited is from the artifact's metadata, use a fragment of #metadata within the URI.
+  * resource - populate this attribute with a resource's handle, such as r1, when citing a resource. If the fact being cited is from the resource's metadata, populate the json_pointer attribute as well to select the exact field
   * json_pointer - populate this attribute with a JSON pointer to the field being cited when the citation comes from JSON structured data
 
 For fields that have min_count set to a number greater than 0, make sure you cite at least that many facts from your sources

@@ -2,87 +2,49 @@ package serializable
 
 import (
 	"iter"
+	"maps"
+	"slices"
+
+	orderedmap "github.com/wk8/go-ordered-map/v2"
 )
-
-type settableMap interface {
-	VMap
-	set(key string, value Value)
-}
-
-type simpleMap map[string]Value
-
-var _ VMap = simpleMap(nil)
-
-func (m simpleMap) Get(key string) (Value, bool) {
-	v, ok := m[key]
-	return v, ok
-}
-
-func (m simpleMap) set(key string, value Value) {
-	m[key] = value
-}
-
-func (m simpleMap) Keys() iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for key := range m {
-			if !yield(key) {
-				break
-			}
-		}
-	}
-}
-
-func (m simpleMap) Items() iter.Seq2[string, Value] {
-	return func(yield func(string, Value) bool) {
-		for key, value := range m {
-			if !yield(key, value) {
-				break
-			}
-		}
-	}
-}
-
-func (m simpleMap) Encode(enc Encoder) {
-	enc.Map(m)
-}
 
 type ObjectProperty struct {
 	Key   string
 	Value Value
 }
 
-type orderedMap []ObjectProperty
+// orderedMap is a VMap that keeps its keys in the order they were added, so
+// encoding the same map twice writes the same bytes.
+type orderedMap struct {
+	pairs *orderedmap.OrderedMap[string, Value]
+}
 
-var _ VMap = orderedMap(nil)
+var _ VMap = orderedMap{}
+
+func newOrderedMap(capacity int) orderedMap {
+	return orderedMap{pairs: orderedmap.New[string, Value](capacity)}
+}
 
 func (m orderedMap) Get(key string) (Value, bool) {
-	for _, item := range m {
-		if item.Key == key {
-			return item.Value, true
-		}
+	if m.pairs == nil {
+		return nil, false
 	}
-	return nil, false
+	return m.pairs.Get(key)
 }
 
-func (m *orderedMap) set(key string, value Value) {
-	for i, item := range *m {
-		if item.Key == key {
-			(*m)[i].Value = value
-			return
-		}
-	}
-	*m = append(*m, ObjectProperty{Key: key, Value: value})
-}
-
-func (m *orderedMap) append(key string, value Value) {
-	*m = append(*m, ObjectProperty{Key: key, Value: value})
+// set replaces the value of a key in place, or adds the key at the end.
+func (m orderedMap) set(key string, value Value) {
+	m.pairs.Set(key, value)
 }
 
 func (m orderedMap) Items() iter.Seq2[string, Value] {
 	return func(yield func(string, Value) bool) {
-		for _, item := range m {
-			if !yield(item.Key, item.Value) {
-				break
+		if m.pairs == nil {
+			return
+		}
+		for pair := m.pairs.Oldest(); pair != nil; pair = pair.Next() {
+			if !yield(pair.Key, pair.Value) {
+				return
 			}
 		}
 	}
@@ -92,20 +54,29 @@ func (m orderedMap) Encode(enc Encoder) {
 	enc.Map(m)
 }
 
+// MarshalJSON lets encoding/json write the map, for callers that marshal a
+// value directly instead of calling AppendJSON.
+func (m orderedMap) MarshalJSON() ([]byte, error) {
+	return AppendJSON(nil, m)
+}
+
+// AsVMap returns a VMap over a Go map. A Go map has no order, so the keys are
+// sorted.
 func AsVMap(m map[string]Value) VMap {
-	return simpleMap(m)
+	om := newOrderedMap(len(m))
+	for _, key := range slices.Sorted(maps.Keys(m)) {
+		om.set(key, m[key])
+	}
+	return om
 }
 
 func NewMap(values ...ObjectProperty) VMap {
-	dedup := make(map[string]struct{}, len(values))
-
-	m := make(orderedMap, len(values))
-	for i, item := range values {
-		if _, ok := dedup[item.Key]; ok {
+	m := newOrderedMap(len(values))
+	for _, item := range values {
+		if _, ok := m.Get(item.Key); ok {
 			panic("duplicate key " + item.Key)
 		}
-		m[i] = item
-		dedup[item.Key] = struct{}{}
+		m.set(item.Key, item.Value)
 	}
 	return m
 }

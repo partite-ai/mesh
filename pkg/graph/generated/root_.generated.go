@@ -28,8 +28,6 @@ type ResolverRoot interface {
 	Agent() AgentResolver
 	AgentSnapshot() AgentSnapshotResolver
 	AgentVersion() AgentVersionResolver
-	Artifact() ArtifactResolver
-	ArtifactOperation() ArtifactOperationResolver
 	EmbeddingProfile() EmbeddingProfileResolver
 	EmbeddingProfileSummary() EmbeddingProfileSummaryResolver
 	Input() InputResolver
@@ -59,6 +57,7 @@ type ResolverRoot interface {
 	ParticleAgentAssociation() ParticleAgentAssociationResolver
 	ParticleArtifact() ParticleArtifactResolver
 	Query() QueryResolver
+	Resource() ResourceResolver
 	Route() RouteResolver
 	TaskAgentAssociation() TaskAgentAssociationResolver
 	TaskDefinition() TaskDefinitionResolver
@@ -162,33 +161,6 @@ type ComplexityRoot struct {
 		Edges      func(childComplexity int) int
 		PageInfo   func(childComplexity int) int
 		TotalCount func(childComplexity int) int
-	}
-
-	Artifact struct {
-		CreatedAt          func(childComplexity int) int
-		HandleID           func(childComplexity int) int
-		ID                 func(childComplexity int) int
-		Metadata           func(childComplexity int) int
-		MimeType           func(childComplexity int) int
-		Operations         func(childComplexity int) int
-		PromptInstructions func(childComplexity int) int
-		URL                func(childComplexity int) int
-		UpdatedAt          func(childComplexity int) int
-	}
-
-	ArtifactOperation struct {
-		Description func(childComplexity int) int
-		InputSchema func(childComplexity int) int
-		Name        func(childComplexity int) int
-		URL         func(childComplexity int) int
-	}
-
-	ArtifactPart struct {
-		Metadata           func(childComplexity int) int
-		MimeType           func(childComplexity int) int
-		OperationNames     func(childComplexity int) int
-		PromptInstructions func(childComplexity int) int
-		URI                func(childComplexity int) int
 	}
 
 	AuthenticationResult struct {
@@ -1298,6 +1270,28 @@ type ComplexityRoot struct {
 		Workspaces                        func(childComplexity int, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) int
 	}
 
+	Resource struct {
+		CreatedAt   func(childComplexity int) int
+		Description func(childComplexity int) int
+		Handle      func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Meta        func(childComplexity int) int
+		MimeType    func(childComplexity int) int
+		Name        func(childComplexity int) int
+		Source      func(childComplexity int) int
+		URI         func(childComplexity int) int
+	}
+
+	ResourcePart struct {
+		Description func(childComplexity int) int
+		Handle      func(childComplexity int) int
+		Metadata    func(childComplexity int) int
+		MimeType    func(childComplexity int) int
+		Name        func(childComplexity int) int
+		Source      func(childComplexity int) int
+		URI         func(childComplexity int) int
+	}
+
 	Route struct {
 		CreatedAt   func(childComplexity int) int
 		Description func(childComplexity int) int
@@ -1372,12 +1366,12 @@ type ComplexityRoot struct {
 	}
 
 	Trace struct {
-		Artifacts      func(childComplexity int) int
 		ConversationID func(childComplexity int) int
 		CreatedAt      func(childComplexity int) int
 		ID             func(childComplexity int) int
 		MeshSnapshot   func(childComplexity int) int
 		Requests       func(childComplexity int) int
+		Resources      func(childComplexity int) int
 	}
 
 	TraceConnection struct {
@@ -1416,11 +1410,11 @@ type ComplexityRoot struct {
 		AgentToolUses           func(childComplexity int) int
 		ConversationRequest     func(childComplexity int) int
 		ConversationResponse    func(childComplexity int) int
-		UserArtifacts           func(childComplexity int) int
 		UserConversationHistory func(childComplexity int) int
 		UserIdentity            func(childComplexity int) int
 		UserMemories            func(childComplexity int) int
 		UserPrompt              func(childComplexity int) int
+		UserResources           func(childComplexity int) int
 		UserSystemInstructions  func(childComplexity int) int
 		UserTaskInstructions    func(childComplexity int) int
 		UserToolDefinitions     func(childComplexity int) int
@@ -1947,132 +1941,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ApiKeysConnection.TotalCount(childComplexity), true
-
-	case "Artifact.createdAt":
-		if e.ComplexityRoot.Artifact.CreatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.CreatedAt(childComplexity), true
-
-	case "Artifact.handleID":
-		if e.ComplexityRoot.Artifact.HandleID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.HandleID(childComplexity), true
-
-	case "Artifact.id":
-		if e.ComplexityRoot.Artifact.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.ID(childComplexity), true
-
-	case "Artifact.metadata":
-		if e.ComplexityRoot.Artifact.Metadata == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.Metadata(childComplexity), true
-
-	case "Artifact.mimeType":
-		if e.ComplexityRoot.Artifact.MimeType == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.MimeType(childComplexity), true
-
-	case "Artifact.operations":
-		if e.ComplexityRoot.Artifact.Operations == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.Operations(childComplexity), true
-
-	case "Artifact.promptInstructions":
-		if e.ComplexityRoot.Artifact.PromptInstructions == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.PromptInstructions(childComplexity), true
-
-	case "Artifact.url":
-		if e.ComplexityRoot.Artifact.URL == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.URL(childComplexity), true
-
-	case "Artifact.updatedAt":
-		if e.ComplexityRoot.Artifact.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Artifact.UpdatedAt(childComplexity), true
-
-	case "ArtifactOperation.description":
-		if e.ComplexityRoot.ArtifactOperation.Description == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactOperation.Description(childComplexity), true
-
-	case "ArtifactOperation.inputSchema":
-		if e.ComplexityRoot.ArtifactOperation.InputSchema == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactOperation.InputSchema(childComplexity), true
-
-	case "ArtifactOperation.name":
-		if e.ComplexityRoot.ArtifactOperation.Name == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactOperation.Name(childComplexity), true
-
-	case "ArtifactOperation.url":
-		if e.ComplexityRoot.ArtifactOperation.URL == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactOperation.URL(childComplexity), true
-
-	case "ArtifactPart.metadata":
-		if e.ComplexityRoot.ArtifactPart.Metadata == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactPart.Metadata(childComplexity), true
-
-	case "ArtifactPart.mimeType":
-		if e.ComplexityRoot.ArtifactPart.MimeType == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactPart.MimeType(childComplexity), true
-
-	case "ArtifactPart.operationNames":
-		if e.ComplexityRoot.ArtifactPart.OperationNames == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactPart.OperationNames(childComplexity), true
-
-	case "ArtifactPart.promptInstructions":
-		if e.ComplexityRoot.ArtifactPart.PromptInstructions == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactPart.PromptInstructions(childComplexity), true
-
-	case "ArtifactPart.uri":
-		if e.ComplexityRoot.ArtifactPart.URI == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ArtifactPart.URI(childComplexity), true
 
 	case "AuthenticationResult.authenticated":
 		if e.ComplexityRoot.AuthenticationResult.Authenticated == nil {
@@ -7905,6 +7773,118 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Workspaces(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.WorkspaceOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
+	case "Resource.createdAt":
+		if e.ComplexityRoot.Resource.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.CreatedAt(childComplexity), true
+
+	case "Resource.description":
+		if e.ComplexityRoot.Resource.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Description(childComplexity), true
+
+	case "Resource.handle":
+		if e.ComplexityRoot.Resource.Handle == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Handle(childComplexity), true
+
+	case "Resource.id":
+		if e.ComplexityRoot.Resource.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.ID(childComplexity), true
+
+	case "Resource.meta":
+		if e.ComplexityRoot.Resource.Meta == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Meta(childComplexity), true
+
+	case "Resource.mimeType":
+		if e.ComplexityRoot.Resource.MimeType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.MimeType(childComplexity), true
+
+	case "Resource.name":
+		if e.ComplexityRoot.Resource.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Name(childComplexity), true
+
+	case "Resource.source":
+		if e.ComplexityRoot.Resource.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Source(childComplexity), true
+
+	case "Resource.uri":
+		if e.ComplexityRoot.Resource.URI == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.URI(childComplexity), true
+
+	case "ResourcePart.description":
+		if e.ComplexityRoot.ResourcePart.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.Description(childComplexity), true
+
+	case "ResourcePart.handle":
+		if e.ComplexityRoot.ResourcePart.Handle == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.Handle(childComplexity), true
+
+	case "ResourcePart.metadata":
+		if e.ComplexityRoot.ResourcePart.Metadata == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.Metadata(childComplexity), true
+
+	case "ResourcePart.mimeType":
+		if e.ComplexityRoot.ResourcePart.MimeType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.MimeType(childComplexity), true
+
+	case "ResourcePart.name":
+		if e.ComplexityRoot.ResourcePart.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.Name(childComplexity), true
+
+	case "ResourcePart.source":
+		if e.ComplexityRoot.ResourcePart.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.Source(childComplexity), true
+
+	case "ResourcePart.uri":
+		if e.ComplexityRoot.ResourcePart.URI == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ResourcePart.URI(childComplexity), true
+
 	case "Route.createdAt":
 		if e.ComplexityRoot.Route.CreatedAt == nil {
 			break
@@ -8185,13 +8165,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ToolUsePart.Name(childComplexity), true
 
-	case "Trace.artifacts":
-		if e.ComplexityRoot.Trace.Artifacts == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Trace.Artifacts(childComplexity), true
-
 	case "Trace.conversationID":
 		if e.ComplexityRoot.Trace.ConversationID == nil {
 			break
@@ -8226,6 +8199,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Trace.Requests(childComplexity), true
+
+	case "Trace.resources":
+		if e.ComplexityRoot.Trace.Resources == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Trace.Resources(childComplexity), true
 
 	case "TraceConnection.edges":
 		if e.ComplexityRoot.TraceConnection.Edges == nil {
@@ -8388,13 +8368,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceMessageParts.ConversationResponse(childComplexity), true
 
-	case "TraceMessageParts.userArtifacts":
-		if e.ComplexityRoot.TraceMessageParts.UserArtifacts == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TraceMessageParts.UserArtifacts(childComplexity), true
-
 	case "TraceMessageParts.userConversationHistory":
 		if e.ComplexityRoot.TraceMessageParts.UserConversationHistory == nil {
 			break
@@ -8422,6 +8395,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TraceMessageParts.UserPrompt(childComplexity), true
+
+	case "TraceMessageParts.userResources":
+		if e.ComplexityRoot.TraceMessageParts.UserResources == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceMessageParts.UserResources(childComplexity), true
 
 	case "TraceMessageParts.userSystemInstructions":
 		if e.ComplexityRoot.TraceMessageParts.UserSystemInstructions == nil {
@@ -9173,9 +9153,9 @@ scalar TraceMessageID
 scalar TraceModelID
   @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceModelID")
   @jsonSchema(schema: { type: "string" })
-scalar ConversationArtifactID
+scalar ConversationResourceID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifactID"
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResourceID"
   )
   @jsonSchema(schema: { type: "string" })
 scalar InstalledParticleID
@@ -10219,29 +10199,22 @@ type MeshSnapshot
   links: [LinkSnapshot!]!
 }
 
-type ArtifactOperation
+"A resource in a conversation: one a tool returned, or one mesh made, such as an attached file."
+type Resource
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifactOperation"
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResource"
   ) {
-  url: String
-  name: String
-  description: String
-  inputSchema: JSON
-}
-
-type Artifact
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifact"
-  ) {
-  id: ConversationArtifactID
-  handleID: String
-  url: String
-  mimeType: String
-  promptInstructions: String
-  metadata: SerializableValue
-  operations: [ArtifactOperation!]!
-  createdAt: Time
-  updatedAt: Time
+  id: ConversationResourceID!
+  "How the agent refers to the resource, such as r1."
+  handle: String!
+  "Where the resource is read from: mcp://<connection>, or asset for one mesh made."
+  source: String!
+  uri: String!
+  name: String!
+  description: String!
+  mimeType: String!
+  meta: SerializableValue
+  createdAt: Time!
 }
 
 type Trace
@@ -10252,7 +10225,7 @@ type Trace
 
   meshSnapshot: MeshSnapshot!
   requests: [TraceRequest!]!
-  artifacts: [Artifact!]!
+  resources: [Resource!]!
 }
 
 type ToolDefinitionPart {
@@ -10273,12 +10246,15 @@ type ToolOutputPart {
   output: [JSON!]!
 }
 
-type ArtifactPart {
-  uri: String!
+"A resource the prompt or a tool output of a call referred to."
+type ResourcePart {
+  handle: String!
+  name: String!
+  description: String!
   mimeType: String!
-  promptInstructions: String
+  source: String!
+  uri: String!
   metadata: JSON
-  operationNames: [String!]!
 }
 
 type TraceUserSystemInstructions {
@@ -10340,7 +10316,7 @@ type TraceMessageParts {
   userSystemInstructions: [TraceUserSystemInstructions!]
   userPrompt: JSON
   userToolOutputs: [ToolOutputPart!]
-  userArtifacts: [ArtifactPart!]
+  userResources: [ResourcePart!]
   userToolDefinitions: [ToolDefinitionPart!]
   "What memory put in the prompt, one block for each injection that found records."
   userMemories: [MemoryPart!]
@@ -13687,60 +13663,6 @@ func (ec *executionContext) childFields_ApiKeysConnection(ctx context.Context, f
 	return nil, fmt.Errorf("no field named %q was found under type ApiKeysConnection", field.Name)
 }
 
-func (ec *executionContext) childFields_Artifact(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_Artifact_id(ctx, field)
-	case "handleID":
-		return ec.fieldContext_Artifact_handleID(ctx, field)
-	case "url":
-		return ec.fieldContext_Artifact_url(ctx, field)
-	case "mimeType":
-		return ec.fieldContext_Artifact_mimeType(ctx, field)
-	case "promptInstructions":
-		return ec.fieldContext_Artifact_promptInstructions(ctx, field)
-	case "metadata":
-		return ec.fieldContext_Artifact_metadata(ctx, field)
-	case "operations":
-		return ec.fieldContext_Artifact_operations(ctx, field)
-	case "createdAt":
-		return ec.fieldContext_Artifact_createdAt(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_Artifact_updatedAt(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type Artifact", field.Name)
-}
-
-func (ec *executionContext) childFields_ArtifactOperation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "url":
-		return ec.fieldContext_ArtifactOperation_url(ctx, field)
-	case "name":
-		return ec.fieldContext_ArtifactOperation_name(ctx, field)
-	case "description":
-		return ec.fieldContext_ArtifactOperation_description(ctx, field)
-	case "inputSchema":
-		return ec.fieldContext_ArtifactOperation_inputSchema(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type ArtifactOperation", field.Name)
-}
-
-func (ec *executionContext) childFields_ArtifactPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "uri":
-		return ec.fieldContext_ArtifactPart_uri(ctx, field)
-	case "mimeType":
-		return ec.fieldContext_ArtifactPart_mimeType(ctx, field)
-	case "promptInstructions":
-		return ec.fieldContext_ArtifactPart_promptInstructions(ctx, field)
-	case "metadata":
-		return ec.fieldContext_ArtifactPart_metadata(ctx, field)
-	case "operationNames":
-		return ec.fieldContext_ArtifactPart_operationNames(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type ArtifactPart", field.Name)
-}
-
 func (ec *executionContext) childFields_AuthenticationResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "completed":
@@ -15561,6 +15483,50 @@ func (ec *executionContext) childFields_ParticleToolInvocationResult(ctx context
 	return nil, fmt.Errorf("no field named %q was found under type ParticleToolInvocationResult", field.Name)
 }
 
+func (ec *executionContext) childFields_Resource(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_Resource_id(ctx, field)
+	case "handle":
+		return ec.fieldContext_Resource_handle(ctx, field)
+	case "source":
+		return ec.fieldContext_Resource_source(ctx, field)
+	case "uri":
+		return ec.fieldContext_Resource_uri(ctx, field)
+	case "name":
+		return ec.fieldContext_Resource_name(ctx, field)
+	case "description":
+		return ec.fieldContext_Resource_description(ctx, field)
+	case "mimeType":
+		return ec.fieldContext_Resource_mimeType(ctx, field)
+	case "meta":
+		return ec.fieldContext_Resource_meta(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_Resource_createdAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Resource", field.Name)
+}
+
+func (ec *executionContext) childFields_ResourcePart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "handle":
+		return ec.fieldContext_ResourcePart_handle(ctx, field)
+	case "name":
+		return ec.fieldContext_ResourcePart_name(ctx, field)
+	case "description":
+		return ec.fieldContext_ResourcePart_description(ctx, field)
+	case "mimeType":
+		return ec.fieldContext_ResourcePart_mimeType(ctx, field)
+	case "source":
+		return ec.fieldContext_ResourcePart_source(ctx, field)
+	case "uri":
+		return ec.fieldContext_ResourcePart_uri(ctx, field)
+	case "metadata":
+		return ec.fieldContext_ResourcePart_metadata(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ResourcePart", field.Name)
+}
+
 func (ec *executionContext) childFields_Route(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -15719,8 +15685,8 @@ func (ec *executionContext) childFields_Trace(ctx context.Context, field graphql
 		return ec.fieldContext_Trace_meshSnapshot(ctx, field)
 	case "requests":
 		return ec.fieldContext_Trace_requests(ctx, field)
-	case "artifacts":
-		return ec.fieldContext_Trace_artifacts(ctx, field)
+	case "resources":
+		return ec.fieldContext_Trace_resources(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Trace", field.Name)
 }
@@ -15801,8 +15767,8 @@ func (ec *executionContext) childFields_TraceMessageParts(ctx context.Context, f
 		return ec.fieldContext_TraceMessageParts_userPrompt(ctx, field)
 	case "userToolOutputs":
 		return ec.fieldContext_TraceMessageParts_userToolOutputs(ctx, field)
-	case "userArtifacts":
-		return ec.fieldContext_TraceMessageParts_userArtifacts(ctx, field)
+	case "userResources":
+		return ec.fieldContext_TraceMessageParts_userResources(ctx, field)
 	case "userToolDefinitions":
 		return ec.fieldContext_TraceMessageParts_userToolDefinitions(ctx, field)
 	case "userMemories":

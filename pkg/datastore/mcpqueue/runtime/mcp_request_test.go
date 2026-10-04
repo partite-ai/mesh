@@ -75,7 +75,7 @@ func take(t *testing.T, store *mcpqruntime.McpRequestStore, subscription *mcp.Su
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	delivered, err := store.TakeOutboundRequest(ctx, "conn-1", subscription, toolHashes, optional.Of(lease))
+	delivered, err := store.TakeOutboundRequest(ctx, "conn-1", subscription, toolHashes, nil, optional.Of(lease))
 	if err != nil {
 		t.Fatalf("TakeOutboundRequest: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestExtendKeepsTheRequestHeld(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected no delivery while the lease is held, got %v", err)
 	}
 }
@@ -233,7 +233,7 @@ func TestSubscriptionCriteriaSelectWhichMessageIsTaken(t *testing.T) {
 	// And with the dev message taken, there is nothing else for it.
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	if _, err := store.TakeOutboundRequest(ctx, "conn-1", dev, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", dev, nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected no further delivery for the dev subscription, got %v", err)
 	}
 
@@ -367,7 +367,7 @@ func TestConcurrentClaimsDoNotCollide(t *testing.T) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			delivered, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, optional.Of(time.Minute))
+			delivered, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, nil, optional.Of(time.Minute))
 			results <- result{delivered, err}
 		}()
 	}
@@ -407,7 +407,7 @@ func TestClaimMatchesTheRequiredToolHash(t *testing.T) {
 	// A relay on the old definition sees nothing, however long it waits.
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, []string{"hash-old"}, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, []string{"hash-old"}, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a relay without the definition must not claim the call, got %v", err)
 	}
 
@@ -449,7 +449,7 @@ func TestTagsWithSeparatorsDoNotCollide(t *testing.T) {
 	lookalike := &mcp.Subscription{ID: "sub-1", Name: "lookalike", Criteria: []mcp.Tag{{Name: "a", Value: "b=c"}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	if _, err := store.TakeOutboundRequest(ctx, "conn-1", lookalike, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", lookalike, nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a differently named tag must not match, got %v", err)
 	}
 
@@ -457,5 +457,60 @@ func TestTagsWithSeparatorsDoNotCollide(t *testing.T) {
 	exact := &mcp.Subscription{ID: "sub-2", Name: "exact", Criteria: []mcp.Tag{{Name: "a=b", Value: "c"}}}
 	if delivered := take(t, store, exact, nil, time.Minute); delivered.Receipt == "" {
 		t.Fatal("the matching subscription should have taken it")
+	}
+}
+
+// A resources/read goes only to a relay whose server declared the resources
+// capability. A relay without it passes over the read to the next message.
+func TestClaimMatchesTheRequiredCapability(t *testing.T) {
+	store, _ := setup(t)
+
+	err := store.CreateRequest(context.Background(), "conn-1", "req-1", nil, &mcp.QueueRequest{
+		ConversationID:     "convo-1",
+		Message:            json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"resources/read","params":{"uri":"doc://1"}}`),
+		RequiredCapability: "resources",
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+	queueRequest(t, store, "req-2", nil)
+
+	takeWith := func(capabilities []string) *mcp.DeliveredRequest {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		delivered, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, capabilities, optional.Of(time.Minute))
+		if err != nil {
+			t.Fatalf("TakeOutboundRequest: %v", err)
+		}
+		return delivered
+	}
+
+	if got := takeWith([]string{"tools"}); !strings.Contains(string(got.Request.Message), `"req-2"`) {
+		t.Fatalf("a relay without resources took %s, want req-2", got.Request.Message)
+	}
+	if got := takeWith([]string{"resources", "tools"}); !strings.Contains(string(got.Request.Message), `"resources/read"`) {
+		t.Fatalf("a relay with resources took %s, want the read", got.Request.Message)
+	}
+}
+
+// A read nobody has claimed is found by the sweep, with the capability it needs.
+func TestStalledReadsAreFound(t *testing.T) {
+	store, _ := setup(t)
+	err := store.CreateRequest(context.Background(), "conn-1", "req-1", nil, &mcp.QueueRequest{
+		Message:            json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"resources/read"}`),
+		RequiredCapability: "resources",
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+	queueRequest(t, store, "req-2", nil)
+
+	stalled, err := store.FindStalledRequests(context.Background(), time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stalled) != 1 || stalled[0].RequestID != "req-1" || stalled[0].RequiredCapability != "resources" {
+		t.Fatalf("stalled = %+v, want only the read", stalled)
 	}
 }

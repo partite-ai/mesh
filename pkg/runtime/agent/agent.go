@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
@@ -42,7 +43,7 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 	systemPromptSection := make(
 		[]model.MessagePart,
 		0,
-		2+len(request.Tools),
+		6+len(request.Tools)+len(request.ResponseTools),
 	)
 
 	toolsByName := make(map[string]agentToolHandler, len(systemPromptSection))
@@ -58,25 +59,42 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 	// conversation, such as the one that says whether a tool is enabled.
 	vars := newTagVariables(request.ConversationTags, request.RequestTags)
 
-	allTools := make([]*externaltool.Definition, 0, len(request.Tools))
-	allTools = append(allTools, request.Tools...)
+	tools := enabledTools(ctx, vars, request.Tools)
+	responseTools := enabledTools(ctx, vars, request.ResponseTools)
 
-	enabledToolsMessageTypes := make([]serializable.Type, 0, len(allTools))
-	for _, def := range allTools {
-		enabled, err := def.Enabled.Eval(vars)
-		if err != nil {
-			log.Error(ctx, "failed to evaluate action enabled", "action", def.Name, "error", err)
-			enabled = false
+	// A tool the history defines is offered where the history defines it, as
+	// a tool that became available there, and not in the tool list.
+	definedInHistory := make(map[string]bool)
+	for _, part := range request.ConversationHistory {
+		if def, ok := part.(model.ToolDefinitionPart); ok {
+			definedInHistory[def.Name] = true
 		}
-		if !enabled {
-			continue
-		}
+	}
+
+	enabledToolsMessageTypes := make([]serializable.Type, 0, len(tools)+len(responseTools))
+	enabledDefinitions := make(map[string]*externaltool.Definition, len(tools)+len(responseTools))
+	for _, def := range slices.Concat(tools, responseTools) {
 		toolsByName[def.Name] = externalToolHandler{def}
+		enabledDefinitions[def.Name] = def
 		switch t := def.MessageType.(type) {
 		case messagetype.InternalMessageType:
 			enabledToolsMessageTypes = append(enabledToolsMessageTypes, t.ToSerializableType())
 		}
-		systemPromptSection = append(systemPromptSection, externalToolDefinitionPart{def})
+		if !definedInHistory[def.Name] {
+			systemPromptSection = append(systemPromptSection, ToolDefinitionPart(def))
+		}
+	}
+
+	responseNames := make([]string, 0, len(responseTools))
+	for _, def := range responseTools {
+		responseNames = append(responseNames, def.Name)
+	}
+
+	if len(responseNames) > 0 {
+		systemPromptSection = append(systemPromptSection, responseInstructions(responseNames))
+	}
+	if request.Interactor.SendProgressMessages() {
+		systemPromptSection = append(systemPromptSection, progressMessageInstructions(responseNames))
 	}
 
 	groundingInstructions, needsGrounding := grounding.GetGroundingInstructions(enabledToolsMessageTypes)
@@ -84,15 +102,9 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 		systemPromptSection = append(systemPromptSection, model.NewSystemInstructionsPart("citation_instructions", groundingInstructions))
 	}
 
-	artifactsPart, err := newArtifactsPromptPart(request.Artifacts)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create artifacts prompt part: %w", err)
-	}
-	for _, op := range artifactsPart.uniqueOperations {
-		toolsByName[op.name] = artifactOperationHandler{op, artifactsPart.artifactMap}
-	}
-
-	systemPromptSection = append(systemPromptSection, artifactsPart)
+	// The resources render nothing here. They let the encoders show each
+	// resource where the prompt refers to it.
+	systemPromptSection = append(systemPromptSection, model.NewResourcesPart(request.Resources))
 
 	conversationState := make([]model.MessagePart, len(request.ConversationHistory))
 	copy(conversationState, request.ConversationHistory)
@@ -102,7 +114,7 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 			return nil, err
 		}
 
-		completedInteraction, actions, newConversationState, err := a.sendRequestToModel(ctx, request, systemPromptSection, conversationState, toolsByName)
+		completedInteraction, actions, newConversationState, err := a.sendRequestToModel(ctx, request, systemPromptSection, conversationState, enabledDefinitions, toolsByName, responseNames)
 		if err != nil {
 			return nil, err
 		}
@@ -117,9 +129,37 @@ func (a *Agent) handleRequest(ctx context.Context, request *Request) (*Response,
 	}
 }
 
-func (a *Agent) sendRequestToModel(ctx context.Context, request *Request, systemPrompt []model.MessagePart, conversationState []model.MessagePart, toolsByName map[string]agentToolHandler) (completedInteraction bool, actions []*Action, newConversationState []model.MessagePart, err error) {
-	requestParts := systemPrompt
-	requestParts = append(requestParts, conversationState...)
+// enabledTools are the definitions whose Enabled binding evaluates to true. A
+// binding that does not evaluate disables its tool.
+func enabledTools(ctx context.Context, vars tagVariables, defs []*externaltool.Definition) []*externaltool.Definition {
+	enabled := make([]*externaltool.Definition, 0, len(defs))
+	for _, def := range defs {
+		on, err := def.Enabled.Eval(vars)
+		if err != nil {
+			log.Error(ctx, "failed to evaluate action enabled", "action", def.Name, "error", err)
+			continue
+		}
+		if on {
+			enabled = append(enabled, def)
+		}
+	}
+	return enabled
+}
+
+func (a *Agent) sendRequestToModel(ctx context.Context, request *Request, systemPrompt []model.MessagePart, conversationState []model.MessagePart, enabledDefinitions map[string]*externaltool.Definition, toolsByName map[string]agentToolHandler, responseNames []string) (completedInteraction bool, actions []*Action, newConversationState []model.MessagePart, err error) {
+	requestParts := slices.Clip(systemPrompt)
+	for _, part := range conversationState {
+		// A tool defined in the history is offered as it is defined now, and
+		// not at all while it is disabled.
+		if defined, ok := part.(model.ToolDefinitionPart); ok {
+			current, enabled := enabledDefinitions[defined.Name]
+			if !enabled {
+				continue
+			}
+			part = ToolDefinitionPart(current)
+		}
+		requestParts = append(requestParts, part)
+	}
 
 	trace.AddUserMessage(ctx, requestParts)
 
@@ -218,9 +258,7 @@ partsLoop:
 	}
 
 	if !hasToolCalls {
-		conversationState = append(conversationState, model.NewUserMessagePart(
-			serializable.VString("Your response did not contain any actions. Ensure you are using the appropriate tools to communicate with the system."),
-		))
+		conversationState = append(conversationState, noToolCallReminder(responseNames))
 	}
 	return false, nil, conversationState, nil
 }

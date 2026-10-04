@@ -57,13 +57,13 @@ func (s *fakeQueueStore) CreateNotification(_ context.Context, _ string, message
 	return nil
 }
 
-func (s *fakeQueueStore) FindStalledToolCalls(context.Context, time.Time) ([]*StalledToolCall, error) {
+func (s *fakeQueueStore) FindStalledRequests(context.Context, time.Time) ([]*StalledRequest, error) {
 	return nil, nil
 }
 
 func (s *fakeQueueStore) FailRequest(context.Context, string, *QueueRequest) error { return nil }
 
-func (s *fakeQueueStore) TakeOutboundRequest(context.Context, string, *Subscription, []string, optional.Optional[time.Duration]) (*DeliveredRequest, error) {
+func (s *fakeQueueStore) TakeOutboundRequest(context.Context, string, *Subscription, []string, []string, optional.Optional[time.Duration]) (*DeliveredRequest, error) {
 	return nil, fmt.Errorf("not used by these tests")
 }
 
@@ -454,7 +454,7 @@ func TestDecodeQueuedToolResult(t *testing.T) {
 	result, err := DecodeQueuedToolResult(json.RawMessage(`{"jsonrpc":"2.0","id":"r1","result":{
 		"content":[
 			{"type":"text","text":"hello"},
-			{"type":"resource","resource":{"uri":"x://1","mimeType":"application/x-partite-artifact","text":"{}"}}
+			{"type":"resource","resource":{"uri":"x://1","mimeType":"application/vnd.example.report+json","text":"{}"}}
 		]}}`))
 	if err != nil {
 		t.Fatalf("DecodeQueuedToolResult: %v", err)
@@ -466,8 +466,8 @@ func TestDecodeQueuedToolResult(t *testing.T) {
 	if !ok {
 		t.Fatalf("second block is %T, want an embedded resource", result.Content[1])
 	}
-	if embedded.Resource.MIMEType != artifactMimeType {
-		t.Errorf("artifact mime type lost: %q", embedded.Resource.MIMEType)
+	if embedded.Resource.MIMEType != "application/vnd.example.report+json" {
+		t.Errorf("resource mime type lost: %q", embedded.Resource.MIMEType)
 	}
 }
 

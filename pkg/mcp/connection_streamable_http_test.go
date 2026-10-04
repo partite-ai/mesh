@@ -340,7 +340,7 @@ func TestSSEResponseStreamIsRead(t *testing.T) {
 func waitForToolListInvalidation(t *testing.T, session ConnectionTransport) {
 	t.Helper()
 
-	base := &session.(*sdkTransport).toolCache
+	base := &session.(*sessionTransport).toolCache
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		base.mu.Lock()

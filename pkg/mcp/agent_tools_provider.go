@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 
@@ -41,12 +42,14 @@ func (m *AgentToolsProvider) GetAgentToolDefinitions(ctx context.Context, conver
 		toolDefs = connection.SelectTools(toolDefs)
 
 		for _, toolDef := range toolDefs {
-			if toolDef.InputSchema == nil {
-				toolDef.InputSchema = map[string]any{
-					"type": "object",
-				}
+			// A definition is built with an input schema, so this guards only a
+			// provider that skipped that. The definition may be cached and
+			// shared, so it is not changed here.
+			schema := toolDef.InputSchema
+			if len(schema) == 0 {
+				schema = json.RawMessage(`{"type":"object"}`)
 			}
-			inputSchema, err := messagetype.MessageTypeFromJSONSchema(toolDef.InputSchema)
+			inputSchema, err := messagetype.MessageTypeFromRawJSONSchema(schema)
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse input schema for tool %s: %w", toolDef.Name, err)
 			}
@@ -63,10 +66,11 @@ func (m *AgentToolsProvider) GetAgentToolDefinitions(ctx context.Context, conver
 					RawPath:  "/" + url.PathEscape(toolDef.Name),
 					RawQuery: url.Values{"h": {toolDef.Hash()}}.Encode(),
 				},
-				Name:        toolDef.Name,
-				Description: toolDef.Description,
-				MessageType: inputSchema,
-				Enabled:     binding.Const(true),
+				Name:               toolDef.Name,
+				Description:        toolDef.Description,
+				MessageType:        inputSchema,
+				ResourceParameters: toolDef.ResourceParameters,
+				Enabled:            binding.Const(true),
 			})
 		}
 	}

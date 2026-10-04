@@ -3,26 +3,31 @@ package google
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/genai"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 type partEncoder struct {
-	toolDefs                   []*genai.FunctionDeclaration
-	identityParts              []string
-	taskInstructionsParts      []string
-	systemInstructionsParts    []systemInstructionsPart
-	artifacts                  []*model.Artifact
-	currentInputMessage        *genai.Content
-	currentOutputMessage       *genai.Content
-	messages                   []*genai.Content
-	callIDToToolName           map[string]string
-	pendingArtifactResolutions []pendingArtifactResolution
-	err                        error
+	toolDefs                []*genai.FunctionDeclaration
+	identityParts           []string
+	taskInstructionsParts   []string
+	systemInstructionsParts []systemInstructionsPart
+	resources               *model.Resources
+	currentInputMessage     *genai.Content
+	currentOutputMessage    *genai.Content
+	messages                []*genai.Content
+	// calls are the function calls replayed so far, by call ID, with the
+	// order they were made in.
+	calls map[string]replayedCall
+	// responseOrder is the order of the call each function response answers.
+	responseOrder map[*genai.Part]int
+	err           error
 }
 
 func (e *partEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
@@ -68,43 +73,46 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 	e.EncodeUserPromptPart(serializable.VString(model.RenderMemoriesXML(description, records)))
 }
 
+// EncodeUserPromptPart writes a part of the turn's input. Each resource it
+// refers to follows it, as its element and, for a resource whose bytes mesh
+// holds, its content.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
-	var refsEncoder extractArtifactRefsEncoder
-	data.Encode(&refsEncoder)
-
-	if refsEncoder.err != nil {
-		e.err = refsEncoder.err
+	var de dataEncoder
+	data.Encode(&de)
+	if de.err != nil {
+		e.err = de.err
 		return
 	}
 
-	var de dataEncoder
-	data.Encode(&de)
-
-	if de.err != nil {
-		e.err = de.err
-	}
-
-	var responseContents []*genai.Part
-
+	var parts []*genai.Part
 	if de.value != "" {
-		responseContents = append(responseContents, genai.NewPartFromText(de.value))
+		parts = append(parts, genai.NewPartFromText(de.value))
+	}
+	for _, handle := range model.ResourceHandles(data) {
+		held, ok := e.resources.Resource(handle)
+		if !ok {
+			parts = append(parts, genai.NewPartFromText(model.UnknownResourceElement(handle)))
+			continue
+		}
+		shown, err := e.resources.ShowInInput(held, contentLimits)
+		if err != nil {
+			e.err = err
+			return
+		}
+		parts = append(parts, genai.NewPartFromText(shown.Element))
+		if shown.Content != nil {
+			parts = append(parts, contentPart(shown.Content))
+		}
 	}
 
 	if e.currentInputMessage != nil {
-		e.currentInputMessage.Parts = append(e.currentInputMessage.Parts, responseContents...)
+		e.currentInputMessage.Parts = append(e.currentInputMessage.Parts, parts...)
 	} else {
 		var message genai.Content
-		message.Parts = append(message.Parts, responseContents...)
+		message.Parts = parts
 		message.Role = "user"
 		e.messages = append(e.messages, &message)
 		e.currentInputMessage = &message
-	}
-
-	for _, ref := range refsEncoder.refs {
-		e.pendingArtifactResolutions = append(e.pendingArtifactResolutions, pendingArtifactResolution{
-			artifactURI: ref,
-			attachTo:    e.currentInputMessage,
-		})
 	}
 
 	e.currentOutputMessage = nil
@@ -113,6 +121,14 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	var googlePart *genai.Part
 	switch part := part.(type) {
+	case *modelResponseToolCall:
+		googlePart = part.getGooglePart()
+		// A function response names the function it answers, and the
+		// result of a call carries only the call ID.
+		if e.calls == nil {
+			e.calls = make(map[string]replayedCall)
+		}
+		e.calls[part.id] = replayedCall{call: part, order: len(e.calls)}
 	case modelResponsePart:
 		googlePart = part.getGooglePart()
 	default:
@@ -132,24 +148,38 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	e.currentInputMessage = nil
 }
 
+// EncodeToolOutput writes a tool's output as a function response. A resource
+// is shown by its element. Media held in an asset goes in the response's
+// parts, and the output refers to it as {"$ref": <its display name>}.
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	var outItem serializable.Value
-	if len(output) == 1 {
-		outItem = output[0]
-	} else {
-		outItem = serializable.NewList(output...)
+	values := make([]any, 0, len(output))
+	var mediaParts []*genai.FunctionResponsePart
+	for _, value := range output {
+		shown, mediaPart, err := e.toolOutputValue(value)
+		if err != nil {
+			e.err = fmt.Errorf("failed to encode tool call output: %w", err)
+			return
+		}
+		values = append(values, shown)
+		if mediaPart != nil {
+			mediaParts = append(mediaParts, mediaPart)
+		}
+	}
+	var data any = values
+	if len(values) == 1 {
+		data = values[0]
 	}
 
-	data, err := serializable.ToDeserializedJSON(outItem)
-	if err != nil {
-		e.err = fmt.Errorf("failed to encode tool call output: %w", err)
-		return
-	}
-
+	call := e.calls[callID]
 	var part genai.FunctionResponse
-	part.ID = callID
-	part.Name = e.callIDToToolName[callID]
+	if call.call != nil {
+		part.ID = call.call.geminiID()
+		part.Name = call.call.name
+	} else {
+		part.ID = callID
+	}
 
+	part.Parts = mediaParts
 	if isError {
 		part.Response = map[string]any{
 			"error": data,
@@ -161,14 +191,14 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 	}
 
 	if e.currentInputMessage != nil {
-		e.currentInputMessage.Parts = append(e.currentInputMessage.Parts, &genai.Part{
+		e.currentInputMessage.Parts = e.insertFunctionResponse(e.currentInputMessage.Parts, &genai.Part{
 			FunctionResponse: &part,
-		})
+		}, call.order)
 	} else {
 		var message genai.Content
-		message.Parts = append(message.Parts, &genai.Part{
+		message.Parts = e.insertFunctionResponse(nil, &genai.Part{
 			FunctionResponse: &part,
-		})
+		}, call.order)
 		message.Role = "user"
 		e.messages = append(e.messages, &message)
 		e.currentInputMessage = &message
@@ -176,8 +206,64 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 	e.currentOutputMessage = nil
 }
 
-func (e *partEncoder) EncodeArtifact(art *model.Artifact) {
-	e.artifacts = append(e.artifacts, art)
+// toolOutputValue returns a value of a tool's output as a function response
+// holds it, and the media part it refers to, if any.
+func (e *partEncoder) toolOutputValue(value serializable.Value) (any, *genai.FunctionResponsePart, error) {
+	if ref, ok := value.(serializable.VReference); ok {
+		switch ref.Type() {
+		case resource.ReferenceType:
+			if held, ok := e.resources.Resource(ref.ID()); ok {
+				return model.ResourceElement(held, ""), nil, nil
+			}
+			return model.UnknownResourceElement(ref.ID()), nil, nil
+		case resource.AssetReferenceType:
+			content, err := e.resources.ReadAsset(ref.ID())
+			if err != nil {
+				return nil, nil, err
+			}
+			switch {
+			case resource.IsText(content.MimeType):
+				return content.Text, nil, nil
+			case takesInToolResult(content.MimeType) && contentLimits.Fits(content):
+				return map[string]any{"$ref": ref.ID()}, &genai.FunctionResponsePart{
+					InlineData: &genai.FunctionResponseBlob{
+						MIMEType:    normalized(content.MimeType),
+						Data:        content.Blob,
+						DisplayName: ref.ID(),
+					},
+				}, nil
+			}
+			return model.CannotShowContent(content.MimeType), nil, nil
+		}
+	}
+	data, err := serializable.ToDeserializedJSON(value)
+	return data, nil, err
+}
+
+type replayedCall struct {
+	call  *modelResponseToolCall
+	order int
+}
+
+// insertFunctionResponse puts a function response among the parts of a user
+// turn in the order of the calls the responses answer. Results arrive in the
+// order the tools finished, and a model that sends no call IDs matches each
+// response to its call by name and order.
+func (e *partEncoder) insertFunctionResponse(parts []*genai.Part, response *genai.Part, order int) []*genai.Part {
+	if e.responseOrder == nil {
+		e.responseOrder = make(map[*genai.Part]int)
+	}
+	e.responseOrder[response] = order
+	for i, existing := range parts {
+		if other, ok := e.responseOrder[existing]; ok && other > order {
+			return slices.Insert(parts, i, response)
+		}
+	}
+	return append(parts, response)
+}
+
+func (e *partEncoder) EncodeResources(resources *model.Resources) {
+	e.resources = resources
 }
 
 func (e *partEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
@@ -222,57 +308,6 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]*genai.Content, *gen
 		system = append(system, genai.NewPartFromText(sb.String()))
 	}
 
-	if len(e.artifacts) > 0 {
-		var sb strings.Builder
-		sb.WriteString("<artifacts>\n")
-		for _, part := range e.artifacts {
-			sb.WriteString("\t<artifact>\n")
-			sb.WriteString("\t\t<artifact_uri>")
-			sb.WriteString(part.URI)
-			sb.WriteString("</artifact_uri>\n")
-			sb.WriteString("\t\t<mime_type>")
-			sb.WriteString(part.MimeType)
-			sb.WriteString("</mime_type>\n")
-			if part.PromptInstructions != "" {
-				sb.WriteString("\t\t<instructions>")
-				sb.WriteString(part.PromptInstructions)
-				sb.WriteString("</instructions>\n")
-			}
-			var de dataEncoder
-			part.Metadata.Encode(&de)
-			if de.err != nil {
-				e.err = de.err
-			}
-			sb.WriteString("\t\t<metadata>")
-			sb.WriteString(de.value)
-			sb.WriteString("</metadata>\n")
-			sb.WriteString("\t\t<valid_operations>")
-			sb.WriteString(strings.Join(part.OperationNames, ","))
-			sb.WriteString("</valid_operations>\n")
-			sb.WriteString("\t</artifact>\n")
-		}
-		sb.WriteString("</artifacts>\n")
-		system = append(system, genai.NewPartFromText(sb.String()))
-	}
-
-	for _, res := range e.pendingArtifactResolutions {
-		for _, part := range e.artifacts {
-			if part.URI == res.artifactURI && part.ReadContent != nil {
-				content, err := part.ReadContent(ctx)
-				if err != nil {
-					return nil, nil, err
-				}
-				res.attachTo.Parts = append(res.attachTo.Parts, &genai.Part{
-					InlineData: &genai.Blob{
-						MIMEType: part.MimeType,
-						Data:     content,
-					},
-				})
-				break
-			}
-		}
-	}
-
 	return e.messages, &genai.Content{
 		Parts: system,
 	}, nil
@@ -314,45 +349,46 @@ func (e *dataEncoder) Map(v serializable.VMap) {
 func (e *dataEncoder) Reference(v serializable.VReference) {
 }
 
-type extractArtifactRefsEncoder struct {
-	refs []string
-	err  error
+// Gemini takes up to 20 MB of inline data in a request.
+const maxInlineBytes = 20 << 20
+
+// contentLimits is what Gemini can be shown in a message.
+var contentLimits = model.ContentLimits{
+	Takes: func(mediaType string) bool {
+		mediaType = normalized(mediaType)
+		return strings.HasPrefix(mediaType, "image/") ||
+			strings.HasPrefix(mediaType, "audio/") ||
+			strings.HasPrefix(mediaType, "video/") ||
+			mediaType == "application/pdf" ||
+			resource.IsText(mediaType)
+	},
+	Fits: func(content *resource.Content) bool {
+		return len(content.Blob) <= maxInlineBytes
+	},
 }
 
-func (e *extractArtifactRefsEncoder) String(v string) {
-}
-func (e *extractArtifactRefsEncoder) Bool(v bool) {
-}
-func (e *extractArtifactRefsEncoder) Int(v int) {
-}
-func (e *extractArtifactRefsEncoder) Float(v float64) {
-}
-func (e *extractArtifactRefsEncoder) List(v serializable.VList) {
-	for _, item := range v.Items(&e.err) {
-		if e.err != nil {
-			return
-		}
-		if item != nil {
-			item.Encode(e)
-		}
+// takesInToolResult reports whether a function response can hold media of a
+// type in its parts.
+func takesInToolResult(mediaType string) bool {
+	switch normalized(mediaType) {
+	case "image/png", "image/jpeg", "image/webp", "application/pdf":
+		return true
 	}
+	return false
 }
-func (e *extractArtifactRefsEncoder) Map(v serializable.VMap) {
-	for _, v := range v.Items() {
-		if e.err != nil {
-			return
-		}
-		if v != nil {
-			v.Encode(e)
-		}
+
+func normalized(mediaType string) string {
+	n, err := resource.NormalizeMediaType(mediaType)
+	if err != nil {
+		return ""
 	}
+	return n
 }
 
-func (e *extractArtifactRefsEncoder) Reference(v serializable.VReference) {
-	e.refs = append(e.refs, "artifact://"+v.ID())
-}
-
-type pendingArtifactResolution struct {
-	artifactURI string
-	attachTo    *genai.Content
+// contentPart is content as the part a message holds it in.
+func contentPart(content *resource.Content) *genai.Part {
+	if resource.IsText(content.MimeType) {
+		return genai.NewPartFromText(content.Text)
+	}
+	return &genai.Part{InlineData: &genai.Blob{MIMEType: normalized(content.MimeType), Data: content.Blob}}
 }

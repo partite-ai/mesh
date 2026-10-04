@@ -50,7 +50,7 @@ type Resolver struct {
 	hopQueries                                      trace.TraceHopQueries
 	messageQueries                                  trace.TraceMessageQueries
 	modelTraceQueries                               trace.TraceModelQueries
-	conversationArtifactQueries                     conversation.ConversationArtifactQueries
+	conversationResourceQueries                     conversation.ConversationResourceQueries
 	conversationQueries                             conversation.ConversationQueries
 	conversationRequestQueries                      conversation.ConversationRequestQueries
 	requestOutputQueries                            conversation.ConversationRequestOutputQueries
@@ -119,7 +119,7 @@ func NewResolver(
 	messageQueries := trace.NewTraceMessageQueries(db)
 	hopQueries := trace.NewTraceHopQueries(db)
 	modelTraceQueries := trace.NewTraceModelQueries(db)
-	conversationArtifactQueries := conversation.NewConversationArtifactQueries(db)
+	conversationResourceQueries := conversation.NewConversationResourceQueries(db)
 	conversationQueries := conversation.NewConversationQueries(db)
 	conversationRequestQueries := conversation.NewConversationRequestQueries(db)
 	requestOutputQueries := conversation.NewConversationRequestOutputQueries(db)
@@ -168,7 +168,7 @@ func NewResolver(
 		hopQueries:                                      hopQueries,
 		modelTraceQueries:                               modelTraceQueries,
 		snapshotQueries:                                 snapshotQueries,
-		conversationArtifactQueries:                     conversationArtifactQueries,
+		conversationResourceQueries:                     conversationResourceQueries,
 		conversationQueries:                             conversationQueries,
 		conversationRequestQueries:                      conversationRequestQueries,
 		requestOutputQueries:                            requestOutputQueries,

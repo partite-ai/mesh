@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/optional"
@@ -345,7 +346,7 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 				}
 			}
 
-			rh, err := convo.AddArtifact(r.Context(), asset.NewAssetArtifact(ast, nil))
+			added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
 			if err != nil {
 				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 				return &errorResponse{
@@ -353,7 +354,7 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 				}
 			}
 
-			attachmentMap[file.Filename] = string(rh.HandleID())
+			attachmentMap[file.Filename] = added.Handle
 		}
 
 		requests := r.MultipartForm.Value["input_message"]
@@ -592,7 +593,7 @@ func (a *ConversationAPI) handleNewConversationRequest(r *http.Request) response
 				}
 			}
 
-			rh, err := convo.AddArtifact(r.Context(), asset.NewAssetArtifact(ast, nil))
+			added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
 			if err != nil {
 				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 				return &errorResponse{
@@ -600,7 +601,7 @@ func (a *ConversationAPI) handleNewConversationRequest(r *http.Request) response
 				}
 			}
 
-			attachmentMap[file.Filename] = string(rh.HandleID())
+			attachmentMap[file.Filename] = added.Handle
 		}
 
 		requests := r.MultipartForm.Value["input_message"]
@@ -844,7 +845,7 @@ func (a *ConversationAPI) handleAttachArtifactForm(r *http.Request) response {
 				}
 			}
 
-			rh, err := convo.AddArtifact(r.Context(), asset.NewAssetArtifact(ast, nil))
+			added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
 			if err != nil {
 				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 				return &errorResponse{
@@ -855,7 +856,7 @@ func (a *ConversationAPI) handleAttachArtifactForm(r *http.Request) response {
 			createdAttachments = append(createdAttachments, serializable.NewMap(
 				serializable.ObjectProperty{
 					Key:   "reference_url",
-					Value: serializable.NewReference("artifact", rh.HandleID()),
+					Value: resource.Reference(added.Handle),
 				},
 				serializable.ObjectProperty{
 					Key:   "filename",
@@ -1084,17 +1085,33 @@ func (a *ConversationAPI) addRequestToConversation(
 		return &parameterErrorResponse{parameter: "input_message", message: "input message must be a map"}
 	}
 
+	// A message may refer to a file attached with it, by its name, and to a
+	// resource of this conversation, by its handle. A handle is a capability,
+	// so one that names no resource of this conversation is refused.
+	resources, err := convo.Resources(r.Context())
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
+		return &errorResponse{err: err}
+	}
+	handles := make(map[string]bool, len(resources))
+	for _, held := range resources {
+		handles[held.Handle] = true
+	}
+
 	var invalidRefs []serializable.VReference
 	transform := serializable.TransformEncoder{
 		TransformReference: func(ref serializable.VReference) serializable.Value {
-			if ref.Type() == "attachment" {
-				artifactID, ok := attachmentMap[ref.ID()]
-				if ok {
-					return serializable.NewReference("artifact", artifactID)
-				} else {
+			switch ref.Type() {
+			case "attachment":
+				if handle, ok := attachmentMap[ref.ID()]; ok {
+					return resource.Reference(handle)
+				}
+				invalidRefs = append(invalidRefs, ref)
+			case resource.ReferenceType:
+				if !handles[ref.ID()] {
 					invalidRefs = append(invalidRefs, ref)
 				}
-			} else if ref.Type() != "artifact" {
+			default:
 				invalidRefs = append(invalidRefs, ref)
 			}
 			return ref

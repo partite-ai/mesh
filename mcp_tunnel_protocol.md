@@ -36,8 +36,8 @@ header.
 
 ## Conventions
 
-JSON field names are `snake_case`, except inside the MCP `tools` payload, which
-is carried as MCP defines it.
+JSON field names are `snake_case`, except inside the MCP `tools` and
+`capabilities` payloads, which are carried as MCP defines them.
 
 **Durations are integer milliseconds**, in query parameters and in bodies alike,
 and the field name says so. There is no duration grammar to disagree about.
@@ -85,6 +85,7 @@ Content-Type: application/json
 ```json
 {
   "tools": { "tools": [ /* MCP tool definitions */ ] },
+  "capabilities": { "tools": {}, "resources": {} },
   "client_info": { "name": "partite-mcp-relay", "version": "0.1.0" },
   "previous_session_token": "pts_…"
 }
@@ -99,6 +100,13 @@ what exists. The engine offers those tools to agents while the relay is
 disconnected — which is what lets a call be queued for a relay that is not there
 — so a relay that registered without declaring would leave the engine with
 nothing to queue against.
+
+`capabilities` is optional. It is the `capabilities` object the MCP server
+returned from `initialize` (or `server/discover`), as MCP defines it. The engine
+keeps only the names of the capabilities declared, and uses them to decide what
+the relay may be given: a relay that declares `resources` may be given
+`resources/read` requests, and one that declares nothing is given tool calls
+only. A capability set to `null` is not declared.
 
 `client_info` is optional and is for operators reading a list of relays. The
 engine records the rest itself: the address, the key id and label, and when the
@@ -153,8 +161,9 @@ opportunistic tidy-up rather than a guarantee: a session nothing hands up is
 discarded on its own.
 
 This matters because a session's declaration is what work is matched against. The
-engine never sends a relay something its session did not declare, so work in the
-new shape only arrives once the new session does.
+engine never sends a relay something its session did not declare — a call to a
+tool it did not list, or a read when it did not declare `resources` — so work in
+the new shape only arrives once the new session does.
 
 `previous_session_token` is for replacing a **live** session. A relay that has
 restarted has no live session to replace and should simply create one.
@@ -242,11 +251,13 @@ whether or not the engine is answering.
   slightly earlier, so treat it as running from the moment the response arrived.
 - `request` — the JSON-RPC request to serve. Only requests are delivered. Ids are
   unique across a session's deliveries, so several may be in flight against one
-  MCP server at once.
+  MCP server at once. The method is `tools/call`, or `resources/read` for a relay
+  whose session declared the `resources` capability.
 
-A relay may forward the request as it stands or make the call again through an
-MCP client of its own. Either way it has to carry `params._meta` across, because
-the engine and the MCP server agree between themselves what travels there.
+A relay may forward the request as it stands or make the call or the read again
+through an MCP client of its own. Either way it has to carry `params._meta`
+across, because the engine and the MCP server agree between themselves what
+travels there.
 
 **401** means the session is gone. Create a new one.
 
@@ -299,8 +310,9 @@ point the relay may stop renewing and forget the work. **409** means the receipt
 is not current, and **413** that the body is over 4 MiB.
 
 The reply is the JSON-RPC response the server produced, whether that is a result
-or an error. A tool that failed is a JSON-RPC error and a perfectly good answer;
-report it rather than leaving the work unanswered.
+or an error. A tool that failed, or a resource that could not be read, is a
+JSON-RPC error and a perfectly good answer; report it rather than leaving the
+work unanswered.
 
 Answering is safe to retry after a **500** or a dropped connection: an answer
 that already landed makes the receipt no longer current, so the retry gets
@@ -425,7 +437,7 @@ where its own logs will say so.
 
 ## A minimal relay
 
-1. Inventory the server it fronts.
+1. Inventory the server it fronts: its tools and its capabilities.
 2. `POST /mcp/tunnel/sessions` with the declaration. Keep the session token.
 3. Open `GET /mcp/tunnel/events` and keep it open. Reconnect if heartbeats stop.
 4. Loop: `POST /mcp/tunnel/work`, hand the message to a free worker, poll again.

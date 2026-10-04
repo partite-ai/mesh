@@ -77,6 +77,8 @@ type endpointQueueStore struct {
 	// tool hashes it was made with.
 	takenBy   []string
 	takenWith [][]string
+	// takenWithCapabilities records the capabilities each take was made with.
+	takenWithCapabilities [][]string
 }
 
 func newEndpointQueueStore() *endpointQueueStore {
@@ -87,12 +89,13 @@ func newEndpointQueueStore() *endpointQueueStore {
 	}
 }
 
-func (s *endpointQueueStore) TakeOutboundRequest(ctx context.Context, _ string, subscription *Subscription, toolHashes []string, _ optional.Optional[time.Duration]) (*DeliveredRequest, error) {
+func (s *endpointQueueStore) TakeOutboundRequest(ctx context.Context, _ string, subscription *Subscription, toolHashes []string, capabilities []string, _ optional.Optional[time.Duration]) (*DeliveredRequest, error) {
 	s.mu.Lock()
 	if subscription != nil {
 		s.takenBy = append(s.takenBy, subscription.ID)
 	}
 	s.takenWith = append(s.takenWith, toolHashes)
+	s.takenWithCapabilities = append(s.takenWithCapabilities, capabilities)
 	s.mu.Unlock()
 
 	select {
@@ -472,7 +475,7 @@ func TestTunnelEndpointsPinWorkToTheSessionsOwnDeclaration(t *testing.T) {
 	if len(takenWith) != 1 {
 		t.Fatalf("expected one take, got %d", len(takenWith))
 	}
-	echo := ToolHashes([]*ToolDefinition{{Name: "echo", InputSchema: map[string]any{"type": "object"}}})
+	echo := ToolHashes([]*ToolDefinition{{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}})
 	if len(takenWith[0]) != 1 || takenWith[0][0] != echo[0] {
 		t.Fatalf("the poll was not pinned to this session's own tool: %v", takenWith[0])
 	}
@@ -814,7 +817,7 @@ type queueStoreAdapter struct {
 	*endpointQueueStore
 }
 
-func (a queueStoreAdapter) FindStalledToolCalls(context.Context, time.Time) ([]*StalledToolCall, error) {
+func (a queueStoreAdapter) FindStalledRequests(context.Context, time.Time) ([]*StalledRequest, error) {
 	return nil, nil
 }
 
@@ -866,5 +869,25 @@ func TestTunnelEndpointsShortenALongWait(t *testing.T) {
 		if !ok && w.Code != http.StatusBadRequest {
 			t.Fatalf("%q returned %d, want 400", tc.query, w.Code)
 		}
+	}
+}
+
+// A relay's declared capabilities are kept by name and decide what its polls
+// may be given. A capability set to null is not declared.
+func TestTunnelEndpointsPollWithDeclaredCapabilities(t *testing.T) {
+	f := newTunnelEndpoints(t)
+	token := f.createSession(t, `{"tools":{"tools":[]},"capabilities":{"tools":{},"resources":{"subscribe":true},"prompts":null}}`)
+
+	resp := f.poll(t, token)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("polling returned %d", resp.StatusCode)
+	}
+
+	f.queue.mu.Lock()
+	taken := append([][]string(nil), f.queue.takenWithCapabilities...)
+	f.queue.mu.Unlock()
+	if len(taken) == 0 || strings.Join(taken[0], ",") != "resources,tools" {
+		t.Fatalf("polled with capabilities %v, want [resources tools]", taken)
 	}
 }

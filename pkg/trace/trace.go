@@ -388,7 +388,7 @@ type userPartEncoder struct {
 	history          []serializable.VMap
 	prompt           serializable.Value
 	toolOutput       []serializable.VMap
-	artifacts        []serializable.VMap
+	resources        *model.Resources
 	identity         serializable.VString
 	taskInstructions serializable.VString
 	toolDefinitions  []serializable.VMap
@@ -400,7 +400,6 @@ func (e *userPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart) 
 	e.history = nil
 	e.prompt = nil
 	e.toolOutput = nil
-	e.artifacts = nil
 	e.identity = ""
 	e.taskInstructions = ""
 	e.toolDefinitions = nil
@@ -514,51 +513,48 @@ func (e *userPartEncoder) EncodeSystemInstructionsPart(sectionName string, text 
 	))
 }
 
-func (e *userPartEncoder) EncodeArtifact(artifact *model.Artifact) {
-	operations := make([]serializable.Value, len(artifact.OperationNames))
-	for i, op := range artifact.OperationNames {
-		operations[i] = serializable.VString(op)
-	}
-
-	e.artifacts = append(e.artifacts, serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "uri",
-			Value: serializable.VString(artifact.URI),
-		},
-		serializable.ObjectProperty{
-			Key:   "mime_type",
-			Value: serializable.VString(artifact.MimeType),
-		},
-		serializable.ObjectProperty{
-			Key:   "prompt_instructions",
-			Value: serializable.VString(artifact.PromptInstructions),
-		},
-		serializable.ObjectProperty{
-			Key:   "metadata",
-			Value: artifact.Metadata,
-		},
-		serializable.ObjectProperty{
-			Key:   "operation_names",
-			Value: serializable.NewList(operations...),
-		},
-	))
+func (e *userPartEncoder) EncodeResources(resources *model.Resources) {
+	e.resources = resources
 }
 
-func (e *userPartEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	e.toolOutput = append(e.toolOutput, serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "call_id",
-			Value: serializable.VString(callID),
-		},
-		serializable.ObjectProperty{
-			Key:   "output",
-			Value: serializable.NewList(output...),
-		},
-		serializable.ObjectProperty{
-			Key:   "is_error",
-			Value: serializable.VBool(isError),
-		},
-	))
+// referredResources records the resources the prompt and tool outputs of a
+// call refer to, each once.
+func (e *userPartEncoder) referredResources() []serializable.Value {
+	var handles []string
+	seen := map[string]bool{}
+	note := func(value serializable.Value) {
+		for _, handle := range model.ResourceHandles(value) {
+			if !seen[handle] {
+				seen[handle] = true
+				handles = append(handles, handle)
+			}
+		}
+	}
+	note(e.prompt)
+	for _, output := range e.toolOutput {
+		note(output)
+	}
+
+	records := make([]serializable.Value, 0, len(handles))
+	for _, handle := range handles {
+		held, ok := e.resources.Resource(handle)
+		if !ok {
+			continue
+		}
+		properties := []serializable.ObjectProperty{
+			{Key: "handle", Value: serializable.VString(held.Handle)},
+			{Key: "name", Value: serializable.VString(held.Name)},
+			{Key: "description", Value: serializable.VString(held.Description)},
+			{Key: "mime_type", Value: serializable.VString(held.MimeType)},
+			{Key: "source", Value: serializable.VString(held.Source)},
+			{Key: "uri", Value: serializable.VString(held.URI)},
+		}
+		if held.Meta != nil {
+			properties = append(properties, serializable.ObjectProperty{Key: "metadata", Value: held.Meta})
+		}
+		records = append(records, serializable.NewMap(properties...))
+	}
+	return records
 }
 
 func (e *userPartEncoder) value() serializable.Value {
@@ -588,8 +584,8 @@ func (e *userPartEncoder) value() serializable.Value {
 			Value: serializable.NewList(e.toolOutput...),
 		},
 		serializable.ObjectProperty{
-			Key:   "artifacts",
-			Value: serializable.NewList(e.artifacts...),
+			Key:   "resources",
+			Value: serializable.NewList(e.referredResources()...),
 		},
 		serializable.ObjectProperty{
 			Key:   "system_instructions",

@@ -38,15 +38,17 @@ type QueueRequestStore interface {
 	CreateNotification(ctx context.Context, connectionID string, message *QueueRequest) error
 
 	// TakeOutboundRequest delivers the oldest message whose tags satisfy the
-	// subscription's criteria and whose tool this relay declared, and mints the
+	// subscription's criteria and that this relay can serve, and mints the
 	// receipt the relay ends it with.
 	//
 	// Matching happens here, at poll time, so a message is never bound to a
 	// subscription and a newly configured one immediately drains work already
 	// waiting. toolHashes is what this relay declared: a call carries the hash of
 	// the definition it was built from, so only a relay offering that exact
-	// definition can claim it.
-	TakeOutboundRequest(ctx context.Context, connectionID string, subscription *Subscription, toolHashes []string, leaseTime optional.Optional[time.Duration]) (*DeliveredRequest, error)
+	// definition can claim it. capabilities are what this relay's server
+	// declared: a message that needs one, such as a resources/read, goes only to
+	// a relay declaring it.
+	TakeOutboundRequest(ctx context.Context, connectionID string, subscription *Subscription, toolHashes []string, capabilities []string, leaseTime optional.Optional[time.Duration]) (*DeliveredRequest, error)
 
 	// The three ways a delivery ends, all keyed by its receipt. A receipt that no
 	// longer matches reports ErrUnknownReceipt, which is the fence working: the
@@ -58,8 +60,8 @@ type QueueRequestStore interface {
 	// TakeAsyncResponse hands the deliverer a reply that has a run to resume.
 	TakeAsyncResponse(ctx context.Context) (*QueueRequest, serializable.Value, func(), error)
 
-	// The sweep that fails calls no attached relay can serve.
-	StalledToolCallStore
+	// The sweep that fails calls and reads no attached relay can serve.
+	StalledRequestStore
 }
 
 // QueueRequest is one message on a connection's queue.
@@ -80,7 +82,16 @@ type QueueRequest struct {
 	// is not a tool call.
 	RequiredTool     string `json:"required_tool,omitempty"`
 	RequiredToolHash string `json:"required_tool_hash,omitempty"`
+
+	// RequiredCapability is the server capability a relay must have declared to
+	// serve this message: resources for a resources/read. It is empty for a tool
+	// call.
+	RequiredCapability string `json:"required_capability,omitempty"`
 }
+
+// capabilityResources is the capability a server declares when it can read
+// resources.
+const capabilityResources = "resources"
 
 type tunnelConnection struct {
 	id                string
@@ -273,6 +284,28 @@ func (s *tunnelTransport) getTools(ctx context.Context) ([]*ToolDefinition, erro
 	return s.declaredTools(ctx)
 }
 
+// readResource queues a resources/read and waits for a relay whose server reads
+// resources to answer it.
+func (s *tunnelTransport) readResource(ctx context.Context, uri string) (*sdk.ReadResourceResult, error) {
+	return sendQueuedRequest[sdk.ReadResourceResult](ctx, s, methodReadResource, &sdk.ReadResourceParams{URI: uri}, nil)
+}
+
+// readResourceAsync queues a resources/read whose reply resumes a suspended
+// run, the way callToolAsync does for a tool call.
+func (s *tunnelTransport) readResourceAsync(ctx context.Context, uri string, responseCorrelationKey serializable.Value) error {
+	requestID := generateRequestID()
+	message, err := encodeQueuedRequest(requestID, methodReadResource, &sdk.ReadResourceParams{URI: uri})
+	if err != nil {
+		return err
+	}
+	return s.connection.requestStore.CreateRequest(ctx, s.connection.id, requestID, responseCorrelationKey, &QueueRequest{
+		ConversationID:     s.conversationID,
+		Message:            message,
+		Tags:               s.tags,
+		RequiredCapability: capabilityResources,
+	})
+}
+
 func (s *tunnelTransport) callTool(ctx context.Context, call *ToolCall) (*sdk.CallToolResult, error) {
 	return sendQueuedRequest[sdk.CallToolResult](ctx, s, "tools/call", call.Params, call)
 }
@@ -318,6 +351,9 @@ func sendQueuedRequest[T any](ctx context.Context, s *tunnelTransport, method st
 		ConversationID: s.conversationID,
 		Message:        message,
 		Tags:           s.tags,
+	}
+	if method == methodReadResource {
+		request.RequiredCapability = capabilityResources
 	}
 	if call != nil {
 		request.RequiredTool = call.Params.Name

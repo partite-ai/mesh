@@ -18,6 +18,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/mesh/pkg/trace"
 )
 
 type OpenAIModel struct {
@@ -164,6 +165,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
+		trace.SetModelUsage(ctx, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Model, resp.Usage)
 		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
 
@@ -195,6 +197,8 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 			input: input,
 		})
 	}
+
+	trace.SetModelUsage(ctx, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Model, resp.Usage)
 
 	return response, nil
 }

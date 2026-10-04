@@ -5,12 +5,12 @@ import (
 	"fmt"
 
 	"github.com/partite-ai/mesh/pkg/errors"
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -181,15 +181,21 @@ type IntentDescription struct {
 	Responses        []*ResponseDescription
 }
 
+// toolResponseToValues turns a tool's output into the values of its result. A
+// resource it returned enters the conversation and appears by its handle,
+// followed by whatever content came with it.
 func toolResponseToValues(ctx context.Context, convo conversation.Conversation, response *externaltool.CallResponse) ([]serializable.Value, error) {
 	values := make([]serializable.Value, 0, len(response.Output))
 	for _, item := range response.Output {
-		if rsc, ok := item.(artifact.Artifact); ok {
-			handle, err := convo.AddArtifact(ctx, rsc)
+		if returned, ok := item.(*resource.Returned); ok {
+			added, err := convo.AddResource(ctx, &returned.Resource)
 			if err != nil {
-				return nil, fmt.Errorf("failed to add artifact: %w", err)
+				return nil, fmt.Errorf("failed to add resource: %w", err)
 			}
-			values = append(values, serializable.NewReference("artifact", handle.HandleID()))
+			values = append(values, resource.Reference(added.Handle))
+			if returned.Content != nil {
+				values = append(values, returned.Content)
+			}
 		} else if data, ok := item.(serializable.Value); ok {
 			values = append(values, data)
 		} else {

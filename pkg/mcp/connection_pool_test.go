@@ -26,6 +26,10 @@ func (s *stubSession) callTool(context.Context, *ToolCall) (*sdk.CallToolResult,
 	return &sdk.CallToolResult{}, nil
 }
 
+func (s *stubSession) readResource(context.Context, string) (*sdk.ReadResourceResult, error) {
+	return &sdk.ReadResourceResult{}, nil
+}
+
 func (s *stubSession) close(context.Context) error {
 	s.destroyed.Store(true)
 	return nil

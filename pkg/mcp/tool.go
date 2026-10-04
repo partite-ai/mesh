@@ -12,11 +12,19 @@ type ToolDefinition struct {
 	// Title is an optional human-readable display name.
 	Title       string
 	Description string
-	InputSchema map[string]any
+	// InputSchema is the JSON schema of the tool's arguments, as the server
+	// wrote it. The order of its properties is part of what a model reads, so
+	// it is kept as bytes rather than read into a map.
+	InputSchema json.RawMessage
 	// OutputSchema describes the shape of structuredContent when the tool
-	// returns any.
-	OutputSchema map[string]any
+	// returns any, as the server wrote it.
+	OutputSchema json.RawMessage
 	Annotations  ToolAnnotation
+	// ResourceParameters names the parameters that take a resource, each with
+	// the media types it takes, from the tool's com.partite/resources
+	// annotation. A tool without the annotation has none. Routing does not
+	// depend on it, so Hash leaves it out.
+	ResourceParameters map[string][]string
 }
 
 type ToolAnnotation struct {
@@ -41,13 +49,21 @@ type ToolAnnotation struct {
 // arguments invalid, and every spurious change would strand calls already queued
 // against the old hash.
 //
-// The schema is always a map decoded from JSON, so marshalling is canonical —
-// encoding/json sorts map keys.
+// The schema is read into Go values before it is hashed. encoding/json sorts
+// the keys of a map, so the same schema hashes the same whatever order its keys
+// arrive in: from a relay that sends them as the server wrote them, and from an
+// older one that sent them sorted.
 func (t *ToolDefinition) Hash() string {
+	var schema any
+	if len(t.InputSchema) > 0 {
+		if err := json.Unmarshal(t.InputSchema, &schema); err != nil {
+			return ""
+		}
+	}
 	payload := struct {
-		Name        string         `json:"name"`
-		InputSchema map[string]any `json:"inputSchema"`
-	}{Name: t.Name, InputSchema: t.InputSchema}
+		Name        string `json:"name"`
+		InputSchema any    `json:"inputSchema"`
+	}{Name: t.Name, InputSchema: schema}
 
 	raw, err := json.Marshal(payload)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -96,33 +97,76 @@ func TestExplicitCompleteResultType(t *testing.T) {
 	}
 }
 
-// resource_link arrived in 2025-06-18. It has no runtime equivalent here, so it
-// is rendered as text rather than left as a hole in the output.
-func TestResourceLinkIsRenderedAsText(t *testing.T) {
+// A resource_link becomes a resource returned by the connection, in its place
+// among the text blocks. Nothing is read from the server.
+func TestResourceLinkIsReturnedAsAResource(t *testing.T) {
 	gateway := &Gateway{}
 
 	response, err := gateway.CreateToolCallResponse(context.Background(), "conn", toolResult(t, `{
 		"content": [
 			{"type": "text", "text": "before"},
-			{"type": "resource_link", "uri": "file:///src/main.rs", "name": "main.rs", "description": "entry point", "mimeType": "text/x-rust"},
+			{"type": "resource_link", "uri": "file:///src/main.rs", "name": "main.rs", "description": "entry point", "mimeType": "text/x-rust", "_meta": {"b": 2, "a": 1}},
 			{"type": "text", "text": "after"}
 		]
 	}`))
 	if err != nil {
 		t.Fatalf("CreateToolCallResponse: %v", err)
 	}
+	if len(response.Output) != 3 {
+		t.Fatalf("outputs = %v, want 3 entries", response.Output)
+	}
+	if response.Output[0] != serializable.VString("before") || response.Output[2] != serializable.VString("after") {
+		t.Errorf("surrounding text blocks lost: %v", response.Output)
+	}
+	returned, ok := response.Output[1].(*resource.Returned)
+	if !ok {
+		t.Fatalf("output 1 is %T, want a returned resource", response.Output[1])
+	}
+	want := resource.Descriptor{
+		Source:      "mcp://conn",
+		URI:         "file:///src/main.rs",
+		Name:        "main.rs",
+		Description: "entry point",
+		MimeType:    "text/x-rust",
+	}
+	got := returned.Resource
+	got.Meta = nil
+	if got != want {
+		t.Errorf("resource = %+v, want %+v", got, want)
+	}
+	meta, err := serializable.AppendJSON(nil, returned.Resource.Meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(meta) != `{"a":1,"b":2}` {
+		t.Errorf("meta = %s, want its keys sorted", meta)
+	}
+	if returned.Content != nil {
+		t.Errorf("a link came with content %v", returned.Content)
+	}
+}
 
-	got := textOutputs(t, response.Output)
-	if len(got) != 3 {
-		t.Fatalf("outputs = %q, want 3 entries", got)
+// An embedded text resource comes with its text.
+func TestEmbeddedTextResourceComesWithItsText(t *testing.T) {
+	gateway := &Gateway{}
+
+	response, err := gateway.CreateToolCallResponse(context.Background(), "conn", toolResult(t, `{
+		"content": [
+			{"type": "resource", "resource": {"uri": "report://7", "mimeType": "application/vnd.example.report+json", "text": "{\"total\":3}"}}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("CreateToolCallResponse: %v", err)
 	}
-	if got[0] != "before" || got[2] != "after" {
-		t.Errorf("surrounding text blocks lost: %q", got)
+	returned, ok := response.Output[0].(*resource.Returned)
+	if !ok {
+		t.Fatalf("output 0 is %T, want a returned resource", response.Output[0])
 	}
-	for _, want := range []string{"main.rs", "file:///src/main.rs", "text/x-rust", "entry point"} {
-		if !strings.Contains(got[1], want) {
-			t.Errorf("resource link description %q is missing %q", got[1], want)
-		}
+	if returned.Resource.URI != "report://7" || returned.Resource.MimeType != "application/vnd.example.report+json" {
+		t.Errorf("resource = %+v", returned.Resource)
+	}
+	if returned.Content != serializable.VString(`{"total":3}`) {
+		t.Errorf("content = %v, want the text", returned.Content)
 	}
 }
 

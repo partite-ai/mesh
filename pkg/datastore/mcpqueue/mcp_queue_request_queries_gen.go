@@ -38,7 +38,7 @@ func (q *generatedMcpQueueRequestQueries) getDb() modelg.DB {
 
 var _ mcpQueueRequestQueries = (*generatedMcpQueueRequestQueries)(nil)
 
-func (q *generatedMcpQueueRequestQueries) ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error) {
+func (q *generatedMcpQueueRequestQueries) ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, capabilities McpQueueCapabilities, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -64,6 +64,10 @@ func (q *generatedMcpQueueRequestQueries) ClaimMcpQueueRequest(ctx context.Conte
 	sqlText__ += vars__.CreatePlaceholder("tool_hashes", toolHashes)
 	sqlText__ += " "
 	sqlText__ += ", required_tool_hash)) "
+	sqlText__ += "AND (required_capability IS NULL OR partite_json_array_has( "
+	sqlText__ += vars__.CreatePlaceholder("capabilities", capabilities)
+	sqlText__ += " "
+	sqlText__ += ", required_capability)) "
 	sqlText__ += "ORDER BY id ASC "
 	sqlText__ += "LIMIT 1 "
 	sqlText__ += ") "
@@ -226,6 +230,7 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 	sqlText__ += "tags, "
 	sqlText__ += "required_tool, "
 	sqlText__ += "required_tool_hash, "
+	sqlText__ += "required_capability, "
 	sqlText__ += "response_correlation_key, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
@@ -256,6 +261,11 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("required_tool_hash", converters.OptionalValuer(params.RequiredToolHash, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("required_capability", converters.OptionalValuer(params.RequiredCapability, func(src__ string) driver.Valuer {
 		return basicValuer{src: src__}
 	}))
 	sqlText__ += " "
@@ -295,15 +305,19 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__9 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
-
-	cvt__10 := converters.JSONScanner(&result__.Response)
-
-	cvt__11 := converters.OptionalScanner(&result__.ReceiptHandle, func(dst__ *string) sql.Scanner {
+	cvt__9 := converters.OptionalScanner(&result__.RequiredCapability, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__12 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
+	cvt__10 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
+
+	cvt__11 := converters.JSONScanner(&result__.Response)
+
+	cvt__12 := converters.OptionalScanner(&result__.ReceiptHandle, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__13 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -352,17 +366,20 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 				case "required_tool_hash":
 					targets__[i__] = cvt__8
 
-				case "response_correlation_key":
+				case "required_capability":
 					targets__[i__] = cvt__9
 
-				case "response":
+				case "response_correlation_key":
 					targets__[i__] = cvt__10
 
-				case "receipt_handle":
+				case "response":
 					targets__[i__] = cvt__11
 
-				case "redeliver_at":
+				case "receipt_handle":
 					targets__[i__] = cvt__12
+
+				case "redeliver_at":
+					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -605,7 +622,7 @@ func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Contex
 
 }
 
-func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueToolCall, error) {
+func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -622,10 +639,11 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx conte
 	sqlText__ += "request_id, "
 	sqlText__ += "tags, "
 	sqlText__ += "required_tool, "
-	sqlText__ += "required_tool_hash "
+	sqlText__ += "required_tool_hash, "
+	sqlText__ += "required_capability "
 	sqlText__ += "FROM mcp_queue_request "
 	sqlText__ += "WHERE status = 0 "
-	sqlText__ += "AND required_tool_hash IS NOT NULL "
+	sqlText__ += "AND (required_tool_hash IS NOT NULL OR required_capability IS NOT NULL) "
 	sqlText__ += "AND created_at < "
 	sqlText__ += vars__.CreatePlaceholder("stalled_before", stalledBefore)
 	sqlText__ += " "
@@ -636,7 +654,7 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx conte
 		return nil, buildErr
 	}
 
-	var allRows__ []*StalledMcpQueueToolCall
+	var allRows__ []*StalledMcpQueueRequest
 
 	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -654,7 +672,7 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx conte
 			targets__ = make([]any, len(cols__))
 		}
 
-		var result__ StalledMcpQueueToolCall
+		var result__ StalledMcpQueueRequest
 
 		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
@@ -671,6 +689,10 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx conte
 		})
 
 		cvt__5 := converters.OptionalScanner(&result__.RequiredToolHash, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__6 := converters.OptionalScanner(&result__.RequiredCapability, func(dst__ *string) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
@@ -694,6 +716,9 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueToolCalls(ctx conte
 
 			case "required_tool_hash":
 				targets__[i__] = cvt__5
+
+			case "required_capability":
+				targets__[i__] = cvt__6
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {
@@ -912,15 +937,19 @@ func (q *generatedMcpQueueRequestQueries) LocateMcpQueueRequest(ctx context.Cont
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__9 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
-
-	cvt__10 := converters.JSONScanner(&result__.Response)
-
-	cvt__11 := converters.OptionalScanner(&result__.ReceiptHandle, func(dst__ *string) sql.Scanner {
+	cvt__9 := converters.OptionalScanner(&result__.RequiredCapability, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__12 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
+	cvt__10 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
+
+	cvt__11 := converters.JSONScanner(&result__.Response)
+
+	cvt__12 := converters.OptionalScanner(&result__.ReceiptHandle, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__13 := converters.OptionalScanner(&result__.RedeliverAt, func(dst__ *time.Time) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -969,17 +998,20 @@ func (q *generatedMcpQueueRequestQueries) LocateMcpQueueRequest(ctx context.Cont
 				case "required_tool_hash":
 					targets__[i__] = cvt__8
 
-				case "response_correlation_key":
+				case "required_capability":
 					targets__[i__] = cvt__9
 
-				case "response":
+				case "response_correlation_key":
 					targets__[i__] = cvt__10
 
-				case "receipt_handle":
+				case "response":
 					targets__[i__] = cvt__11
 
-				case "redeliver_at":
+				case "receipt_handle":
 					targets__[i__] = cvt__12
+
+				case "redeliver_at":
+					targets__[i__] = cvt__13
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
