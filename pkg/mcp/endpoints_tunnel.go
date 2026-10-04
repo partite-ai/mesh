@@ -1,18 +1,19 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/optional"
@@ -252,8 +253,10 @@ func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, what string
 
 // sessionRequest is the body a relay creates a session with.
 type sessionRequest struct {
+	// Tools is a tools/list result. Each tool is read with decodeTool, so its
+	// schema keeps the order the server wrote it in.
 	Tools *struct {
-		Tools []*sdk.Tool `json:"tools"`
+		Tools []json.RawMessage `json:"tools"`
 	} `json:"tools"`
 
 	// ClientInfo names the relay for an operator reading a list of them. Nothing
@@ -263,10 +266,29 @@ type sessionRequest struct {
 		Version string `json:"version"`
 	} `json:"client_info"`
 
+	// Capabilities is the server's capabilities object, as MCP defines it. Only
+	// the names of the capabilities are kept. A relay that sends none is given
+	// tool calls only.
+	Capabilities map[string]json.RawMessage `json:"capabilities"`
+
 	// PreviousSessionToken is a live session this one replaces, so a relay whose
 	// tool list changed does not leave a gap where the engine believes nothing is
 	// there.
 	PreviousSessionToken string `json:"previous_session_token"`
+}
+
+// capabilityNames returns the names of the declared capabilities, sorted. A
+// capability set to null is not declared.
+func capabilityNames(capabilities map[string]json.RawMessage) []string {
+	names := make([]string, 0, len(capabilities))
+	for name, value := range capabilities {
+		if string(bytes.TrimSpace(value)) == "null" {
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // sessionResponse is what creating a session returns. It says nothing about what
@@ -307,15 +329,18 @@ func (s *McpTunnelEndpoints) handleCreateSession(w http.ResponseWriter, r *http.
 	}
 
 	tools := make([]*ToolDefinition, 0, len(declaration.Tools.Tools))
-	for _, tool := range declaration.Tools.Tools {
-		definition, err := toolDefinitionFromSDK(tool)
+	for _, raw := range declaration.Tools.Tools {
+		tool, err := decodeTool(raw)
 		if err != nil {
 			log.Info(r.Context(), "rejecting a declared tool", "error", err)
 			http.Error(w, "invalid tool definition", http.StatusBadRequest)
 			return
 		}
-		if definition == nil {
-			continue
+		definition, err := toolDefinitionFromMCP(tool)
+		if err != nil {
+			log.Info(r.Context(), "rejecting a declared tool", "error", err)
+			http.Error(w, "invalid tool definition", http.StatusBadRequest)
+			return
 		}
 		tools = append(tools, definition)
 	}
@@ -330,6 +355,7 @@ func (s *McpTunnelEndpoints) handleCreateSession(w http.ResponseWriter, r *http.
 		// Hashed once, here, so neither a poll nor the sweeper has to recompute
 		// them.
 		ToolHashes:   ToolHashes(tools),
+		Capabilities: capabilityNames(declaration.Capabilities),
 		RemoteAddr:   r.RemoteAddr,
 		ForwardedFor: forwardedFor(r),
 	}
@@ -522,7 +548,7 @@ func (s *McpTunnelEndpoints) handleWork(w http.ResponseWriter, r *http.Request, 
 	// A relay is only ever offered a call built from a definition it declared,
 	// which is what makes it safe for an older relay to keep serving during a
 	// deploy that changed a tool.
-	delivered, err := s.take(r.Context(), session.ConnectionID, subscription, session.ToolHashes, lease, held)
+	delivered, err := s.take(r.Context(), session, subscription, lease, held)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -548,16 +574,15 @@ func (s *McpTunnelEndpoints) handleWork(w http.ResponseWriter, r *http.Request, 
 // to do.
 func (s *McpTunnelEndpoints) take(
 	ctx context.Context,
-	connectionID string,
+	session *RelaySession,
 	subscription *Subscription,
-	toolHashes []string,
 	lease optional.Optional[time.Duration],
 	wait time.Duration,
 ) (*DeliveredRequest, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 
-	delivered, err := s.requestStore.TakeOutboundRequest(ctx, connectionID, subscription, toolHashes, lease)
+	delivered, err := s.requestStore.TakeOutboundRequest(ctx, session.ConnectionID, subscription, session.ToolHashes, session.Capabilities, lease)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, nil

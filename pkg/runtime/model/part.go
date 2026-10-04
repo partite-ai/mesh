@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 
@@ -25,7 +24,7 @@ type MessagePartEncoder interface {
 	EncodeIdentityPart(id string)
 	EncodeTaskInstructionsPart(text string)
 	EncodeSystemInstructionsPart(sectionName string, text string)
-	EncodeArtifact(artifact *Artifact)
+	EncodeResources(resources *Resources)
 	EncodeUserPromptPart(data serializable.Value)
 	EncodeMemoryPart(description string, records []MemoryRecord)
 	EncodeConversationHistoryPart(turns []ConversationTurn)
@@ -40,7 +39,7 @@ func (NullMessagePartEncoder) EncodeToolDefinition(name string, description stri
 func (NullMessagePartEncoder) EncodeIdentityPart(id string)                                 {}
 func (NullMessagePartEncoder) EncodeTaskInstructionsPart(text string)                       {}
 func (NullMessagePartEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {}
-func (NullMessagePartEncoder) EncodeArtifact(artifact *Artifact)                            {}
+func (NullMessagePartEncoder) EncodeResources(resources *Resources)                         {}
 func (NullMessagePartEncoder) EncodeUserPromptPart(data serializable.Value)                 {}
 func (NullMessagePartEncoder) EncodeMemoryPart(string, []MemoryRecord)                      {}
 func (NullMessagePartEncoder) EncodeConversationHistoryPart([]ConversationTurn)             {}
@@ -158,15 +157,6 @@ func (s systemInstructionsPart) EncodeMessagePart(encoder MessagePartEncoder) {
 	encoder.EncodeSystemInstructionsPart(s.sectionName, s.text)
 }
 
-type Artifact struct {
-	URI                string
-	MimeType           string
-	PromptInstructions string
-	Metadata           serializable.VMap
-	OperationNames     []string
-	ReadContent        func(ctx context.Context) ([]byte, error)
-}
-
 type serializableTypeSchemaAdapter struct {
 	schema serializable.Type
 }
@@ -200,4 +190,22 @@ func JSONSchemaMap(schema ToolSchema) (map[string]any, error) {
 		return nil, fmt.Errorf("failed to read JSON schema: %w", err)
 	}
 	return out, nil
+}
+
+// A ToolDefinitionPart offers the model a tool. Before the history, it is part
+// of the tool list. In the history, it is a tool that became available at that
+// point: an encoder whose model takes tools mid-conversation adds it there,
+// and any other adds it to the tool list.
+type ToolDefinitionPart struct {
+	Name        string
+	Description string
+	Schema      ToolSchema
+}
+
+func NewToolDefinitionPart(name string, description string, schema ToolSchema) ToolDefinitionPart {
+	return ToolDefinitionPart{Name: name, Description: description, Schema: schema}
+}
+
+func (p ToolDefinitionPart) EncodeMessagePart(encoder MessagePartEncoder) {
+	encoder.EncodeToolDefinition(p.Name, p.Description, p.Schema)
 }

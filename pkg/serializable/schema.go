@@ -215,16 +215,15 @@ func (t *TMap) Validate(value Value) (Value, error) {
 		if converted, err := tProp.Validate(v); err != nil {
 			return nil, fmt.Errorf("property %s: %w", k, err)
 		} else {
-			if sm, ok := vm.(settableMap); ok {
-				sm.set(k, converted)
-			} else {
-				om := orderedMap{}
+			om, ok := vm.(orderedMap)
+			if !ok {
+				om = newOrderedMap(0)
 				for k, v := range vm.Items() {
-					om = append(om, ObjectProperty{Key: k, Value: v})
+					om.set(k, v)
 				}
-				om.set(k, converted)
 				vm = om
 			}
+			om.set(k, converted)
 		}
 	}
 	for _, prop := range t.Properties {

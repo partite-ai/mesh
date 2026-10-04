@@ -310,14 +310,16 @@ func nonEmpty(value string) *string {
 	return &value
 }
 
-func orEmptySchema(schema map[string]any) any {
-	if schema == nil {
-		return map[string]any{}
+// orEmptySchema and schemaOrNil hand a schema to GraphQL as the bytes the
+// server wrote, which the JSON scalar writes out as they are.
+func orEmptySchema(schema json.RawMessage) any {
+	if len(schema) == 0 {
+		return json.RawMessage(`{}`)
 	}
 	return schema
 }
 
-func schemaOrNil(schema map[string]any) any {
+func schemaOrNil(schema json.RawMessage) any {
 	if len(schema) == 0 {
 		return nil
 	}

@@ -3,10 +3,8 @@ package asset
 import (
 	"context"
 	"io"
-	"net/url"
 
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
-	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
 
 type Asset interface {
@@ -32,62 +30,32 @@ type AssetInfo struct {
 	Body          io.Reader
 }
 
-type AssetArtifact struct {
-	asset Asset
-	md    *AssetArtifactMetdatata
-}
-
-var _ artifact.Artifact = (*AssetArtifact)(nil)
-
-type AssetArtifactMetdatata struct {
-	PromptInstructions string
-}
-
-func NewAssetArtifact(asset Asset, md *AssetArtifactMetdatata) *AssetArtifact {
-	if md == nil {
-		md = &AssetArtifactMetdatata{}
-	}
-	return &AssetArtifact{asset: asset, md: md}
-}
-
-func (r *AssetArtifact) URL() *url.URL {
-	return &url.URL{
-		Scheme: "asset",
-		Path:   r.asset.ID(),
+// ResourceOf describes an asset as a resource mesh made, such as a file
+// attached to a request or an image a tool returned.
+func ResourceOf(a Asset) resource.Descriptor {
+	return resource.Descriptor{
+		Source:   resource.SourceAsset,
+		URI:      resource.AssetURI(a.ID()),
+		Name:     a.Filename(),
+		MimeType: a.ContentType(),
 	}
 }
-func (r *AssetArtifact) MimeType() string {
-	return r.asset.ContentType()
-}
-func (r *AssetArtifact) PromptInstructions() string {
-	return r.md.PromptInstructions
-}
-func (r *AssetArtifact) Metadata() serializable.VMap {
-	return serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "filename",
-			Value: serializable.VString(r.asset.Filename()),
-		},
-	)
-}
-func (r *AssetArtifact) Operations() []*artifact.Operation {
-	return nil
+
+// Returned is an asset as a tool returns it: a resource mesh made, with its
+// bytes shown.
+func Returned(a Asset) *resource.Returned {
+	return &resource.Returned{
+		Resource: ResourceOf(a),
+		Content:  resource.AssetReference(a.ID()),
+	}
 }
 
-func (r *AssetArtifact) HasContent() bool {
-	return true
-}
-
-func (r *AssetArtifact) ReadContent(ctx context.Context) ([]byte, error) {
-	rc, err := r.asset.Open(ctx)
+// ReadAll reads an asset's bytes.
+func ReadAll(ctx context.Context, a Asset) ([]byte, error) {
+	rc, err := a.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
-
-	content, err := io.ReadAll(rc)
-	if err != nil {
-		return nil, err
-	}
-	return content, nil
+	return io.ReadAll(rc)
 }

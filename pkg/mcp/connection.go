@@ -73,19 +73,27 @@ type ConnectionTransport interface {
 	// callTool invokes a tool and waits for its result.
 	callTool(ctx context.Context, call *ToolCall) (*sdk.CallToolResult, error)
 
+	// readResource reads a resource the server returned.
+	readResource(ctx context.Context, uri string) (*sdk.ReadResourceResult, error)
+
 	// destroy releases the session's resources.
 	close(ctx context.Context) error
 }
 
-// asyncTransport is implemented by transports that can hand a tool call off for
-// another process to deliver, instead of holding a request open for the result.
+// asyncTransport is implemented by transports that can hand a tool call or a
+// resource read off for another process to deliver, instead of holding a request open for the result.
 type asyncTransport interface {
 	ConnectionTransport
 
 	// callToolAsync queues a tool call. The result is delivered out of band and
 	// correlated back to the caller with responseCorrelationKey.
 	callToolAsync(ctx context.Context, call *ToolCall, responseCorrelationKey serializable.Value) error
+
+	// readResourceAsync queues a resource read, delivered the same way.
+	readResourceAsync(ctx context.Context, uri string, responseCorrelationKey serializable.Value) error
 }
+
+const methodReadResource = "resources/read"
 
 // ToolCall is one invocation: what to call, and which definition of it the
 // arguments were built from.

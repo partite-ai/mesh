@@ -42,6 +42,11 @@ type modelResponseToolCall struct {
 	id    string
 	name  string
 	input serializable.VMap
+
+	// item is the function call as the API returned it, with its item ID and
+	// status. It is replayed as it is. A call stored before items were kept
+	// has none, and is rebuilt from the fields above.
+	item *responses.ResponseOutputItemUnion
 }
 
 func (m *modelResponseToolCall) GetToolCallID() string {
@@ -61,6 +66,9 @@ func (m *modelResponseToolCall) EncodeMessagePart(encoder model.MessagePartEncod
 }
 
 func (m *modelResponseToolCall) getOpenAIPart() responses.ResponseOutputItemUnion {
+	if m.item != nil {
+		return *m.item
+	}
 	args, _ := serializable.AppendJSON(nil, m.input)
 	raw, _ := json.Marshal(map[string]string{
 		"type":      "function_call",
@@ -76,20 +84,27 @@ func (m *modelResponseToolCall) getOpenAIPart() responses.ResponseOutputItemUnio
 type modelResponseToolCallSerde struct{}
 
 func (m modelResponseToolCallSerde) Encode(part *modelResponseToolCall) (serializable.Value, error) {
-	return serializable.NewMap(
-		serializable.ObjectProperty{
+	properties := []serializable.ObjectProperty{
+		{
 			Key:   "id",
 			Value: serializable.VString(part.id),
 		},
-		serializable.ObjectProperty{
+		{
 			Key:   "name",
 			Value: serializable.VString(part.name),
 		},
-		serializable.ObjectProperty{
+		{
 			Key:   "input",
 			Value: part.input,
 		},
-	), nil
+	}
+	if part.item != nil {
+		properties = append(properties, serializable.ObjectProperty{
+			Key:   "item",
+			Value: serializable.VString(part.item.RawJSON()),
+		})
+	}
+	return serializable.NewMap(properties...), nil
 }
 
 func (m modelResponseToolCallSerde) Decode(seri serializable.Value) (*modelResponseToolCall, error) {
@@ -109,10 +124,19 @@ func (m modelResponseToolCallSerde) Decode(seri serializable.Value) (*modelRespo
 			return zero, fmt.Errorf("missing 'input' field in tool call part")
 		}
 
+		var item *responses.ResponseOutputItemUnion
+		if raw, ok := serializable.GetMapValue[string](seri, "item"); ok {
+			item = new(responses.ResponseOutputItemUnion)
+			if err := json.Unmarshal([]byte(raw), item); err != nil {
+				return zero, fmt.Errorf("read 'item' of tool call part: %w", err)
+			}
+		}
+
 		return &modelResponseToolCall{
 			id:    id,
 			name:  name,
 			input: input,
+			item:  item,
 		}, nil
 	default:
 		return zero, fmt.Errorf("expected VMap, got %T", seri)

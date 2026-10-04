@@ -6,18 +6,17 @@ import (
 	"encoding/hex"
 	"fmt"
 	"iter"
-	"maps"
 	"net/url"
-	"slices"
 	"testing"
 
 	"github.com/go-test/deep"
+	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/runtime/agent"
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -128,33 +127,33 @@ func TestMesh(t *testing.T) {
 
 type mockConversationStore struct {
 	chs       map[conversation.RequestID]chan conversation.RequestOutput
-	artifacts map[string]artifact.Handle
+	resources *mockResources
 }
 
 func newMockConversationStore() *mockConversationStore {
 	return &mockConversationStore{
 		chs:       make(map[conversation.RequestID]chan conversation.RequestOutput),
-		artifacts: make(map[string]artifact.Handle),
+		resources: &mockResources{},
 	}
 }
 
 func (m *mockConversationStore) New(ctx context.Context) (conversation.Conversation, error) {
 	return &mockConversation{
 		chs:       m.chs,
-		artifacts: m.artifacts,
+		resources: m.resources,
 	}, nil
 }
 
 func (m *mockConversationStore) Get(ctx context.Context, convoID string) (conversation.Conversation, error) {
 	return &mockConversation{
 		chs:       m.chs,
-		artifacts: m.artifacts,
+		resources: m.resources,
 	}, nil
 }
 
 type mockConversation struct {
 	chs         map[conversation.RequestID]chan conversation.RequestOutput
-	artifacts   map[string]artifact.Handle
+	resources   *mockResources
 	checkpoints []checkpoint.Checkpoint
 	tags        []*conversation.Tag
 }
@@ -211,24 +210,28 @@ func (m *mockConversation) GetRequestOutput(ctx context.Context, requestID conve
 	return conversation.RequestOutput{}, fmt.Errorf("not implemented")
 }
 
-func (m *mockConversation) AddArtifact(ctx context.Context, rsc artifact.Artifact) (artifact.Handle, error) {
-	rid := newID[string]()
-	handle := artifact.NewArtifactHandle(rid, rsc)
-	m.artifacts[rid] = handle
-	return handle, nil
+// mockResources are the resources of the conversations of a mock store.
+type mockResources struct {
+	list []*resource.Resource
 }
 
-func (m *mockConversation) RemoveArtifact(ctx context.Context, handle artifact.Handle) error {
-	_, exists := m.artifacts[handle.HandleID()]
-	if !exists {
-		return fmt.Errorf("artifact not found: %s", handle.HandleID())
+func (m *mockConversation) AddResource(ctx context.Context, descriptor *resource.Descriptor) (*resource.Resource, error) {
+	for _, r := range m.resources.list {
+		if r.Source == descriptor.Source && r.URI == descriptor.URI {
+			return r, nil
+		}
 	}
-	delete(m.artifacts, handle.HandleID())
-	return nil
+	r := &resource.Resource{Handle: fmt.Sprintf("r%d", len(m.resources.list)+1), Descriptor: *descriptor}
+	m.resources.list = append(m.resources.list, r)
+	return r, nil
 }
 
-func (m *mockConversation) GetArtifacts(ctx context.Context) ([]artifact.Handle, error) {
-	return slices.Collect(maps.Values(m.artifacts)), nil
+func (m *mockConversation) Resources(ctx context.Context) ([]*resource.Resource, error) {
+	return m.resources.list, nil
+}
+
+func (m *mockConversation) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
+	return nil, fmt.Errorf("assets are not supported")
 }
 
 func (m *mockConversation) CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {

@@ -6,12 +6,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"iter"
-	"maps"
-	"slices"
 
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
+	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -25,7 +24,6 @@ func (s *memConversationStore) New(ctx context.Context) (conversation.Conversati
 	c := &memConversation{
 		id:          id,
 		requests:    make(map[conversation.RequestID]chan conversation.RequestOutput),
-		artifacts:   make(map[string]artifact.Handle),
 		checkpoints: make(map[string]*memCheckpoint),
 	}
 	s.conversations[id] = c
@@ -43,7 +41,7 @@ type memConversation struct {
 	id          string
 	requests    map[conversation.RequestID]chan conversation.RequestOutput
 	requestTags map[conversation.RequestID][]*conversation.Tag
-	artifacts   map[string]artifact.Handle
+	resources   []*resource.Resource
 	checkpoints map[string]*memCheckpoint
 }
 
@@ -98,24 +96,26 @@ func (c *memConversation) GetRequestOutput(ctx context.Context, requestID conver
 	return conversation.RequestOutput{}, fmt.Errorf("not implemented")
 }
 
-func (c *memConversation) AddArtifact(ctx context.Context, art artifact.Artifact) (artifact.Handle, error) {
-	id := newID[string]()
-	handle := artifact.NewArtifactHandle(id, art)
-	c.artifacts[id] = handle
-	return handle, nil
-}
-
-func (c *memConversation) RemoveArtifact(ctx context.Context, handle artifact.Handle) error {
-	_, exists := c.artifacts[handle.HandleID()]
-	if !exists {
-		return fmt.Errorf("artifact not found: %s", handle.HandleID())
+// AddResource adds a resource, or returns the one already added from the same
+// source and URI.
+func (c *memConversation) AddResource(ctx context.Context, descriptor *resource.Descriptor) (*resource.Resource, error) {
+	for _, r := range c.resources {
+		if r.Source == descriptor.Source && r.URI == descriptor.URI {
+			return r, nil
+		}
 	}
-	delete(c.artifacts, handle.HandleID())
-	return nil
+	r := &resource.Resource{Handle: fmt.Sprintf("r%d", len(c.resources)+1), Descriptor: *descriptor}
+	c.resources = append(c.resources, r)
+	return r, nil
 }
 
-func (c *memConversation) GetArtifacts(ctx context.Context) ([]artifact.Handle, error) {
-	return slices.Collect(maps.Values(c.artifacts)), nil
+func (c *memConversation) Resources(ctx context.Context) ([]*resource.Resource, error) {
+	return c.resources, nil
+}
+
+// GetAsset fails: a conversation held in memory has nowhere to keep assets.
+func (c *memConversation) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
+	return nil, fmt.Errorf("assets are not supported")
 }
 
 func (c *memConversation) CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {

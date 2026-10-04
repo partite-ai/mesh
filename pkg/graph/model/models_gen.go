@@ -58,14 +58,6 @@ type APIKeysConnection struct {
 	Edges      []*APIKeyEdge `json:"edges"`
 }
 
-type ArtifactPart struct {
-	URI                string   `json:"uri"`
-	MimeType           string   `json:"mimeType"`
-	PromptInstructions *string  `json:"promptInstructions,omitempty"`
-	Metadata           any      `json:"metadata,omitempty"`
-	OperationNames     []string `json:"operationNames"`
-}
-
 type AuthenticationResult struct {
 	Completed     bool    `json:"completed"`
 	Authenticated bool    `json:"authenticated"`
@@ -1622,6 +1614,17 @@ type RawParticleCredentialInput struct {
 	Value string `json:"value"`
 }
 
+// A resource the prompt or a tool output of a call referred to.
+type ResourcePart struct {
+	Handle      string `json:"handle"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	MimeType    string `json:"mimeType"`
+	Source      string `json:"source"`
+	URI         string `json:"uri"`
+	Metadata    any    `json:"metadata,omitempty"`
+}
+
 type RouteEdge struct {
 	Node   *configuration.Route `json:"node"`
 	Cursor string               `json:"cursor"`
@@ -1699,7 +1702,7 @@ type TraceMessageParts struct {
 	UserSystemInstructions []*TraceUserSystemInstructions `json:"userSystemInstructions,omitempty"`
 	UserPrompt             any                            `json:"userPrompt,omitempty"`
 	UserToolOutputs        []*ToolOutputPart              `json:"userToolOutputs,omitempty"`
-	UserArtifacts          []*ArtifactPart                `json:"userArtifacts,omitempty"`
+	UserResources          []*ResourcePart                `json:"userResources,omitempty"`
 	UserToolDefinitions    []*ToolDefinitionPart          `json:"userToolDefinitions,omitempty"`
 	// What memory put in the prompt, one block for each injection that found records.
 	UserMemories []*MemoryPart `json:"userMemories,omitempty"`

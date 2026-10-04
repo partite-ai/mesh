@@ -29,6 +29,13 @@ type Definition struct {
 	// the input to the tool and to encode the messages in a format that the tool can understand.
 	MessageType messagetype.MessageType
 
+	// ResourceParameters names the parameters that take a resource, each with
+	// the media types it takes. The agent sees the tool only when the
+	// conversation holds a resource each such parameter takes, and passes a
+	// resource's handle, which is replaced with its URI before the call goes
+	// out. A tool with none is always offered.
+	ResourceParameters map[string][]string
+
 	// Enabled is a binding that indicates whether the tool is enabled or not. This can be used to
 	// dynamically enable or disable the tool based on user preferences or other conditions.
 	Enabled binding.Binding[bool]
@@ -46,10 +53,10 @@ type CallRequest struct {
 }
 
 // CallResponse represents the response from an external tool call. It contains the output of the
-// tool, which can be either a serializable.Value or a artifact.Artifact, and a boolean indicating
+// tool, each item either a serializable.Value or a *resource.Returned, and a boolean indicating
 // whether the call resulted in an error.
 type CallResponse struct {
-	Output  []any // Either a serializable.Value or a artifact.Artifact
+	Output  []any // Either a serializable.Value or a *resource.Returned
 	IsError bool
 }
 

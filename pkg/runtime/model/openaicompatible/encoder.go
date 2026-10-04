@@ -1,6 +1,7 @@
 package openaicompatible
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -8,11 +9,11 @@ import (
 
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/packages/param"
-	"github.com/openai/openai-go/responses"
 	"github.com/openai/openai-go/shared"
 	"github.com/tiktoken-go/tokenizer"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -21,16 +22,15 @@ type partEncoder struct {
 	identityParts           []string
 	taskInstructionsParts   []string
 	systemInstructionsParts []systemInstructionsPart
-	artifacts               []*model.Artifact
+	resources               *model.Resources
 	currentInputMessage     *openai.ChatCompletionUserMessageParam
 	currentOutputMessage    *openai.ChatCompletionAssistantMessageParam
 	// pendingReasoning is the reasoning of the answer being replayed. It
 	// goes on the next assistant message, which the text or tool call part
 	// of the same answer creates.
-	pendingReasoning           map[string]any
-	messages                   []openai.ChatCompletionMessageParamUnion
-	pendingArtifactResolutions []pendingArtifactResolution
-	err                        error
+	pendingReasoning map[string]any
+	messages         []openai.ChatCompletionMessageParamUnion
+	err              error
 }
 
 func (e *partEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
@@ -82,64 +82,71 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 	e.EncodeUserPromptPart(serializable.VString(model.RenderMemoriesXML(description, records)))
 }
 
+// EncodeUserPromptPart writes a part of the turn's input. Each resource it
+// refers to follows it, as its element and, for a resource whose bytes mesh
+// holds, its content.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 	e.pendingReasoning = nil
-
-	var refsEncoder extractArtifactRefsEncoder
-	data.Encode(&refsEncoder)
-
-	if refsEncoder.err != nil {
-		e.err = refsEncoder.err
-		return
-	}
+	e.currentOutputMessage = nil
 
 	var de dataEncoder
 	data.Encode(&de)
-
 	if de.err != nil {
 		e.err = de.err
+		return
 	}
 
-	var responseContents []openai.ChatCompletionContentPartUnionParam
-
+	var contents []openai.ChatCompletionContentPartUnionParam
 	if de.value != "" {
-		responseContents = append(responseContents, openai.ChatCompletionContentPartUnionParam{
-			OfText: &openai.ChatCompletionContentPartTextParam{
-				Text: de.value,
-			},
-		})
+		contents = append(contents, textPart(de.value))
 	}
-
-	if e.currentInputMessage == nil {
-		e.currentInputMessage = &openai.ChatCompletionUserMessageParam{
-			Role: "user",
+	for _, handle := range model.ResourceHandles(data) {
+		held, ok := e.resources.Resource(handle)
+		if !ok {
+			contents = append(contents, textPart(model.UnknownResourceElement(handle)))
+			continue
+		}
+		shown, err := e.resources.ShowInInput(held, contentLimits)
+		if err != nil {
+			e.err = err
+			return
+		}
+		contents = append(contents, textPart(shown.Element))
+		if shown.Content != nil {
+			contents = append(contents, contentPart(held, shown.Content))
 		}
 	}
 
-	var message openai.ChatCompletionUserMessageParam
-	message.Content.OfArrayOfContentParts = append(message.Content.OfArrayOfContentParts, responseContents...)
-	message.Role = "user"
-	e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
-		OfUser: &message,
-	})
-	e.currentInputMessage = &message
-
-	for _, ref := range refsEncoder.refs {
-		e.pendingArtifactResolutions = append(e.pendingArtifactResolutions, pendingArtifactResolution{
-			artifactURI: ref,
-			attachTo:    e.currentInputMessage,
-		})
-	}
-
-	e.currentOutputMessage = nil
-}
-
-func (e *partEncoder) applyPendingReasoning(msg *openai.ChatCompletionAssistantMessageParam) {
-	if e.pendingReasoning == nil {
+	if e.currentInputMessage != nil {
+		e.currentInputMessage.Content.OfArrayOfContentParts = append(e.currentInputMessage.Content.OfArrayOfContentParts, contents...)
 		return
 	}
-	msg.SetExtraFields(e.pendingReasoning)
-	e.pendingReasoning = nil
+	message := &openai.ChatCompletionUserMessageParam{Role: "user"}
+	message.Content.OfArrayOfContentParts = contents
+	e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
+		OfUser: message,
+	})
+	e.currentInputMessage = message
+}
+
+// outputMessage returns the assistant message of the reply being replayed,
+// and starts one if the reply has none yet. The reasoning, text and tool
+// calls of one reply all go on this one message.
+func (e *partEncoder) outputMessage() *openai.ChatCompletionAssistantMessageParam {
+	if e.currentOutputMessage == nil {
+		e.currentOutputMessage = &openai.ChatCompletionAssistantMessageParam{
+			Role: "assistant",
+		}
+		if e.pendingReasoning != nil {
+			e.currentOutputMessage.SetExtraFields(e.pendingReasoning)
+			e.pendingReasoning = nil
+		}
+		e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
+			OfAssistant: e.currentOutputMessage,
+		})
+	}
+	e.currentInputMessage = nil
+	return e.currentOutputMessage
 }
 
 func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
@@ -147,86 +154,44 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	case modelResponseThinking:
 		e.pendingReasoning = map[string]any{part.field: part.text}
 	case modelResponsePart:
-		param := part.getOpenAIPart().ToAssistantMessageParam()
-		e.applyPendingReasoning(&param)
-		e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
-			OfAssistant: &param,
-		})
-		e.currentOutputMessage = nil
-		e.currentInputMessage = nil
+		// The stored message also holds the tool calls of the reply. Those
+		// come back as tool call parts of their own, so only the text is
+		// taken here.
+		e.outputMessage().Content.OfString = param.NewOpt(part.getOpenAIPart().Content)
 	case *modelResponseToolCall:
-		if e.currentOutputMessage == nil {
-			e.currentOutputMessage = &openai.ChatCompletionAssistantMessageParam{
-				Role: "assistant",
-			}
-			e.applyPendingReasoning(e.currentOutputMessage)
-		}
-		e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
-			OfAssistant: e.currentOutputMessage,
-		})
-
 		argsText, err := serializable.AppendJSON(nil, part.input)
 		if err != nil {
 			e.err = err
 			return
 		}
-		e.currentOutputMessage.ToolCalls = append(e.currentOutputMessage.ToolCalls, openai.ChatCompletionMessageToolCallParam{
+		msg := e.outputMessage()
+		msg.ToolCalls = append(msg.ToolCalls, openai.ChatCompletionMessageToolCallParam{
 			ID: part.GetToolCallID(),
 			Function: openai.ChatCompletionMessageToolCallFunctionParam{
 				Name:      part.GetToolName(),
 				Arguments: string(argsText),
 			},
 		})
-		e.currentInputMessage = nil
 	default:
 		e.err = fmt.Errorf("unsupported model response part type: %T", part)
 	}
 }
 
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
+	// A tool result ends the reply before it and any user message.
 	e.pendingReasoning = nil
+	e.currentInputMessage = nil
+	e.currentOutputMessage = nil
 
+	text, err := e.resources.ToolOutputText(output)
+	if err != nil {
+		e.err = err
+		return
+	}
+	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 	if isError {
-		errorMessages := make([]string, len(output))
-		for i, v := range output {
-			var de dataEncoder
-			v.Encode(&de)
-			if de.err != nil {
-				e.err = de.err
-				return
-			}
-
-			errorMessages[i] = de.value
-		}
-
-		errorMessage := "ERROR: " + strings.Join(errorMessages, ", ")
-
-		e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
-			OfTool: &openai.ChatCompletionToolMessageParam{
-				ToolCallID: callID,
-				Content: openai.ChatCompletionToolMessageParamContentUnion{
-					OfString: param.NewOpt(errorMessage),
-				},
-			},
-		})
-		return
+		message = "ERROR: " + text
 	}
-
-	var outItem serializable.Value
-	if len(output) == 1 {
-		outItem = output[0]
-	} else {
-		outItem = serializable.NewList(output...)
-	}
-
-	var de dataEncoder
-	outItem.Encode(&de)
-	if de.err != nil {
-		e.err = de.err
-		return
-	}
-
-	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, de.value)
 	e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
 		OfTool: &openai.ChatCompletionToolMessageParam{
 			ToolCallID: callID,
@@ -235,13 +200,10 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 			},
 		},
 	})
-
-	e.currentInputMessage = nil
-	e.currentOutputMessage = nil
 }
 
-func (e *partEncoder) EncodeArtifact(art *model.Artifact) {
-	e.artifacts = append(e.artifacts, art)
+func (e *partEncoder) EncodeResources(resources *model.Resources) {
+	e.resources = resources
 }
 
 func (e *partEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
@@ -304,96 +266,6 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]openai.ChatCompletio
 		})
 	}
 
-	if len(e.artifacts) > 0 {
-		var sb strings.Builder
-		sb.WriteString("<artifacts>\n")
-		for _, part := range e.artifacts {
-			sb.WriteString("\t<artifact>\n")
-			sb.WriteString("\t\t<artifact_uri>")
-			sb.WriteString(part.URI)
-			sb.WriteString("</artifact_uri>\n")
-			sb.WriteString("\t\t<mime_type>")
-			sb.WriteString(part.MimeType)
-			sb.WriteString("</mime_type>\n")
-			if part.PromptInstructions != "" {
-				sb.WriteString("\t\t<instructions>")
-				sb.WriteString(part.PromptInstructions)
-				sb.WriteString("</instructions>\n")
-			}
-			var de dataEncoder
-			part.Metadata.Encode(&de)
-			if de.err != nil {
-				e.err = de.err
-			}
-			sb.WriteString("\t\t<metadata>")
-			sb.WriteString(de.value)
-			sb.WriteString("</metadata>\n")
-			sb.WriteString("\t\t<valid_operations>")
-			sb.WriteString(strings.Join(part.OperationNames, ","))
-			sb.WriteString("</valid_operations>\n")
-			sb.WriteString("\t</artifact>\n")
-		}
-		sb.WriteString("</artifacts>\n")
-		system = append(system, openai.ChatCompletionMessageParamUnion{
-			OfDeveloper: &openai.ChatCompletionDeveloperMessageParam{
-				Content: openai.ChatCompletionDeveloperMessageParamContentUnion{
-					OfString: param.NewOpt(sb.String()),
-				},
-			},
-		})
-	}
-
-	for _, res := range e.pendingArtifactResolutions {
-		for _, part := range e.artifacts {
-			if part.URI == res.artifactURI && part.ReadContent != nil {
-				content, err := part.ReadContent(ctx)
-				if err != nil {
-					return nil, err
-				}
-				switch part.MimeType {
-				case "image/jpeg", "image/png", "image/gif", "image/webp":
-					//data:[<media-type>][;base64],<data>
-					url := fmt.Sprintf("data:%s;base64,", part.MimeType)
-					url += base64.StdEncoding.EncodeToString(content)
-
-					res.attachTo.Content.OfArrayOfContentParts = append(res.attachTo.Content.OfArrayOfContentParts, openai.ChatCompletionContentPartUnionParam{
-						OfImageURL: &openai.ChatCompletionContentPartImageParam{
-							ImageURL: openai.ChatCompletionContentPartImageImageURLParam{
-								URL: url,
-							},
-						},
-					})
-				case "application/pdf":
-					var fileName param.Opt[string]
-					if fn, ok := serializable.GetMapValue[string](part.Metadata, "filename"); ok {
-						fileName = param.NewOpt(fn)
-					}
-					res.attachTo.Content.OfArrayOfContentParts = append(res.attachTo.Content.OfArrayOfContentParts, openai.ChatCompletionContentPartUnionParam{
-						OfFile: &openai.ChatCompletionContentPartFileParam{
-							File: openai.ChatCompletionContentPartFileFileParam{
-								FileData: param.NewOpt(base64.StdEncoding.EncodeToString(content)),
-								Filename: fileName,
-							},
-						},
-					})
-				default:
-					if part.MimeType == "application/json" || strings.HasPrefix(part.MimeType, "text/") {
-						var inputText responses.ResponseInputTextParam
-						inputText.Text = string(content)
-						res.attachTo.Content.OfArrayOfContentParts = append(res.attachTo.Content.OfArrayOfContentParts, openai.ChatCompletionContentPartUnionParam{
-							OfText: &openai.ChatCompletionContentPartTextParam{
-								Text: inputText.Text,
-							},
-						})
-					} else {
-						return nil, fmt.Errorf("unsupported mime type for exposing to model: %s", part.MimeType)
-					}
-				}
-				break
-			}
-		}
-	}
-
 	return append(system, e.messages...), nil
 }
 
@@ -433,47 +305,82 @@ func (e *dataEncoder) Map(v serializable.VMap) {
 func (e *dataEncoder) Reference(v serializable.VReference) {
 }
 
-type extractArtifactRefsEncoder struct {
-	refs []string
-	err  error
+// Images up to 20 MB and files up to 32 MB, as OpenAI takes them. Other
+// providers may take less, and say so in their reply.
+const (
+	maxImageBytes = 20 << 20
+	maxFileBytes  = 32 << 20
+)
+
+// contentLimits is what a model behind the chat completions API can be shown
+// in a message.
+var contentLimits = model.ContentLimits{
+	Takes: func(mediaType string) bool {
+		return isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType)
+	},
+	Fits: func(content *resource.Content) bool {
+		switch {
+		case isImage(content.MimeType):
+			return len(content.Blob) <= maxImageBytes
+		case isPDF(content.MimeType):
+			return len(content.Blob) <= maxFileBytes
+		}
+		return true
+	},
 }
 
-func (e *extractArtifactRefsEncoder) String(v string) {
+func isImage(mediaType string) bool {
+	switch normalized(mediaType) {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
+	}
+	return false
 }
-func (e *extractArtifactRefsEncoder) Bool(v bool) {
+
+func isPDF(mediaType string) bool {
+	return normalized(mediaType) == "application/pdf"
 }
-func (e *extractArtifactRefsEncoder) Int(v int) {
+
+func normalized(mediaType string) string {
+	n, err := resource.NormalizeMediaType(mediaType)
+	if err != nil {
+		return ""
+	}
+	return n
 }
-func (e *extractArtifactRefsEncoder) Float(v float64) {
-}
-func (e *extractArtifactRefsEncoder) List(v serializable.VList) {
-	for _, item := range v.Items(&e.err) {
-		if e.err != nil {
-			return
-		}
-		if item != nil {
-			item.Encode(e)
-		}
+
+func textPart(text string) openai.ChatCompletionContentPartUnionParam {
+	return openai.ChatCompletionContentPartUnionParam{
+		OfText: &openai.ChatCompletionContentPartTextParam{Text: text},
 	}
 }
-func (e *extractArtifactRefsEncoder) Map(v serializable.VMap) {
-	for _, v := range v.Items() {
-		if e.err != nil {
-			return
+
+// contentPart is content as the part a message holds it in.
+func contentPart(held *resource.Resource, content *resource.Content) openai.ChatCompletionContentPartUnionParam {
+	switch {
+	case isImage(content.MimeType):
+		return openai.ChatCompletionContentPartUnionParam{
+			OfImageURL: &openai.ChatCompletionContentPartImageParam{
+				ImageURL: openai.ChatCompletionContentPartImageImageURLParam{URL: dataURL(content)},
+			},
 		}
-		if v != nil {
-			v.Encode(e)
+	case isPDF(content.MimeType):
+		return openai.ChatCompletionContentPartUnionParam{
+			OfFile: &openai.ChatCompletionContentPartFileParam{
+				File: openai.ChatCompletionContentPartFileFileParam{
+					FileData: param.NewOpt(dataURL(content)),
+					Filename: param.NewOpt(cmp.Or(held.Name, held.Handle+".pdf")),
+				},
+			},
 		}
+	case resource.IsText(content.MimeType):
+		return textPart(content.Text)
 	}
+	return textPart(model.CannotShowContent(content.MimeType))
 }
 
-func (e *extractArtifactRefsEncoder) Reference(v serializable.VReference) {
-	e.refs = append(e.refs, "artifact://"+v.ID())
-}
-
-type pendingArtifactResolution struct {
-	artifactURI string
-	attachTo    *openai.ChatCompletionUserMessageParam
+func dataURL(content *resource.Content) string {
+	return "data:" + normalized(content.MimeType) + ";base64," + base64.StdEncoding.EncodeToString(content.Blob)
 }
 
 type tokenCountEncoder struct {
@@ -592,7 +499,7 @@ func (e *tokenCountEncoder) EncodeToolOutput(callID string, output []serializabl
 	e.count += count + e.overhead
 }
 
-func (e *tokenCountEncoder) EncodeArtifact(art *model.Artifact) {
+func (e *tokenCountEncoder) EncodeResources(resources *model.Resources) {
 	// Do nothing we only want to count chat parts, not system message
 }
 

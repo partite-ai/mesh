@@ -58,7 +58,7 @@ func TestLiveServers(t *testing.T) {
 			}
 			defer session.close(ctx)
 
-			httpSession, ok := session.(*sdkTransport)
+			httpSession, ok := session.(*sessionTransport)
 			if !ok {
 				t.Fatalf("session is %T", session)
 			}

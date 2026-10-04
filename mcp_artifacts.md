@@ -1,4 +1,4 @@
-# MCP Artifacts
+# Artifacts as MCP Resources
 
 Status: proposed. Companion to [mcp_tunnel_protocol.md](mcp_tunnel_protocol.md).
 
@@ -14,13 +14,20 @@ agent invokes them through one synthetic tool,
 `invoke_partite_artifact_operation`, with the operation name as a string
 argument.
 
-This replaces that indirection. Operations become **ordinary MCP tools**,
-annotated in `_meta` to say which artifact type they act on and which parameter
-takes the reference. Mesh shows such a tool to the agent only when a matching
-artifact is in the conversation's context.
+This replaces artifacts with plain MCP resources:
 
-The agent sees `get_name`, not a dispatcher. The server writes plain tools with
-its stock SDK. Nothing about artifacts needs a Partite library any more.
+- **An artifact is an MCP resource, and nothing more.** A tool returns it as a
+  `resource_link`, or as an embedded resource when it wants to include the
+  contents. Its `mimeType` says what it is, with a vendor media type such as
+  `text/vnd.example.person`. The resource carries nothing of ours.
+- **An operation is an ordinary MCP tool.** The tool says in `_meta` which of its
+  parameters take a resource, and of which media type. Mesh shows such a tool to
+  the agent only when a resource of that type is in the conversation.
+- **A resource is passed by reference.** Its URI goes to whatever tool takes it,
+  on any connection. Servers that agree on a media type can share resources.
+
+The agent sees `get_name`, not a dispatcher. The server writes plain tools and
+resource links with its stock SDK. Nothing needs a Partite library any more.
 
 ## What exists today
 
@@ -49,8 +56,8 @@ goes out as `invoke_partite_artifact_operation` with `artifact_uri` and the
 operation name.
 
 MCP artifacts never carry content: `mcpArtifactAdapter.HasContent` returns
-false. Content is an asset concern, not an artifact one, and is out of scope
-here.
+false. A plain `resource_link` in a tool result is turned into a line of text
+(`describeResourceLink` in `gateway.go`), so the agent cannot act on it.
 
 To support that, each library has to register the synthetic tool, dispatch it,
 generate schemas for operations the SDK never sees, and wrap or subclass the
@@ -73,18 +80,90 @@ none of its input validation, and no schema-aware handling in any client.
 **It is the reason the libraries are not thin.** Artifacts are 27% of
 `mcp-server-go`, 39% of `mcp-server-node` and about half of
 `mcp-server-python`, and they are the part that forces a server wrapper. See
-[mcp_tunnel_protocol.md](mcp_tunnel_protocol.md) — removing this is what takes the per-language
-surface to zero.
+[mcp_tunnel_protocol.md](mcp_tunnel_protocol.md) — removing this is what takes
+the per-language surface to zero.
 
 **Non-mesh clients see one opaque tool.** A server built this way is only
 useful to mesh.
 
+**It duplicates resources.** MCP already has a URI-named thing a client can be
+handed, read, and be told has changed. An artifact is that, with operations
+bolted on, and without the reading.
+
 ## Design
+
+### Resources
+
+A tool returns a resource the agent can act on as a `resource_link`:
+
+```json
+{
+  "type": "resource_link",
+  "uri": "person://1",
+  "name": "Ada",
+  "description": "A person. Read their name, or echo a message to them.",
+  "mimeType": "text/vnd.example.person"
+}
+```
+
+The spec meant `resource_link` for this: a resource the client may act on
+later, which need not appear in `resources/list`. An artifact is usually short
+lived and specific to one conversation, so it would not be listed.
+
+A tool may return an embedded resource instead, when the contents are small and
+useful at once.
+
+The fields of the old description each have a home:
+
+| Old description       | Resource                                          |
+|-----------------------|---------------------------------------------------|
+| `uri` of the resource | `uri`                                             |
+| `prompt_instructions` | `description`                                     |
+| `metadata`            | `_meta`                                           |
+| `mime_type`           | `mimeType`                                        |
+| `operations`          | tools that take the media type (below)            |
+
+### Media types
+
+A resource's `mimeType` says what it is, and how it reads. The old design used
+a media type as a type tag too, but in a description inside the resource,
+because the resource's own `mimeType` was taken by the
+`application/x-partite-artifact` wrapper. With the artifact being the resource,
+its `mimeType` is free to be the type.
+
+A resource of a kind the server defines gets a vendor media type. A
+structured-syntax suffix says how it reads, as in `application/vnd.github+json`
+and `application/ld+json`:
+
+| Media type                             | What it is                          |
+|----------------------------------------|-------------------------------------|
+| `text/vnd.example.person`              | a person that reads as text         |
+| `application/vnd.example.person+json`  | a person that reads as JSON         |
+| `application/vnd.example.session`      | a session, with nothing to read     |
+| `application/pdf`, `image/png`         | what they always meant              |
+
+The `vnd.` tree is the sanctioned place for such types, so a person type is
+what media types are for, not a stretch of it. Servers that want to share
+resources agree on a media type, and a name meant to be shared widely carries
+the vendor's name, as `vnd.example.` does here.
+
+### Reading a resource
+
+A resource can be read with `resources/read`. What reading gives depends on the
+resource: a document's text, a query's current results, a summary of a person.
+Servers should give every resource they link a useful read where one exists,
+which a resource template makes easy. What `resources/read` returns has the
+resource's media type.
+
+Some resources have nothing to read, such as a session. Reading one fails, which
+the spec allows for a linked resource. Nothing marks such a resource up front:
+the agent learns it the way it learns any tool cannot do something, from the
+error.
 
 ### Tool annotation
 
-A tool declares, in `_meta`, which of its parameters take artifact references
-and what type each accepts:
+A tool declares, in `_meta`, which of its parameters take a resource and which
+resources each accepts:
 
 ```json
 {
@@ -98,74 +177,220 @@ and what type each accepts:
     "required": ["person"]
   },
   "_meta": {
-    "com.partite/artifact": {
-      "parameters": { "person": "application/x-person" }
+    "com.partite/resources": {
+      "person": "text/vnd.example.person"
     }
   }
 }
 ```
 
-`parameters` maps a parameter name to the artifact mime type it accepts. A map
-rather than a single pair, so a tool that takes two artifacts — `diff(left,
-right)` — needs no second mechanism.
+`com.partite/resources` maps a parameter name to the media type of the
+resources it takes, or to a list of them. A map rather than a single pair, so a
+tool that takes two resources — `diff(left, right)` — needs no second mechanism.
+Only top-level properties of the input schema can take resources. Each is a
+string in the schema, and holds a reference.
 
-The mime type is the discriminator. Artifacts already carry one and it is
-already used as a type tag, `application/x-person` being no one's media type, so
-this avoids inventing a second type system alongside it.
+A resource's media type matches a declared one when the two have the same type
+and subtype, compared without case and ignoring parameters such as `charset`. A
+declared `image/*` matches any image, and `*/*` any resource, so a tool that
+takes any image or any PDF works the same way as one that takes a person.
 
 `_meta` is the spec's sanctioned extension point, `com.partite/` is a permitted
 vendor prefix, and a client that does not know the key ignores it.
 
-### Artifact content
+### References
 
-The embedded resource stays. The description loses operation schemas and gains
-an optional list of tool names:
+A resource is passed by reference. The value of a resource parameter is the
+resource's URI, exactly as the server that returned it minted it.
 
-```json
-{
-  "mime_type": "application/x-person",
-  "prompt_instructions": "A person. Read their name, or echo a message to them.",
-  "metadata": { },
-  "operations": ["get_name", "echo"]
-}
-```
+**Across connections.** A reference may go to a tool on any connection that
+takes its media type, not only the connection that returned it. A server that
+declares a parameter taking `application/vnd.example.document+json` is saying it
+can resolve the URI of any resource of that type, wherever it came from.
+Servers that agree on a media type can also agree on how its URIs look, and
+resolve each other's resources. A server given a URI it does not understand
+answers with an ordinary tool error.
 
-`operations` is optional and narrows the set. The annotation gives the
-type-level answer — every tool that accepts `application/x-person` — and an
-instance may say that only some of them currently apply. A server that does not
-need per-instance variation omits it.
-
-The `uri` stays the server's own. Mesh keeps its `mcp-artifact://` rewrite
-internal and passes the server's URI back when calling a tool, so a server
-resolves exactly the identifier it minted.
+Mesh does not read a resource from one server to hand its contents to another.
+The URI is the resource.
 
 ### Mesh behaviour
 
-`agent_node.go` already computes `visibleArtifactHandles` — the artifacts
-actually referenced in the current conversation state, not merely every artifact
-ever created — by intersecting `convo.GetArtifacts(ctx)` with the references it
-collects from `convoState`. Both that and the tool list are assembled in
-`callAgent` and passed into the same `agent.Request`.
+**Local handles.** The agent never sees a resource's URI. Mesh gives each
+resource in a conversation a local handle, and keeps the map from handle to URI
+and to the connection that returned it. When the agent passes a handle to a
+resource parameter, mesh replaces it with the URI before the call goes out.
 
-Four things to add:
+A handle means something only in the conversation that holds it, so it is a
+capability: an agent can pass only resources it was given. A URI would be a
+global name, which an agent could copy from one conversation, or invent.
 
-1. **Filter.** An annotated tool is offered only when the context holds an
-   artifact of every mime type its `parameters` declare.
-2. **Bind the argument.** Rewrite that parameter's schema to an `enum` of the
-   URIs actually present, or a `const` when there is exactly one. Mesh knows the
-   answer, so the model should not be guessing it. This removes the stale or
-   invented handle, which is the main failure mode of the handle pattern.
-3. **Intersect.** Where an instance lists `operations`, offer only the
-   annotated tools it names.
-4. **Reorder.** Tools are built at `agent_node.go:139` and
-   `visibleArtifactHandles` at line 182, so filtering needs the artifacts
-   resolved first.
+A handle is a short, simple ID, numbered in the order resources enter the
+conversation: `r1`, `r2`, `r3`. It looks like nothing a tool would otherwise
+return, and is easy for a model to copy exactly. A URI, a UUID or a hash would
+be none of those.
 
-**Visibility is additive within a conversation.** Once a tool becomes visible it
-stays visible for that conversation. Tool definitions sit near the front of the
-prompt, so a list that grows and shrinks invalidates the model's cached prefix at
-the most expensive point, and a tool could otherwise vanish between the model
-deciding to call it and the call arriving.
+**Validation.** Before a call goes out, mesh checks every resource parameter:
+the value must be a handle in this conversation, whose media type matches one
+the parameter takes. A call that fails is answered with a tool error that names the valid
+handles for that parameter, so the model can correct itself.
+
+The tool's input schema is never rewritten per resource. An `enum` of valid
+handles would change the schema with every new resource, which would invalidate
+the model's cached prompt each time. The schema is also what tool calls are
+routed and checked by (`ToolDefinition.Hash`), so it must stay the server's.
+
+**Filter.** An annotated tool is offered only when the conversation holds, for
+each resource parameter, at least one resource of a media type the parameter
+takes. The
+resource may come from any connection.
+
+**Visibility is additive within a conversation.** Once a tool becomes visible,
+it stays visible for that conversation. A tool could otherwise vanish between
+the model deciding to call it and the call arriving, and a list that shrinks
+invalidates the cached prompt as much as one that grows.
+
+The set of visible tools is not stored. It is computed when it is needed, from
+the conversation's resources and the tools each connection offers. The
+conversation's resources only ever grow, so the set only ever grows too. It
+does not depend on the history an agent sees in a turn, which may not reference
+every resource an earlier turn did.
+
+**Adding tools mid-conversation.** Tool definitions sit at the front of the
+prompt, so adding one invalidates the cached prompt from the start. So when a
+tool first becomes visible to an agent, mesh puts its definition in the agent's
+own history, at the end of the history it is about to send. The history only
+grows, so the definition stays at that point on every later call. The agent
+offers it there as it is defined at the time of each call, and not at all while
+it is disabled.
+
+A tool defined after the history has begun is added there, where the model
+supports it. For Claude (every model from Opus 4.8 on except Sonnet 5, behind
+the `inline-tools-2026-09-15` beta), the definition becomes a `tool_addition`
+block in a system message, which holds the whole definition. The tool list at
+the front is unchanged, so the cache holds.
+A system message may only follow a user message; a definition anywhere else, or
+in a request held to an output schema, goes in the plain tool list.
+
+Every other model gets the tool at the end of its tool list, in the order tools
+became visible, and accepts one invalidation per newly visible tool. Tools that
+become visible at the same point are ordered by the handle of the first
+resource each takes, then in the order their connection lists them.
+
+**Resources mesh makes.** Mesh makes resources of its own: files a user
+attaches to a request, and the images, audio and other blobs it takes out of
+tool results. They get handles like any other, and the agent reads them with
+`read_resource`, which mesh answers itself. They cannot be passed to a server's
+tool: validation refuses a handle to one, with an error that says so.
+
+Passing one would mean a server resolving a URI that points into mesh, which no
+server can do today. The convention to follow if a use for it comes up is
+ChatGPT's: a tool lists its file parameters in `_meta["openai/fileParams"]`, and
+the host replaces the model's file ID with `{ download_url, file_id, mime_type,
+file_name }`, where `download_url` is a temporary download URL. Mesh could honour
+that key itself, so a tool written for ChatGPT would take mesh's files as is.
+
+**Content is not cached.** A `resource_link` holds no content: mesh reads it
+only when the agent asks, with `read_resource`. Content that comes with a tool
+result, as an embedded resource, or as the result of `read_resource`, is simply
+part of that tool result.
+
+A tool result is part of the history, which is saved at every checkpoint of a
+turn. So content in the history is kept the way it is today: text in the
+history itself, which the text cap keeps bounded, and the bytes of an image, PDF
+or other binary stored once as an asset, with the history holding a reference
+to it. Every model call of a turn thus sends the same bytes, and no checkpoint
+holds a copy of a file.
+
+### Presentation
+
+A resource enters the agent's context in one of two ways: in the input of a
+turn, such as an image or PDF a user attached or a reference passed along a link
+from another node, or in a tool result. Either way, mesh renders it in the same
+two parts, at the point where it is referenced.
+
+**The element.** A short piece of text the agent refers to the resource by:
+
+```
+<resource handle="r1" name="Ada" mime_type="text/vnd.example.person">
+A person. Read their name, or echo a message to them.
+</resource>
+```
+
+It holds the handle, never the URI, and the name, media type and description.
+The media type is what the model matches against the tools that take it.
+Each adapter renders it in the shape its model reads best, as it does memories.
+
+**The content.** When there is content to show, it follows the element as the
+model's native block for its media type, never inside the element:
+
+| Media type                  | Block                                          |
+|-----------------------------|------------------------------------------------|
+| `image/png`, `image/jpeg`, `image/gif`, `image/webp` | image                 |
+| `application/pdf`           | document                                       |
+| `text/*`, `application/json`, any `+json` | text, beside the element         |
+| anything else               | none; the element says it cannot be shown      |
+
+An image or PDF in a turn's input thus reaches the model the way an attached
+one does today, with a handle the agent can now pass to tools.
+
+**What decides whether content is shown** depends on how the resource entered:
+
+- **In a tool result, the server decided.** A `resource_link` means "act on
+  this later": mesh renders the element and reads nothing. An embedded resource
+  means "here is the content": mesh renders the element and the content.
+- **In a turn's input, mesh shows what it holds.** A resource whose bytes mesh
+  already holds, such as an attached file, is shown with its content when the
+  model can take it, and otherwise with the element alone, which says roughly
+  how large it is. A resource from a server, such as a link passed along from
+  another node, gets the element alone, and the agent reads it with
+  `read_resource` if it wants to. Mesh reads nothing from a server at the start
+  of a turn.
+
+What the model can take is the provider's answer, not a budget of ours: whether
+it reads images or PDFs at all, its image size limit, its PDF page and size
+limit. Only text has a length cap of mesh's own, since a long text read inline
+crowds out everything else in the prompt.
+
+**The text cap.** Each text resource in a turn's input is shown whole up to a
+cap, counted in estimated tokens (a quarter of its characters), so the same
+resource is treated the same whatever the model. Over the cap, mesh shows the
+element alone, with the resource's size, and never a cut-off part of it: a
+model given the start of a document can reason from it without noticing the
+rest is missing. The cap has a default in mesh, which an agent can override.
+Its value is to be set from real use.
+
+**What cannot be shown becomes an element.** A media type mesh has no block
+for, or one the model cannot take, gives the element alone. Today the same case
+fails the whole model request with "unsupported mime type for exposing to
+model", and an image or PDF the provider refuses fails at the provider.
+
+All of this keeps the prompt's prefix stable. A turn's input is the start of the
+turn, and what it shows is bytes mesh already holds, so every call of the turn
+sends the same bytes. A tool result is appended after the history.
+
+**Reading on demand.** For a resource whose content was not shown, mesh offers
+one tool of its own, `read_resource(handle, offset, limit)`. It becomes visible
+the first time a resource enters the conversation, under the same additive rule
+as a server's tools. It reads with `resources/read` on the connection that returned the
+resource, and its result carries the same native block. A resource with nothing
+to read answers with an error, as any failed tool call does.
+
+`offset` and `limit` are optional, and apply to text. They let the agent read a
+text over the cap in parts, rather than get all of it back in one tool result,
+which would crowd the prompt the same way. `resources/read` has no range, so
+mesh reads the whole resource and returns the part asked for.
+
+Where a provider's tool results cannot hold media — Anthropic's `tool_result`
+holds images and documents, OpenAI's `function_call_output` holds images and files, and Gemini's
+function responses hold inline data on newer models — the result says so and
+gives the element alone.
+
+**Pointing at the tools.** Mesh adds a fixed note to the description of each
+resource parameter in the tool definition the model sees, such as "Takes the
+handle of a text/vnd.example.person resource." The model matches it against the
+media type on each resource's element. The note depends only on the tool, so it is fixed when the tool becomes visible and never changes with the
+resources in context. Routing still hashes the server's own schema.
 
 ### Why this is allowed
 
@@ -179,15 +404,16 @@ around a restriction that never applied on our side of the wire.
 
 ### Degradation
 
-The tools are ordinary tools taking a string. A client that ignores
-`com.partite/artifact` sees a conventional handle-style server and works. That
-comes free rather than being a second code path.
+To a client that ignores `com.partite/resources`, the server is a conventional
+MCP server: tools that return resource links, resources it can read, and tools
+that take a string. It works as is. That comes free rather than being a second
+code path.
 
 ### Chaining
 
-A tool that accepts an artifact and returns another needs nothing special. It
-returns an embedded resource like any tool, and the new artifact enters the
-context the same way.
+A tool that takes a resource and returns another needs nothing special. It
+returns a resource link like any tool, and the new resource enters the
+conversation the same way.
 
 ## Code
 
@@ -227,29 +453,28 @@ class ExampleArtifact:
 Proposed, on the official SDK. `FastMCP.tool` takes `meta` as of `mcp` 1.23:
 
 ```python
-import json
 from datetime import datetime
 from mcp.server.fastmcp import FastMCP
-from mcp.types import EmbeddedResource, TextResourceContents
+from mcp.types import ResourceLink
 
 mcp = FastMCP("Example")
 
-PERSON = {"com.partite/artifact": {"parameters": {"person": "application/x-person"}}}
+PERSON_TYPE = "text/vnd.example.person"
+PERSON = {"com.partite/resources": {"person": PERSON_TYPE}}
 
 people: dict[str, Person] = {}
 
-def person_artifact(person_id: str) -> EmbeddedResource:
-    return EmbeddedResource(
-        type="resource",
-        resource=TextResourceContents(
-            uri=f"person://{person_id}",
-            mimeType="application/x-partite-artifact",
-            text=json.dumps({
-                "mime_type": "application/x-person",
-                "prompt_instructions": "A person. Read their name, or echo to them.",
-            }),
-        ),
+def person_link(person_id: str) -> ResourceLink:
+    return ResourceLink(
+        type="resource_link",
+        uri=f"person://{person_id}",
+        name=people[person_id].name,
+        description="A person. Read their name, or echo a message to them.",
+        mimeType=PERSON_TYPE,
     )
+
+def person_of(uri: str) -> Person:
+    return people[uri.removeprefix("person://")]
 
 @mcp.tool()
 async def hello_world(name: str = "World") -> list[Any]:
@@ -258,22 +483,29 @@ async def hello_world(name: str = "World") -> list[Any]:
     people[person_id] = Person(name, datetime.now())
     return [
         f"Hello, {name}! Welcome to the MCP world!",
-        person_artifact(person_id),
+        person_link(person_id),
     ]
+
+@mcp.resource("person://{person_id}", mime_type=PERSON_TYPE)
+def read_person(person_id: str) -> str:
+    """What reading a person gives."""
+    person = people[person_id]
+    return f"# {person.name}\n\nGreeted at {person.greeted_at:%Y-%m-%d %H:%M}."
 
 @mcp.tool(meta=PERSON)
 def get_name(person: str) -> str:
     """Get the name of a person."""
-    return people[person].name
+    return person_of(person).name
 
 @mcp.tool(meta=PERSON)
 def echo(person: str, message: str) -> str:
     """Echo a message back."""
-    return f"You said: {message} to {people[person].name}"
+    return f"You said: {message} to {person_of(person).name}"
 ```
 
 No subclass, no decorators of ours, no resolver protocol. `Person` is the
-developer's own class and never appears on the wire.
+developer's own class and never appears on the wire. The resource template
+makes each person readable.
 
 ### Node
 
@@ -305,25 +537,23 @@ Proposed, on the official SDK:
 ```ts
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import type { EmbeddedResource } from "@modelcontextprotocol/sdk/types.js";
+import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ResourceLink } from "@modelcontextprotocol/sdk/types.js";
 
-const PERSON = {
-  "com.partite/artifact": { parameters: { person: "application/x-person" } },
-};
+const PERSON_TYPE = "text/vnd.example.person";
+const PERSON = { "com.partite/resources": { person: PERSON_TYPE } };
 
 const people = new Map<string, Person>();
 
-const personArtifact = (id: string): EmbeddedResource => ({
-  type: "resource",
-  resource: {
-    uri: `person://${id}`,
-    mimeType: "application/x-partite-artifact",
-    text: JSON.stringify({
-      mime_type: "application/x-person",
-      prompt_instructions: "A person. Read their name, or echo to them.",
-    }),
-  },
+const personLink = (id: string): ResourceLink => ({
+  type: "resource_link",
+  uri: `person://${id}`,
+  name: people.get(id)!.name,
+  description: "A person. Read their name, or echo a message to them.",
+  mimeType: PERSON_TYPE,
 });
+
+const personOf = (uri: string) => people.get(uri.replace(/^person:\/\//, ""))!;
 
 server.registerTool("hello_world", {
   description: "Say hello to someone",
@@ -334,17 +564,26 @@ server.registerTool("hello_world", {
   return {
     content: [
       { type: "text", text: `Hello, ${name}! Welcome to the MCP world!` },
-      personArtifact(id),
+      personLink(id),
     ],
   };
 });
+
+server.registerResource(
+  "person",
+  new ResourceTemplate("person://{id}", { list: undefined }),
+  { mimeType: PERSON_TYPE },
+  async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: PERSON_TYPE, text: `# ${personOf(uri.href).name}` }],
+  }),
+);
 
 server.registerTool("get_name", {
   description: "Get the name of a person",
   inputSchema: { person: z.string().describe("The person to read") },
   _meta: PERSON,
 }, async ({ person }) => ({
-  content: [{ type: "text", text: people.get(person)!.name }],
+  content: [{ type: "text", text: personOf(person).name }],
 }));
 
 server.registerTool("echo", {
@@ -355,7 +594,7 @@ server.registerTool("echo", {
   },
   _meta: PERSON,
 }, async ({ person, message }) => ({
-  content: [{ type: "text", text: `You said: ${message} to ${people.get(person)!.name}` }],
+  content: [{ type: "text", text: `You said: ${message} to ${personOf(person).name}` }],
 }));
 ```
 
@@ -386,26 +625,29 @@ art, err := artifact.NewArtifact(
 Proposed, on the official SDK:
 
 ```go
+const personType = "text/vnd.example.person"
+
 var personMeta = mcp.Meta{
-    "com.partite/artifact": map[string]any{
-        "parameters": map[string]any{"person": "application/x-person"},
-    },
+    "com.partite/resources": map[string]any{"person": personType},
 }
 
 var people = map[string]*person{}
 
-func personArtifact(id string) *mcp.EmbeddedResource {
-    desc, _ := json.Marshal(map[string]any{
-        "mime_type":           "application/x-person",
-        "prompt_instructions": "A person. Read their name, or echo to them.",
-    })
-    return &mcp.EmbeddedResource{
-        Resource: &mcp.ResourceContents{
-            URI:      "person://" + id,
-            MIMEType: "application/x-partite-artifact",
-            Text:     string(desc),
-        },
+func personLink(id string) *mcp.ResourceLink {
+    return &mcp.ResourceLink{
+        URI:         "person://" + id,
+        Name:        people[id].name,
+        Description: "A person. Read their name, or echo a message to them.",
+        MIMEType:    personType,
     }
+}
+
+func personOf(uri string) (*person, error) {
+    p, ok := people[strings.TrimPrefix(uri, "person://")]
+    if !ok {
+        return nil, fmt.Errorf("no person %s", uri)
+    }
+    return p, nil
 }
 
 type helloArgs struct {
@@ -421,9 +663,23 @@ mcp.AddTool(s, &mcp.Tool{
     return &mcp.CallToolResult{
         Content: []mcp.Content{
             &mcp.TextContent{Text: fmt.Sprintf("Hello, %s! Welcome to the MCP world!", args.Name)},
-            personArtifact(id),
+            personLink(id),
         },
     }, nil, nil
+})
+
+s.AddResourceTemplate(&mcp.ResourceTemplate{
+    URITemplate: "person://{id}",
+    Name:        "person",
+    MIMEType:    personType,
+}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+    p, err := personOf(req.Params.URI)
+    if err != nil {
+        return nil, mcp.ResourceNotFoundError(req.Params.URI)
+    }
+    return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
+        URI: req.Params.URI, MIMEType: personType, Text: "# " + p.name,
+    }}}, nil
 })
 
 type getNameArgs struct {
@@ -435,9 +691,9 @@ mcp.AddTool(s, &mcp.Tool{
     Description: "Get the name of a person",
     Meta:        personMeta,
 }, func(ctx context.Context, req *mcp.CallToolRequest, args getNameArgs) (*mcp.CallToolResult, any, error) {
-    p, ok := people[args.Person]
-    if !ok {
-        return nil, nil, fmt.Errorf("person %s not found", args.Person)
+    p, err := personOf(args.Person)
+    if err != nil {
+        return nil, nil, err
     }
     return &mcp.CallToolResult{
         Content: []mcp.Content{&mcp.TextContent{Text: p.name}},
@@ -449,18 +705,31 @@ mcp.AddTool(s, &mcp.Tool{
 which the current design cannot do because it declares operation schemas
 out of band.
 
-## What this deletes
+## What this deletes and adds
 
-In mesh:
+Deleted in mesh:
 
 - `toolNameInvokeArtifactOperation` and the `mcp-artifact` branch in
   `gateway.go`, with its `artifact_uri` argument construction.
-- The operation half of `pkg/mcp/artifact.go`: `operationDescription`,
-  operation URL synthesis, `MessageTypeFromJSONSchema` per operation, and
-  `mcpArtifactAdapter.Operations`.
+- `pkg/mcp/artifact.go`: the `application/x-partite-artifact` description
+  format, `operationDescription`, operation URL synthesis,
+  `MessageTypeFromJSONSchema` per operation, and `mcpArtifactAdapter`.
 - The `mcp-artifact` scheme registration in both runtime stores.
+- `describeResourceLink` in `gateway.go`, which turns a resource link into a
+  line of text.
 
-In the libraries, everything artifact-related:
+Added in mesh:
+
+- Reading resources: `resources/read` in `mcp-lite`, which supports only tools
+  today.
+- Local handles, media type matching, validation of resource parameters, the
+  filter, and the stored set of visible tools.
+- The element and native content blocks at the point of reference, in every
+  adapter. The Anthropic adapter, which today puts artifact content at the front
+  of the first message, moves it there like the others.
+- `read_resource`, and the note on resource parameters.
+
+Deleted in the libraries, everything artifact-related:
 
 - `mcp-server-python`: `artifact.py`, and the `FastMCP` subclass whose only
   other job was transport selection.
@@ -468,33 +737,27 @@ In the libraries, everything artifact-related:
 - `mcp-server-go`: `artifact/`, including `schema.go`, and
   `adapter/mcpgo/artifact.go`.
 
-What survives is the artifact description itself — mime type, prompt
-instructions, metadata, and the optional operation name list — which is data a
-developer can write by hand in any language.
+What a server writes instead is resource links, tools with a `_meta` key, and
+optionally a resource template to make its resources readable. All of it is the
+stock SDK, and only the tool annotation is ours.
 
 ## Migration
 
-Nothing is published. The only consumer is `graphql-query-mcp`, which registers
-artifact tools through `mcp-server-go`.
+Nothing is published, and nothing uses artifacts today. `graphql-query-mcp`,
+once the only consumer, no longer depends on `mcp-server-go` or returns
+artifacts.
 
-The two shapes can coexist during the change: mesh can keep honouring
-`operations` with schemas while also honouring the annotation, since they are
-distinguishable by whether the list holds objects or strings. Given the single
-in-house consumer it is probably not worth the branch.
+So the old shape can go at once, with no period where both are honoured.
+Artifacts already stored in `conversation_artifact` carry the old operation
+schemas, and can be dropped rather than migrated.
 
-## Open questions
+## Later
 
-**Instance-level argument beyond the reference.** Today an operation URL can
-carry state in its fragment. Annotated tools take only the artifact URI, so an
-operation that needs additional per-instance context must get it from what the
-URI resolves to. That is likely fine, but it is the one expressiveness loss and
-worth checking against `graphql-query-mcp`'s real usage before committing.
+Two things are left small on purpose, to be grown from real use rather than
+guessed at:
 
-**Whether `prompt_instructions` still earns its place.** With operations as
-first-class tools carrying their own descriptions, much of what these
-instructions explained is now in the tool list. They may still be worth keeping
-for describing the artifact itself.
-
-**Artifact type identity.** Mime type is used as the discriminator here. It
-works and avoids a second type system, but `application/x-search-query` is a
-stretch of what media types are for. A separate `type` field is the alternative.
+- **The text cap** is one number per resource, with a default and an override
+  per agent. A cap across all the resources of a turn, or a different count per
+  model, can follow if a real case needs it.
+- **Mesh's own resources** are read, not passed. Passing them to a server's
+  tool can follow the `openai/fileParams` convention when a use for it appears.

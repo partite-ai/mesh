@@ -45,6 +45,11 @@ type McpQueueRequest struct {
 	RequiredTool     optional.Optional[string] `modelg:"immutable"`
 	RequiredToolHash optional.Optional[string] `modelg:"immutable"`
 
+	// RequiredCapability is the server capability a relay must have declared to
+	// serve this request, such as resources for a resources/read. It is unset
+	// for a tool call, which the hash routes.
+	RequiredCapability optional.Optional[string] `modelg:"immutable"`
+
 	ResponseCorrelationKey serializable.Value `modelg:"immutable"`
 	Response               *mcp.QueueRequest  `modelg:"converter:json"`
 
@@ -63,15 +68,17 @@ type DeliverMcpQueueRequestForConnectionResult struct {
 	Message     *mcp.QueueRequest `modelg:"converter:json"`
 }
 
-// StalledMcpQueueToolCall is a queued call that has not been claimed, and what
-// the sweep needs to decide whether anything can still serve it.
-type StalledMcpQueueToolCall struct {
-	ID               McpQueueRequestID
-	ConnectionID     string
-	RequestID        optional.Optional[string]
-	Tags             McpQueueTags `modelg:"converter:json"`
-	RequiredTool     optional.Optional[string]
-	RequiredToolHash optional.Optional[string]
+// StalledMcpQueueRequest is a queued tool call or resource read that has not
+// been claimed, and what the sweep needs to decide whether anything can still
+// serve it.
+type StalledMcpQueueRequest struct {
+	ID                 McpQueueRequestID
+	ConnectionID       string
+	RequestID          optional.Optional[string]
+	Tags               McpQueueTags `modelg:"converter:json"`
+	RequiredTool       optional.Optional[string]
+	RequiredToolHash   optional.Optional[string]
+	RequiredCapability optional.Optional[string]
 }
 
 type GetQueueResponseResult struct {
@@ -86,7 +93,7 @@ type CompleteMcpQueueRequestParams struct {
 
 type mcpQueueRequestQueries interface {
 	// Delivery is one statement: matching and claiming together.
-	ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error)
+	ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, capabilities McpQueueCapabilities, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error)
 
 	// The three ways a delivered request ends, all keyed by its receipt.
 	CompleteMcpQueueRequest(ctx context.Context, params *CompleteMcpQueueRequestParams) (McpQueueRequestID, error)
@@ -98,7 +105,7 @@ type mcpQueueRequestQueries interface {
 	// statements above match on the receipt without reading the row.
 	LocateMcpQueueRequest(ctx context.Context, receiptHandle string) (*McpQueueRequest, error)
 
-	FindStalledMcpQueueToolCalls(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueToolCall, error)
+	FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueRequest, error)
 	FailMcpQueueRequest(ctx context.Context, id McpQueueRequestID, response *mcp.QueueRequest) (McpQueueRequestID, error)
 
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
@@ -138,6 +145,22 @@ func (h McpQueueToolHashes) Value() (driver.Value, error) {
 	raw, err := json.Marshal([]string(h))
 	if err != nil {
 		return nil, fmt.Errorf("encoding relay tool hashes: %w", err)
+	}
+	return string(raw), nil
+}
+
+// McpQueueCapabilities is the set of server capabilities a relay declared,
+// compared against a request's required capability.
+type McpQueueCapabilities []string
+
+// Value renders the capabilities as the JSON the containment test expects.
+func (c McpQueueCapabilities) Value() (driver.Value, error) {
+	if len(c) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal([]string(c))
+	if err != nil {
+		return nil, fmt.Errorf("encoding relay capabilities: %w", err)
 	}
 	return string(raw), nil
 }

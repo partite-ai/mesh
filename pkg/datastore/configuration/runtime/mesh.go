@@ -20,6 +20,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
@@ -385,10 +386,10 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		taskDefs = append(taskDefs, td)
 	}
 	toolExecutors := map[string]externaltool.ToolExecutor{
-		"mcp":          m.mcpGateway,
-		"mcp-artifact": m.mcpGateway,
-		"task":         task.NewToolHandler(taskDefs),
-		"particle":     particle.NewToolExecutor(m.particleService),
+		"mcp":                   m.mcpGateway,
+		resource.ReadToolScheme: m.mcpGateway.ResourceReadTool(),
+		"task":                  task.NewToolHandler(taskDefs),
+		"particle":              particle.NewToolExecutor(m.particleService),
 	}
 	if m.memoryService != nil {
 		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())

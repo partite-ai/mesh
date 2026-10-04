@@ -72,19 +72,9 @@ func (h *AsyncDeliveryHandler) poll() {
 }
 
 func (h *AsyncDeliveryHandler) deliver(ctx context.Context, resp *QueueRequest, corr serializable.Value) error {
-	result, err := DecodeQueuedToolResult(resp.Message)
-	if err != nil {
-		return err
-	}
-
 	convID, ok := serializable.GetMapValue[string](corr, "conversation_id")
 	if !ok {
 		return fmt.Errorf("async response missing conversation_id: %v", resp)
-	}
-
-	connectionID, ok := serializable.GetMapValue[string](corr, "connection_id")
-	if !ok {
-		return fmt.Errorf("async response missing connection_id: %v", resp)
 	}
 
 	token, ok := serializable.GetMapValue[serializable.Value](corr, "token")
@@ -103,7 +93,7 @@ func (h *AsyncDeliveryHandler) deliver(ctx context.Context, resp *QueueRequest, 
 		return fmt.Errorf("failed to get conversation mesh: %w", err)
 	}
 
-	toolResponse, err := h.gateway.CreateToolCallResponse(ctx, connectionID, result)
+	toolResponse, err := h.gateway.CreateQueuedReplyResponse(ctx, resp, corr)
 	if err != nil {
 		return fmt.Errorf("failed to create tool call response: %w", err)
 	}

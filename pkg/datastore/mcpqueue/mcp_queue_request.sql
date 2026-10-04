@@ -8,6 +8,7 @@ INSERT INTO mcp_queue_request (
     tags,
     required_tool,
     required_tool_hash,
+    required_capability,
     response_correlation_key,
     created_at,
     updated_at
@@ -20,6 +21,7 @@ INSERT INTO mcp_queue_request (
     :tags,
     :required_tool,
     :required_tool_hash,
+    :required_capability,
     :response_correlation_key,
     NOW(),
     NOW()
@@ -44,6 +46,9 @@ INSERT INTO mcp_queue_request (
 -- for a newer one. A message with no hash is not a tool call and anyone may take
 -- it.
 --
+-- The capability condition routes what is not a tool call: a resources/read
+-- goes only to a relay whose server declared the resources capability.
+--
 -- The availability condition is repeated in the update so two relays that select
 -- the same row cannot both claim it; the loser gets no row and tries again.
 WITH selected AS (
@@ -52,6 +57,7 @@ WITH selected AS (
     AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW()))
     AND partite_json_array_contains(tags, :criteria)
     AND (required_tool_hash IS NULL OR partite_json_array_has(:tool_hashes, required_tool_hash))
+    AND (required_capability IS NULL OR partite_json_array_has(:capabilities, required_capability))
     ORDER BY id ASC
     LIMIT 1
 )
@@ -135,11 +141,12 @@ WHERE id = (SELECT id FROM selected_request)
 RETURNING mcp_queue_request.response, 
           mcp_queue_request.response_correlation_key;
 
--- name: FindStalledMcpQueueToolCalls
--- Tool calls that have waited without being claimed.
+-- name: FindStalledMcpQueueRequests
+-- Tool calls and resource reads that have waited without being claimed.
 --
--- A call is pinned to the definition its arguments were built from, so one whose
--- hash no attached relay declares will never be claimed. The sweep decides which
+-- A call is pinned to the definition its arguments were built from, and a read to
+-- the capability it needs, so one that no attached relay declares will never be
+-- claimed. The sweep decides which
 -- of these are genuinely stranded and which are merely waiting for a relay to come
 -- back; this only finds the candidates, oldest first and bounded.
 SELECT id,
@@ -147,10 +154,11 @@ SELECT id,
        request_id,
        tags,
        required_tool,
-       required_tool_hash
+       required_tool_hash,
+       required_capability
 FROM mcp_queue_request
 WHERE status = 0
-AND required_tool_hash IS NOT NULL
+AND (required_tool_hash IS NOT NULL OR required_capability IS NOT NULL)
 AND created_at < :stalled_before
 ORDER BY id ASC
 LIMIT 200;

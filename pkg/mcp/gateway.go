@@ -17,18 +17,11 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 const McpGatewayMetadataKey = "mcp_gateway_meta"
-
-// toolNameInvokeArtifactOperation is handled internally for MCP artifacts and is
-// never exposed to the model.
-const toolNameInvokeArtifactOperation = "invoke_partite_artifact_operation"
-
-// artifactMimeType marks an embedded resource that describes a Partite artifact
-// rather than carrying content.
-const artifactMimeType = "application/x-partite-artifact"
 
 const notificationToolListChanged = "notifications/tools/list_changed"
 
@@ -81,18 +74,6 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 	var arguments any
 
 	switch req.ToolURL.Scheme {
-	case "mcp-artifact":
-		toolName = toolNameInvokeArtifactOperation
-		artifactURI := strings.TrimPrefix(req.ToolURL.EscapedPath(), "/")
-		artifactURI, err = url.PathUnescape(artifactURI)
-		if err != nil {
-			return fmt.Errorf("failed to unescape artifact URI: %w", err)
-		}
-		arguments = map[string]any{
-			"artifact_uri":   artifactURI,
-			"operation_name": req.ToolURL.Fragment,
-			"arguments":      json.RawMessage(argJSON),
-		}
 	case "mcp":
 		toolName = strings.TrimPrefix(req.ToolURL.EscapedPath(), "/")
 		toolName, err = url.PathUnescape(toolName)
@@ -134,21 +115,7 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 	}
 
 	if async, ok := transport.(asyncTransport); ok {
-		resumeToken := serializable.NewMap(
-			serializable.ObjectProperty{
-				Key:   "conversation_id",
-				Value: serializable.VString(req.Conversation.ID()),
-			},
-			serializable.ObjectProperty{
-				Key:   "connection_id",
-				Value: serializable.VString(req.ToolURL.Host),
-			},
-			serializable.ObjectProperty{
-				Key:   "token",
-				Value: req.Replier.GetResumeToken(),
-			},
-		)
-		return async.callToolAsync(ctx, call, resumeToken)
+		return async.callToolAsync(ctx, call, resumeTokenFor(req, req.ToolURL.Host, nil))
 	}
 
 	result, err := transport.callTool(ctx, call)
@@ -257,6 +224,7 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 		return nil, errors.Enhanced(errors.New(message)).WithUserMessage(message)
 	}
 
+	source := resource.MCPSource(connectionID)
 	outputs := make([]any, 0, len(result.Content))
 	for _, content := range result.Content {
 		switch block := content.(type) {
@@ -264,49 +232,40 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 			outputs = append(outputs, serializable.VString(block.Text))
 
 		case *sdk.ImageContent:
-			artifact, err := g.storeAsset(ctx, block.Data, block.MIMEType)
+			stored, err := g.storeAsset(ctx, block.Data, block.MIMEType)
 			if err != nil {
 				return nil, fmt.Errorf("failed to store image asset: %w", err)
 			}
-			outputs = append(outputs, artifact)
+			outputs = append(outputs, asset.Returned(stored))
 
 		case *sdk.AudioContent:
-			artifact, err := g.storeAsset(ctx, block.Data, block.MIMEType)
+			stored, err := g.storeAsset(ctx, block.Data, block.MIMEType)
 			if err != nil {
 				return nil, fmt.Errorf("failed to store audio asset: %w", err)
 			}
-			outputs = append(outputs, artifact)
+			outputs = append(outputs, asset.Returned(stored))
 
 		case *sdk.ResourceLink:
-			// A pointer to a resource the client may fetch separately. Resources
-			// are not wired into the gateway, so the link is surfaced as text so
-			// the model can still see and cite it.
-			outputs = append(outputs, serializable.VString(
-				describeResourceLink(block.URI, block.Name, block.Description, block.MIMEType)))
+			// A resource to act on later. Nothing is read now: the agent reads
+			// it with read_resource if it wants to.
+			outputs = append(outputs, &resource.Returned{Resource: resource.Descriptor{
+				Source:      source,
+				URI:         block.URI,
+				Name:        block.Name,
+				Description: block.Description,
+				MimeType:    block.MIMEType,
+				Meta:        metaValue(block.Meta),
+			}})
 
 		case *sdk.EmbeddedResource:
 			if block.Resource == nil {
 				continue
 			}
-			if block.Resource.MIMEType == artifactMimeType {
-				rsc, err := createArtifact(connectionID, block.Resource.URI, block.Resource.Text)
-				if err != nil {
-					log.Error(ctx, "failed to create artifact from embedded resource content", "error", err)
-					return nil, fmt.Errorf("failed to create artifact from embedded resource content: %w", err)
-				}
-				outputs = append(outputs, rsc)
-				continue
-			}
-
-			body := block.Resource.Blob
-			if body == nil {
-				body = []byte(block.Resource.Text)
-			}
-			artifact, err := g.storeAsset(ctx, body, block.Resource.MIMEType)
+			returned, err := g.embeddedResource(ctx, source, block.Resource)
 			if err != nil {
-				return nil, fmt.Errorf("failed to store embedded resource asset: %w", err)
+				return nil, err
 			}
-			outputs = append(outputs, artifact)
+			outputs = append(outputs, returned)
 
 		default:
 			// Unknown block types are dropped rather than left as a hole in the
@@ -331,7 +290,29 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 	}, nil
 }
 
-func (g *Gateway) storeAsset(ctx context.Context, body []byte, contentType string) (any, error) {
+// embeddedResource is a resource a tool returned with its contents. Text goes
+// into the history as it is; bytes are stored once as an asset, which the
+// history refers to, so no checkpoint holds a copy of them.
+func (g *Gateway) embeddedResource(ctx context.Context, source string, contents *sdk.ResourceContents) (*resource.Returned, error) {
+	returned := &resource.Returned{Resource: resource.Descriptor{
+		Source:   source,
+		URI:      contents.URI,
+		MimeType: contents.MIMEType,
+		Meta:     metaValue(contents.Meta),
+	}}
+	if contents.Blob == nil {
+		returned.Content = serializable.VString(contents.Text)
+		return returned, nil
+	}
+	stored, err := g.storeAsset(ctx, contents.Blob, contents.MIMEType)
+	if err != nil {
+		return nil, fmt.Errorf("failed to store embedded resource asset: %w", err)
+	}
+	returned.Content = resource.AssetReference(stored.ID())
+	return returned, nil
+}
+
+func (g *Gateway) storeAsset(ctx context.Context, body []byte, contentType string) (asset.Asset, error) {
 	stored, err := g.assetStore.StoreAsset(ctx, &asset.AssetInfo{
 		Body:          bytes.NewReader(body),
 		ExposeToModel: true,
@@ -342,28 +323,19 @@ func (g *Gateway) storeAsset(ctx context.Context, body []byte, contentType strin
 		log.Error(ctx, "failed to store asset", "contentType", contentType, "error", err)
 		return nil, err
 	}
-	return asset.NewAssetArtifact(stored, nil), nil
+	return stored, nil
 }
 
-func describeResourceLink(uri string, name string, description string, mimeType string) string {
-	var sb strings.Builder
-	sb.WriteString("resource: ")
-	if name != "" {
-		sb.WriteString(name)
-		sb.WriteString(" <")
-		sb.WriteString(uri)
-		sb.WriteString(">")
-	} else {
-		sb.WriteString(uri)
+// metaValue reads a resource's _meta into a value. A map has no order, so its
+// keys are sorted.
+func metaValue(meta sdk.Meta) serializable.VMap {
+	if len(meta) == 0 {
+		return nil
 	}
-	if mimeType != "" {
-		sb.WriteString(" (")
-		sb.WriteString(mimeType)
-		sb.WriteString(")")
+	value, err := serializable.ReadDeserializedJSON(map[string]any(meta))
+	if err != nil {
+		return nil
 	}
-	if description != "" {
-		sb.WriteString(": ")
-		sb.WriteString(description)
-	}
-	return sb.String()
+	m, _ := value.(serializable.VMap)
+	return m
 }

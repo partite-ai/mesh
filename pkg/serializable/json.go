@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -43,13 +45,12 @@ func ToDeserializedJSON(v Value) (any, error) {
 	return e.v, nil
 }
 
+// ReadJSON reads one JSON value. Objects keep their keys in the order they were
+// written. Numbers are read as VFloat, and an object holding a "$ref" URL is
+// read as a reference.
 func ReadJSON(r io.Reader) (Value, error) {
-	var v jsonValue
-	err := json.NewDecoder(r).Decode(&v)
-	if err != nil {
-		return nil, err
-	}
-	return v.v, nil
+	reader := jsonReader{d: json.NewDecoder(r), readReferences: true}
+	return reader.value()
 }
 
 func ReadDeserializedJSON(v any) (Value, error) {
@@ -89,13 +90,14 @@ func ReadDeserializedJSON(v any) (Value, error) {
 		}
 		return simpleList[Value](list), nil
 	case map[string]any:
-		m := make(simpleMap, len(v))
-		for k, item := range v {
-			val, err := ReadDeserializedJSON(item)
+		// A Go map has no order, so the keys are sorted.
+		m := newOrderedMap(len(v))
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			val, err := ReadDeserializedJSON(v[k])
 			if err != nil {
 				return nil, err
 			}
-			m[k] = val
+			m.set(k, val)
 		}
 		return m, nil
 	case json.RawMessage:
@@ -246,74 +248,18 @@ func (e *jsonStreamEncoder) Reference(ref VReference) {
 	_, e.err = e.w.Write([]byte("}"))
 }
 
-type jsonValue struct {
-	v Value
+// jsonReader reads JSON token by token, so objects keep the order of their
+// keys.
+type jsonReader struct {
+	d *json.Decoder
+
+	// readReferences reads an object holding a "$ref" URL as a reference.
+	// A JSON schema uses "$ref" for its own meaning, so it is read without.
+	readReferences bool
 }
 
-func (v *jsonValue) UnmarshalJSON(b []byte) error {
-	if b == nil || string(b) == "null" {
-		return nil
-	}
-
-	switch b[0] {
-	case '"':
-		var target VString
-		if err := json.Unmarshal(b, &target); err != nil {
-			return err
-		}
-		v.v = target
-	case '{':
-		target := make(map[string]jsonValue)
-		if err := json.Unmarshal(b, &target); err != nil {
-			return err
-		}
-		if ref, ok := target["$ref"]; ok {
-			s, ok := ref.v.(VString)
-			if ok {
-				url, err := url.Parse(string(s))
-				if err == nil {
-					v.v = &simpleReference{typ: url.Scheme, id: url.Host}
-					return nil
-				}
-			}
-		}
-		m := make(simpleMap, len(target))
-		for k, v := range target {
-			m[k] = v.v
-		}
-		v.v = m
-	case '[':
-		target := make([]jsonValue, 0)
-		if err := json.Unmarshal(b, &target); err != nil {
-			return err
-		}
-		l := make([]Value, len(target))
-		for i, v := range target {
-			l[i] = v.v
-		}
-		v.v = simpleList[Value](l)
-	case 't', 'f':
-		var target VBool
-		if err := json.Unmarshal(b, &target); err != nil {
-			return err
-		}
-		v.v = target
-	default:
-		var target VFloat
-		if err := json.Unmarshal(b, &target); err != nil {
-			return err
-		}
-		v.v = target
-	}
-	return nil
-}
-
-type orderedJsonValue struct {
-	v Value
-}
-
-func readValue(d *json.Decoder) (Value, error) {
-	t, err := d.Token()
+func (r jsonReader) value() (Value, error) {
+	t, err := r.d.Token()
 	if err != nil {
 		return nil, err
 	}
@@ -322,9 +268,9 @@ func readValue(d *json.Decoder) (Value, error) {
 	case json.Delim:
 		switch t {
 		case '{':
-			return readObject(d)
+			return r.object()
 		case '[':
-			return readArray(d)
+			return r.array()
 		default:
 			return nil, errors.New("unexpected delimiter")
 		}
@@ -354,39 +300,50 @@ func readValue(d *json.Decoder) (Value, error) {
 	}
 }
 
-func readObject(d *json.Decoder) (Value, error) {
-	var m orderedMap
+func (r jsonReader) object() (Value, error) {
+	m := newOrderedMap(0)
 	for {
-		t, err := d.Token()
+		t, err := r.d.Token()
 		if err != nil {
 			return nil, err
 		}
 		if t == json.Delim('}') {
-			return m, nil
+			break
 		}
 		k, ok := t.(string)
 		if !ok {
 			return nil, errors.New("expected key in object")
 		}
-		mapVal, err := readValue(d)
+		mapVal, err := r.value()
 		if err != nil {
 			return nil, err
 		}
-		m.append(k, mapVal)
+		m.set(k, mapVal)
 	}
+
+	if r.readReferences {
+		if ref, ok := m.Get("$ref"); ok {
+			if s, ok := ref.(VString); ok {
+				if refURL, err := url.Parse(string(s)); err == nil {
+					return &simpleReference{typ: refURL.Scheme, id: refURL.Host}, nil
+				}
+			}
+		}
+	}
+	return m, nil
 }
 
-func readArray(d *json.Decoder) (Value, error) {
-	var l simpleList[Value]
-	for d.More() {
-		itemVal, err := readValue(d)
+func (r jsonReader) array() (Value, error) {
+	l := simpleList[Value]{}
+	for r.d.More() {
+		itemVal, err := r.value()
 		if err != nil {
 			return nil, err
 		}
 		l = append(l, itemVal)
 	}
 	// Consume the closing ']'
-	t, err := d.Token()
+	t, err := r.d.Token()
 	if err != nil {
 		return nil, err
 	}
@@ -396,10 +353,14 @@ func readArray(d *json.Decoder) (Value, error) {
 	return l, nil
 }
 
+type orderedJsonValue struct {
+	v Value
+}
+
 func (v *orderedJsonValue) UnmarshalJSON(b []byte) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	val, err := readValue(d)
+	val, err := jsonReader{d: d}.value()
 	if err != nil {
 		return err
 	}

@@ -9,11 +9,11 @@ import (
 )
 
 type citation struct {
-	textChunkID string
-	jsonPointer string
-	artifactURI string
-	toolCallID  string
-	content     string
+	textChunkID    string
+	jsonPointer    string
+	resourceHandle string
+	toolCallID     string
+	content        string
 
 	validateText bool
 }
@@ -31,9 +31,9 @@ func (c *citation) asTag() string {
 		sb.WriteString(c.jsonPointer)
 		sb.WriteString("\"")
 	}
-	if c.artifactURI != "" {
-		sb.WriteString(" artifact_uri=\"")
-		sb.WriteString(c.artifactURI)
+	if c.resourceHandle != "" {
+		sb.WriteString(" resource=\"")
+		sb.WriteString(c.resourceHandle)
 		sb.WriteString("\"")
 	}
 	if c.toolCallID != "" {
@@ -88,11 +88,11 @@ func extractCitations(v serializable.Value, typ serializable.Type) ([]*citation,
 				case tagparser.TagStart:
 					if evt.Name == "citation" {
 						pendingCitation = &citation{
-							textChunkID:  evt.Attrs["text_chunk"],
-							jsonPointer:  evt.Attrs["json_pointer"],
-							artifactURI:  evt.Attrs["artifact_uri"],
-							toolCallID:   evt.Attrs["tool_call_id"],
-							validateText: groundingConfig.ValidateText,
+							textChunkID:    evt.Attrs["text_chunk"],
+							jsonPointer:    evt.Attrs["json_pointer"],
+							resourceHandle: evt.Attrs["resource"],
+							toolCallID:     evt.Attrs["tool_call_id"],
+							validateText:   groundingConfig.ValidateText,
 						}
 					} else {
 						if tw != nil {

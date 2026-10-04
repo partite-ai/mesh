@@ -2,7 +2,6 @@ package serializable
 
 import (
 	"iter"
-	"maps"
 )
 
 type TransformEncoder struct {
@@ -99,8 +98,10 @@ func (e *TransformEncoder) Map(v VMap) {
 		if e.Lazy {
 			e.Result = tm
 		} else {
-			materialized := make(simpleMap)
-			maps.Insert(materialized, tm.Items())
+			materialized := newOrderedMap(0)
+			for k, v := range tm.Items() {
+				materialized.set(k, v)
+			}
 			e.Result = materialized
 		}
 	}

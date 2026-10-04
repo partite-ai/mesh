@@ -57,7 +57,7 @@ func (m *OpenAIModel) CountTokens(ctx context.Context, input []model.MessagePart
 }
 
 func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	var encoder partEncoder
+	encoder := partEncoder{cacheBreakpoints: takesCacheBreakpoints(m.conf.Model)}
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}
@@ -68,6 +68,13 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 
 	var req responses.ResponseNewParams
 	req.Input = reqInput
+	if !encoder.cacheBreakpoints {
+		key, err := encoder.promptCacheKey()
+		if err != nil {
+			return nil, err
+		}
+		req.PromptCacheKey = param.NewOpt(key)
+	}
 	req.Tools = encoder.toolDefs
 	req.Model = m.conf.Model
 	if m.conf.MaxTokens.HasValue() {
@@ -167,6 +174,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 				id:    outputItem.CallID,
 				name:  outputItem.Name,
 				input: input,
+				item:  &outputItem,
 			})
 		case responses.ResponseReasoningItem:
 			response = append(response, modelResponseThinking{
@@ -187,3 +195,34 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 // structuredOutputName names the response format of a request with an output
 // schema. The API requires a name and does nothing else with it.
 const structuredOutputName = "response"
+
+// noCacheBreakpointModels are the models that take no explicit cache
+// breakpoints, by the start of their IDs: every model before GPT-5.6. Those
+// cache on fixed intervals of the prefix instead.
+var noCacheBreakpointModels = []string{
+	"gpt-3",
+	"gpt-4",
+	"chatgpt-",
+	"o1",
+	"o3",
+	"o4",
+	"codex-",
+	"gpt-5-",
+	"gpt-5.1",
+	"gpt-5.2",
+	"gpt-5.3",
+	"gpt-5.4",
+	"gpt-5.5",
+}
+
+func takesCacheBreakpoints(modelID string) bool {
+	if modelID == "gpt-5" {
+		return false
+	}
+	for _, prefix := range noCacheBreakpointModels {
+		if strings.HasPrefix(modelID, prefix) {
+			return false
+		}
+	}
+	return true
+}

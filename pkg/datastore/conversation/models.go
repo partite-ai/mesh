@@ -19,7 +19,7 @@ type ConversationRequestID = common.EntityID[ConversationRequest]
 type ConversationRequestOutputID = common.EntityID[ConversationRequestOutput]
 type ConversationAttachmentID = common.EntityID[ConversationAttachment]
 type ConversationRequestAttachmentID = common.EntityID[ConversationRequestAttachment]
-type ConversationArtifactID = common.EntityID[ConversationArtifact]
+type ConversationResourceID = common.EntityID[ConversationResource]
 type CheckpointID = common.EntityID[Checkpoint]
 type CheckpointActionID = common.EntityID[CheckpointAction]
 type ConversationTaskID = common.EntityID[ConversationTask]
@@ -41,7 +41,7 @@ func init() {
 	common.RegisterIDType[ConversationRequestOutput]("rrqo")
 	common.RegisterIDType[ConversationAttachment]("ratc")
 	common.RegisterIDType[ConversationRequestAttachment]("rrat")
-	common.RegisterIDType[ConversationArtifact]("rart")
+	common.RegisterIDType[ConversationResource]("rres")
 	common.RegisterIDType[Checkpoint]("rchp")
 	common.RegisterIDType[CheckpointAction]("rcpa")
 	common.RegisterIDType[ConversationTask]("rtsk")
@@ -62,6 +62,11 @@ type Conversation struct {
 	// conversation are numbered from one with no gap between them.
 	LastTurnSequence int64 `modelg:"computed"`
 
+	// LastResourceNumber is the number of the resource this conversation
+	// took in last. The next resource's handle is r followed by the next
+	// number, so handles are r1, r2, and on, in the order resources entered.
+	LastResourceNumber int64 `modelg:"computed"`
+
 	CreatedAt time.Time `modelg:"computed"`
 	UpdatedAt time.Time `modelg:"computed"`
 }
@@ -69,6 +74,7 @@ type Conversation struct {
 type conversationQueries interface {
 	GetConversation(ctx context.Context, id ConversationID) (*Conversation, error)
 	IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error)
+	IncrementConversationLastResourceNumber(ctx context.Context, id ConversationID) (int64, error)
 	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
 }
 
@@ -161,29 +167,29 @@ func (m LockMode) SQLText(mode string) string {
 	panic("invalid lock mode")
 }
 
-type ConversationArtifact struct {
-	ID                 ConversationArtifactID           `modelg:"pk,computed"`
-	HandleID           string                           `modelg:"computed"`
-	ConversationID     ConversationID                   `modelg:"immutable"`
-	URL                string                           `modelg:"immutable"`
-	MimeType           string                           `modelg:"immutable"`
-	PromptInstructions string                           `modelg:"immutable"`
-	Metadata           serializable.VMap                `modelg:"immutable"`
-	Operations         []*ConversationArtifactOperation `modelg:"immutable,converter:json"`
-	CreatedAt          time.Time                        `modelg:"computed"`
-	UpdatedAt          time.Time                        `modelg:"computed"`
+// A ConversationResource is an MCP resource in a conversation, such as one a
+// tool returned or a file attached to a request. It never changes once it is
+// written: the agent's prompt shows it, and a resource that changed would
+// change prompts already sent.
+type ConversationResource struct {
+	ID             ConversationResourceID `modelg:"pk,computed"`
+	ConversationID ConversationID         `modelg:"immutable"`
+	// Handle is how the agent refers to the resource, such as r1.
+	Handle string `modelg:"immutable"`
+	// Source is where the resource can be read from: an MCP connection, or
+	// asset for a resource mesh made.
+	Source      string            `modelg:"immutable"`
+	URI         string            `modelg:"immutable"`
+	Name        string            `modelg:"immutable"`
+	Description string            `modelg:"immutable"`
+	MimeType    string            `modelg:"immutable"`
+	Meta        serializable.VMap `modelg:"immutable"`
+	CreatedAt   time.Time         `modelg:"computed"`
 }
 
-type conversationArtifactQueries interface {
-	FindConversationArtifactsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationArtifact, error)
-	DeleteConversationArtifactByHandleID(ctx context.Context, conversationID ConversationID, handleID string) error
-}
-
-type ConversationArtifactOperation struct {
-	URL         string
-	Name        string
-	Description string
-	InputSchema map[string]any
+type conversationResourceQueries interface {
+	FindConversationResourcesByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationResource, error)
+	FindConversationResourceBySourceAndURI(ctx context.Context, conversationID ConversationID, source string, uri string) ([]*ConversationResource, error)
 }
 
 type Checkpoint struct {

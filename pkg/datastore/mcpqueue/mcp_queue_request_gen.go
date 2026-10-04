@@ -17,6 +17,7 @@ type McpQueueRequestCreateParams struct {
 	Tags                   McpQueueTags              `modelg:"immutable,converter:json"`
 	RequiredTool           optional.Optional[string] `modelg:"immutable"`
 	RequiredToolHash       optional.Optional[string] `modelg:"immutable"`
+	RequiredCapability     optional.Optional[string] `modelg:"immutable"`
 	ResponseCorrelationKey serializable.Value        `modelg:"immutable"`
 	Response               *mcp.QueueRequest         `modelg:"converter:json"`
 	ReceiptHandle          optional.Optional[string]
@@ -50,6 +51,8 @@ func init() {
 		"request_id", "Request Id",
 
 		"request_type", "Request Type",
+
+		"required_capability", "Required Capability",
 
 		"required_tool", "Required Tool",
 

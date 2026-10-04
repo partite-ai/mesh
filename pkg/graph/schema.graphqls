@@ -143,9 +143,9 @@ scalar TraceMessageID
 scalar TraceModelID
   @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceModelID")
   @jsonSchema(schema: { type: "string" })
-scalar ConversationArtifactID
+scalar ConversationResourceID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifactID"
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResourceID"
   )
   @jsonSchema(schema: { type: "string" })
 scalar InstalledParticleID
@@ -1189,29 +1189,22 @@ type MeshSnapshot
   links: [LinkSnapshot!]!
 }
 
-type ArtifactOperation
+"A resource in a conversation: one a tool returned, or one mesh made, such as an attached file."
+type Resource
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifactOperation"
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResource"
   ) {
-  url: String
-  name: String
-  description: String
-  inputSchema: JSON
-}
-
-type Artifact
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationArtifact"
-  ) {
-  id: ConversationArtifactID
-  handleID: String
-  url: String
-  mimeType: String
-  promptInstructions: String
-  metadata: SerializableValue
-  operations: [ArtifactOperation!]!
-  createdAt: Time
-  updatedAt: Time
+  id: ConversationResourceID!
+  "How the agent refers to the resource, such as r1."
+  handle: String!
+  "Where the resource is read from: mcp://<connection>, or asset for one mesh made."
+  source: String!
+  uri: String!
+  name: String!
+  description: String!
+  mimeType: String!
+  meta: SerializableValue
+  createdAt: Time!
 }
 
 type Trace
@@ -1222,7 +1215,7 @@ type Trace
 
   meshSnapshot: MeshSnapshot!
   requests: [TraceRequest!]!
-  artifacts: [Artifact!]!
+  resources: [Resource!]!
 }
 
 type ToolDefinitionPart {
@@ -1243,12 +1236,15 @@ type ToolOutputPart {
   output: [JSON!]!
 }
 
-type ArtifactPart {
-  uri: String!
+"A resource the prompt or a tool output of a call referred to."
+type ResourcePart {
+  handle: String!
+  name: String!
+  description: String!
   mimeType: String!
-  promptInstructions: String
+  source: String!
+  uri: String!
   metadata: JSON
-  operationNames: [String!]!
 }
 
 type TraceUserSystemInstructions {
@@ -1310,7 +1306,7 @@ type TraceMessageParts {
   userSystemInstructions: [TraceUserSystemInstructions!]
   userPrompt: JSON
   userToolOutputs: [ToolOutputPart!]
-  userArtifacts: [ArtifactPart!]
+  userResources: [ResourcePart!]
   userToolDefinitions: [ToolDefinitionPart!]
   "What memory put in the prompt, one block for each injection that found records."
   userMemories: [MemoryPart!]

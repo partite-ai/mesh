@@ -60,6 +60,7 @@ func (s *McpRequestStore) CreateRequest(ctx context.Context, connectionID, reque
 		Tags:                   tagSet(message.Tags),
 		RequiredTool:           optionalString(message.RequiredTool),
 		RequiredToolHash:       optionalString(message.RequiredToolHash),
+		RequiredCapability:     optionalString(message.RequiredCapability),
 		ResponseCorrelationKey: responseCorrelationKey,
 	})
 	if err != nil {
@@ -99,14 +100,15 @@ func (s *McpRequestStore) queueSynchronousRequest(
 	// No correlation key: nobody is resumed for this reply, so it stays for the caller
 	// rather than going to the deliverer.
 	_, err = s.mcpQueueRequestQueries.CreateMcpQueueRequest(ctx, &mcpqdb.McpQueueRequestCreateParams{
-		RequestType:      mcpqdb.McpRequestTypeRequest,
-		ConnectionID:     connectionID,
-		Status:           mcpqdb.McpRequestStatusNew,
-		RequestID:        optional.Of(requestID),
-		Message:          message,
-		Tags:             tagSet(message.Tags),
-		RequiredTool:     optionalString(message.RequiredTool),
-		RequiredToolHash: optionalString(message.RequiredToolHash),
+		RequestType:        mcpqdb.McpRequestTypeRequest,
+		ConnectionID:       connectionID,
+		Status:             mcpqdb.McpRequestStatusNew,
+		RequestID:          optional.Of(requestID),
+		Message:            message,
+		Tags:               tagSet(message.Tags),
+		RequiredTool:       optionalString(message.RequiredTool),
+		RequiredToolHash:   optionalString(message.RequiredToolHash),
+		RequiredCapability: optionalString(message.RequiredCapability),
 	})
 	if err != nil {
 		return err
@@ -143,6 +145,7 @@ func (s *McpRequestStore) TakeOutboundRequest(
 	connectionID string,
 	subscription *mcp.Subscription,
 	toolHashes []string,
+	capabilities []string,
 	leaseTime optional.Optional[time.Duration],
 ) (*mcp.DeliveredRequest, error) {
 	var criteria mcpqdb.McpQueueTagCriteria
@@ -154,7 +157,7 @@ func (s *McpRequestStore) TakeOutboundRequest(
 	defer w.Close()
 
 	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.DeliveredRequest, bool, error) {
-		return s.claim(ctx, connectionID, criteria, mcpqdb.McpQueueToolHashes(toolHashes), redeliverAt(leaseTime))
+		return s.claim(ctx, connectionID, criteria, mcpqdb.McpQueueToolHashes(toolHashes), mcpqdb.McpQueueCapabilities(capabilities), redeliverAt(leaseTime))
 	})
 }
 
@@ -185,6 +188,7 @@ func (s *McpRequestStore) claim(
 	connectionID string,
 	criteria mcpqdb.McpQueueTagCriteria,
 	toolHashes mcpqdb.McpQueueToolHashes,
+	capabilities mcpqdb.McpQueueCapabilities,
 	redeliverAt time.Time,
 ) (*mcp.DeliveredRequest, bool, error) {
 	for range claimAttempts {
@@ -200,7 +204,7 @@ func (s *McpRequestStore) claim(
 			}
 			defer done()
 
-			claimed, err := s.mcpQueueRequestQueries.ClaimMcpQueueRequest(ctx, connectionID, criteria, toolHashes, receipt, redeliverAt)
+			claimed, err := s.mcpQueueRequestQueries.ClaimMcpQueueRequest(ctx, connectionID, criteria, toolHashes, capabilities, receipt, redeliverAt)
 			if err != nil {
 				return nil, err
 			}
@@ -342,29 +346,31 @@ func (s *McpRequestStore) TakeAsyncResponse(ctx context.Context) (*mcp.QueueRequ
 	return resp.Response, resp.ResponseCorrelationKey, completeResponse, nil
 }
 
-// FindStalledToolCalls returns queued tool calls that have waited without being
-// claimed, for the sweep that decides whether anything can still serve them.
-func (s *McpRequestStore) FindStalledToolCalls(ctx context.Context, stalledBefore time.Time) ([]*mcp.StalledToolCall, error) {
+// FindStalledRequests returns queued tool calls and resource reads that have
+// waited without being claimed, for the sweep that decides whether anything can
+// still serve them.
+func (s *McpRequestStore) FindStalledRequests(ctx context.Context, stalledBefore time.Time) ([]*mcp.StalledRequest, error) {
 	ctx, _, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 
-	stalled, err := s.mcpQueueRequestQueries.FindStalledMcpQueueToolCalls(ctx, stalledBefore)
+	stalled, err := s.mcpQueueRequestQueries.FindStalledMcpQueueRequests(ctx, stalledBefore)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]*mcp.StalledToolCall, 0, len(stalled))
+	out := make([]*mcp.StalledRequest, 0, len(stalled))
 	for _, row := range stalled {
-		out = append(out, &mcp.StalledToolCall{
-			ID:               row.ID.ExternalRepresentation(),
-			ConnectionID:     row.ConnectionID,
-			RequestID:        row.RequestID.Value(),
-			Tags:             row.Tags,
-			RequiredTool:     row.RequiredTool.Value(),
-			RequiredToolHash: row.RequiredToolHash.Value(),
+		out = append(out, &mcp.StalledRequest{
+			ID:                 row.ID.ExternalRepresentation(),
+			ConnectionID:       row.ConnectionID,
+			RequestID:          row.RequestID.Value(),
+			Tags:               row.Tags,
+			RequiredTool:       row.RequiredTool.Value(),
+			RequiredToolHash:   row.RequiredToolHash.Value(),
+			RequiredCapability: row.RequiredCapability.Value(),
 		})
 	}
 	return out, nil

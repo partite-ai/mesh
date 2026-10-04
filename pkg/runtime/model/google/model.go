@@ -162,11 +162,17 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 			}
 			input = m
 
-			response = append(response, &modelResponseToolCall{
-				id:    part.FunctionCall.ID,
-				name:  part.FunctionCall.Name,
-				input: input,
-			})
+			call := &modelResponseToolCall{
+				id:               part.FunctionCall.ID,
+				name:             part.FunctionCall.Name,
+				input:            input,
+				thoughtSignature: part.ThoughtSignature,
+			}
+			if call.id == "" {
+				call.id = newCallID()
+				call.generatedID = true
+			}
+			response = append(response, call)
 		} else if part.Thought {
 			response = append(response, modelResponseThinking{
 				part: part,

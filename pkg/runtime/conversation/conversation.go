@@ -4,9 +4,10 @@ import (
 	"context"
 	"iter"
 
+	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
-	"github.com/partite-ai/mesh/pkg/runtime/artifact"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -40,9 +41,18 @@ type Conversation interface {
 	// queue runs later, in another process.
 	RequestTags(ctx context.Context, requestID RequestID) ([]*Tag, error)
 
-	AddArtifact(ctx context.Context, artifact artifact.Artifact) (artifact.Handle, error)
-	RemoveArtifact(ctx context.Context, artifact artifact.Handle) error
-	GetArtifacts(ctx context.Context) ([]artifact.Handle, error)
+	// AddResource takes a resource into the conversation and gives it the next
+	// handle. A resource already in the conversation, from the same source and
+	// with the same URI, keeps the handle and description it entered with.
+	AddResource(ctx context.Context, r *resource.Descriptor) (*resource.Resource, error)
+
+	// Resources returns the conversation's resources, in the order they
+	// entered it.
+	Resources(ctx context.Context) ([]*resource.Resource, error)
+
+	// GetAsset returns an asset that holds bytes the conversation shows, such
+	// as an attached file or an image a tool returned.
+	GetAsset(ctx context.Context, id string) (asset.Asset, error)
 
 	CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error)
 	GetCheckpoint(ctx context.Context, id checkpoint.ID) (checkpoint.Checkpoint, error)

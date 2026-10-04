@@ -3,6 +3,7 @@ package anthropic
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/packages/param"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -18,12 +20,20 @@ type partEncoder struct {
 	identityParts           []string
 	taskInstructionsParts   []string
 	systemInstructionsParts []systemInstructionsPart
-	artifacts               []*model.Artifact
-	referencedArtifacts     []string
+	resources               *model.Resources
 	messages                []anthropic.MessageParam
 	currentAgentMessage     *anthropic.MessageParam
 	currentUserMessage      *anthropic.MessageParam
-	err                     error
+
+	// takesToolChanges says the model takes tools added mid-conversation. The
+	// caller sets it before encoding.
+	takesToolChanges bool
+
+	// addsTools says a tool was added mid-conversation, which needs
+	// inlineToolsBeta.
+	addsTools bool
+
+	err error
 }
 
 func (e *partEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
@@ -36,15 +46,75 @@ func (e *partEncoder) EncodeToolDefinition(name string, description string, sche
 		jsonSchema = schema.EncodeJSONSchema()
 	}
 
-	e.toolDefs = append(e.toolDefs, anthropic.ToolUnionParam{
-		OfTool: &anthropic.ToolParam{
-			Name:        name,
-			Description: param.NewOpt(description),
-			InputSchema: anthropic.ToolInputSchemaParam{
-				ExtraFields: jsonSchema,
-			},
-		},
+	inputSchema, err := toolInputSchema(jsonSchema)
+	if err != nil {
+		e.err = fmt.Errorf("tool %s: %w", name, err)
+		return
+	}
+
+	tool := &anthropic.ToolParam{
+		Name:        name,
+		Description: param.NewOpt(description),
+		InputSchema: inputSchema,
+	}
+	if e.addsToolHere() {
+		e.addTool(tool)
+		return
+	}
+	e.toolDefs = append(e.toolDefs, anthropic.ToolUnionParam{OfTool: tool})
+}
+
+// addsToolHere reports whether a tool defined now is added mid-conversation:
+// the model takes tool changes, and the definition follows a user message, as
+// a system message must. Elsewhere a tool goes in the tool list.
+func (e *partEncoder) addsToolHere() bool {
+	if !e.takesToolChanges || len(e.messages) == 0 {
+		return false
+	}
+	switch e.messages[len(e.messages)-1].Role {
+	case anthropic.MessageParamRoleUser:
+		return true
+	case anthropic.MessageParamRoleSystem:
+		// Another tool added at the same point.
+		return true
+	}
+	return false
+}
+
+// addTool adds a tool mid-conversation, by a tool_addition block in a system
+// message here that holds the whole definition. The tool list at the front of
+// the prompt, and the cached prompt, stay as they were.
+func (e *partEncoder) addTool(tool *anthropic.ToolParam) {
+	definition, err := json.Marshal(tool)
+	if err != nil {
+		e.err = fmt.Errorf("tool %s: %w", tool.Name, err)
+		return
+	}
+	e.addsTools = true
+
+	block := param.Override[anthropic.ContentBlockParamUnion](toolAdditionBlock{
+		Type: "tool_addition",
+		Tool: toolDefinition{Type: "tool_definition", Definition: definition},
 	})
+	if last := &e.messages[len(e.messages)-1]; last.Role == anthropic.MessageParamRoleSystem {
+		last.Content = append(last.Content, block)
+		return
+	}
+	e.messages = append(e.messages, anthropic.MessageParam{Role: anthropic.MessageParamRoleSystem, Content: []anthropic.ContentBlockParamUnion{block}})
+	e.currentUserMessage = nil
+	e.currentAgentMessage = nil
+}
+
+// toolInputSchema returns a JSON schema as the input_schema of a tool. The SDK
+// writes ExtraFields in Go map order, which changes from one request to the
+// next, so the schema is marshalled here and passed whole. encoding/json sorts
+// the keys of a map, and the values of a schema keep their own order.
+func toolInputSchema(jsonSchema map[string]any) (anthropic.ToolInputSchemaParam, error) {
+	raw, err := json.Marshal(jsonSchema)
+	if err != nil {
+		return anthropic.ToolInputSchemaParam{}, fmt.Errorf("marshal input schema: %w", err)
+	}
+	return param.Override[anthropic.ToolInputSchemaParam](json.RawMessage(raw)), nil
 }
 
 func (e *partEncoder) EncodeIdentityPart(id string) {
@@ -77,30 +147,39 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 	e.EncodeUserPromptPart(serializable.VString(model.RenderMemoriesXML(description, records)))
 }
 
+// EncodeUserPromptPart writes a part of the turn's input. Each resource it
+// refers to follows it, as its element and, for a resource whose bytes mesh
+// holds, its content as a native block.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
-	var refsEncoder extractArtifactRefsEncoder
-	data.Encode(&refsEncoder)
-
-	if refsEncoder.err != nil {
-		e.err = refsEncoder.err
+	var de dataEncoder
+	data.Encode(&de)
+	if de.err != nil {
+		e.err = de.err
 		return
 	}
 
-	var de dataEncoder
-	data.Encode(&de)
-
-	if de.err != nil {
-		e.err = de.err
+	blocks := []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock(de.value)}
+	for _, handle := range model.ResourceHandles(data) {
+		held, ok := e.resources.Resource(handle)
+		if !ok {
+			blocks = append(blocks, anthropic.NewTextBlock(model.UnknownResourceElement(handle)))
+			continue
+		}
+		shown, err := e.resources.ShowInInput(held, contentLimits)
+		if err != nil {
+			e.err = err
+			return
+		}
+		blocks = append(blocks, anthropic.NewTextBlock(shown.Element))
+		if shown.Content != nil {
+			blocks = append(blocks, messageContentBlock(shown.Content))
+		}
 	}
 
-	e.referencedArtifacts = append(e.referencedArtifacts, refsEncoder.refs...)
-
 	if e.currentUserMessage != nil {
-		e.currentUserMessage.Content = append(e.currentUserMessage.Content, anthropic.NewTextBlock(de.value))
+		e.currentUserMessage.Content = append(e.currentUserMessage.Content, blocks...)
 	} else {
-		e.messages = append(e.messages, anthropic.NewUserMessage(
-			anthropic.NewTextBlock(de.value),
-		))
+		e.messages = append(e.messages, anthropic.NewUserMessage(blocks...))
 		e.currentUserMessage = &e.messages[len(e.messages)-1]
 	}
 	e.currentAgentMessage = nil
@@ -124,19 +203,27 @@ func (e *partEncoder) EncodeModelResponsePart(p model.ModelResponsePart) {
 }
 
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	parts := make([]anthropic.ToolResultBlockParamContentUnion, len(output))
-	for i, v := range output {
-		var de dataEncoder
-		v.Encode(&de)
-		if de.err != nil {
-			e.err = de.err
+	items, err := e.resources.ToolOutputItems(output)
+	if err != nil {
+		e.err = err
+		return
+	}
+	parts := make([]anthropic.ToolResultBlockParamContentUnion, 0, len(items))
+	for _, item := range items {
+		if item.AssetID == "" {
+			parts = append(parts, anthropic.ToolResultBlockParamContentUnion{
+				OfText: &anthropic.TextBlockParam{
+					Text: fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, item.Text),
+				},
+			})
+			continue
+		}
+		content, err := e.resources.ReadAsset(item.AssetID)
+		if err != nil {
+			e.err = err
 			return
 		}
-		parts[i] = anthropic.ToolResultBlockParamContentUnion{
-			OfText: &anthropic.TextBlockParam{
-				Text: fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, de.value),
-			},
-		}
+		parts = append(parts, toolResultContentBlock(content))
 	}
 
 	content := anthropic.ContentBlockParamUnion{
@@ -158,8 +245,19 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 	e.currentAgentMessage = nil
 }
 
-func (e *partEncoder) EncodeArtifact(art *model.Artifact) {
-	e.artifacts = append(e.artifacts, art)
+// The SDK has no type for these blocks yet.
+type toolAdditionBlock struct {
+	Type string         `json:"type"`
+	Tool toolDefinition `json:"tool"`
+}
+
+type toolDefinition struct {
+	Type       string          `json:"type"`
+	Definition json.RawMessage `json:"definition"`
+}
+
+func (e *partEncoder) EncodeResources(resources *model.Resources) {
+	e.resources = resources
 }
 
 func (e *partEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
@@ -204,88 +302,23 @@ func (e *partEncoder) CreateRequest(ctx context.Context) (anthropic.MessageNewPa
 		system = append(system, anthropic.TextBlockParam{Text: sb.String()})
 	}
 
-	if len(e.artifacts) > 0 {
-		var sb strings.Builder
-		sb.WriteString("<artifacts>\n")
-		for _, part := range e.artifacts {
-			sb.WriteString("\t<artifact>\n")
-			sb.WriteString("\t\t<artifact_uri>")
-			sb.WriteString(part.URI)
-			sb.WriteString("</artifact_uri>\n")
-			sb.WriteString("\t\t<mime_type>")
-			sb.WriteString(part.MimeType)
-			sb.WriteString("</mime_type>\n")
-			if part.PromptInstructions != "" {
-				sb.WriteString("\t\t<instructions>")
-				sb.WriteString(part.PromptInstructions)
-				sb.WriteString("</instructions>\n")
-			}
-			var de dataEncoder
-			part.Metadata.Encode(&de)
-			if de.err != nil {
-				e.err = de.err
-			}
-			sb.WriteString("\t\t<metadata>")
-			sb.WriteString(de.value)
-			sb.WriteString("</metadata>\n")
-			sb.WriteString("\t\t<valid_operations>")
-			sb.WriteString(strings.Join(part.OperationNames, ","))
-			sb.WriteString("</valid_operations>\n")
-			sb.WriteString("\t</artifact>\n")
-		}
-		sb.WriteString("</artifacts>\n")
-		system = append(system, anthropic.TextBlockParam{Text: sb.String()})
+	// Two cache breakpoints, both with the default 5 minute TTL. One ends the
+	// tools and system prompt, which change least, so they are read from the
+	// cache whatever happens later in the messages. The one at the top level
+	// goes on the last block, and moves forward as the history grows.
+	if len(system) > 0 {
+		system[len(system)-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
+	} else if len(e.toolDefs) > 0 && e.toolDefs[len(e.toolDefs)-1].OfTool != nil {
+		last := *e.toolDefs[len(e.toolDefs)-1].OfTool
+		last.CacheControl = anthropic.NewCacheControlEphemeralParam()
+		e.toolDefs[len(e.toolDefs)-1] = anthropic.ToolUnionParam{OfTool: &last}
 	}
-
-	var artifactParts []anthropic.ContentBlockParamUnion
-	includedArtifacts := make(map[string]bool)
-	for _, ref := range e.referencedArtifacts {
-		if includedArtifacts[ref] {
-			continue
-		}
-		includedArtifacts[ref] = true
-		for _, part := range e.artifacts {
-			if part.URI == ref && part.ReadContent != nil {
-				content, err := part.ReadContent(ctx)
-				if err != nil {
-					return anthropic.MessageNewParams{}, err
-				}
-				artifactParts = append(artifactParts, anthropic.NewTextBlock(
-					fmt.Sprintf("<artifact_content artifact_uri=%q>", part.URI),
-				))
-				switch part.MimeType {
-				case "image/jpeg", "image/png", "image/gif", "image/webp":
-					artifactParts = append(artifactParts, anthropic.NewImageBlockBase64(
-						part.MimeType,
-						base64.StdEncoding.EncodeToString(content),
-					))
-				case "application/pdf":
-					artifactParts = append(artifactParts, anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{
-						Data: base64.StdEncoding.EncodeToString(content),
-					}))
-				default:
-					if part.MimeType == "application/json" || strings.HasPrefix(part.MimeType, "text/") {
-						artifactParts = append(artifactParts, anthropic.NewTextBlock(
-							string(content),
-						))
-					} else {
-						return anthropic.MessageNewParams{}, fmt.Errorf("unsupported mime type for exposing to model: %s", part.MimeType)
-					}
-				}
-				artifactParts = append(artifactParts, anthropic.NewTextBlock(
-					"</artifact_content>",
-				))
-				break
-			}
-		}
-	}
-
-	e.messages[0].Content = append(artifactParts, e.messages[0].Content...)
 
 	return anthropic.MessageNewParams{
-		System:   system,
-		Messages: e.messages,
-		Tools:    e.toolDefs,
+		System:       system,
+		Messages:     e.messages,
+		Tools:        e.toolDefs,
+		CacheControl: anthropic.NewCacheControlEphemeralParam(),
 	}, nil
 }
 
@@ -328,40 +361,84 @@ func (e *dataEncoder) Reference(v serializable.VReference) {
 	e.err = err
 }
 
-type extractArtifactRefsEncoder struct {
-	refs []string
-	err  error
+// Anthropic takes images up to 5 MB and PDFs up to 32 MB.
+const (
+	maxImageBytes = 5 << 20
+	maxPDFBytes   = 32 << 20
+)
+
+// contentLimits is what Anthropic can be shown, in a message and in a tool
+// result alike.
+var contentLimits = model.ContentLimits{
+	Takes: func(mediaType string) bool {
+		return isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType)
+	},
+	Fits: func(content *resource.Content) bool {
+		switch {
+		case isImage(content.MimeType):
+			return len(content.Blob) <= maxImageBytes
+		case isPDF(content.MimeType):
+			return len(content.Blob) <= maxPDFBytes
+		}
+		return true
+	},
 }
 
-func (e *extractArtifactRefsEncoder) String(v string) {
-}
-func (e *extractArtifactRefsEncoder) Bool(v bool) {
-}
-func (e *extractArtifactRefsEncoder) Int(v int) {
-}
-func (e *extractArtifactRefsEncoder) Float(v float64) {
-}
-func (e *extractArtifactRefsEncoder) List(v serializable.VList) {
-	for _, item := range v.Items(&e.err) {
-		if e.err != nil {
-			return
-		}
-		if item != nil {
-			item.Encode(e)
-		}
+func isImage(mediaType string) bool {
+	switch normalized(mediaType) {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
 	}
-}
-func (e *extractArtifactRefsEncoder) Map(v serializable.VMap) {
-	for _, v := range v.Items() {
-		if e.err != nil {
-			return
-		}
-		if v != nil {
-			v.Encode(e)
-		}
-	}
+	return false
 }
 
-func (e *extractArtifactRefsEncoder) Reference(v serializable.VReference) {
-	e.refs = append(e.refs, "artifact://"+v.ID())
+func isPDF(mediaType string) bool {
+	return normalized(mediaType) == "application/pdf"
+}
+
+func normalized(mediaType string) string {
+	n, err := resource.NormalizeMediaType(mediaType)
+	if err != nil {
+		return ""
+	}
+	return n
+}
+
+// messageContentBlock is content as the block a message holds it in.
+func messageContentBlock(content *resource.Content) anthropic.ContentBlockParamUnion {
+	switch {
+	case isImage(content.MimeType) && contentLimits.Fits(content):
+		return anthropic.ContentBlockParamUnion{OfImage: imageBlock(content)}
+	case isPDF(content.MimeType) && contentLimits.Fits(content):
+		return anthropic.ContentBlockParamUnion{OfDocument: documentBlock(content)}
+	case resource.IsText(content.MimeType):
+		return anthropic.NewTextBlock(content.Text)
+	}
+	return anthropic.NewTextBlock(model.CannotShowContent(content.MimeType))
+}
+
+// toolResultContentBlock is content as the block a tool result holds it in.
+func toolResultContentBlock(content *resource.Content) anthropic.ToolResultBlockParamContentUnion {
+	switch {
+	case isImage(content.MimeType) && contentLimits.Fits(content):
+		return anthropic.ToolResultBlockParamContentUnion{OfImage: imageBlock(content)}
+	case isPDF(content.MimeType) && contentLimits.Fits(content):
+		return anthropic.ToolResultBlockParamContentUnion{OfDocument: documentBlock(content)}
+	case resource.IsText(content.MimeType):
+		return anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: content.Text}}
+	}
+	return anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: model.CannotShowContent(content.MimeType)}}
+}
+
+func imageBlock(content *resource.Content) *anthropic.ImageBlockParam {
+	return &anthropic.ImageBlockParam{Source: anthropic.ImageBlockParamSourceUnion{OfBase64: &anthropic.Base64ImageSourceParam{
+		Data:      base64.StdEncoding.EncodeToString(content.Blob),
+		MediaType: anthropic.Base64ImageSourceMediaType(normalized(content.MimeType)),
+	}}}
+}
+
+func documentBlock(content *resource.Content) *anthropic.DocumentBlockParam {
+	return &anthropic.DocumentBlockParam{Source: anthropic.DocumentBlockParamSourceUnion{OfBase64: &anthropic.Base64PDFSourceParam{
+		Data: base64.StdEncoding.EncodeToString(content.Blob),
+	}}}
 }
