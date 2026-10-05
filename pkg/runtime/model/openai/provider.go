@@ -25,8 +25,8 @@ var (
 )
 
 func init() {
-	provider.Register[*ModelProviderConfig](openAIProvider{})
-	provider.RegisterEmbedding[*ModelProviderConfig](openAIProvider{})
+	provider.Register(openAIProvider{})
+	provider.RegisterEmbedding(openAIProvider{})
 }
 
 var supportedParameters = []model.Parameter{
@@ -46,6 +46,12 @@ func (openAIProvider) Type() model.ProviderType               { return model.Pro
 func (openAIProvider) SupportedParameters() []model.Parameter { return supportedParameters }
 func (openAIProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
+// SupportedEmbeddingParameters is empty: the embeddings endpoint has no
+// task type, and NewEmbedder rejects a profile that sets one.
+func (openAIProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter {
+	return []model.EmbeddingParameter{}
+}
+
 const (
 	thinkingDisplaySummarized model.ThinkingDisplay = "summarized"
 	thinkingDisplayOmitted    model.ThinkingDisplay = "omitted"
@@ -57,8 +63,9 @@ const (
 var acceptedThinkingDisplays = []model.ThinkingDisplay{thinkingDisplaySummarized, thinkingDisplayOmitted}
 
 // ValidateProfile holds reasoningEffort and thinkingDisplay to the accepted
-// sets. A reasoning model rejects temperature and topP unless its effort is
-// none, and an unset effort runs the model's default, which is not none.
+// sets. A reasoning model rejects temperature and topP at every effort but
+// none. An unset effort passes here: the default effort differs by model,
+// none on gpt-5.1 and later, and the profile probe asks the API.
 func (openAIProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
 		return fmt.Errorf("OpenAI does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
@@ -72,7 +79,7 @@ func (openAIProvider) ValidateProfile(profile *model.ProfileConfig) error {
 		}
 		return nil
 	}
-	if profile.ReasoningEffort.Value() != "none" && (profile.Temperature.HasValue() || profile.TopP.HasValue()) {
+	if profile.ReasoningEffort.HasValue() && profile.ReasoningEffort.Value() != "none" && (profile.Temperature.HasValue() || profile.TopP.HasValue()) {
 		return fmt.Errorf("%s accepts temperature and topP only at reasoningEffort none", profile.Model)
 	}
 	return nil
@@ -118,14 +125,14 @@ func (p openAIProvider) NewEmbedder(_ context.Context, c *ModelProviderConfig, p
 	return newEmbedder(profile, p.clientOptions(c.ApiKey)...)
 }
 
-func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep func(string) bool) ([]provider.ModelInfo, error) {
+func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep func(string) bool) ([]provider.ProviderModel, error) {
 	client := openai.NewClient(p.clientOptions(c.ApiKey)...)
-	var out []provider.ModelInfo
+	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx)
 	for pager.Next() {
 		id := pager.Current().ID
 		if keep(id) {
-			out = append(out, provider.ModelInfo{ID: id, DisplayName: id})
+			out = append(out, provider.ProviderModel{ID: id, DisplayName: id})
 		}
 	}
 	if err := pager.Err(); err != nil {
@@ -134,10 +141,10 @@ func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep f
 	return out, nil
 }
 
-func (p openAIProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+func (p openAIProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	return p.list(ctx, c, isChatModel)
 }
 
-func (p openAIProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+func (p openAIProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	return p.list(ctx, c, isEmbeddingModel)
 }

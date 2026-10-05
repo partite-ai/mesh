@@ -9,7 +9,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/partite-ai/optional"
+	"google.golang.org/genai"
+
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
@@ -21,8 +25,8 @@ var (
 )
 
 func init() {
-	provider.Register[*ModelProviderConfig](googleProvider{})
-	provider.RegisterEmbedding[*ModelProviderConfig](googleProvider{})
+	provider.Register(googleProvider{})
+	provider.RegisterEmbedding(googleProvider{})
 }
 
 var supportedParameters = []model.Parameter{
@@ -112,6 +116,12 @@ func geminiVersion(modelID string) (geminiModelVersion, bool) {
 	return geminiModelVersion{major: major, minor: minor}, true
 }
 
+// SupportedEmbeddingParameters names taskType: the embedder sends it as
+// the request's task type.
+func (googleProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter {
+	return []model.EmbeddingParameter{model.EmbeddingParameterTaskType}
+}
+
 func (googleProvider) NewModel(ctx context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
 	return newModel(ctx, c, profile)
 }
@@ -120,35 +130,138 @@ func (googleProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig, p
 	return newEmbedder(ctx, c, profile)
 }
 
-// list reads every model of the backend and keeps those that support the
-// action. The API names models "models/<id>"; the profile holds "<id>".
-func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provider.ModelInfo, error) {
+// chatAction and embedAction are the Gemini API supported actions of a
+// chat model and of an embedding model.
+const (
+	chatAction  = "generateContent"
+	embedAction = "embedContent"
+)
+
+// vertexNamePrefix starts the name of each model in the Vertex AI listing
+// of Google base models. The profile holds the id after it.
+const vertexNamePrefix = "publishers/google/models/"
+
+// nonChatMarkers mark models that list generateContent but do not answer a
+// chat request with text: speech, image, live audio, transcription, and
+// music models. The chat listing drops an id that contains one of them.
+// Source: the LiteLLM Gemini rows read 2026-10-02 whose mode is not chat or
+// whose output has no text, for example gemini-2.5-flash-preview-tts,
+// gemini-2.5-flash-image, gemini-2.5-flash-native-audio-latest,
+// gemini-3.8-live, gemini-3.5-transcribe, and lyria-3-pro-preview.
+var nonChatMarkers = []string{"tts", "image", "native-audio", "live", "transcribe", "lyria"}
+
+// list reads every model of the backend and keeps those that providerModel
+// keeps for the action.
+func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provider.ProviderModel, error) {
 	client, err := newClient(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	var out []provider.ModelInfo
+	var out []provider.ProviderModel
 	for m, err := range client.Models.All(ctx) {
 		if err != nil {
 			return nil, fmt.Errorf("list Google models: %w", err)
 		}
-		if !slices.Contains(m.SupportedActions, action) {
-			continue
+		if info, kept := providerModel(m, action, c.Vertex != nil); kept {
+			out = append(out, info)
 		}
-		id := strings.TrimPrefix(m.Name, "models/")
-		name := m.DisplayName
-		if name == "" {
-			name = id
-		}
-		out = append(out, provider.ModelInfo{ID: id, DisplayName: name})
 	}
 	return out, nil
 }
 
-func (googleProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
-	return list(ctx, c, "generateContent")
+// providerModel maps one Models API entry. vertex is true when the provider
+// uses Vertex AI. It returns false when the listing for action leaves the
+// model out: the model does not support the action, or it is a chat
+// listing and the id has a marker from nonChatMarkers. The Gemini API
+// names models "models/<id>" and Vertex AI names them
+// "publishers/google/models/<id>"; the profile holds "<id>".
+//
+// The SDK sets no supported actions and no sampling fields on a Vertex AI
+// model, so vertexHasAction decides the role, and a Vertex AI model gets
+// the provider list, no defaults, and no bounds.
+//
+// For a chat model on the Gemini API it also reads three documented fields
+// of the Model resource (ai.google.dev/api/models, read 2026-09-29):
+//   - temperature, topP, and topK are "default to be used by the backend
+//     while making the call to the model". The SDK fields are not pointers
+//     and omit zero, so zero means absent and sets no default.
+//   - maxTemperature is "The maximum temperature this model can use", so it
+//     becomes the temperature bound.
+//   - A model with no topK "doesn't use top-k sampling, and topK isn't
+//     allowed as a generation parameter", so its list is the provider list
+//     less topK.
+func providerModel(m *genai.Model, action string, vertex bool) (provider.ProviderModel, bool) {
+	var id string
+	if vertex {
+		id = strings.TrimPrefix(m.Name, vertexNamePrefix)
+		if !vertexHasAction(id, action) {
+			return provider.ProviderModel{}, false
+		}
+	} else {
+		id = strings.TrimPrefix(m.Name, "models/")
+		if !slices.Contains(m.SupportedActions, action) {
+			return provider.ProviderModel{}, false
+		}
+	}
+	if action == chatAction && slices.ContainsFunc(nonChatMarkers, func(marker string) bool {
+		return strings.Contains(id, marker)
+	}) {
+		return provider.ProviderModel{}, false
+	}
+	name := m.DisplayName
+	if name == "" {
+		name = id
+	}
+	info := provider.ProviderModel{ID: id, DisplayName: name}
+	if vertex || action != chatAction {
+		return info, true
+	}
+	if m.Temperature != 0 {
+		info.Defaults.Temperature = optional.Of(widen(m.Temperature))
+	}
+	if m.TopP != 0 {
+		info.Defaults.TopP = optional.Of(widen(m.TopP))
+	}
+	if m.TopK != 0 {
+		info.Defaults.TopK = optional.Of(int(m.TopK))
+	} else {
+		info.SupportedParameters = slices.DeleteFunc(slices.Clone(supportedParameters), func(p model.Parameter) bool {
+			return p == model.ParameterTopK
+		})
+	}
+	if m.MaxTemperature != 0 {
+		info.Bounds = map[model.Parameter]catalog.Bounds{
+			model.ParameterTemperature: {Min: 0, Max: widen(m.MaxTemperature), Step: 0.01},
+		}
+	}
+	return info, true
 }
 
-func (googleProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
-	return list(ctx, c, "embedContent")
+// vertexHasAction says whether a Vertex AI model supports the action. The
+// Vertex AI listing reports no actions, so the id decides: a chat model
+// has the prefix "gemini-" and no "embedding", and an embedding model has
+// "embedding". The prefix leaves out the other Google publisher models,
+// for example Imagen and Veo. Nobody has run this rule against a live
+// Vertex AI listing; if the listing shows other ids, change the rule.
+func vertexHasAction(id, action string) bool {
+	embedding := strings.Contains(id, "embedding")
+	if action == chatAction {
+		return strings.HasPrefix(id, "gemini-") && !embedding
+	}
+	return embedding
+}
+
+// widen returns the float64 with the same shortest decimal form as v. A
+// plain conversion turns the float32 0.95 into 0.949999988079071.
+func widen(v float32) float64 {
+	out, _ := strconv.ParseFloat(strconv.FormatFloat(float64(v), 'g', -1, 32), 64)
+	return out
+}
+
+func (googleProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
+	return list(ctx, c, chatAction)
+}
+
+func (googleProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
+	return list(ctx, c, embedAction)
 }

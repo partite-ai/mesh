@@ -1,4 +1,4 @@
-// Package provider holds the interface a model vendor implements and the
+// Package provider holds the interface a model provider implements and the
 // registry that the datastore, remote store, and GraphQL layers call.
 package provider
 
@@ -6,35 +6,72 @@ import (
 	"context"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 )
 
 // ProviderConfig is the credentials and endpoint settings of one provider,
 // as the provider_config row holds them.
 type ProviderConfig interface {
-	// Validate rejects a configuration that cannot reach the vendor.
+	// Validate rejects a configuration that cannot reach the provider's API.
 	Validate() error
 }
 
-// ModelInfo is one model a provider serves, as the vendor lists it.
-type ModelInfo struct {
+// ProviderModel is one model a provider serves, as the provider's API lists
+// it. Provider.ListModels and EmbeddingProvider.ListEmbeddingModels return
+// it; the registry applies the catalog to it and returns a ListedModel.
+type ProviderModel struct {
 	// ID is what ProfileConfig.Model holds for this model.
 	ID string
 
 	// DisplayName is the prefill for a profile name.
 	DisplayName string
 
-	// SupportedParameters is the subset this model accepts. Nil means the
-	// same as the provider. It is informational; validation uses the
-	// provider list.
+	// SupportedParameters is the subset the API reports for this model.
+	// Nil when the API reports nothing; the provider list then applies.
 	SupportedParameters []model.Parameter
 
-	// Defaults are vendor-suggested prefill values. Model is left empty.
+	// Bounds are limits the API reports. Nil when it reports none.
+	Bounds map[model.Parameter]catalog.Bounds
+
+	// Defaults are values the API documents as the default it applies
+	// when a request omits the parameter. Only temperature, topP, and
+	// topK are read. Model is left empty.
 	Defaults model.ProfileConfig
 }
 
-// Provider is what one vendor implements. PC is the pointer to its provider
-// config struct, for example *anthropic.ModelProviderConfig. Validate is
-// declared on that pointer, so PC satisfies ProviderConfig.
+// ListedModel is one model of a listing with the catalog applied. The
+// registry builds it from a ProviderModel and the model's catalog row, and
+// the GraphQL ListedModel type is its picture. A model with no catalog row
+// has the row's zero values.
+type ListedModel struct {
+	ID          string
+	DisplayName string
+	// Role is the role of the listing: chat or embedding.
+	Role catalog.Role
+
+	// SupportedParameters is the API list or the provider list, less the
+	// parameters the catalog row drops. Nil for an embedding model.
+	SupportedParameters []model.Parameter
+	// RequiredParameters are parameters a profile on this model must set.
+	RequiredParameters []model.Parameter
+	// Bounds hold the catalog bounds with the API bounds applied over
+	// them, for the supported parameters only. Nil when no bound is known.
+	Bounds map[model.Parameter]catalog.Bounds
+	// ReasoningEfforts are the values reasoningEffort accepts. Nil says
+	// nothing is known; an empty non-nil slice says none.
+	ReasoningEfforts []model.ReasoningEffort
+	// Defaults are the API's documented default values; see ProviderModel.
+	Defaults model.ProfileConfig
+
+	Flagship bool
+	// Dimensions is the vector size an embedding model produces when the
+	// request names none. Zero when unknown or for a chat model.
+	Dimensions int
+}
+
+// Provider is what one provider package implements. PC is the pointer to
+// its provider config struct, for example *anthropic.ModelProviderConfig.
+// Validate is declared on that pointer, so PC satisfies ProviderConfig.
 type Provider[PC ProviderConfig] interface {
 	Type() model.ProviderType
 
@@ -46,20 +83,26 @@ type Provider[PC ProviderConfig] interface {
 	// "apiKey" or "vertex.serviceAccountKey".
 	SecretFields() []string
 
-	// ValidateProfile applies vendor rules beyond the supported-parameter
-	// check: required parameters and accepted ReasoningEffort values.
+	// ValidateProfile applies the provider's rules beyond the
+	// supported-parameter check: required parameters and accepted
+	// ReasoningEffort values.
 	ValidateProfile(profile *model.ProfileConfig) error
 
-	NewModel(ctx context.Context, provider PC, profile *model.ProfileConfig) (model.Model, error)
-	ListModels(ctx context.Context, provider PC) ([]ModelInfo, error)
+	NewModel(ctx context.Context, conf PC, profile *model.ProfileConfig) (model.Model, error)
+	ListModels(ctx context.Context, conf PC) ([]ProviderModel, error)
 }
 
-// EmbeddingProvider is what a vendor that serves embedding models implements,
-// in addition to Provider.
+// EmbeddingProvider is what a provider package that serves embedding models
+// implements, in addition to Provider.
 type EmbeddingProvider[PC ProviderConfig] interface {
 	Type() model.ProviderType
 
+	// SupportedEmbeddingParameters are the optional embedding parameters
+	// every model of this provider accepts. dimensions and sendDimensions
+	// are accepted by every provider and are not listed.
+	SupportedEmbeddingParameters() []model.EmbeddingParameter
+
 	// NewEmbedder validates the profile and returns an embedder over it.
-	NewEmbedder(ctx context.Context, provider PC, profile *model.EmbeddingProfileConfig) (model.Embedder, error)
-	ListEmbeddingModels(ctx context.Context, provider PC) ([]ModelInfo, error)
+	NewEmbedder(ctx context.Context, conf PC, profile *model.EmbeddingProfileConfig) (model.Embedder, error)
+	ListEmbeddingModels(ctx context.Context, conf PC) ([]ProviderModel, error)
 }

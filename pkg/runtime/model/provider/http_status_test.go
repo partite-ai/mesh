@@ -53,10 +53,10 @@ func TestAFourHundredOtherThanTimeoutAndRateLimitIsARejection(t *testing.T) {
 	}
 }
 
-func TestAVendorStatusErrorCarriesItsStatus(t *testing.T) {
-	err := &VendorStatusError{StatusCode: 403, Message: "list Fireworks models for account acme: 403 Forbidden: no"}
-	if codes := vendorStatuses(err); len(codes) != 1 || codes[0] != 403 {
-		t.Fatalf("got %v", codes)
+func TestAnHTTPStatusErrorCarriesItsStatus(t *testing.T) {
+	err := &HTTPStatusError{StatusCode: 403, Message: "list Fireworks models for account acme: 403 Forbidden: no"}
+	if code, ok := httpStatus(err); !ok || code != 403 {
+		t.Fatalf("got %d, %v", code, ok)
 	}
 	if !isRejection(err) {
 		t.Fatal("a 403 is a rejection")
@@ -72,8 +72,8 @@ func TestAnErrorWithoutAStatusIsNotARejection(t *testing.T) {
 		context.DeadlineExceeded,
 		errors.New("plain"),
 	} {
-		if codes := vendorStatuses(err); len(codes) != 0 {
-			t.Errorf("%v: has a status: %v", err, codes)
+		if code, ok := httpStatus(err); ok {
+			t.Errorf("%v: has a status: %d", err, code)
 		}
 		if isRejection(err) {
 			t.Errorf("%v: a rejection", err)
@@ -83,8 +83,8 @@ func TestAnErrorWithoutAStatusIsNotARejection(t *testing.T) {
 
 func TestTheStatusIsReadThroughWrapping(t *testing.T) {
 	wrapped := fmt.Errorf("list models: %w", model.NewProviderError(openAIError(503)))
-	if codes := vendorStatuses(wrapped); len(codes) != 1 || codes[0] != 503 {
-		t.Fatalf("got %v", codes)
+	if code, ok := httpStatus(wrapped); !ok || code != 503 {
+		t.Fatalf("got %d, %v", code, ok)
 	}
 	if !isRejection(fmt.Errorf("x: %w", anthropicError(404))) {
 		t.Fatal("a wrapped 404 is a rejection")
@@ -92,21 +92,21 @@ func TestTheStatusIsReadThroughWrapping(t *testing.T) {
 }
 
 // Fireworks tries two listing routes. If both fail, it joins both errors
-// with two %w. A refusal from one route counts whatever the other route
-// said. An answer with no status, such as a missing listing or a network
-// error, hides nothing beside it. The test builds the missing listing as
-// plain text, because isRejection sees only its text.
-func TestEachAnswerOfAJoinedErrorIsClassifiedOnItsOwn(t *testing.T) {
+// with two %w, the documented route's first. The first status in the error
+// classifies it. An answer with no status, such as a missing listing or a
+// network error, hides nothing beside it. The test builds the missing
+// listing as plain text, because isRejection sees only its text.
+func TestAJoinedErrorIsClassifiedByItsFirstStatus(t *testing.T) {
 	missing := errors.New("the server serves no model listing: 404 Not Found")
 	joined := func(documented, fallback error) error {
 		return fmt.Errorf("documented route: %w; inference route: %w", documented, fallback)
 	}
-	refused := &VendorStatusError{StatusCode: 401, Message: "401 Unauthorized"}
-	fault := &VendorStatusError{StatusCode: 500, Message: "500 Internal Server Error"}
+	refused := &HTTPStatusError{StatusCode: 401, Message: "401 Unauthorized"}
+	fault := &HTTPStatusError{StatusCode: 500, Message: "500 Internal Server Error"}
 	for _, err := range []error{
 		joined(refused, missing),
 		joined(refused, openAIError(500)),
-		joined(fault, openAIError(401)),
+		joined(missing, openAIError(401)),
 	} {
 		if !isRejection(err) {
 			t.Errorf("%v: not a rejection", err)
@@ -116,13 +116,16 @@ func TestEachAnswerOfAJoinedErrorIsClassifiedOnItsOwn(t *testing.T) {
 		joined(fault, missing),
 		joined(&net.OpError{Op: "dial", Err: errors.New("connection refused")}, missing),
 		joined(fault, openAIError(503)),
+		// The documented route's fault is the first status, so the
+		// inference route's refusal does not count.
+		joined(fault, openAIError(401)),
 	} {
 		if isRejection(err) {
 			t.Errorf("%v: a rejection", err)
 		}
 	}
-	if codes := vendorStatuses(joined(refused, openAIError(500))); len(codes) != 2 || codes[0] != 401 || codes[1] != 500 {
-		t.Fatalf("got %v, want both answers in order", codes)
+	if code, ok := httpStatus(joined(refused, openAIError(500))); !ok || code != 401 {
+		t.Fatalf("got %d, %v, want the documented route's answer", code, ok)
 	}
 }
 
@@ -144,8 +147,8 @@ func TestAGoogleAnswerIsReadFromTheRealClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = client.Models.GenerateContent(context.Background(), "gemini-test", genai.Text("hi"), nil)
-	if codes := vendorStatuses(err); len(codes) != 1 || codes[0] != 400 {
-		t.Fatalf("got %v", codes)
+	if code, ok := httpStatus(err); !ok || code != 400 {
+		t.Fatalf("got %d, %v", code, ok)
 	}
 	if !isRejection(err) {
 		t.Fatal("a 400 is a rejection")

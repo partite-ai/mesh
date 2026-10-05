@@ -84,6 +84,13 @@ func TestAnEmbedderRejectsATaskType(t *testing.T) {
 	}
 }
 
+func TestAnOpenAIEmbeddingProfileTakesNoOptionalParameter(t *testing.T) {
+	got := openAIProvider{}.SupportedEmbeddingParameters()
+	if got == nil || len(got) != 0 {
+		t.Fatalf("got %#v, want an empty non-nil list", got)
+	}
+}
+
 func TestAnEmbedderNeedsAModelAndPositiveDimensions(t *testing.T) {
 	p := openAIProvider{}
 	c := &ModelProviderConfig{ApiKey: "k"}
@@ -182,7 +189,7 @@ func TestAWrongVectorSizeIsADimensionMismatch(t *testing.T) {
 // This test spends one listing, two short generations, and one embedding on
 // the account of OPENAI_API_KEY. If the key cannot use o4-mini, set
 // reasoningModel to a reasoning model that the key can use. The test checks
-// that the vendor rejects temperature on a reasoning model.
+// that the API rejects temperature on a reasoning model.
 func TestProbesAgainstTheRealAPI(t *testing.T) {
 	key := os.Getenv("OPENAI_API_KEY")
 	if key == "" {

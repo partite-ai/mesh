@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 )
 
 type fakeConfig struct {
@@ -53,6 +56,9 @@ type fakeProvider struct {
 	requests  int
 	listings  int
 	cancelled bool
+
+	// models is what ListModels returns. Nil returns one model, m1.
+	models []ProviderModel
 }
 
 func (p *fakeProvider) Type() model.ProviderType                   { return p.typ }
@@ -63,7 +69,7 @@ func (p *fakeProvider) NewModel(_ context.Context, _ *fakeConfig, profile *model
 	p.lastProfile = profile
 	return fakeModel{p: p}, nil
 }
-func (p *fakeProvider) ListModels(ctx context.Context, _ *fakeConfig) ([]ModelInfo, error) {
+func (p *fakeProvider) ListModels(ctx context.Context, _ *fakeConfig) ([]ProviderModel, error) {
 	p.listings++
 	if p.block {
 		<-ctx.Done()
@@ -72,7 +78,10 @@ func (p *fakeProvider) ListModels(ctx context.Context, _ *fakeConfig) ([]ModelIn
 	if p.listErr != nil {
 		return nil, p.listErr
 	}
-	return []ModelInfo{{ID: "m1", DisplayName: "M1"}}, nil
+	if p.models != nil {
+		return p.models, nil
+	}
+	return []ProviderModel{{ID: "m1", DisplayName: "M1"}}, nil
 }
 
 func newFake() (*Registry, *fakeProvider) {
@@ -113,7 +122,7 @@ func TestAnUnsupportedParameterIsRejectedByName(t *testing.T) {
 	}
 }
 
-func TestTheVendorProfileRuleRunsAfterTheParameterCheck(t *testing.T) {
+func TestTheProviderProfileRuleRunsAfterTheParameterCheck(t *testing.T) {
 	r, p := newFake()
 	p.profileErr = errors.New("maxTokens is required")
 	err := r.ValidateProfileConfig(model.ProviderTypeAnthropic, &model.ProfileConfig{Model: "m"})
@@ -130,7 +139,7 @@ func TestNewModelRefusesAProfileThatFailsValidation(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	if p.lastProfile != nil {
-		t.Fatal("vendor was called")
+		t.Fatal("the provider was called")
 	}
 }
 
@@ -153,7 +162,7 @@ func TestAnEmptyProviderConfigIsAnErrorNotANilPointer(t *testing.T) {
 	}
 }
 
-func TestNewModelWrapsTheVendorModelInTheTracedModel(t *testing.T) {
+func TestNewModelWrapsTheProvidersModelInTheTracedModel(t *testing.T) {
 	r, _ := newFake()
 	m, err := r.NewModel(context.Background(), model.ProviderTypeAnthropic,
 		json.RawMessage(`{"key":"k"}`), &model.ProfileConfig{Model: "m"})
@@ -184,6 +193,8 @@ type fakeEmbeddingProvider struct {
 	typ      model.ProviderType
 	vector   []float32
 	embedErr error
+	models   []ProviderModel
+	params   []model.EmbeddingParameter
 }
 
 type fakeEmbedder struct {
@@ -213,8 +224,11 @@ func (p *fakeEmbeddingProvider) Type() model.ProviderType { return p.typ }
 func (p *fakeEmbeddingProvider) NewEmbedder(_ context.Context, _ *fakeConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
 	return fakeEmbedder{p: p, conf: profile}, nil
 }
-func (p *fakeEmbeddingProvider) ListEmbeddingModels(context.Context, *fakeConfig) ([]ModelInfo, error) {
-	return nil, nil
+func (p *fakeEmbeddingProvider) ListEmbeddingModels(context.Context, *fakeConfig) ([]ProviderModel, error) {
+	return p.models, nil
+}
+func (p *fakeEmbeddingProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter {
+	return p.params
 }
 
 func TestAnEmbeddingProviderNeedsItsProviderFirst(t *testing.T) {
@@ -282,7 +296,7 @@ func TestARejectionFailsTheProbeAndNamesTheProfile(t *testing.T) {
 		t.Fatalf("got %q", err.Error())
 	}
 	if !errors.Is(err, p.modelErr) {
-		t.Fatal("the vendor's error is not in the chain")
+		t.Fatal("the provider's error is not in the chain")
 	}
 }
 
@@ -314,7 +328,7 @@ func TestAValidationErrorIsReturnedAsIs(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	if p.requests != 0 {
-		t.Fatal("the vendor was called")
+		t.Fatal("the provider was called")
 	}
 }
 
@@ -370,7 +384,7 @@ func TestAWrongVectorSizeFailsTheEmbeddingProbe(t *testing.T) {
 	}
 }
 
-func TestAnEmbeddingProbeClassifiesAVendorErrorLikeAModelProbe(t *testing.T) {
+func TestAnEmbeddingProbeClassifiesAProviderErrorLikeAModelProbe(t *testing.T) {
 	r, e := newFakeWithEmbedder()
 	e.embedErr = status(503)
 	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
@@ -394,23 +408,21 @@ func joinedRoutes(documented, fallback error) error {
 }
 
 // missingListing is the error ListChatModels returns for a 404: the
-// sentinel with the vendor's text and no status.
+// sentinel with the server's text and no status.
 func missingListing() error {
 	return fmt.Errorf("%w: %v", ErrNoModelListing, status(404))
 }
 
 func TestARefusedListingRejectsTheCredentials(t *testing.T) {
 	r, p := newFake()
-	refused := &VendorStatusError{StatusCode: 401, Message: "401 Unauthorized"}
-	fault := &VendorStatusError{StatusCode: 500, Message: "500 Internal Server Error"}
+	refused := &HTTPStatusError{StatusCode: 401, Message: "401 Unauthorized"}
 	for _, cause := range []error{
 		status(400), status(401), status(403), status(404),
-		&VendorStatusError{StatusCode: 403, Message: "no"},
-		// One refusal in a joined error is enough, whatever the other
-		// route said.
+		&HTTPStatusError{StatusCode: 403, Message: "no"},
+		// The first status in a joined error classifies it.
 		joinedRoutes(refused, missingListing()),
 		joinedRoutes(refused, status(500)),
-		joinedRoutes(fault, status(401)),
+		joinedRoutes(missingListing(), status(401)),
 	} {
 		p.listErr = cause
 		err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw))
@@ -429,7 +441,10 @@ func TestAListingWithoutARefusalLeavesTheCredentialsUnverified(t *testing.T) {
 		status(408), status(429), status(500),
 		errors.New("dial tcp: connection refused"),
 		missingListing(),
-		joinedRoutes(&VendorStatusError{StatusCode: 500, Message: "500"}, missingListing()),
+		joinedRoutes(&HTTPStatusError{StatusCode: 500, Message: "500"}, missingListing()),
+		// The documented route's fault is the first status, so the
+		// inference route's refusal does not count.
+		joinedRoutes(&HTTPStatusError{StatusCode: 500, Message: "500"}, status(401)),
 	} {
 		p.listErr = cause
 		err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw))
@@ -456,6 +471,294 @@ func TestACredentialProbeReturnsAConfigValidationErrorAsIs(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	if p.listings != 0 {
-		t.Fatal("the vendor was called")
+		t.Fatal("the provider was called")
+	}
+}
+
+// fakeType is the type the catalog tests register.
+const fakeType = model.ProviderTypeAnthropic
+
+// catalogRegistry registers a provider and an embedding provider that both
+// list models, accepts maxTokens, temperature, and topP, and gives the
+// registry a catalog of rows.
+func catalogRegistry(models []ProviderModel, rows ...catalog.Entry) (*Registry, *fakeProvider) {
+	r := NewRegistry()
+	p := &fakeProvider{
+		typ:    fakeType,
+		params: []model.Parameter{model.ParameterMaxTokens, model.ParameterTemperature, model.ParameterTopP},
+		models: models,
+	}
+	RegisterIn(r, p)
+	RegisterEmbeddingIn(r, &fakeEmbeddingProvider{typ: fakeType, models: models})
+	r.UseCatalog(catalog.Table{Overrides: rows})
+	return r, p
+}
+
+func listChat(t *testing.T, r *Registry) []ListedModel {
+	t.Helper()
+	got, err := r.ListModels(context.Background(), fakeType, json.RawMessage(fakeRaw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func listEmbedding(t *testing.T, r *Registry) []ListedModel {
+	t.Helper()
+	got, err := r.ListEmbeddingModels(context.Background(), fakeType, json.RawMessage(fakeRaw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func idsOf(models []ListedModel) []string {
+	out := make([]string, 0, len(models))
+	for _, m := range models {
+		out = append(out, m.ID)
+	}
+	return out
+}
+
+func byID(t *testing.T, models []ListedModel, id string) ListedModel {
+	t.Helper()
+	for _, m := range models {
+		if m.ID == id {
+			return m
+		}
+	}
+	t.Fatalf("%s is not in the listing %v", id, idsOf(models))
+	return ListedModel{}
+}
+
+func TestARowWithAnotherRoleDropsTheModelFromTheListing(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "plain"}, {ID: "speech"}, {ID: "embed"}, {ID: "chat"}},
+		catalog.Entry{Provider: fakeType, ID: "speech", Role: catalog.RoleOther},
+		catalog.Entry{Provider: fakeType, ID: "embed", Role: catalog.RoleEmbedding},
+		catalog.Entry{Provider: fakeType, ID: "chat", Role: catalog.RoleChat},
+	)
+	if got := idsOf(listChat(t, r)); !slices.Equal(got, []string{"plain", "chat"}) {
+		t.Errorf("chat listing %v, want [plain chat]", got)
+	}
+	if got := idsOf(listEmbedding(t, r)); !slices.Equal(got, []string{"plain", "embed"}) {
+		t.Errorf("embedding listing %v, want [plain embed]", got)
+	}
+}
+
+func TestEveryModelOfAListingHasTheListingsRole(t *testing.T) {
+	r, _ := catalogRegistry([]ProviderModel{{ID: "plain"}})
+	if got := listChat(t, r)[0].Role; got != catalog.RoleChat {
+		t.Errorf("chat listing role %q", got)
+	}
+	if got := listEmbedding(t, r)[0].Role; got != catalog.RoleEmbedding {
+		t.Errorf("embedding listing role %q", got)
+	}
+}
+
+func TestDropsNarrowTheAPIListAndTheProviderList(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{
+			{ID: "api", SupportedParameters: []model.Parameter{model.ParameterMaxTokens, model.ParameterTemperature}},
+			{ID: "plain"},
+		},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "", DropsParameters: []model.Parameter{model.ParameterTemperature}},
+	)
+	got := listChat(t, r)
+	if params := byID(t, got, "api").SupportedParameters; !slices.Equal(params, []model.Parameter{model.ParameterMaxTokens}) {
+		t.Errorf("api model %v, want [maxTokens]", params)
+	}
+	want := []model.Parameter{model.ParameterMaxTokens, model.ParameterTopP}
+	if params := byID(t, got, "plain").SupportedParameters; !slices.Equal(params, want) {
+		t.Errorf("plain model %v, want %v", params, want)
+	}
+}
+
+func TestAnEmbeddingModelHasNoSupportedParametersAndNoBounds(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{
+			ID:                  "embed",
+			SupportedParameters: []model.Parameter{model.ParameterTemperature},
+			Bounds:              map[model.Parameter]catalog.Bounds{model.ParameterTemperature: {Max: 1, Step: 0.1}},
+		}},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "", Bounds: map[model.Parameter]catalog.Bounds{
+			model.ParameterTopP: {Max: 1, Step: 0.01},
+		}},
+	)
+	got := listEmbedding(t, r)[0]
+	if got.SupportedParameters != nil || got.Bounds != nil {
+		t.Fatalf("supported %v, bounds %v; want nil for both", got.SupportedParameters, got.Bounds)
+	}
+}
+
+func TestAnEmbeddingModelHasNoRequiredParametersAndNoReasoningEfforts(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "embed"}},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "",
+			RequiredParameters: []model.Parameter{model.ParameterMaxTokens},
+			ReasoningEfforts:   []model.ReasoningEffort{"low"},
+			Flagship:           true,
+			Dimensions:         1024},
+	)
+	got := listEmbedding(t, r)[0]
+	if got.RequiredParameters != nil || got.ReasoningEfforts != nil {
+		t.Fatalf("required %v, efforts %v; want nil for both", got.RequiredParameters, got.ReasoningEfforts)
+	}
+	if !got.Flagship || got.Dimensions != 1024 {
+		t.Fatalf("flagship %v, dimensions %d; want the row's values", got.Flagship, got.Dimensions)
+	}
+}
+
+func TestARowsMaxTokensBoundIsReturned(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "m"}},
+		catalog.Entry{Provider: fakeType, ID: "m", Bounds: map[model.Parameter]catalog.Bounds{
+			model.ParameterMaxTokens: {Min: 1, Max: 64000, Step: 1},
+		}},
+	)
+	if got := listChat(t, r)[0].Bounds[model.ParameterMaxTokens]; got != (catalog.Bounds{Min: 1, Max: 64000, Step: 1}) {
+		t.Fatalf("maxTokens bound %+v", got)
+	}
+}
+
+func TestAnAPIBoundReplacesTheRowBoundForThatParameterOnly(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "m", Bounds: map[model.Parameter]catalog.Bounds{
+			model.ParameterTemperature: {Min: 0, Max: 1, Step: 0.01},
+		}}},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "", Bounds: map[model.Parameter]catalog.Bounds{
+			model.ParameterTemperature: {Min: 0, Max: 2, Step: 0.01},
+			model.ParameterTopP:        {Min: 0, Max: 1, Step: 0.01},
+		}},
+	)
+	got := listChat(t, r)[0].Bounds
+	want := map[model.Parameter]catalog.Bounds{
+		model.ParameterTemperature: {Min: 0, Max: 1, Step: 0.01},
+		model.ParameterTopP:        {Min: 0, Max: 1, Step: 0.01},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("bounds %v, want %v", got, want)
+	}
+}
+
+func TestADroppedParameterHasNoBound(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "o3"}},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "", Bounds: map[model.Parameter]catalog.Bounds{
+			model.ParameterTemperature: {Min: 0, Max: 2, Step: 0.01},
+			model.ParameterTopP:        {Min: 0, Max: 1, Step: 0.01},
+		}},
+		catalog.Entry{Provider: fakeType, ID: "o3", DropsParameters: []model.Parameter{model.ParameterTemperature, model.ParameterTopP}},
+	)
+	if got := listChat(t, r)[0].Bounds; len(got) != 0 {
+		t.Fatalf("bounds %v, want none for the dropped parameters", got)
+	}
+}
+
+func TestDefaultsComeFromTheAPIOnly(t *testing.T) {
+	apiDefaults := model.ProfileConfig{Temperature: optional.Of(1.0)}
+	r, _ := catalogRegistry([]ProviderModel{{ID: "m", Defaults: apiDefaults}, {ID: "n"}})
+	got := listChat(t, r)
+	if !reflect.DeepEqual(byID(t, got, "m").Defaults, apiDefaults) {
+		t.Errorf("m defaults %+v, want the API's", byID(t, got, "m").Defaults)
+	}
+	if !reflect.DeepEqual(byID(t, got, "n").Defaults, model.ProfileConfig{}) {
+		t.Errorf("n defaults %+v, want none", byID(t, got, "n").Defaults)
+	}
+}
+
+func TestNilEffortsStayNilAndEmptyEffortsStayEmpty(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "unknown"}, {ID: "none"}, {ID: "some"}},
+		catalog.Entry{Provider: fakeType, ID: "none", ReasoningEfforts: []model.ReasoningEffort{}},
+		catalog.Entry{Provider: fakeType, ID: "some", ReasoningEfforts: []model.ReasoningEffort{"low"}},
+	)
+	got := listChat(t, r)
+	if efforts := byID(t, got, "unknown").ReasoningEfforts; efforts != nil {
+		t.Errorf("unknown efforts %#v, want nil", efforts)
+	}
+	if efforts := byID(t, got, "none").ReasoningEfforts; efforts == nil || len(efforts) != 0 {
+		t.Errorf("none efforts %#v, want an empty non-nil list", efforts)
+	}
+	if efforts := byID(t, got, "some").ReasoningEfforts; !slices.Equal(efforts, []model.ReasoningEffort{"low"}) {
+		t.Errorf("some efforts %v, want [low]", efforts)
+	}
+}
+
+func TestTheRowsOtherFieldsReachTheListing(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "m"}},
+		catalog.Entry{Provider: fakeType, ID: "m", Flagship: true, Dimensions: 1024,
+			RequiredParameters: []model.Parameter{model.ParameterMaxTokens}},
+	)
+	got := listChat(t, r)[0]
+	if !got.Flagship || got.Dimensions != 1024 || !slices.Equal(got.RequiredParameters, []model.Parameter{model.ParameterMaxTokens}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestWithTheZeroTableTheListingIsTheAPIsWithTheProviderList(t *testing.T) {
+	apiBounds := map[model.Parameter]catalog.Bounds{model.ParameterTemperature: {Max: 1, Step: 0.01}}
+	r := NewRegistry()
+	RegisterIn(r, &fakeProvider{
+		typ:    fakeType,
+		params: []model.Parameter{model.ParameterMaxTokens, model.ParameterTemperature},
+		models: []ProviderModel{{ID: "m", DisplayName: "M", Bounds: apiBounds}},
+	})
+	got := listChat(t, r)
+	want := []ListedModel{{
+		ID:                  "m",
+		DisplayName:         "M",
+		Role:                catalog.RoleChat,
+		SupportedParameters: []model.Parameter{model.ParameterMaxTokens, model.ParameterTemperature},
+		Bounds:              apiBounds,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestProviderRowIsTheDefaultRowOnly(t *testing.T) {
+	r, _ := catalogRegistry(nil,
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "", ReasoningEfforts: []model.ReasoningEffort{"low"}},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "o", Flagship: true},
+		catalog.Entry{Provider: fakeType, ID: "o3", Dimensions: 3},
+	)
+	got, err := r.ProviderRow(fakeType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := catalog.Entry{ReasoningEfforts: []model.ReasoningEffort{"low"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestProviderRowOfAnUnknownTypeIsAnError(t *testing.T) {
+	if _, err := NewRegistry().ProviderRow(fakeType); !errors.Is(err, ErrUnknownProviderType) {
+		t.Fatalf("got %v, want ErrUnknownProviderType", err)
+	}
+}
+
+func TestSupportedEmbeddingParametersComeFromTheEmbeddingProvider(t *testing.T) {
+	r, _ := newFake()
+	RegisterEmbeddingIn(r, &fakeEmbeddingProvider{typ: model.ProviderTypeAnthropic,
+		params: []model.EmbeddingParameter{model.EmbeddingParameterTaskType}})
+	got, err := r.SupportedEmbeddingParameters(model.ProviderTypeAnthropic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []model.EmbeddingParameter{model.EmbeddingParameterTaskType}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestATypeWithNoEmbeddingProviderHasNoEmbeddingParameters(t *testing.T) {
+	r, _ := newFake()
+	if _, err := r.SupportedEmbeddingParameters(model.ProviderTypeAnthropic); !errors.Is(err, ErrNoEmbeddingProvider) {
+		t.Fatalf("got %v, want ErrNoEmbeddingProvider", err)
+	}
+	if _, err := r.SupportedEmbeddingParameters(model.ProviderTypeCerebras); !errors.Is(err, ErrUnknownProviderType) {
+		t.Fatalf("got %v, want ErrUnknownProviderType", err)
 	}
 }

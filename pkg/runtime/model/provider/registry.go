@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -23,13 +25,13 @@ var (
 
 	// ErrNoModelListing marks a 404 from a server that has no models route,
 	// when the protocol makes that route optional. The provider keeps the
-	// vendor's text but not the HTTP status, so ProbeCredentials returns
+	// API's text but not the HTTP status, so ProbeCredentials returns
 	// ErrProbeUnverified and not ErrCredentialsRejected.
 	ErrNoModelListing = errors.New("the server serves no model listing")
 
 	ErrProbeFailed = errors.New("the provider rejected the profile")
 
-	// ErrProbeUnverified wraps the cause when the vendor gave no answer
+	// ErrProbeUnverified wraps the cause when the provider's API gave no answer
 	// about the profile or the credentials. For a profile, that is no HTTP
 	// status, a 408, a 429, a 5xx, or the end of probeTimeout. For
 	// credentials, it is any error that is not a rejection.
@@ -47,37 +49,67 @@ var probeTimeout = 30 * time.Second
 
 const probePrompt = "Reply with the word OK."
 
-// A providerEntry erases the config type of one registered provider.
-type providerEntry struct {
+// A registeredProvider erases the config type of one registered provider.
+type registeredProvider struct {
 	supported       []model.Parameter
 	secrets         []string
 	validateProfile func(*model.ProfileConfig) error
 	validateConfig  func(json.RawMessage) error
 	newModel        func(context.Context, json.RawMessage, *model.ProfileConfig) (model.Model, error)
-	listModels      func(context.Context, json.RawMessage) ([]ModelInfo, error)
+	listModels      func(context.Context, json.RawMessage) ([]ProviderModel, error)
 }
 
-type embeddingEntry struct {
+type registeredEmbedder struct {
+	parameters          []model.EmbeddingParameter
 	newEmbedder         func(context.Context, json.RawMessage, *model.EmbeddingProfileConfig) (model.Embedder, error)
-	listEmbeddingModels func(context.Context, json.RawMessage) ([]ModelInfo, error)
+	listEmbeddingModels func(context.Context, json.RawMessage) ([]ProviderModel, error)
 }
 
 // A Registry holds the registered providers. Default is the one the binary
 // uses; tests make their own.
 type Registry struct {
 	mu        sync.RWMutex
-	providers map[model.ProviderType]*providerEntry
-	embedders map[model.ProviderType]*embeddingEntry
+	providers map[model.ProviderType]*registeredProvider
+	embedders map[model.ProviderType]*registeredEmbedder
+
+	// catalog is what UseCatalog set. The zero Table changes nothing.
+	catalog catalog.Table
 }
 
 func NewRegistry() *Registry {
 	return &Registry{
-		providers: map[model.ProviderType]*providerEntry{},
-		embedders: map[model.ProviderType]*embeddingEntry{},
+		providers: map[model.ProviderType]*registeredProvider{},
+		embedders: map[model.ProviderType]*registeredEmbedder{},
 	}
 }
 
 var Default = NewRegistry()
+
+// UseCatalog sets the catalog that listings and validation merge. Call
+// it before the registry serves its first request. The zero Table is
+// the default, and with it the merge changes nothing.
+func (r *Registry) UseCatalog(t catalog.Table) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.catalog = t
+}
+
+func (r *Registry) table() catalog.Table {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.catalog
+}
+
+// ProviderRow returns the catalog's provider default row for t.
+// It is the zero Entry when the catalog has no row for t, as in
+// self-hosted mesh. Only the default row matches the empty id, so no
+// prefix or exact row reaches the result.
+func (r *Registry) ProviderRow(t model.ProviderType) (catalog.Entry, error) {
+	if _, err := r.lookup(t); err != nil {
+		return catalog.Entry{}, err
+	}
+	return r.table().Lookup(t, ""), nil
+}
 
 // decode reads one provider_config row into PC. PC is a pointer type and
 // conf starts nil; json.Unmarshal allocates the struct behind it. JSON null
@@ -101,7 +133,7 @@ func RegisterIn[PC ProviderConfig](r *Registry, p Provider[PC]) {
 	if _, registered := r.providers[t]; registered {
 		panic(fmt.Sprintf("model provider type %s registered twice", t))
 	}
-	r.providers[t] = &providerEntry{
+	r.providers[t] = &registeredProvider{
 		supported:       p.SupportedParameters(),
 		secrets:         p.SecretFields(),
 		validateProfile: p.ValidateProfile,
@@ -119,7 +151,7 @@ func RegisterIn[PC ProviderConfig](r *Registry, p Provider[PC]) {
 			}
 			return p.NewModel(ctx, conf, profile)
 		},
-		listModels: func(ctx context.Context, raw json.RawMessage) ([]ModelInfo, error) {
+		listModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
 			conf, err := decode[PC](raw)
 			if err != nil {
 				return nil, err
@@ -141,7 +173,8 @@ func RegisterEmbeddingIn[PC ProviderConfig](r *Registry, p EmbeddingProvider[PC]
 	if _, registered := r.embedders[t]; registered {
 		panic(fmt.Sprintf("embedding provider %s registered twice", t))
 	}
-	r.embedders[t] = &embeddingEntry{
+	r.embedders[t] = &registeredEmbedder{
+		parameters: p.SupportedEmbeddingParameters(),
 		newEmbedder: func(ctx context.Context, raw json.RawMessage, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
 			conf, err := decode[PC](raw)
 			if err != nil {
@@ -149,7 +182,7 @@ func RegisterEmbeddingIn[PC ProviderConfig](r *Registry, p EmbeddingProvider[PC]
 			}
 			return p.NewEmbedder(ctx, conf, profile)
 		},
-		listEmbeddingModels: func(ctx context.Context, raw json.RawMessage) ([]ModelInfo, error) {
+		listEmbeddingModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
 			conf, err := decode[PC](raw)
 			if err != nil {
 				return nil, err
@@ -159,7 +192,7 @@ func RegisterEmbeddingIn[PC ProviderConfig](r *Registry, p EmbeddingProvider[PC]
 	}
 }
 
-func (r *Registry) entry(t model.ProviderType) (*providerEntry, error) {
+func (r *Registry) lookup(t model.ProviderType) (*registeredProvider, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	entry, ok := r.providers[t]
@@ -181,7 +214,7 @@ func (r *Registry) Types() []model.ProviderType {
 }
 
 func (r *Registry) SupportedParameters(t model.ProviderType) ([]model.Parameter, error) {
-	entry, err := r.entry(t)
+	entry, err := r.lookup(t)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +222,7 @@ func (r *Registry) SupportedParameters(t model.ProviderType) ([]model.Parameter,
 }
 
 func (r *Registry) SecretFields(t model.ProviderType) ([]string, error) {
-	entry, err := r.entry(t)
+	entry, err := r.lookup(t)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +230,7 @@ func (r *Registry) SecretFields(t model.ProviderType) ([]string, error) {
 }
 
 func (r *Registry) ValidateProviderConfig(t model.ProviderType, raw json.RawMessage) error {
-	entry, err := r.entry(t)
+	entry, err := r.lookup(t)
 	if err != nil {
 		return err
 	}
@@ -208,9 +241,11 @@ func (r *Registry) ValidateProviderConfig(t model.ProviderType, raw json.RawMess
 }
 
 // ValidateProfileConfig rejects a parameter the provider does not accept,
-// then applies the vendor's own rules.
+// then applies the provider's own rules. The catalog takes no part: its
+// rows shape the card, and the probe at save time and the provider at run
+// time are the checks for what a row says about a model.
 func (r *Registry) ValidateProfileConfig(t model.ProviderType, profile *model.ProfileConfig) error {
-	entry, err := r.entry(t)
+	entry, err := r.lookup(t)
 	if err != nil {
 		return err
 	}
@@ -228,10 +263,10 @@ type hidden struct{ error }
 func (h hidden) Error() string { return "" }
 func (h hidden) Unwrap() error { return h.error }
 
-// NewModel validates both configs, builds the vendor model, and wraps it so
+// NewModel validates both configs, builds the provider's model, and wraps it so
 // every request records its configuration in the trace.
 func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) (model.Model, error) {
-	entry, err := r.entry(t)
+	entry, err := r.lookup(t)
 	if err != nil {
 		return nil, err
 	}
@@ -248,12 +283,17 @@ func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.
 	return &traced{typ: t, profile: profile, inner: inner}, nil
 }
 
-func (r *Registry) ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ModelInfo, error) {
-	entry, err := r.entry(t)
+// ListModels returns the provider's chat models with the catalog applied.
+func (r *Registry) ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
+	entry, err := r.lookup(t)
 	if err != nil {
 		return nil, err
 	}
-	return entry.listModels(ctx, raw)
+	infos, err := entry.listModels(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	return r.mergeListing(t, infos, catalog.RoleChat, entry.supported), nil
 }
 
 func (r *Registry) SupportsEmbeddings(t model.ProviderType) bool {
@@ -263,8 +303,8 @@ func (r *Registry) SupportsEmbeddings(t model.ProviderType) bool {
 	return ok
 }
 
-func (r *Registry) embedding(t model.ProviderType) (*embeddingEntry, error) {
-	if _, err := r.entry(t); err != nil {
+func (r *Registry) embedding(t model.ProviderType) (*registeredEmbedder, error) {
+	if _, err := r.lookup(t); err != nil {
 		return nil, err
 	}
 	r.mu.RLock()
@@ -287,12 +327,82 @@ func (r *Registry) NewEmbedder(ctx context.Context, t model.ProviderType, raw js
 	return entry.newEmbedder(ctx, raw, profile)
 }
 
-func (r *Registry) ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ModelInfo, error) {
+// ListEmbeddingModels returns the provider's embedding models with the
+// catalog applied.
+func (r *Registry) ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
 	entry, err := r.embedding(t)
 	if err != nil {
 		return nil, err
 	}
-	return entry.listEmbeddingModels(ctx, raw)
+	infos, err := entry.listEmbeddingModels(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	return r.mergeListing(t, infos, catalog.RoleEmbedding, nil), nil
+}
+
+// SupportedEmbeddingParameters returns the optional embedding
+// parameters that the embedding provider for t accepts.
+func (r *Registry) SupportedEmbeddingParameters(t model.ProviderType) ([]model.EmbeddingParameter, error) {
+	entry, err := r.embedding(t)
+	if err != nil {
+		return nil, err
+	}
+	return entry.parameters, nil
+}
+
+// mergeListing applies the catalog to every model a provider listing
+// returned. role is the role of the listing. A model whose row names
+// another role is left out.
+func (r *Registry) mergeListing(t model.ProviderType, infos []ProviderModel, role catalog.Role, providerList []model.Parameter) []ListedModel {
+	table := r.table()
+	out := make([]ListedModel, 0, len(infos))
+	for _, info := range infos {
+		row := table.Lookup(t, info.ID)
+		if row.Role != "" && row.Role != role {
+			continue
+		}
+		out = append(out, merge(info, row, role, providerList))
+	}
+	return out
+}
+
+// merge builds one ListedModel from what the provider's API reported and
+// the model's catalog row.
+func merge(info ProviderModel, row catalog.Entry, role catalog.Role, providerList []model.Parameter) ListedModel {
+	out := ListedModel{
+		ID:          info.ID,
+		DisplayName: info.DisplayName,
+		Role:        role,
+		Defaults:    info.Defaults,
+		Flagship:    row.Flagship,
+		Dimensions:  row.Dimensions,
+	}
+	// An embedding model takes no model profile parameter, so the row's
+	// required parameters and reasoning efforts apply to a chat model only.
+	if role == catalog.RoleChat {
+		out.RequiredParameters = row.RequiredParameters
+		out.ReasoningEfforts = row.ReasoningEfforts
+		supported := info.SupportedParameters
+		if supported == nil {
+			supported = providerList
+		}
+		out.SupportedParameters = slices.DeleteFunc(slices.Clone(supported), func(p model.Parameter) bool {
+			return slices.Contains(row.DropsParameters, p)
+		})
+	}
+	// An API bound replaces the row's bound for its parameter. A parameter
+	// the model does not accept keeps no bound.
+	bounds := make(map[model.Parameter]catalog.Bounds)
+	maps.Copy(bounds, row.Bounds)
+	maps.Copy(bounds, info.Bounds)
+	maps.DeleteFunc(bounds, func(p model.Parameter, _ catalog.Bounds) bool {
+		return !slices.Contains(out.SupportedParameters, p)
+	})
+	if len(bounds) > 0 {
+		out.Bounds = bounds
+	}
+	return out
 }
 
 // ProbeModel builds the profile's model with NewModel and sends one
@@ -411,14 +521,14 @@ func ValidateProfileConfig(t model.ProviderType, profile *model.ProfileConfig) e
 func NewModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) (model.Model, error) {
 	return Default.NewModel(ctx, t, raw, profile)
 }
-func ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ModelInfo, error) {
+func ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
 	return Default.ListModels(ctx, t, raw)
 }
 func SupportsEmbeddings(t model.ProviderType) bool { return Default.SupportsEmbeddings(t) }
 func NewEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
 	return Default.NewEmbedder(ctx, t, raw, profile)
 }
-func ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ModelInfo, error) {
+func ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
 	return Default.ListEmbeddingModels(ctx, t, raw)
 }
 func ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) error {

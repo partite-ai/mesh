@@ -82,7 +82,7 @@ func TestAMissingModelsRouteIsMarkedAndCarriesNoStatus(t *testing.T) {
 		t.Fatalf("the SDK error is in the chain: %v", err)
 	}
 	if !strings.Contains(err.Error(), "no such route") {
-		t.Fatalf("the vendor's text is lost: %q", err.Error())
+		t.Fatalf("the server's text is lost: %q", err.Error())
 	}
 }
 

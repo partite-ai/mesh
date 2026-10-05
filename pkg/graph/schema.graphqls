@@ -1028,6 +1028,15 @@ type ModelProvider
 
   "The parameters a model profile of this provider may set."
   supportedParameters: [ProfileParameter!]!
+
+  "Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
+  supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
 
 union ModelProviderConfig =
@@ -1372,25 +1381,49 @@ type ModelProfileConfig {
   thinkingDisplay: ThinkingDisplay
 }
 
-"Vendor-suggested values to prefill a new profile with."
+"Values the provider applies when a profile leaves the parameter unset. Google reports them; other providers report none."
 type ModelProfileConfigDefaults {
-  maxTokens: Int
   temperature: Float
   topP: Float
   topK: Int
-  thinkingBudgetTokens: Int
-  reasoningEffort: ReasoningEffort
-  thinkingType: ThinkingType
-  thinkingDisplay: ThinkingDisplay
 }
 
-"One model a provider serves, as the vendor lists it."
-type ModelInfo {
+"Which optional parameters an embedding model accepts. dimensions and sendDimensions are accepted by every provider and have no value here."
+enum EmbeddingParameter {
+  TASK_TYPE
+}
+
+"The range a picker offers for one numeric parameter."
+type ParameterBounds {
+  parameter: ProfileParameter!
+  min: Float!
+  max: Float!
+  step: Float!
+}
+
+"What an embedding model produces."
+type EmbeddingModelInfo {
+  "The vector size the model produces when a request names none. Null when unknown."
+  defaultDimensions: Int
+}
+
+"One model a provider serves, as its API lists it and the catalog describes it."
+type ListedModel {
   id: String!
   displayName: String!
-  "Null when the vendor does not distinguish per model."
+  "Null for an embedding model."
   supportedParameters: [ProfileParameter!]
+  "Parameters a profile on this model must set. Empty when the server has no catalog row that names one."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds the provider's API or the catalog knows for this model. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values this model accepts. Empty when it accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "True for a model the catalog marks as one of the provider's leading models."
+  flagship: Boolean!
   defaults: ModelProfileConfigDefaults!
+  "Null for a model that is not an embedding model."
+  embedding: EmbeddingModelInfo
 }
 
 "What every provider of one type supports."
@@ -1399,12 +1432,21 @@ type ModelProviderCapabilities {
   supportsEmbeddingProfiles: Boolean!
   "The parameters a model profile of this provider type may set."
   supportedParameters: [ProfileParameter!]!
+
+  "Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
+  supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
 
-"The vendor's answer to probeModelProfile or probeEmbeddingProfile."
+"The provider's answer to probeModelProfile or probeEmbeddingProfile."
 type ProfileProbeResult {
   outcome: ProbeOutcome!
-  "When REJECTED, the vendor's message or the validation message. When UNVERIFIED, why the vendor gave no answer. Null when ACCEPTED."
+  "When REJECTED, the provider's message or the validation message. When UNVERIFIED, why the provider gave no answer. Null when ACCEPTED."
   message: String
 }
 
@@ -1413,7 +1455,7 @@ enum ProbeOutcome {
   ACCEPTED
   "The provider rejected the request, or the profile failed validation."
   REJECTED
-  "The vendor gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason."
+  "The provider gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason."
   UNVERIFIED
 }
 
@@ -1676,10 +1718,10 @@ type Query {
   ): ModelProfileSummaryConnection!
 
   modelProfile(id: ModelProfileID!): ModelProfile!
-  "The models a provider serves, read from the vendor on each call."
-  modelProviderModels(credentials: ModelProviderCredentials!): [ModelInfo!]!
+  "The models a provider serves, read from its API on each call."
+  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
   "The embedding models a provider serves. Empty for a provider that does not embed."
-  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ModelInfo!]!
+  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ListedModel!]!
   "What every provider of a type supports. A client can read it before a provider of that type exists."
   modelProviderCapabilities(providerType: ModelProviderType!): ModelProviderCapabilities!
   modelProfileByProviderAndName(
@@ -2953,7 +2995,7 @@ type Mutation {
   ): ModelProfile!
   """
   Builds the profile's model under these credentials and sends one request.
-  Writes nothing. No vendor call is made when the profile fails validation;
+  Writes nothing. No provider call is made when the profile fails validation;
   the result then carries the validation message.
   """
   probeModelProfile(

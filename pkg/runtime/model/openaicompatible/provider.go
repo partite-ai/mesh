@@ -15,7 +15,7 @@ type genericProvider struct{}
 var _ provider.Provider[*ModelProviderConfig] = genericProvider{}
 
 func init() {
-	provider.Register[*ModelProviderConfig](genericProvider{})
+	provider.Register(genericProvider{})
 }
 
 func (genericProvider) Type() model.ProviderType                   { return model.ProviderTypeOpenAICompatible }
@@ -27,6 +27,6 @@ func (genericProvider) NewModel(_ context.Context, c *ModelProviderConfig, profi
 	return NewChatModel(c.URL, c.token(), true, profile), nil
 }
 
-func (genericProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+func (genericProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	return ListChatModels(ctx, c.URL, c.token())
 }

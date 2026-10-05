@@ -25,14 +25,14 @@ var ChatParameters = []model.Parameter{
 
 // ListChatModels calls GET {baseURL}/models and returns one entry per id. The
 // display name is the id; the protocol carries no other name.
-func ListChatModels(ctx context.Context, baseURL, apiKey string) ([]provider.ModelInfo, error) {
+func ListChatModels(ctx context.Context, baseURL, apiKey string) ([]provider.ProviderModel, error) {
 	client := openai.NewClient(clientOptions(baseURL, apiKey)...)
 
-	var out []provider.ModelInfo
+	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx)
 	for pager.Next() {
 		m := pager.Current()
-		out = append(out, provider.ModelInfo{ID: m.ID, DisplayName: m.ID})
+		out = append(out, provider.ProviderModel{ID: m.ID, DisplayName: m.ID})
 	}
 	if err := pager.Err(); err != nil {
 		// The chat completions protocol does not require a models route,

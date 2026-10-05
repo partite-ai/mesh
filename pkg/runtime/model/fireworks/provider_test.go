@@ -195,7 +195,7 @@ func TestTheProviderReportsTheChatParameters(t *testing.T) {
 }
 
 // listAccount uses net/http and not an SDK, so it returns the status in a
-// VendorStatusError. Without it, isRejection cannot read a 403.
+// HTTPStatusError. Without it, isRejection cannot read a 403.
 func TestARefusedAccountRouteCarriesItsStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not your account", http.StatusForbidden)
@@ -203,7 +203,7 @@ func TestARefusedAccountRouteCarriesItsStatus(t *testing.T) {
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
 	_, err := p.listAccount(context.Background(), "k", "acme", servedForAccount)
-	var statusErr *provider.VendorStatusError
+	var statusErr *provider.HTTPStatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusForbidden {
 		t.Fatalf("got %v", err)
 	}
@@ -212,10 +212,10 @@ func TestARefusedAccountRouteCarriesItsStatus(t *testing.T) {
 	}
 }
 
-// If both routes fail, ListModels joins both errors in one error.
-// vendorStatuses walks every branch, so the 401 from the documented route
-// counts as a refusal next to the 404 from the inference route. Both errors
-// must stay in the chain.
+// If both routes fail, ListModels joins both errors in one error, the
+// documented route's first. The registry reads the first status in the
+// error, so the 401 from the documented route counts as a refusal next to
+// the 404 from the inference route. Both errors must stay in the chain.
 func TestAJoinedListingErrorCarriesBothRoutesAnswers(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/accounts/") {
@@ -227,7 +227,7 @@ func TestAJoinedListingErrorCarriesBothRoutesAnswers(t *testing.T) {
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
 	_, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
-	var statusErr *provider.VendorStatusError
+	var statusErr *provider.HTTPStatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("the documented route's answer is lost: %v", err)
 	}

@@ -29,9 +29,10 @@ var AllParameters = []Parameter{
 	ParameterThinkingDisplay,
 }
 
-// ReasoningEffort is the effort a reasoning model spends. The set is open;
-// each provider accepts its own values. Known values: none, minimal, low,
-// medium, high, xhigh, max.
+// ReasoningEffort is the effort a reasoning model spends. The set is
+// closed: a profile holds one of the values below, and a catalog row lists
+// the values its model accepts. The GraphQL ReasoningEffort enum has the
+// same values, upper-cased.
 type ReasoningEffort string
 
 // ThinkingType is how a model thinks. The set is open; each provider accepts
@@ -42,6 +43,26 @@ type ThinkingType string
 // each provider accepts its own values. Known values: summarized, updates,
 // omitted.
 type ThinkingDisplay string
+
+const (
+	ReasoningEffortNone    ReasoningEffort = "none"
+	ReasoningEffortMinimal ReasoningEffort = "minimal"
+	ReasoningEffortLow     ReasoningEffort = "low"
+	ReasoningEffortMedium  ReasoningEffort = "medium"
+	ReasoningEffortHigh    ReasoningEffort = "high"
+	ReasoningEffortXHigh   ReasoningEffort = "xhigh"
+	ReasoningEffortMax     ReasoningEffort = "max"
+)
+
+// Valid says whether e is one of the values above.
+func (e ReasoningEffort) Valid() bool {
+	switch e {
+	case ReasoningEffortNone, ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium,
+		ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax:
+		return true
+	}
+	return false
+}
 
 // ProfileConfig is what a model profile holds, for every provider type. The
 // JSON names are the ones the rows already hold.

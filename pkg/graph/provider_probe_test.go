@@ -15,7 +15,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/graph/model"
 )
 
-func vendorStatus(code int) error {
+func statusError(code int) error {
 	return &openai.Error{
 		StatusCode: code,
 		Request:    httptest.NewRequest(http.MethodPost, "/v1/x", nil),
@@ -29,7 +29,7 @@ func claude(maxTokens int) model.ModelProfileConfigInput {
 
 func TestARejectedProfileIsAResultNotAnError(t *testing.T) {
 	r, _, f := providerResolver(t)
-	f.modelErr = vendorStatus(400)
+	f.modelErr = statusError(400)
 	got, err := (&mutationResolver{r}).ProbeModelProfile(context.Background(),
 		unsavedCredentials(model.ModelProviderTypeAnthropic, anthropicInput("k")), claude(16))
 	if err != nil {
@@ -54,7 +54,7 @@ func TestAnAcceptedProfileHasNoMessage(t *testing.T) {
 
 func TestAnUnverifiedProfileSaysWhy(t *testing.T) {
 	r, _, f := providerResolver(t)
-	f.modelErr = vendorStatus(503)
+	f.modelErr = statusError(503)
 	got, err := (&mutationResolver{r}).ProbeModelProfile(context.Background(),
 		unsavedCredentials(model.ModelProviderTypeAnthropic, anthropicInput("k")), claude(16))
 	if err != nil {
@@ -65,19 +65,19 @@ func TestAnUnverifiedProfileSaysWhy(t *testing.T) {
 	}
 }
 
-func TestAProfileThatFailsValidationIsRejectedWithoutAVendorCall(t *testing.T) {
+func TestAProfileThatFailsValidationIsRejectedWithoutAProviderCall(t *testing.T) {
 	r, _, f := providerResolver(t)
 	got, err := (&mutationResolver{r}).ProbeModelProfile(context.Background(),
 		unsavedCredentials(model.ModelProviderTypeAnthropic, anthropicInput("k")),
-		model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(16)), TopK: graphql.OmittableOf(ptr(3))})
+		model.ModelProfileConfigInput{Model: "claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Outcome != model.ProbeOutcomeRejected || got.Message == nil || !strings.Contains(*got.Message, "topK") {
+	if got.Outcome != model.ProbeOutcomeRejected || got.Message == nil || !strings.Contains(*got.Message, "maxTokens") {
 		t.Fatalf("got %+v", got)
 	}
 	if probes, _, _ := f.count(); probes != 0 {
-		t.Fatal("the vendor was called")
+		t.Fatal("the provider was called")
 	}
 }
 

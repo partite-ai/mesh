@@ -2,9 +2,9 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
@@ -160,8 +160,10 @@ func (e fakeProbeEmbedder) Embed(ctx context.Context, texts []string) ([][]float
 	return out, nil
 }
 
-// fakeProbeProvider does not support topK, so a test can reach a validation
-// failure. The registry rejects a profile that sets topK before it calls the
+// fakeProbeProvider takes its parameter rules and its embedding profile
+// rules from the real provider of the same type in provider.Default, which
+// graph_registry_test.go fills. A validation test through the fake
+// therefore tests the provider's real rules, and only the API calls are
 // fake.
 type fakeProbeProvider struct {
 	typ rtmodel.ProviderType
@@ -170,29 +172,48 @@ type fakeProbeProvider struct {
 
 func (p fakeProbeProvider) Type() rtmodel.ProviderType { return p.typ }
 func (p fakeProbeProvider) SupportedParameters() []rtmodel.Parameter {
-	return slices.DeleteFunc(slices.Clone(rtmodel.AllParameters), func(q rtmodel.Parameter) bool {
-		return q == rtmodel.ParameterTopK
-	})
+	params, err := provider.Default.SupportedParameters(p.typ)
+	if err != nil {
+		panic(err)
+	}
+	return params
 }
-func (p fakeProbeProvider) SecretFields() []string                       { return []string{"apiKey"} }
-func (p fakeProbeProvider) ValidateProfile(*rtmodel.ProfileConfig) error { return nil }
+func (p fakeProbeProvider) SecretFields() []string { return []string{"apiKey"} }
+func (p fakeProbeProvider) ValidateProfile(profile *rtmodel.ProfileConfig) error {
+	return provider.Default.ValidateProfileConfig(p.typ, profile)
+}
 func (p fakeProbeProvider) NewModel(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.ProfileConfig) (rtmodel.Model, error) {
 	return fakeProbeModel{f: p.f, profile: profile}, nil
 }
-func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig) ([]provider.ModelInfo, error) {
+func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig) ([]provider.ProviderModel, error) {
 	p.f.mu.Lock()
 	p.f.credentialProbes++
 	p.f.mu.Unlock()
 	if p.f.listErr != nil {
 		return nil, p.f.listErr
 	}
-	return []provider.ModelInfo{{ID: "m", DisplayName: "M"}}, nil
+	return []provider.ProviderModel{{ID: "m", DisplayName: "M"}}, nil
 }
-func (p fakeProbeProvider) NewEmbedder(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.EmbeddingProfileConfig) (rtmodel.Embedder, error) {
+
+// NewEmbedder builds the real provider's embedder first, which applies the
+// provider's rules to the profile and calls no service, and then returns
+// the fake.
+func (p fakeProbeProvider) NewEmbedder(ctx context.Context, conf *fakeProbeConfig, profile *rtmodel.EmbeddingProfileConfig) (rtmodel.Embedder, error) {
+	raw, err := json.Marshal(conf)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := provider.Default.NewEmbedder(ctx, p.typ, raw, profile); err != nil {
+		return nil, err
+	}
 	return fakeProbeEmbedder{f: p.f, conf: profile}, nil
 }
-func (p fakeProbeProvider) ListEmbeddingModels(context.Context, *fakeProbeConfig) ([]provider.ModelInfo, error) {
+func (p fakeProbeProvider) ListEmbeddingModels(context.Context, *fakeProbeConfig) ([]provider.ProviderModel, error) {
 	return nil, nil
+}
+func (p fakeProbeProvider) SupportedEmbeddingParameters() []rtmodel.EmbeddingParameter {
+	params, _ := provider.Default.SupportedEmbeddingParameters(p.typ)
+	return params
 }
 
 // newFakeProbes registers the fakes in a new registry, not in

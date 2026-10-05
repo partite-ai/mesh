@@ -166,6 +166,10 @@ type ModelProviderResolver interface {
 	SupportsModelProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error)
 	SupportsEmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error)
 	SupportedParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.ProfileParameter, error)
+	RequiredParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.ProfileParameter, error)
+	Bounds(ctx context.Context, obj *configuration.ModelProvider) ([]*model.ParameterBounds, error)
+	ReasoningEfforts(ctx context.Context, obj *configuration.ModelProvider) ([]model.ReasoningEffort, error)
+	SupportedEmbeddingParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.EmbeddingParameter, error)
 }
 type ModelSetResolver interface {
 	DefaultModelProfile(ctx context.Context, obj *configuration.ModelSet) (*configuration.ModelProfile, error)
@@ -306,8 +310,8 @@ type QueryResolver interface {
 	ModelProvider(ctx context.Context, id common.EntityID[configuration.ModelProvider]) (*configuration.ModelProvider, error)
 	ModelProfileSummaries(ctx context.Context, first int, after *string, orderBy model.ModelProfileSummaryOrderBy, order model.Order, query *string) (*model.ModelProfileSummaryConnection, error)
 	ModelProfile(ctx context.Context, id common.EntityID[configuration.ModelProfile]) (*configuration.ModelProfile, error)
-	ModelProviderModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ModelInfo, error)
-	ModelProviderEmbeddingModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ModelInfo, error)
+	ModelProviderModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error)
+	ModelProviderEmbeddingModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error)
 	ModelProviderCapabilities(ctx context.Context, providerType model.ModelProviderType) (*model.ModelProviderCapabilities, error)
 	ModelProfileByProviderAndName(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], name string) (*configuration.ModelProfile, error)
 	ModelSets(ctx context.Context, first int, after *string, orderBy model.ModelSetOrderBy, order model.Order, query *string) (*model.ModelSetsConnection, error)
@@ -6504,6 +6508,29 @@ func (ec *executionContext) fieldContext_DeleteResults_ids(_ context.Context, fi
 	return graphql.NewScalarFieldContext("DeleteResults", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _EmbeddingModelInfo_defaultDimensions(ctx context.Context, field graphql.CollectedField, obj *model.EmbeddingModelInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmbeddingModelInfo_defaultDimensions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DefaultDimensions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmbeddingModelInfo_defaultDimensions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmbeddingModelInfo", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
 func (ec *executionContext) _EmbeddingProfile_id(ctx context.Context, field graphql.CollectedField, obj *configuration.EmbeddingProfile) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -9187,6 +9214,240 @@ func (ec *executionContext) fieldContext_LinksConnection_edges(_ context.Context
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_LinkEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ListedModel_id(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_displayName(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_displayName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DisplayName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_displayName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_supportedParameters(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_supportedParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SupportedParameters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ProfileParameter) graphql.Marshaler {
+			return ec.marshalOProfileParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameterᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_supportedParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type ProfileParameter does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_requiredParameters(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_requiredParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RequiredParameters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ProfileParameter) graphql.Marshaler {
+			return ec.marshalNProfileParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_requiredParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type ProfileParameter does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_bounds(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_bounds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Bounds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ParameterBounds) graphql.Marshaler {
+			return ec.marshalNParameterBounds2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParameterBoundsᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_bounds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ListedModel",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ParameterBounds(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ListedModel_reasoningEfforts(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_reasoningEfforts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReasoningEfforts, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ReasoningEffort) graphql.Marshaler {
+			return ec.marshalOReasoningEffort2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffortᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_reasoningEfforts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type ReasoningEffort does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_flagship(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_flagship(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Flagship, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_flagship(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_defaults(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_defaults(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Defaults, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProfileConfigDefaults) graphql.Marshaler {
+			return ec.marshalNModelProfileConfigDefaults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileConfigDefaults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_defaults(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ListedModel",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ModelProfileConfigDefaults(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ListedModel_embedding(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_embedding(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Embedding, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.EmbeddingModelInfo) graphql.Marshaler {
+			return ec.marshalOEmbeddingModelInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingModelInfo(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_embedding(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ListedModel",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmbeddingModelInfo(ctx, field)
 		},
 	}
 	return fc, nil
@@ -16581,107 +16842,6 @@ func (ec *executionContext) fieldContext_MeshesConnection_edges(_ context.Contex
 	return fc, nil
 }
 
-func (ec *executionContext) _ModelInfo_id(ctx context.Context, field graphql.CollectedField, obj *model.ModelInfo) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelInfo_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ModelInfo_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelInfo", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _ModelInfo_displayName(ctx context.Context, field graphql.CollectedField, obj *model.ModelInfo) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelInfo_displayName(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.DisplayName, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ModelInfo_displayName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelInfo", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _ModelInfo_supportedParameters(ctx context.Context, field graphql.CollectedField, obj *model.ModelInfo) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelInfo_supportedParameters(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.SupportedParameters, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []model.ProfileParameter) graphql.Marshaler {
-			return ec.marshalOProfileParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameterᚄ(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelInfo_supportedParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelInfo", field, false, false, errors.New("field of type ProfileParameter does not have child fields"))
-}
-
-func (ec *executionContext) _ModelInfo_defaults(ctx context.Context, field graphql.CollectedField, obj *model.ModelInfo) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelInfo_defaults(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Defaults, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProfileConfigDefaults) graphql.Marshaler {
-			return ec.marshalNModelProfileConfigDefaults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProfileConfigDefaults(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ModelInfo_defaults(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "ModelInfo",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_ModelProfileConfigDefaults(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _ModelProfile_id(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProfile) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17091,29 +17251,6 @@ func (ec *executionContext) fieldContext_ModelProfileConfig_thinkingDisplay(_ co
 	return graphql.NewScalarFieldContext("ModelProfileConfig", field, false, false, errors.New("field of type ThinkingDisplay does not have child fields"))
 }
 
-func (ec *executionContext) _ModelProfileConfigDefaults_maxTokens(ctx context.Context, field graphql.CollectedField, obj *model.ModelProfileConfigDefaults) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProfileConfigDefaults_maxTokens(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.MaxTokens, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
-			return ec.marshalOInt2ᚖint(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProfileConfigDefaults_maxTokens(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProfileConfigDefaults", field, false, false, errors.New("field of type Int does not have child fields"))
-}
-
 func (ec *executionContext) _ModelProfileConfigDefaults_temperature(ctx context.Context, field graphql.CollectedField, obj *model.ModelProfileConfigDefaults) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17181,98 +17318,6 @@ func (ec *executionContext) _ModelProfileConfigDefaults_topK(ctx context.Context
 }
 func (ec *executionContext) fieldContext_ModelProfileConfigDefaults_topK(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ModelProfileConfigDefaults", field, false, false, errors.New("field of type Int does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProfileConfigDefaults_thinkingBudgetTokens(ctx context.Context, field graphql.CollectedField, obj *model.ModelProfileConfigDefaults) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProfileConfigDefaults_thinkingBudgetTokens(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ThinkingBudgetTokens, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
-			return ec.marshalOInt2ᚖint(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProfileConfigDefaults_thinkingBudgetTokens(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProfileConfigDefaults", field, false, false, errors.New("field of type Int does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProfileConfigDefaults_reasoningEffort(ctx context.Context, field graphql.CollectedField, obj *model.ModelProfileConfigDefaults) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProfileConfigDefaults_reasoningEffort(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ReasoningEffort, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.ReasoningEffort) graphql.Marshaler {
-			return ec.marshalOReasoningEffort2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffort(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProfileConfigDefaults_reasoningEffort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProfileConfigDefaults", field, false, false, errors.New("field of type ReasoningEffort does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProfileConfigDefaults_thinkingType(ctx context.Context, field graphql.CollectedField, obj *model.ModelProfileConfigDefaults) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProfileConfigDefaults_thinkingType(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ThinkingType, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.ThinkingType) graphql.Marshaler {
-			return ec.marshalOThinkingType2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingType(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProfileConfigDefaults_thinkingType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProfileConfigDefaults", field, false, false, errors.New("field of type ThinkingType does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProfileConfigDefaults_thinkingDisplay(ctx context.Context, field graphql.CollectedField, obj *model.ModelProfileConfigDefaults) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProfileConfigDefaults_thinkingDisplay(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ThinkingDisplay, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.ThinkingDisplay) graphql.Marshaler {
-			return ec.marshalOThinkingDisplay2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProfileConfigDefaults_thinkingDisplay(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProfileConfigDefaults", field, false, false, errors.New("field of type ThinkingDisplay does not have child fields"))
 }
 
 func (ec *executionContext) _ModelProfileSummary_id(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProfileSummary) (ret graphql.Marshaler) {
@@ -17849,6 +17894,107 @@ func (ec *executionContext) fieldContext_ModelProvider_supportedParameters(_ con
 	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type ProfileParameter does not have child fields"))
 }
 
+func (ec *executionContext) _ModelProvider_requiredParameters(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_requiredParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().RequiredParameters(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ProfileParameter) graphql.Marshaler {
+			return ec.marshalNProfileParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_requiredParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type ProfileParameter does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProvider_bounds(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_bounds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().Bounds(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ParameterBounds) graphql.Marshaler {
+			return ec.marshalNParameterBounds2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParameterBoundsᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_bounds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelProvider",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ParameterBounds(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelProvider_reasoningEfforts(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_reasoningEfforts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().ReasoningEfforts(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ReasoningEffort) graphql.Marshaler {
+			return ec.marshalOReasoningEffort2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffortᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_reasoningEfforts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type ReasoningEffort does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProvider_supportedEmbeddingParameters(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_supportedEmbeddingParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().SupportedEmbeddingParameters(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.EmbeddingParameter) graphql.Marshaler {
+			return ec.marshalNEmbeddingParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_supportedEmbeddingParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type EmbeddingParameter does not have child fields"))
+}
+
 func (ec *executionContext) _ModelProviderCapabilities_supportsModelProfiles(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17916,6 +18062,107 @@ func (ec *executionContext) _ModelProviderCapabilities_supportedParameters(ctx c
 }
 func (ec *executionContext) fieldContext_ModelProviderCapabilities_supportedParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type ProfileParameter does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderCapabilities_requiredParameters(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCapabilities_requiredParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RequiredParameters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ProfileParameter) graphql.Marshaler {
+			return ec.marshalNProfileParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCapabilities_requiredParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type ProfileParameter does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderCapabilities_bounds(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCapabilities_bounds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Bounds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ParameterBounds) graphql.Marshaler {
+			return ec.marshalNParameterBounds2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParameterBoundsᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCapabilities_bounds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelProviderCapabilities",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ParameterBounds(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelProviderCapabilities_reasoningEfforts(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCapabilities_reasoningEfforts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReasoningEfforts, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ReasoningEffort) graphql.Marshaler {
+			return ec.marshalOReasoningEffort2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffortᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCapabilities_reasoningEfforts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type ReasoningEffort does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderCapabilities_supportedEmbeddingParameters(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCapabilities_supportedEmbeddingParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SupportedEmbeddingParameters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.EmbeddingParameter) graphql.Marshaler {
+			return ec.marshalNEmbeddingParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCapabilities_supportedEmbeddingParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type EmbeddingParameter does not have child fields"))
 }
 
 func (ec *executionContext) _ModelProviderConfigAnthropic_apiKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigAnthropic) (ret graphql.Marshaler) {
@@ -23378,6 +23625,98 @@ func (ec *executionContext) fieldContext_PageInfo_endCursor(_ context.Context, f
 	return graphql.NewScalarFieldContext("PageInfo", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _ParameterBounds_parameter(ctx context.Context, field graphql.CollectedField, obj *model.ParameterBounds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParameterBounds_parameter(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Parameter, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.ProfileParameter) graphql.Marshaler {
+			return ec.marshalNProfileParameter2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐProfileParameter(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ParameterBounds_parameter(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParameterBounds", field, false, false, errors.New("field of type ProfileParameter does not have child fields"))
+}
+
+func (ec *executionContext) _ParameterBounds_min(ctx context.Context, field graphql.CollectedField, obj *model.ParameterBounds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParameterBounds_min(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Min, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ParameterBounds_min(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParameterBounds", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _ParameterBounds_max(ctx context.Context, field graphql.CollectedField, obj *model.ParameterBounds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParameterBounds_max(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Max, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ParameterBounds_max(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParameterBounds", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _ParameterBounds_step(ctx context.Context, field graphql.CollectedField, obj *model.ParameterBounds) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParameterBounds_step(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Step, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ParameterBounds_step(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParameterBounds", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
 func (ec *executionContext) _ParticleAgentAssociation_installedParticle(ctx context.Context, field graphql.CollectedField, obj *configuration.ParticleAgentAssociation) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -25915,8 +26254,8 @@ func (ec *executionContext) _Query_modelProviderModels(ctx context.Context, fiel
 			return ec.Resolvers.Query().ModelProviderModels(ctx, fc.Args["credentials"].(model.ModelProviderCredentials))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.ModelInfo) graphql.Marshaler {
-			return ec.marshalNModelInfo2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelInfoᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ListedModel) graphql.Marshaler {
+			return ec.marshalNListedModel2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐListedModelᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -25929,7 +26268,7 @@ func (ec *executionContext) fieldContext_Query_modelProviderModels(ctx context.C
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_ModelInfo(ctx, field)
+			return ec.childFields_ListedModel(ctx, field)
 		},
 	}
 	defer func() {
@@ -25959,8 +26298,8 @@ func (ec *executionContext) _Query_modelProviderEmbeddingModels(ctx context.Cont
 			return ec.Resolvers.Query().ModelProviderEmbeddingModels(ctx, fc.Args["credentials"].(model.ModelProviderCredentials))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.ModelInfo) graphql.Marshaler {
-			return ec.marshalNModelInfo2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelInfoᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ListedModel) graphql.Marshaler {
+			return ec.marshalNListedModel2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐListedModelᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -25973,7 +26312,7 @@ func (ec *executionContext) fieldContext_Query_modelProviderEmbeddingModels(ctx 
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_ModelInfo(ctx, field)
+			return ec.childFields_ListedModel(ctx, field)
 		},
 	}
 	defer func() {
@@ -39167,6 +39506,42 @@ func (ec *executionContext) _DeleteResults(ctx context.Context, sel ast.Selectio
 	return out
 }
 
+var embeddingModelInfoImplementors = []string{"EmbeddingModelInfo"}
+
+func (ec *executionContext) _EmbeddingModelInfo(ctx context.Context, sel ast.SelectionSet, obj *model.EmbeddingModelInfo) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, embeddingModelInfoImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmbeddingModelInfo")
+		case "defaultDimensions":
+			out.Values[i] = ec._EmbeddingModelInfo_defaultDimensions(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var embeddingProfileImplementors = []string{"EmbeddingProfile"}
 
 func (ec *executionContext) _EmbeddingProfile(ctx context.Context, sel ast.SelectionSet, obj *configuration.EmbeddingProfile) graphql.Marshaler {
@@ -40988,6 +41363,76 @@ func (ec *executionContext) _LinksConnection(ctx context.Context, sel ast.Select
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var listedModelImplementors = []string{"ListedModel"}
+
+func (ec *executionContext) _ListedModel(ctx context.Context, sel ast.SelectionSet, obj *model.ListedModel) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, listedModelImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ListedModel")
+		case "id":
+			out.Values[i] = ec._ListedModel_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "displayName":
+			out.Values[i] = ec._ListedModel_displayName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "supportedParameters":
+			out.Values[i] = ec._ListedModel_supportedParameters(ctx, field, obj)
+		case "requiredParameters":
+			out.Values[i] = ec._ListedModel_requiredParameters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "bounds":
+			out.Values[i] = ec._ListedModel_bounds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reasoningEfforts":
+			out.Values[i] = ec._ListedModel_reasoningEfforts(ctx, field, obj)
+		case "flagship":
+			out.Values[i] = ec._ListedModel_flagship(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "defaults":
+			out.Values[i] = ec._ListedModel_defaults(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "embedding":
+			out.Values[i] = ec._ListedModel_embedding(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -45158,57 +45603,6 @@ func (ec *executionContext) _MeshesConnection(ctx context.Context, sel ast.Selec
 	return out
 }
 
-var modelInfoImplementors = []string{"ModelInfo"}
-
-func (ec *executionContext) _ModelInfo(ctx context.Context, sel ast.SelectionSet, obj *model.ModelInfo) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, modelInfoImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("ModelInfo")
-		case "id":
-			out.Values[i] = ec._ModelInfo_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "displayName":
-			out.Values[i] = ec._ModelInfo_displayName(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "supportedParameters":
-			out.Values[i] = ec._ModelInfo_supportedParameters(ctx, field, obj)
-		case "defaults":
-			out.Values[i] = ec._ModelInfo_defaults(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
-
-	for label, dfs := range deferred {
-		ec.ProcessDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
 var modelProfileImplementors = []string{"ModelProfile"}
 
 func (ec *executionContext) _ModelProfile(ctx context.Context, sel ast.SelectionSet, obj *configuration.ModelProfile) graphql.Marshaler {
@@ -45408,22 +45802,12 @@ func (ec *executionContext) _ModelProfileConfigDefaults(ctx context.Context, sel
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("ModelProfileConfigDefaults")
-		case "maxTokens":
-			out.Values[i] = ec._ModelProfileConfigDefaults_maxTokens(ctx, field, obj)
 		case "temperature":
 			out.Values[i] = ec._ModelProfileConfigDefaults_temperature(ctx, field, obj)
 		case "topP":
 			out.Values[i] = ec._ModelProfileConfigDefaults_topP(ctx, field, obj)
 		case "topK":
 			out.Values[i] = ec._ModelProfileConfigDefaults_topK(ctx, field, obj)
-		case "thinkingBudgetTokens":
-			out.Values[i] = ec._ModelProfileConfigDefaults_thinkingBudgetTokens(ctx, field, obj)
-		case "reasoningEffort":
-			out.Values[i] = ec._ModelProfileConfigDefaults_reasoningEffort(ctx, field, obj)
-		case "thinkingType":
-			out.Values[i] = ec._ModelProfileConfigDefaults_thinkingType(ctx, field, obj)
-		case "thinkingDisplay":
-			out.Values[i] = ec._ModelProfileConfigDefaults_thinkingDisplay(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -45917,6 +46301,147 @@ func (ec *executionContext) _ModelProvider(ctx context.Context, sel ast.Selectio
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "requiredParameters":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_requiredParameters(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "bounds":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_bounds(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "reasoningEfforts":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_reasoningEfforts(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "supportedEmbeddingParameters":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_supportedEmbeddingParameters(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -45963,6 +46488,23 @@ func (ec *executionContext) _ModelProviderCapabilities(ctx context.Context, sel 
 			}
 		case "supportedParameters":
 			out.Values[i] = ec._ModelProviderCapabilities_supportedParameters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requiredParameters":
+			out.Values[i] = ec._ModelProviderCapabilities_requiredParameters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "bounds":
+			out.Values[i] = ec._ModelProviderCapabilities_bounds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reasoningEfforts":
+			out.Values[i] = ec._ModelProviderCapabilities_reasoningEfforts(ctx, field, obj)
+		case "supportedEmbeddingParameters":
+			out.Values[i] = ec._ModelProviderCapabilities_supportedEmbeddingParameters(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -47603,6 +48145,60 @@ func (ec *executionContext) _PageInfo(ctx context.Context, sel ast.SelectionSet,
 			out.Values[i] = ec._PageInfo_startCursor(ctx, field, obj)
 		case "endCursor":
 			out.Values[i] = ec._PageInfo_endCursor(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var parameterBoundsImplementors = []string{"ParameterBounds"}
+
+func (ec *executionContext) _ParameterBounds(ctx context.Context, sel ast.SelectionSet, obj *model.ParameterBounds) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, parameterBoundsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ParameterBounds")
+		case "parameter":
+			out.Values[i] = ec._ParameterBounds_parameter(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "min":
+			out.Values[i] = ec._ParameterBounds_min(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "max":
+			out.Values[i] = ec._ParameterBounds_max(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "step":
+			out.Values[i] = ec._ParameterBounds_step(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -53637,6 +54233,47 @@ func (ec *executionContext) unmarshalNEditSkillFiles2githubᚗcomᚋpartiteᚑai
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNEmbeddingParameter2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameter(ctx context.Context, v any) (model.EmbeddingParameter, error) {
+	var res model.EmbeddingParameter
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNEmbeddingParameter2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameter(ctx context.Context, sel ast.SelectionSet, v model.EmbeddingParameter) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNEmbeddingParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameterᚄ(ctx context.Context, v any) ([]model.EmbeddingParameter, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]model.EmbeddingParameter, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNEmbeddingParameter2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameter(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNEmbeddingParameter2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameterᚄ(ctx context.Context, sel ast.SelectionSet, v []model.EmbeddingParameter) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEmbeddingParameter2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingParameter(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalNEmbeddingProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx context.Context, sel ast.SelectionSet, v configuration.EmbeddingProfile) graphql.Marshaler {
 	return ec._EmbeddingProfile(ctx, sel, &v)
 }
@@ -54270,6 +54907,32 @@ func (ec *executionContext) unmarshalNLinkStableID2githubᚗcomᚋpartiteᚑai�
 
 func (ec *executionContext) marshalNLinkStableID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkStableID(ctx context.Context, sel ast.SelectionSet, v configuration.LinkStableID) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNListedModel2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐListedModelᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ListedModel) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNListedModel2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐListedModel(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNListedModel2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐListedModel(ctx context.Context, sel ast.SelectionSet, v *model.ListedModel) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ListedModel(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNMcpAuthFlow2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpAuthFlow(ctx context.Context, v any) (model.McpAuthFlow, error) {
@@ -55917,32 +56580,6 @@ func (ec *executionContext) marshalNModelComplexity2githubᚗcomᚋpartiteᚑai�
 	return res
 }
 
-func (ec *executionContext) marshalNModelInfo2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelInfoᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ModelInfo) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNModelInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelInfo(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNModelInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelInfo(ctx context.Context, sel ast.SelectionSet, v *model.ModelInfo) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._ModelInfo(ctx, sel, v)
-}
-
 func (ec *executionContext) marshalNModelProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProfile(ctx context.Context, sel ast.SelectionSet, v configuration.ModelProfile) graphql.Marshaler {
 	return ec._ModelProfile(ctx, sel, &v)
 }
@@ -56667,6 +57304,32 @@ func (ec *executionContext) marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋme
 	return ec._PageInfo(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNParameterBounds2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParameterBoundsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ParameterBounds) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNParameterBounds2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParameterBounds(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNParameterBounds2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐParameterBounds(ctx context.Context, sel ast.SelectionSet, v *model.ParameterBounds) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ParameterBounds(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNParticleAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐParticleAgentAssociationᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.ParticleAgentAssociation) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -57070,6 +57733,16 @@ func (ec *executionContext) marshalNProfileProbeResult2ᚖgithubᚗcomᚋpartite
 		return graphql.Null
 	}
 	return ec._ProfileProbeResult(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNReasoningEffort2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffort(ctx context.Context, v any) (model.ReasoningEffort, error) {
+	var res model.ReasoningEffort
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNReasoningEffort2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffort(ctx context.Context, sel ast.SelectionSet, v model.ReasoningEffort) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) marshalNResource2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconversationᚐConversationResourceᚄ(ctx context.Context, sel ast.SelectionSet, v []*conversation.ConversationResource) graphql.Marshaler {
@@ -58473,6 +59146,13 @@ func (ec *executionContext) marshalOConversationHistoryPart2ᚕᚖgithubᚗcom�
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalOEmbeddingModelInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐEmbeddingModelInfo(ctx context.Context, sel ast.SelectionSet, v *model.EmbeddingModelInfo) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._EmbeddingModelInfo(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx context.Context, sel ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
@@ -59898,6 +60578,43 @@ func (ec *executionContext) unmarshalORawParticleCredentialInput2ᚖgithubᚗcom
 	}
 	res, err := ec.unmarshalInputRawParticleCredentialInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOReasoningEffort2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffortᚄ(ctx context.Context, v any) ([]model.ReasoningEffort, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]model.ReasoningEffort, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNReasoningEffort2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffort(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOReasoningEffort2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffortᚄ(ctx context.Context, sel ast.SelectionSet, v []model.ReasoningEffort) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReasoningEffort2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffort(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalOReasoningEffort2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐReasoningEffort(ctx context.Context, v any) (*model.ReasoningEffort, error) {

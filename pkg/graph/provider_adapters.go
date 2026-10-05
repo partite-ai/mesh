@@ -15,15 +15,17 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
 )
 
-// A providerAdapter maps one vendor's provider config between the GraphQL
+// A providerAdapter maps one provider type's config between the GraphQL
 // shapes and the stored JSON. It does no validation; the registry does.
 type providerAdapter interface {
 	providerType() rtmodel.ProviderType
 	graphQLType() model.ModelProviderType
 
-	// hasInput reports whether this vendor's member of the input is set.
+	// hasInput reports whether this provider type's member of the input is
+	// set.
 	hasInput(in *model.ModelProviderConfigInput) bool
-	// providerConfigFromInput reads this vendor's member of the input.
+	// providerConfigFromInput reads this provider type's member of the
+	// input.
 	// It returns an error when the member is absent.
 	providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error)
 	providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error)

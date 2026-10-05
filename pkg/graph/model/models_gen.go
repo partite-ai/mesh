@@ -154,6 +154,12 @@ type EditSkillFiles struct {
 	Remove graphql.Omittable[[]string] `json:"remove,omitempty"`
 }
 
+// What an embedding model produces.
+type EmbeddingModelInfo struct {
+	// The vector size the model produces when a request names none. Null when unknown.
+	DefaultDimensions *int `json:"defaultDimensions,omitempty"`
+}
+
 // What an embedding profile holds. taskType is accepted by Google only.
 type EmbeddingProfileConfig struct {
 	Model          string  `json:"model"`
@@ -232,6 +238,25 @@ type LinksConnection struct {
 	TotalCount int         `json:"totalCount"`
 	PageInfo   *PageInfo   `json:"pageInfo"`
 	Edges      []*LinkEdge `json:"edges"`
+}
+
+// One model a provider serves, as its API lists it and the catalog describes it.
+type ListedModel struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	// Null for an embedding model.
+	SupportedParameters []ProfileParameter `json:"supportedParameters,omitempty"`
+	// Parameters a profile on this model must set. Empty when the server has no catalog row that names one.
+	RequiredParameters []ProfileParameter `json:"requiredParameters"`
+	// Bounds the provider's API or the catalog knows for this model. A parameter with no entry has no known bound.
+	Bounds []*ParameterBounds `json:"bounds"`
+	// The reasoningEffort values this model accepts. Empty when it accepts none. Null when unknown.
+	ReasoningEfforts []ReasoningEffort `json:"reasoningEfforts,omitempty"`
+	// True for a model the catalog marks as one of the provider's leading models.
+	Flagship bool                        `json:"flagship"`
+	Defaults *ModelProfileConfigDefaults `json:"defaults"`
+	// Null for a model that is not an embedding model.
+	Embedding *EmbeddingModelInfo `json:"embedding,omitempty"`
 }
 
 type McpConnectionBasicCredentials struct {
@@ -921,15 +946,6 @@ type MeshesConnection struct {
 	Edges      []*MeshEdge `json:"edges"`
 }
 
-// One model a provider serves, as the vendor lists it.
-type ModelInfo struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	// Null when the vendor does not distinguish per model.
-	SupportedParameters []ProfileParameter          `json:"supportedParameters,omitempty"`
-	Defaults            *ModelProfileConfigDefaults `json:"defaults"`
-}
-
 // What a model profile holds. The same fields for every provider; a provider accepts a subset.
 type ModelProfileConfig struct {
 	Model                string           `json:"model"`
@@ -943,16 +959,11 @@ type ModelProfileConfig struct {
 	ThinkingDisplay      *ThinkingDisplay `json:"thinkingDisplay,omitempty"`
 }
 
-// Vendor-suggested values to prefill a new profile with.
+// Values the provider applies when a profile leaves the parameter unset. Google reports them; other providers report none.
 type ModelProfileConfigDefaults struct {
-	MaxTokens            *int             `json:"maxTokens,omitempty"`
-	Temperature          *float64         `json:"temperature,omitempty"`
-	TopP                 *float64         `json:"topP,omitempty"`
-	TopK                 *int             `json:"topK,omitempty"`
-	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
-	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
-	ThinkingType         *ThinkingType    `json:"thinkingType,omitempty"`
-	ThinkingDisplay      *ThinkingDisplay `json:"thinkingDisplay,omitempty"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	TopP        *float64 `json:"topP,omitempty"`
+	TopK        *int     `json:"topK,omitempty"`
 }
 
 type ModelProfileConfigInput struct {
@@ -991,6 +1002,14 @@ type ModelProviderCapabilities struct {
 	SupportsEmbeddingProfiles bool `json:"supportsEmbeddingProfiles"`
 	// The parameters a model profile of this provider type may set.
 	SupportedParameters []ProfileParameter `json:"supportedParameters"`
+	// Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider.
+	RequiredParameters []ProfileParameter `json:"requiredParameters"`
+	// Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound.
+	Bounds []*ParameterBounds `json:"bounds"`
+	// The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown.
+	ReasoningEfforts []ReasoningEffort `json:"reasoningEfforts,omitempty"`
+	// The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models.
+	SupportedEmbeddingParameters []EmbeddingParameter `json:"supportedEmbeddingParameters"`
 }
 
 // A provider's stored configuration. Secret fields are not returned; each has a boolean that says whether it is set.
@@ -1485,6 +1504,14 @@ type PageInfo struct {
 	EndCursor       *string `json:"endCursor,omitempty"`
 }
 
+// The range a picker offers for one numeric parameter.
+type ParameterBounds struct {
+	Parameter ProfileParameter `json:"parameter"`
+	Min       float64          `json:"min"`
+	Max       float64          `json:"max"`
+	Step      float64          `json:"step"`
+}
+
 type ParticleAPIKeyLocation struct {
 	Kind ParticleAPIKeyLocationKind `json:"kind"`
 	// Header name (kind = HEADER) or query parameter name (kind = QUERY_PARAM).
@@ -1656,10 +1683,10 @@ type ParticleToolInvocationResult struct {
 	Message *string `json:"message,omitempty"`
 }
 
-// The vendor's answer to probeModelProfile or probeEmbeddingProfile.
+// The provider's answer to probeModelProfile or probeEmbeddingProfile.
 type ProfileProbeResult struct {
 	Outcome ProbeOutcome `json:"outcome"`
-	// When REJECTED, the vendor's message or the validation message. When UNVERIFIED, why the vendor gave no answer. Null when ACCEPTED.
+	// When REJECTED, the provider's message or the validation message. When UNVERIFIED, why the provider gave no answer. Null when ACCEPTED.
 	Message *string `json:"message,omitempty"`
 }
 
@@ -2213,6 +2240,60 @@ func (e *APIKeyOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e APIKeyOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Which optional parameters an embedding model accepts. dimensions and sendDimensions are accepted by every provider and have no value here.
+type EmbeddingParameter string
+
+const (
+	EmbeddingParameterTaskType EmbeddingParameter = "TASK_TYPE"
+)
+
+var AllEmbeddingParameter = []EmbeddingParameter{
+	EmbeddingParameterTaskType,
+}
+
+func (e EmbeddingParameter) IsValid() bool {
+	switch e {
+	case EmbeddingParameterTaskType:
+		return true
+	}
+	return false
+}
+
+func (e EmbeddingParameter) String() string {
+	return string(e)
+}
+
+func (e *EmbeddingParameter) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = EmbeddingParameter(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid EmbeddingParameter", str)
+	}
+	return nil
+}
+
+func (e EmbeddingParameter) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *EmbeddingParameter) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e EmbeddingParameter) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -4124,7 +4205,7 @@ const (
 	ProbeOutcomeAccepted ProbeOutcome = "ACCEPTED"
 	// The provider rejected the request, or the profile failed validation.
 	ProbeOutcomeRejected ProbeOutcome = "REJECTED"
-	// The vendor gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason.
+	// The provider gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason.
 	ProbeOutcomeUnverified ProbeOutcome = "UNVERIFIED"
 )
 

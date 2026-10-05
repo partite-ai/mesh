@@ -221,7 +221,8 @@ func TestValidateProfile(t *testing.T) {
 		profile model.ProfileConfig
 		wantErr string
 	}{
-		{"temperature on a reasoning model", model.ProfileConfig{Model: "gpt-6-astra", Temperature: optional.Of(0.5)}, "reasoningEffort none"},
+		{"temperature with the effort unset", model.ProfileConfig{Model: "gpt-6-astra", Temperature: optional.Of(0.5)}, ""},
+		{"temperature at effort medium", model.ProfileConfig{Model: "gpt-6-astra", Temperature: optional.Of(0.5), ReasoningEffort: optional.Of(model.ReasoningEffort("medium"))}, "reasoningEffort none"},
 		{"top_p at effort low", model.ProfileConfig{Model: "gpt-5.6-terra", TopP: optional.Of(0.9), ReasoningEffort: optional.Of(model.ReasoningEffort("low"))}, "reasoningEffort none"},
 		{"temperature at effort none", model.ProfileConfig{Model: "gpt-6-luna", Temperature: optional.Of(0.5), ReasoningEffort: optional.Of(model.ReasoningEffort("none"))}, ""},
 		{"temperature on a model that does not reason", model.ProfileConfig{Model: "gpt-4.1", Temperature: optional.Of(0.5)}, ""},

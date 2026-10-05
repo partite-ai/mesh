@@ -25,10 +25,7 @@ type fireworksProvider struct {
 var _ provider.Provider[*ModelProviderConfig] = fireworksProvider{}
 
 func init() {
-	provider.Register[*ModelProviderConfig](fireworksProvider{
-		apiBase:       defaultAPIBase,
-		inferenceBase: defaultInferenceBase,
-	})
+	provider.Register(fireworksProvider{apiBase: defaultAPIBase, inferenceBase: defaultInferenceBase})
 }
 
 var acceptedEfforts = []model.ReasoningEffort{"low", "medium", "high"}

@@ -42,7 +42,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
@@ -858,7 +857,7 @@ func (r *modelProviderResolver) Profiles(ctx context.Context, obj *configuration
 
 // EmbeddingProfiles is the resolver for the embeddingProfiles field.
 func (r *modelProviderResolver) EmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) ([]*configuration.EmbeddingProfile, error) {
-	if !provider.SupportsEmbeddings(obj.ProviderType) {
+	if !r.providers.SupportsEmbeddings(obj.ProviderType) {
 		return nil, nil
 	}
 	return log.Check(
@@ -873,16 +872,48 @@ func (r *modelProviderResolver) SupportsModelProfiles(ctx context.Context, obj *
 
 // SupportsEmbeddingProfiles is the resolver for the supportsEmbeddingProfiles field.
 func (r *modelProviderResolver) SupportsEmbeddingProfiles(ctx context.Context, obj *configuration.ModelProvider) (bool, error) {
-	return provider.SupportsEmbeddings(obj.ProviderType), nil
+	return r.providers.SupportsEmbeddings(obj.ProviderType), nil
 }
 
 // SupportedParameters is the resolver for the supportedParameters field.
 func (r *modelProviderResolver) SupportedParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.ProfileParameter, error) {
-	params, err := provider.SupportedParameters(obj.ProviderType)
+	params, err := r.providers.SupportedParameters(obj.ProviderType)
 	if err != nil {
 		return nil, err
 	}
 	return parametersToGraphQL(params), nil
+}
+
+// RequiredParameters is the resolver for the requiredParameters field.
+func (r *modelProviderResolver) RequiredParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.ProfileParameter, error) {
+	row, err := r.providers.ProviderRow(obj.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	return parametersToGraphQL(row.RequiredParameters), nil
+}
+
+// Bounds is the resolver for the bounds field.
+func (r *modelProviderResolver) Bounds(ctx context.Context, obj *configuration.ModelProvider) ([]*model.ParameterBounds, error) {
+	row, err := r.providers.ProviderRow(obj.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	return parameterBoundsToGraphQL(row.Bounds), nil
+}
+
+// ReasoningEfforts is the resolver for the reasoningEfforts field.
+func (r *modelProviderResolver) ReasoningEfforts(ctx context.Context, obj *configuration.ModelProvider) ([]model.ReasoningEffort, error) {
+	row, err := r.providers.ProviderRow(obj.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	return reasoningEffortsToGraphQL(row.ReasoningEfforts), nil
+}
+
+// SupportedEmbeddingParameters is the resolver for the supportedEmbeddingParameters field.
+func (r *modelProviderResolver) SupportedEmbeddingParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.EmbeddingParameter, error) {
+	return providerEmbeddingParameters(r.providers, obj.ProviderType)
 }
 
 // DefaultModelProfile is the resolver for the defaultModelProfile field.
@@ -3479,7 +3510,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		return nil, err
 	}
 	providerType := adapter.providerType()
-	if err := provider.ValidateProviderConfig(providerType, confSeri); err != nil {
+	if err := r.providers.ValidateProviderConfig(providerType, confSeri); err != nil {
 		return nil, err
 	}
 	// Validate every profile in the input before writing anything. The
@@ -3490,7 +3521,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		if profileIn == nil {
 			return nil, fmt.Errorf("a model profile to write with no fields")
 		}
-		params, err := modelProfileCreateParams(placeholder.ID, providerType, profileIn)
+		params, err := modelProfileCreateParams(r.providers, placeholder.ID, providerType, profileIn)
 		if err != nil {
 			return nil, err
 		}
@@ -3501,7 +3532,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		if embeddingIn == nil {
 			return nil, fmt.Errorf("an embedding profile to write with no fields")
 		}
-		params, err := embeddingProfileCreateParams(ctx, placeholder, embeddingIn)
+		params, err := embeddingProfileCreateParams(ctx, r.providers, placeholder, embeddingIn)
 		if err != nil {
 			return nil, err
 		}
@@ -3510,11 +3541,11 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 
 	// Check the credentials before the profiles, so a refused key gives one
 	// error and not one rejection for each profile.
-	if err := probeCredentials(ctx, r.providers, providerType, confSeri); err != nil {
+	if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
 		return nil, err
 	}
 
-	// Check every profile with the vendor before the write. One rejection
+	// Check every profile with the provider's API before the write. One rejection
 	// fails the whole create.
 	var probeModels, probeEmbeddings []json.RawMessage
 	for _, params := range modelParams {
@@ -3594,7 +3625,7 @@ func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.En
 		if err != nil {
 			return nil, err
 		}
-		if err := provider.ValidateProviderConfig(prev.ProviderType, confSeri); err != nil {
+		if err := r.providers.ValidateProviderConfig(prev.ProviderType, confSeri); err != nil {
 			return nil, err
 		}
 		updatedConfig = optional.Of(confSeri)
@@ -3665,11 +3696,11 @@ func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID co
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
 	}
-	params, err := modelProfileCreateParams(providerID, modelProvider.ProviderType, &input)
+	params, err := modelProfileCreateParams(r.providers, providerID, modelProvider.ProviderType, &input)
 	if err != nil {
 		return nil, err
 	}
-	if err := probeModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+	if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
 		return nil, err
 	}
 	return log.Check(
@@ -3685,7 +3716,7 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 	if err != nil {
 		return nil, err
 	}
-	params, err := modelProfileUpdateParams(profile.ProviderType, input)
+	params, err := modelProfileUpdateParams(r.providers, profile.ProviderType, input)
 	if err != nil {
 		return nil, err
 	}
@@ -3693,7 +3724,7 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 	// so no read of the provider is necessary.
 	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
 		owner := &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig}
-		if err := probeModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
+		if err := refuseRejectedModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
 			return nil, err
 		}
 	}
@@ -3702,25 +3733,25 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 	).LogError(ctx, "failed to update model profile")
 }
 
-// ProbeModelProfile is the resolver for the probeModelProfile field.
+// ProbeModelProfile is the resolver for the refuseRejectedModelProfile field.
 func (r *mutationResolver) ProbeModelProfile(ctx context.Context, credentials model.ModelProviderCredentials, configuration model.ModelProfileConfigInput) (*model.ProfileProbeResult, error) {
-	providerType, conf, err := credentialsFor(ctx, r.modelProviderQueries, credentials)
+	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
 	if err != nil {
 		return nil, err
 	}
-	return probeOutcome(r.providers.ProbeModel(ctx, providerType, conf, profileConfigFromInput(&configuration))), nil
+	return probeResultFromError(r.providers.ProbeModel(ctx, providerType, conf, profileConfigFromInput(&configuration))), nil
 }
 
-// ProbeEmbeddingProfile is the resolver for the probeEmbeddingProfile field.
+// ProbeEmbeddingProfile is the resolver for the refuseRejectedEmbeddingProfile field.
 func (r *mutationResolver) ProbeEmbeddingProfile(ctx context.Context, credentials model.ModelProviderCredentials, configuration model.EmbeddingProfileConfigInput) (*model.ProfileProbeResult, error) {
-	providerType, conf, err := credentialsFor(ctx, r.modelProviderQueries, credentials)
+	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
 	if err != nil {
 		return nil, err
 	}
 	if !r.providers.SupportsEmbeddings(providerType) {
-		return probeOutcome(fmt.Errorf("model provider type %s serves no embedding model", providerType)), nil
+		return probeResultFromError(fmt.Errorf("model provider type %s serves no embedding model", providerType)), nil
 	}
-	return probeOutcome(r.providers.ProbeEmbedder(ctx, providerType, conf, embeddingConfigFromInput(&configuration))), nil
+	return probeResultFromError(r.providers.ProbeEmbedder(ctx, providerType, conf, embeddingConfigFromInput(&configuration))), nil
 }
 
 // DeleteModelProfiles is the resolver for the deleteModelProfiles field.
@@ -4638,11 +4669,11 @@ func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerI
 	if err != nil {
 		return nil, err
 	}
-	params, err := embeddingProfileCreateParams(ctx, modelProvider, &input)
+	params, err := embeddingProfileCreateParams(ctx, r.providers, modelProvider, &input)
 	if err != nil {
 		return nil, err
 	}
-	if err := probeEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+	if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
 		return nil, err
 	}
 	return log.Check(
@@ -4664,12 +4695,12 @@ func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common
 	if err != nil {
 		return nil, err
 	}
-	params, err := embeddingProfileUpdateParams(ctx, owner, input)
+	params, err := embeddingProfileUpdateParams(ctx, r.providers, owner, input)
 	if err != nil {
 		return nil, err
 	}
 	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
-		if err := probeEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
+		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
 			return nil, err
 		}
 	}
@@ -5528,38 +5559,38 @@ func (r *queryResolver) ModelProfile(ctx context.Context, id common.EntityID[con
 }
 
 // ModelProviderModels is the resolver for the modelProviderModels field.
-func (r *queryResolver) ModelProviderModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ModelInfo, error) {
-	providerType, conf, err := credentialsFor(ctx, r.modelProviderQueries, credentials)
+func (r *queryResolver) ModelProviderModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error) {
+	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
 	if err != nil {
 		return nil, err
 	}
-	models, err := provider.ListModels(ctx, providerType, conf)
+	models, err := r.providers.ListModels(ctx, providerType, conf)
 	if err != nil {
 		return nil, fmt.Errorf("list models: %w", err)
 	}
-	out := make([]*model.ModelInfo, 0, len(models))
+	out := make([]*model.ListedModel, 0, len(models))
 	for _, m := range models {
-		out = append(out, modelInfoToGraphQL(ctx, m))
+		out = append(out, listedModelToGraphQL(m))
 	}
 	return out, nil
 }
 
 // ModelProviderEmbeddingModels is the resolver for the modelProviderEmbeddingModels field.
-func (r *queryResolver) ModelProviderEmbeddingModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ModelInfo, error) {
-	providerType, conf, err := credentialsFor(ctx, r.modelProviderQueries, credentials)
+func (r *queryResolver) ModelProviderEmbeddingModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error) {
+	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
 	if err != nil {
 		return nil, err
 	}
-	if !provider.SupportsEmbeddings(providerType) {
-		return []*model.ModelInfo{}, nil
+	if !r.providers.SupportsEmbeddings(providerType) {
+		return []*model.ListedModel{}, nil
 	}
-	models, err := provider.ListEmbeddingModels(ctx, providerType, conf)
+	models, err := r.providers.ListEmbeddingModels(ctx, providerType, conf)
 	if err != nil {
 		return nil, fmt.Errorf("list embedding models: %w", err)
 	}
-	out := make([]*model.ModelInfo, 0, len(models))
+	out := make([]*model.ListedModel, 0, len(models))
 	for _, m := range models {
-		out = append(out, modelInfoToGraphQL(ctx, m))
+		out = append(out, listedModelToGraphQL(m))
 	}
 	return out, nil
 }
@@ -5574,11 +5605,23 @@ func (r *queryResolver) ModelProviderCapabilities(ctx context.Context, providerT
 	if err != nil {
 		return nil, err
 	}
+	row, err := r.providers.ProviderRow(adapter.providerType())
+	if err != nil {
+		return nil, err
+	}
+	embeddingParams, err := providerEmbeddingParameters(r.providers, adapter.providerType())
+	if err != nil {
+		return nil, err
+	}
 	return &model.ModelProviderCapabilities{
 		// Every type serves model profiles, as on ModelProvider.
-		SupportsModelProfiles:     true,
-		SupportsEmbeddingProfiles: r.providers.SupportsEmbeddings(adapter.providerType()),
-		SupportedParameters:       parametersToGraphQL(params),
+		SupportsModelProfiles:        true,
+		SupportsEmbeddingProfiles:    r.providers.SupportsEmbeddings(adapter.providerType()),
+		SupportedParameters:          parametersToGraphQL(params),
+		RequiredParameters:           parametersToGraphQL(row.RequiredParameters),
+		Bounds:                       parameterBoundsToGraphQL(row.Bounds),
+		ReasoningEfforts:             reasoningEffortsToGraphQL(row.ReasoningEfforts),
+		SupportedEmbeddingParameters: embeddingParams,
 	}, nil
 }
 

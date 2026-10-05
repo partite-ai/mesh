@@ -36,7 +36,7 @@ func providerCount(t *testing.T, txDB *tx.DB) int {
 
 func TestCreateProbesTheCredentialsFirstAndWritesNothingWhenRefused(t *testing.T) {
 	r, txDB, f := providerResolver(t)
-	f.listErr = vendorStatus(401)
+	f.listErr = statusError(401)
 	_, err := (&mutationResolver{r}).CreateModelProvider(context.Background(),
 		newAnthropicProvider("bad", anthropicProfileInput("p")))
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
@@ -52,7 +52,7 @@ func TestCreateProbesTheCredentialsFirstAndWritesNothingWhenRefused(t *testing.T
 
 func TestCreateProbesEveryNestedProfileAndWritesNothingWhenOneFails(t *testing.T) {
 	r, txDB, f := providerResolver(t)
-	f.modelErr = vendorStatus(404)
+	f.modelErr = statusError(404)
 	_, err := (&mutationResolver{r}).CreateModelProvider(context.Background(),
 		newAnthropicProvider("k", anthropicProfileInput("p"), anthropicProfileInput("q")))
 	if !errors.Is(err, provider.ErrProbeFailed) {
@@ -83,7 +83,7 @@ func TestCreateWritesTheProviderAndProfilesWhenEveryProbeAnswers(t *testing.T) {
 
 func TestCreateModelProfileProbesTheProfile(t *testing.T) {
 	r, txDB, f := providerResolver(t)
-	f.modelErr = vendorStatus(400)
+	f.modelErr = statusError(400)
 	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
 	_, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
 		return (&mutationResolver{r}).CreateModelProfile(ctx, stored.ID, *anthropicProfileInput("p"))
@@ -102,7 +102,7 @@ func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.modelErr = vendorStatus(400)
+	f.modelErr = statusError(400)
 	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
 		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{Name: omit("renamed")})
 	})

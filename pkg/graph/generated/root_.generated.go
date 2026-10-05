@@ -201,6 +201,10 @@ type ComplexityRoot struct {
 		Ids func(childComplexity int) int
 	}
 
+	EmbeddingModelInfo struct {
+		DefaultDimensions func(childComplexity int) int
+	}
+
 	EmbeddingProfile struct {
 		Configuration func(childComplexity int) int
 		CreatedAt     func(childComplexity int) int
@@ -370,6 +374,18 @@ type ComplexityRoot struct {
 		Edges      func(childComplexity int) int
 		PageInfo   func(childComplexity int) int
 		TotalCount func(childComplexity int) int
+	}
+
+	ListedModel struct {
+		Bounds              func(childComplexity int) int
+		Defaults            func(childComplexity int) int
+		DisplayName         func(childComplexity int) int
+		Embedding           func(childComplexity int) int
+		Flagship            func(childComplexity int) int
+		ID                  func(childComplexity int) int
+		ReasoningEfforts    func(childComplexity int) int
+		RequiredParameters  func(childComplexity int) int
+		SupportedParameters func(childComplexity int) int
 	}
 
 	McpConnection struct {
@@ -825,13 +841,6 @@ type ComplexityRoot struct {
 		TotalCount func(childComplexity int) int
 	}
 
-	ModelInfo struct {
-		Defaults            func(childComplexity int) int
-		DisplayName         func(childComplexity int) int
-		ID                  func(childComplexity int) int
-		SupportedParameters func(childComplexity int) int
-	}
-
 	ModelProfile struct {
 		Configuration func(childComplexity int) int
 		CreatedAt     func(childComplexity int) int
@@ -856,14 +865,9 @@ type ComplexityRoot struct {
 	}
 
 	ModelProfileConfigDefaults struct {
-		MaxTokens            func(childComplexity int) int
-		ReasoningEffort      func(childComplexity int) int
-		Temperature          func(childComplexity int) int
-		ThinkingBudgetTokens func(childComplexity int) int
-		ThinkingDisplay      func(childComplexity int) int
-		ThinkingType         func(childComplexity int) int
-		TopK                 func(childComplexity int) int
-		TopP                 func(childComplexity int) int
+		Temperature func(childComplexity int) int
+		TopK        func(childComplexity int) int
+		TopP        func(childComplexity int) int
 	}
 
 	ModelProfileSummary struct {
@@ -886,25 +890,33 @@ type ComplexityRoot struct {
 	}
 
 	ModelProvider struct {
-		CreatedAt                 func(childComplexity int) int
-		Description               func(childComplexity int) int
-		EmbeddingProfiles         func(childComplexity int) int
-		ID                        func(childComplexity int) int
-		Name                      func(childComplexity int) int
-		Profiles                  func(childComplexity int) int
-		ProviderConfig            func(childComplexity int) int
-		ProviderType              func(childComplexity int) int
-		SupportedParameters       func(childComplexity int) int
-		SupportsEmbeddingProfiles func(childComplexity int) int
-		SupportsModelProfiles     func(childComplexity int) int
-		Tags                      func(childComplexity int) int
-		UpdatedAt                 func(childComplexity int) int
+		Bounds                       func(childComplexity int) int
+		CreatedAt                    func(childComplexity int) int
+		Description                  func(childComplexity int) int
+		EmbeddingProfiles            func(childComplexity int) int
+		ID                           func(childComplexity int) int
+		Name                         func(childComplexity int) int
+		Profiles                     func(childComplexity int) int
+		ProviderConfig               func(childComplexity int) int
+		ProviderType                 func(childComplexity int) int
+		ReasoningEfforts             func(childComplexity int) int
+		RequiredParameters           func(childComplexity int) int
+		SupportedEmbeddingParameters func(childComplexity int) int
+		SupportedParameters          func(childComplexity int) int
+		SupportsEmbeddingProfiles    func(childComplexity int) int
+		SupportsModelProfiles        func(childComplexity int) int
+		Tags                         func(childComplexity int) int
+		UpdatedAt                    func(childComplexity int) int
 	}
 
 	ModelProviderCapabilities struct {
-		SupportedParameters       func(childComplexity int) int
-		SupportsEmbeddingProfiles func(childComplexity int) int
-		SupportsModelProfiles     func(childComplexity int) int
+		Bounds                       func(childComplexity int) int
+		ReasoningEfforts             func(childComplexity int) int
+		RequiredParameters           func(childComplexity int) int
+		SupportedEmbeddingParameters func(childComplexity int) int
+		SupportedParameters          func(childComplexity int) int
+		SupportsEmbeddingProfiles    func(childComplexity int) int
+		SupportsModelProfiles        func(childComplexity int) int
 	}
 
 	ModelProviderConfigAnthropic struct {
@@ -1106,6 +1118,13 @@ type ComplexityRoot struct {
 		HasNextPage     func(childComplexity int) int
 		HasPreviousPage func(childComplexity int) int
 		StartCursor     func(childComplexity int) int
+	}
+
+	ParameterBounds struct {
+		Max       func(childComplexity int) int
+		Min       func(childComplexity int) int
+		Parameter func(childComplexity int) int
+		Step      func(childComplexity int) int
 	}
 
 	ParticleAgentAssociation struct {
@@ -2125,6 +2144,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.DeleteResults.Ids(childComplexity), true
 
+	case "EmbeddingModelInfo.defaultDimensions":
+		if e.ComplexityRoot.EmbeddingModelInfo.DefaultDimensions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmbeddingModelInfo.DefaultDimensions(childComplexity), true
+
 	case "EmbeddingProfile.configuration":
 		if e.ComplexityRoot.EmbeddingProfile.Configuration == nil {
 			break
@@ -2864,6 +2890,69 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LinksConnection.TotalCount(childComplexity), true
+
+	case "ListedModel.bounds":
+		if e.ComplexityRoot.ListedModel.Bounds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.Bounds(childComplexity), true
+
+	case "ListedModel.defaults":
+		if e.ComplexityRoot.ListedModel.Defaults == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.Defaults(childComplexity), true
+
+	case "ListedModel.displayName":
+		if e.ComplexityRoot.ListedModel.DisplayName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.DisplayName(childComplexity), true
+
+	case "ListedModel.embedding":
+		if e.ComplexityRoot.ListedModel.Embedding == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.Embedding(childComplexity), true
+
+	case "ListedModel.flagship":
+		if e.ComplexityRoot.ListedModel.Flagship == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.Flagship(childComplexity), true
+
+	case "ListedModel.id":
+		if e.ComplexityRoot.ListedModel.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.ID(childComplexity), true
+
+	case "ListedModel.reasoningEfforts":
+		if e.ComplexityRoot.ListedModel.ReasoningEfforts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.ReasoningEfforts(childComplexity), true
+
+	case "ListedModel.requiredParameters":
+		if e.ComplexityRoot.ListedModel.RequiredParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.RequiredParameters(childComplexity), true
+
+	case "ListedModel.supportedParameters":
+		if e.ComplexityRoot.ListedModel.SupportedParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.SupportedParameters(childComplexity), true
 
 	case "McpConnection.agentUsageCount":
 		if e.ComplexityRoot.McpConnection.AgentUsageCount == nil {
@@ -4907,34 +4996,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MeshesConnection.TotalCount(childComplexity), true
 
-	case "ModelInfo.defaults":
-		if e.ComplexityRoot.ModelInfo.Defaults == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelInfo.Defaults(childComplexity), true
-
-	case "ModelInfo.displayName":
-		if e.ComplexityRoot.ModelInfo.DisplayName == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelInfo.DisplayName(childComplexity), true
-
-	case "ModelInfo.id":
-		if e.ComplexityRoot.ModelInfo.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelInfo.ID(childComplexity), true
-
-	case "ModelInfo.supportedParameters":
-		if e.ComplexityRoot.ModelInfo.SupportedParameters == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelInfo.SupportedParameters(childComplexity), true
-
 	case "ModelProfile.configuration":
 		if e.ComplexityRoot.ModelProfile.Configuration == nil {
 			break
@@ -5054,47 +5115,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProfileConfig.TopP(childComplexity), true
 
-	case "ModelProfileConfigDefaults.maxTokens":
-		if e.ComplexityRoot.ModelProfileConfigDefaults.MaxTokens == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigDefaults.MaxTokens(childComplexity), true
-
-	case "ModelProfileConfigDefaults.reasoningEffort":
-		if e.ComplexityRoot.ModelProfileConfigDefaults.ReasoningEffort == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigDefaults.ReasoningEffort(childComplexity), true
-
 	case "ModelProfileConfigDefaults.temperature":
 		if e.ComplexityRoot.ModelProfileConfigDefaults.Temperature == nil {
 			break
 		}
 
 		return e.ComplexityRoot.ModelProfileConfigDefaults.Temperature(childComplexity), true
-
-	case "ModelProfileConfigDefaults.thinkingBudgetTokens":
-		if e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingBudgetTokens == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingBudgetTokens(childComplexity), true
-
-	case "ModelProfileConfigDefaults.thinkingDisplay":
-		if e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingDisplay == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingDisplay(childComplexity), true
-
-	case "ModelProfileConfigDefaults.thinkingType":
-		if e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingType == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingType(childComplexity), true
 
 	case "ModelProfileConfigDefaults.topK":
 		if e.ComplexityRoot.ModelProfileConfigDefaults.TopK == nil {
@@ -5180,6 +5206,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProfileSummaryEdge.Node(childComplexity), true
 
+	case "ModelProvider.bounds":
+		if e.ComplexityRoot.ModelProvider.Bounds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.Bounds(childComplexity), true
+
 	case "ModelProvider.createdAt":
 		if e.ComplexityRoot.ModelProvider.CreatedAt == nil {
 			break
@@ -5236,6 +5269,27 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProvider.ProviderType(childComplexity), true
 
+	case "ModelProvider.reasoningEfforts":
+		if e.ComplexityRoot.ModelProvider.ReasoningEfforts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.ReasoningEfforts(childComplexity), true
+
+	case "ModelProvider.requiredParameters":
+		if e.ComplexityRoot.ModelProvider.RequiredParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.RequiredParameters(childComplexity), true
+
+	case "ModelProvider.supportedEmbeddingParameters":
+		if e.ComplexityRoot.ModelProvider.SupportedEmbeddingParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.SupportedEmbeddingParameters(childComplexity), true
+
 	case "ModelProvider.supportedParameters":
 		if e.ComplexityRoot.ModelProvider.SupportedParameters == nil {
 			break
@@ -5270,6 +5324,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ModelProvider.UpdatedAt(childComplexity), true
+
+	case "ModelProviderCapabilities.bounds":
+		if e.ComplexityRoot.ModelProviderCapabilities.Bounds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCapabilities.Bounds(childComplexity), true
+
+	case "ModelProviderCapabilities.reasoningEfforts":
+		if e.ComplexityRoot.ModelProviderCapabilities.ReasoningEfforts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCapabilities.ReasoningEfforts(childComplexity), true
+
+	case "ModelProviderCapabilities.requiredParameters":
+		if e.ComplexityRoot.ModelProviderCapabilities.RequiredParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCapabilities.RequiredParameters(childComplexity), true
+
+	case "ModelProviderCapabilities.supportedEmbeddingParameters":
+		if e.ComplexityRoot.ModelProviderCapabilities.SupportedEmbeddingParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCapabilities.SupportedEmbeddingParameters(childComplexity), true
 
 	case "ModelProviderCapabilities.supportedParameters":
 		if e.ComplexityRoot.ModelProviderCapabilities.SupportedParameters == nil {
@@ -6784,6 +6866,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PageInfo.StartCursor(childComplexity), true
+
+	case "ParameterBounds.max":
+		if e.ComplexityRoot.ParameterBounds.Max == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParameterBounds.Max(childComplexity), true
+
+	case "ParameterBounds.min":
+		if e.ComplexityRoot.ParameterBounds.Min == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParameterBounds.Min(childComplexity), true
+
+	case "ParameterBounds.parameter":
+		if e.ComplexityRoot.ParameterBounds.Parameter == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParameterBounds.Parameter(childComplexity), true
+
+	case "ParameterBounds.step":
+		if e.ComplexityRoot.ParameterBounds.Step == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParameterBounds.Step(childComplexity), true
 
 	case "ParticleAgentAssociation.filterType":
 		if e.ComplexityRoot.ParticleAgentAssociation.FilterType == nil {
@@ -10445,6 +10555,15 @@ type ModelProvider
 
   "The parameters a model profile of this provider may set."
   supportedParameters: [ProfileParameter!]!
+
+  "Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
+  supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
 
 union ModelProviderConfig =
@@ -10789,25 +10908,49 @@ type ModelProfileConfig {
   thinkingDisplay: ThinkingDisplay
 }
 
-"Vendor-suggested values to prefill a new profile with."
+"Values the provider applies when a profile leaves the parameter unset. Google reports them; other providers report none."
 type ModelProfileConfigDefaults {
-  maxTokens: Int
   temperature: Float
   topP: Float
   topK: Int
-  thinkingBudgetTokens: Int
-  reasoningEffort: ReasoningEffort
-  thinkingType: ThinkingType
-  thinkingDisplay: ThinkingDisplay
 }
 
-"One model a provider serves, as the vendor lists it."
-type ModelInfo {
+"Which optional parameters an embedding model accepts. dimensions and sendDimensions are accepted by every provider and have no value here."
+enum EmbeddingParameter {
+  TASK_TYPE
+}
+
+"The range a picker offers for one numeric parameter."
+type ParameterBounds {
+  parameter: ProfileParameter!
+  min: Float!
+  max: Float!
+  step: Float!
+}
+
+"What an embedding model produces."
+type EmbeddingModelInfo {
+  "The vector size the model produces when a request names none. Null when unknown."
+  defaultDimensions: Int
+}
+
+"One model a provider serves, as its API lists it and the catalog describes it."
+type ListedModel {
   id: String!
   displayName: String!
-  "Null when the vendor does not distinguish per model."
+  "Null for an embedding model."
   supportedParameters: [ProfileParameter!]
+  "Parameters a profile on this model must set. Empty when the server has no catalog row that names one."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds the provider's API or the catalog knows for this model. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values this model accepts. Empty when it accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "True for a model the catalog marks as one of the provider's leading models."
+  flagship: Boolean!
   defaults: ModelProfileConfigDefaults!
+  "Null for a model that is not an embedding model."
+  embedding: EmbeddingModelInfo
 }
 
 "What every provider of one type supports."
@@ -10816,12 +10959,21 @@ type ModelProviderCapabilities {
   supportsEmbeddingProfiles: Boolean!
   "The parameters a model profile of this provider type may set."
   supportedParameters: [ProfileParameter!]!
+
+  "Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
+  supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
 
-"The vendor's answer to probeModelProfile or probeEmbeddingProfile."
+"The provider's answer to probeModelProfile or probeEmbeddingProfile."
 type ProfileProbeResult {
   outcome: ProbeOutcome!
-  "When REJECTED, the vendor's message or the validation message. When UNVERIFIED, why the vendor gave no answer. Null when ACCEPTED."
+  "When REJECTED, the provider's message or the validation message. When UNVERIFIED, why the provider gave no answer. Null when ACCEPTED."
   message: String
 }
 
@@ -10830,7 +10982,7 @@ enum ProbeOutcome {
   ACCEPTED
   "The provider rejected the request, or the profile failed validation."
   REJECTED
-  "The vendor gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason."
+  "The provider gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason."
   UNVERIFIED
 }
 
@@ -11093,10 +11245,10 @@ type Query {
   ): ModelProfileSummaryConnection!
 
   modelProfile(id: ModelProfileID!): ModelProfile!
-  "The models a provider serves, read from the vendor on each call."
-  modelProviderModels(credentials: ModelProviderCredentials!): [ModelInfo!]!
+  "The models a provider serves, read from its API on each call."
+  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
   "The embedding models a provider serves. Empty for a provider that does not embed."
-  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ModelInfo!]!
+  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ListedModel!]!
   "What every provider of a type supports. A client can read it before a provider of that type exists."
   modelProviderCapabilities(providerType: ModelProviderType!): ModelProviderCapabilities!
   modelProfileByProviderAndName(
@@ -12370,7 +12522,7 @@ type Mutation {
   ): ModelProfile!
   """
   Builds the profile's model under these credentials and sends one request.
-  Writes nothing. No vendor call is made when the profile fails validation;
+  Writes nothing. No provider call is made when the profile fails validation;
   the result then carries the validation message.
   """
   probeModelProfile(
@@ -14414,6 +14566,14 @@ func (ec *executionContext) childFields_DeleteResults(ctx context.Context, field
 	return nil, fmt.Errorf("no field named %q was found under type DeleteResults", field.Name)
 }
 
+func (ec *executionContext) childFields_EmbeddingModelInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "defaultDimensions":
+		return ec.fieldContext_EmbeddingModelInfo_defaultDimensions(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmbeddingModelInfo", field.Name)
+}
+
 func (ec *executionContext) childFields_EmbeddingProfile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -14730,6 +14890,30 @@ func (ec *executionContext) childFields_LinkSnapshot(ctx context.Context, field 
 		return ec.fieldContext_LinkSnapshot_responses(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LinkSnapshot", field.Name)
+}
+
+func (ec *executionContext) childFields_ListedModel(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ListedModel_id(ctx, field)
+	case "displayName":
+		return ec.fieldContext_ListedModel_displayName(ctx, field)
+	case "supportedParameters":
+		return ec.fieldContext_ListedModel_supportedParameters(ctx, field)
+	case "requiredParameters":
+		return ec.fieldContext_ListedModel_requiredParameters(ctx, field)
+	case "bounds":
+		return ec.fieldContext_ListedModel_bounds(ctx, field)
+	case "reasoningEfforts":
+		return ec.fieldContext_ListedModel_reasoningEfforts(ctx, field)
+	case "flagship":
+		return ec.fieldContext_ListedModel_flagship(ctx, field)
+	case "defaults":
+		return ec.fieldContext_ListedModel_defaults(ctx, field)
+	case "embedding":
+		return ec.fieldContext_ListedModel_embedding(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ListedModel", field.Name)
 }
 
 func (ec *executionContext) childFields_McpConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -15638,20 +15822,6 @@ func (ec *executionContext) childFields_MeshesConnection(ctx context.Context, fi
 	return nil, fmt.Errorf("no field named %q was found under type MeshesConnection", field.Name)
 }
 
-func (ec *executionContext) childFields_ModelInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_ModelInfo_id(ctx, field)
-	case "displayName":
-		return ec.fieldContext_ModelInfo_displayName(ctx, field)
-	case "supportedParameters":
-		return ec.fieldContext_ModelInfo_supportedParameters(ctx, field)
-	case "defaults":
-		return ec.fieldContext_ModelInfo_defaults(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type ModelInfo", field.Name)
-}
-
 func (ec *executionContext) childFields_ModelProfile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -15700,22 +15870,12 @@ func (ec *executionContext) childFields_ModelProfileConfig(ctx context.Context, 
 
 func (ec *executionContext) childFields_ModelProfileConfigDefaults(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "maxTokens":
-		return ec.fieldContext_ModelProfileConfigDefaults_maxTokens(ctx, field)
 	case "temperature":
 		return ec.fieldContext_ModelProfileConfigDefaults_temperature(ctx, field)
 	case "topP":
 		return ec.fieldContext_ModelProfileConfigDefaults_topP(ctx, field)
 	case "topK":
 		return ec.fieldContext_ModelProfileConfigDefaults_topK(ctx, field)
-	case "thinkingBudgetTokens":
-		return ec.fieldContext_ModelProfileConfigDefaults_thinkingBudgetTokens(ctx, field)
-	case "reasoningEffort":
-		return ec.fieldContext_ModelProfileConfigDefaults_reasoningEffort(ctx, field)
-	case "thinkingType":
-		return ec.fieldContext_ModelProfileConfigDefaults_thinkingType(ctx, field)
-	case "thinkingDisplay":
-		return ec.fieldContext_ModelProfileConfigDefaults_thinkingDisplay(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProfileConfigDefaults", field.Name)
 }
@@ -15786,6 +15946,14 @@ func (ec *executionContext) childFields_ModelProvider(ctx context.Context, field
 		return ec.fieldContext_ModelProvider_supportsEmbeddingProfiles(ctx, field)
 	case "supportedParameters":
 		return ec.fieldContext_ModelProvider_supportedParameters(ctx, field)
+	case "requiredParameters":
+		return ec.fieldContext_ModelProvider_requiredParameters(ctx, field)
+	case "bounds":
+		return ec.fieldContext_ModelProvider_bounds(ctx, field)
+	case "reasoningEfforts":
+		return ec.fieldContext_ModelProvider_reasoningEfforts(ctx, field)
+	case "supportedEmbeddingParameters":
+		return ec.fieldContext_ModelProvider_supportedEmbeddingParameters(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProvider", field.Name)
 }
@@ -15798,6 +15966,14 @@ func (ec *executionContext) childFields_ModelProviderCapabilities(ctx context.Co
 		return ec.fieldContext_ModelProviderCapabilities_supportsEmbeddingProfiles(ctx, field)
 	case "supportedParameters":
 		return ec.fieldContext_ModelProviderCapabilities_supportedParameters(ctx, field)
+	case "requiredParameters":
+		return ec.fieldContext_ModelProviderCapabilities_requiredParameters(ctx, field)
+	case "bounds":
+		return ec.fieldContext_ModelProviderCapabilities_bounds(ctx, field)
+	case "reasoningEfforts":
+		return ec.fieldContext_ModelProviderCapabilities_reasoningEfforts(ctx, field)
+	case "supportedEmbeddingParameters":
+		return ec.fieldContext_ModelProviderCapabilities_supportedEmbeddingParameters(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProviderCapabilities", field.Name)
 }
@@ -15948,6 +16124,20 @@ func (ec *executionContext) childFields_PageInfo(ctx context.Context, field grap
 		return ec.fieldContext_PageInfo_endCursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PageInfo", field.Name)
+}
+
+func (ec *executionContext) childFields_ParameterBounds(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "parameter":
+		return ec.fieldContext_ParameterBounds_parameter(ctx, field)
+	case "min":
+		return ec.fieldContext_ParameterBounds_min(ctx, field)
+	case "max":
+		return ec.fieldContext_ParameterBounds_max(ctx, field)
+	case "step":
+		return ec.fieldContext_ParameterBounds_step(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ParameterBounds", field.Name)
 }
 
 func (ec *executionContext) childFields_ParticleAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

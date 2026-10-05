@@ -176,7 +176,8 @@ func TestAPlanRefusesAnEmbeddingProfileWhereTheProviderServesNone(t *testing.T) 
 // An update that omits the configuration leaves the stored one, and one that
 // gives a configuration writes it.
 func TestWhatAnUpdateDoesToTheConfigurationOfAProfile(t *testing.T) {
-	params, err := modelProfileUpdateParams(configuration.ModelProviderTypeAnthropic,
+	f := newFakeProbes()
+	params, err := modelProfileUpdateParams(f.registry, configuration.ModelProviderTypeAnthropic,
 		model.UpdateModelProfile{Name: omit("renamed")})
 	if err != nil {
 		t.Fatalf("modelProfileUpdateParams() = %v", err)
@@ -185,7 +186,7 @@ func TestWhatAnUpdateDoesToTheConfigurationOfAProfile(t *testing.T) {
 		t.Error("an update that states no configuration wrote one")
 	}
 
-	params, err = modelProfileUpdateParams(configuration.ModelProviderTypeAnthropic,
+	params, err = modelProfileUpdateParams(f.registry, configuration.ModelProviderTypeAnthropic,
 		model.UpdateModelProfile{
 			Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{
 				Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048)),
@@ -205,7 +206,8 @@ func TestWhatAnUpdateDoesToTheConfigurationOfAProfile(t *testing.T) {
 // The width of the vectors comes with the configuration of an embedding
 // profile, so an update that gives one gives both.
 func TestAnEmbeddingProfileUpdateCarriesTheWidthWithTheConfiguration(t *testing.T) {
-	params, err := embeddingProfileUpdateParams(context.Background(), openAIProvider(),
+	f := newFakeProbes()
+	params, err := embeddingProfileUpdateParams(context.Background(), f.registry, openAIProvider(),
 		model.UpdateEmbeddingProfile{Name: omit("renamed")})
 	if err != nil {
 		t.Fatalf("embeddingProfileUpdateParams() = %v", err)
@@ -214,7 +216,7 @@ func TestAnEmbeddingProfileUpdateCarriesTheWidthWithTheConfiguration(t *testing.
 		t.Error("an update that states no configuration wrote one")
 	}
 
-	params, err = embeddingProfileUpdateParams(context.Background(), openAIProvider(),
+	params, err = embeddingProfileUpdateParams(context.Background(), f.registry, openAIProvider(),
 		model.UpdateEmbeddingProfile{
 			Configuration: graphql.OmittableOf(&model.EmbeddingProfileConfigInput{
 				Model: "text-embedding-3-small", Dimensions: 1536,
@@ -231,7 +233,8 @@ func TestAnEmbeddingProfileUpdateCarriesTheWidthWithTheConfiguration(t *testing.
 // A profile that sets a parameter its provider does not accept is refused
 // before anything is written.
 func TestAProfileWithAnUnsupportedParameterIsRefused(t *testing.T) {
-	_, err := modelProfileCreateParams(configuration.ModelProviderID(1), configuration.ModelProviderTypeOpenAI,
+	f := newFakeProbes()
+	_, err := modelProfileCreateParams(f.registry, configuration.ModelProviderID(1), configuration.ModelProviderTypeOpenAI,
 		&model.NewModelProfile{Name: "x", Configuration: &model.ModelProfileConfigInput{
 			Model: "gpt-5", TopK: graphql.OmittableOf(ptr(3)),
 		}})
@@ -242,7 +245,8 @@ func TestAProfileWithAnUnsupportedParameterIsRefused(t *testing.T) {
 
 // A provider that serves no embedding model refuses an embedding profile.
 func TestAProviderThatDoesNotEmbedRefusesAnEmbeddingProfile(t *testing.T) {
-	_, err := embeddingProfileCreateParams(context.Background(), anthropicProvider(),
+	f := newFakeProbes()
+	_, err := embeddingProfileCreateParams(context.Background(), f.registry, anthropicProvider(),
 		&model.NewEmbeddingProfile{Name: "x", Configuration: &model.EmbeddingProfileConfigInput{Model: "e", Dimensions: 3}})
 	if err == nil || !strings.Contains(err.Error(), "no embedding model") {
 		t.Fatalf("got %v; want a refusal that names no embedding model", err)
@@ -297,7 +301,7 @@ func TestACredentialsOnlyUpdateProbesTheCredentialsAndNoProfile(t *testing.T) {
 
 func TestRefusedCredentialsFailThePlanBeforeAnyProfileProbe(t *testing.T) {
 	f := newFakeProbes()
-	f.listErr = vendorStatus(401)
+	f.listErr = statusError(401)
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Of(json.RawMessage(`{"apiKey":"bad"}`)), nil, nil,
 		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a"), anthropicProfileInput("b")})})
@@ -314,7 +318,7 @@ func TestRefusedCredentialsFailThePlanBeforeAnyProfileProbe(t *testing.T) {
 
 func TestUnverifiedCredentialsLetTheProfileProbesRun(t *testing.T) {
 	f := newFakeProbes()
-	f.listErr = vendorStatus(503)
+	f.listErr = statusError(503)
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Of(json.RawMessage(`{"apiKey":"k"}`)), nil, nil,
 		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
@@ -392,7 +396,7 @@ func TestAStoredRowWithAnotherKeyOrderProbesOnceMore(t *testing.T) {
 
 func TestARejectedNestedProfileFailsThePlan(t *testing.T) {
 	f := newFakeProbes()
-	f.modelErr = vendorStatus(404)
+	f.modelErr = statusError(404)
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
 		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
@@ -403,7 +407,7 @@ func TestARejectedNestedProfileFailsThePlan(t *testing.T) {
 
 func TestAnUnverifiedNestedProfileIsWritten(t *testing.T) {
 	f := newFakeProbes()
-	f.modelErr = vendorStatus(429)
+	f.modelErr = statusError(429)
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
 		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
@@ -534,7 +538,7 @@ func TestAtMostFourProbesAreInFlight(t *testing.T) {
 func TestTheFirstRejectionIsThePlansErrorNotASiblingsCancellation(t *testing.T) {
 	f := newFakeProbes()
 	f.block = make(chan struct{})
-	f.answers = map[string]error{"bad": vendorStatus(404)}
+	f.answers = map[string]error{"bad": statusError(404)}
 	f.hold = map[string]bool{"slow": true}
 	done := make(chan error, 1)
 	go func() {

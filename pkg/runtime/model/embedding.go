@@ -10,6 +10,13 @@ import (
 // a rejection of the profile, not as unverified.
 var ErrDimensionMismatch = errors.New("the vector has a different size from the profile's dimensions")
 
+// EmbeddingParameter names one optional setting of an embedding profile
+// that some providers accept and others reject. dimensions and
+// sendDimensions are accepted by every provider and have no value here.
+type EmbeddingParameter string
+
+const EmbeddingParameterTaskType EmbeddingParameter = "taskType"
+
 // EmbeddingFormat is the model that produced an embedding and the number of
 // dimensions it produced.
 //

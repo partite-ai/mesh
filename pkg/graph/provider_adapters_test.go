@@ -112,9 +112,9 @@ func TestAnEmptyStoredSecretReadsBackAsNotSet(t *testing.T) {
 	}
 }
 
-// configTypeNames maps each vendor to its member of the ModelProviderConfig
-// union. A new vendor must be added here, or the test below fails, so no
-// vendor's secret can reach the API unchecked.
+// configTypeNames maps each provider type to its member of the
+// ModelProviderConfig union. A new provider type must be added here, or the
+// test below fails, so no provider's secret can reach the API unchecked.
 var configTypeNames = map[rtmodel.ProviderType]string{
 	rtmodel.ProviderTypeAnthropic:        "ModelProviderConfigAnthropic",
 	rtmodel.ProviderTypeOpenAI:           "ModelProviderConfigOpenAI",
