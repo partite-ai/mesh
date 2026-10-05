@@ -37,6 +37,8 @@ var supportedParameters = []model.Parameter{
 	model.ParameterTopK,
 	model.ParameterThinkingBudgetTokens,
 	model.ParameterReasoningEffort,
+	model.ParameterThinkingType,
+	model.ParameterThinkingDisplay,
 }
 
 // acceptedEfforts are the output_config.effort levels the Messages API
@@ -48,7 +50,8 @@ func (anthropicProvider) SupportedParameters() []model.Parameter { return suppor
 func (anthropicProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
 // ValidateProfile requires maxTokens: the Messages API does not accept a
-// request without it. It also holds reasoningEffort to the documented set.
+// request without it. It also holds reasoningEffort to the documented set,
+// and the thinking settings to what the model accepts.
 func (anthropicProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if !profile.MaxTokens.HasValue() {
 		return errors.New("an Anthropic profile needs maxTokens")
@@ -56,7 +59,7 @@ func (anthropicProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
 		return fmt.Errorf("Anthropic does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
 	}
-	return nil
+	return validateThinking(profile)
 }
 
 func (p anthropicProvider) opts() []option.RequestOption {
@@ -81,8 +84,9 @@ var samplingCutoff = time.Date(2026, time.April, 14, 0, 0, 0, 0, time.UTC)
 
 // parametersFor is the provider list narrowed by what the Models API reports
 // for one model: temperature, topP, and topK need a release date before
-// samplingCutoff, thinkingBudgetTokens needs thinking of type "enabled", and
-// reasoningEffort needs the effort capability.
+// samplingCutoff, thinkingBudgetTokens needs thinking of type "enabled",
+// thinkingType and thinkingDisplay need thinking, and reasoningEffort needs
+// the effort capability.
 func parametersFor(info anthropic.ModelInfo) []model.Parameter {
 	out := make([]model.Parameter, 0, len(supportedParameters))
 	for _, parameter := range supportedParameters {
@@ -93,6 +97,10 @@ func parametersFor(info anthropic.ModelInfo) []model.Parameter {
 			}
 		case model.ParameterThinkingBudgetTokens:
 			if !info.Capabilities.Thinking.Types.Enabled.Supported {
+				continue
+			}
+		case model.ParameterThinkingType, model.ParameterThinkingDisplay:
+			if !info.Capabilities.Thinking.Supported {
 				continue
 			}
 		case model.ParameterReasoningEffort:
@@ -106,7 +114,8 @@ func parametersFor(info anthropic.ModelInfo) []model.Parameter {
 }
 
 // ListModels reads the Models API. Each entry carries the model's maximum
-// output tokens as the prefill for maxTokens and the parameters from
+// output tokens as the prefill for maxTokens, the effort a request sends by
+// default as the prefill for reasoningEffort, and the parameters from
 // parametersFor.
 func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
 	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(c.ApiKey)}, p.opts()...)...)
@@ -121,6 +130,9 @@ func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfi
 		}
 		if info.MaxTokens > 0 {
 			modelInfo.Defaults.MaxTokens = optional.Of(int(info.MaxTokens))
+		}
+		if info.Capabilities.Effort.Supported {
+			modelInfo.Defaults.ReasoningEffort = optional.Of(defaultReasoningEffort)
 		}
 		out = append(out, modelInfo)
 	}

@@ -46,3 +46,40 @@ func TestARawSchemaValidates(t *testing.T) {
 		t.Error("a schema that is not an object was accepted")
 	}
 }
+
+// The validator knows draft-07 and 2020-12. A schema that names another
+// draft is validated as 2020-12 rather than refused at every call.
+func TestASchemaOfAnotherDraftValidates(t *testing.T) {
+	for _, draft := range []string{
+		"https://json-schema.org/draft/2019-09/schema",
+		"http://json-schema.org/draft-07/schema#",
+	} {
+		mt, err := MessageTypeFromRawJSONSchema(json.RawMessage(`{"$schema":"` + draft + `","type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}`))
+		if err != nil {
+			t.Fatalf("%s: %v", draft, err)
+		}
+		if err := mt.Validate(serializable.NewMap(serializable.ObjectProperty{Key: "n", Value: serializable.VInt(3)})); err != nil {
+			t.Errorf("%s: a valid value was refused: %v", draft, err)
+		}
+		if err := mt.Validate(serializable.NewMap(serializable.ObjectProperty{Key: "n", Value: serializable.VString("x")})); err == nil {
+			t.Errorf("%s: a string passed as an integer", draft)
+		}
+	}
+}
+
+func TestASchemaFromAMapValidates(t *testing.T) {
+	mt, err := MessageTypeFromJSONSchema(map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"zeta": map[string]any{"type": "string"}},
+		"required":   []any{"zeta"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mt.Validate(serializable.NewMap()); err == nil {
+		t.Error("a value missing a required property was accepted")
+	}
+	if _, err := MessageTypeFromJSONSchema(map[string]any{"type": 5}); err == nil {
+		t.Error("an invalid schema was accepted")
+	}
+}

@@ -845,6 +845,8 @@ type ComplexityRoot struct {
 		ReasoningEffort      func(childComplexity int) int
 		Temperature          func(childComplexity int) int
 		ThinkingBudgetTokens func(childComplexity int) int
+		ThinkingDisplay      func(childComplexity int) int
+		ThinkingType         func(childComplexity int) int
 		TopK                 func(childComplexity int) int
 		TopP                 func(childComplexity int) int
 	}
@@ -854,6 +856,8 @@ type ComplexityRoot struct {
 		ReasoningEffort      func(childComplexity int) int
 		Temperature          func(childComplexity int) int
 		ThinkingBudgetTokens func(childComplexity int) int
+		ThinkingDisplay      func(childComplexity int) int
+		ThinkingType         func(childComplexity int) int
 		TopK                 func(childComplexity int) int
 		TopP                 func(childComplexity int) int
 	}
@@ -4955,6 +4959,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProfileConfig.ThinkingBudgetTokens(childComplexity), true
 
+	case "ModelProfileConfig.thinkingDisplay":
+		if e.ComplexityRoot.ModelProfileConfig.ThinkingDisplay == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProfileConfig.ThinkingDisplay(childComplexity), true
+
+	case "ModelProfileConfig.thinkingType":
+		if e.ComplexityRoot.ModelProfileConfig.ThinkingType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProfileConfig.ThinkingType(childComplexity), true
+
 	case "ModelProfileConfig.topK":
 		if e.ComplexityRoot.ModelProfileConfig.TopK == nil {
 			break
@@ -4996,6 +5014,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingBudgetTokens(childComplexity), true
+
+	case "ModelProfileConfigDefaults.thinkingDisplay":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingDisplay == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingDisplay(childComplexity), true
+
+	case "ModelProfileConfigDefaults.thinkingType":
+		if e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProfileConfigDefaults.ThinkingType(childComplexity), true
 
 	case "ModelProfileConfigDefaults.topK":
 		if e.ComplexityRoot.ModelProfileConfigDefaults.TopK == nil {
@@ -9314,6 +9346,28 @@ enum ReasoningEffort {
   MAX
 }
 
+"How a model thinks. Each provider accepts its own subset."
+enum ThinkingType {
+  "The model decides whether and how much to think."
+  ADAPTIVE
+  "The model thinks within thinkingBudgetTokens."
+  ENABLED
+  "The model does not think."
+  DISABLED
+  "The model does no up-front thinking but writes progress updates between tool calls."
+  BETWEEN_TOOLS
+}
+
+"What a model returns of its thinking. Each provider accepts its own subset."
+enum ThinkingDisplay {
+  "Summaries of the reasoning, with any progress updates mixed in."
+  SUMMARIZED
+  "Only the progress updates the model writes between tool calls. Reasoning stays hidden."
+  UPDATES
+  "Nothing. Thinking blocks come back empty."
+  OMITTED
+}
+
 "One inference setting of a model profile."
 enum ProfileParameter {
   MAX_TOKENS
@@ -9322,6 +9376,8 @@ enum ProfileParameter {
   TOP_K
   THINKING_BUDGET_TOKENS
   REASONING_EFFORT
+  THINKING_TYPE
+  THINKING_DISPLAY
 }
 
 enum TraceRole {
@@ -10336,6 +10392,8 @@ type ModelProfileConfig {
   topK: Int
   thinkingBudgetTokens: Int
   reasoningEffort: ReasoningEffort
+  thinkingType: ThinkingType
+  thinkingDisplay: ThinkingDisplay
 }
 
 "Vendor-suggested values to prefill a new profile with."
@@ -10346,6 +10404,8 @@ type ModelProfileConfigDefaults {
   topK: Int
   thinkingBudgetTokens: Int
   reasoningEffort: ReasoningEffort
+  thinkingType: ThinkingType
+  thinkingDisplay: ThinkingDisplay
 }
 
 "One model a provider serves, as the vendor lists it."
@@ -11479,6 +11539,8 @@ input ModelProfileConfigInput {
   topK: Int
   thinkingBudgetTokens: Int
   reasoningEffort: ReasoningEffort
+  thinkingType: ThinkingType
+  thinkingDisplay: ThinkingDisplay
 }
 
 input NewModelProfile {
@@ -15007,6 +15069,10 @@ func (ec *executionContext) childFields_ModelProfileConfig(ctx context.Context, 
 		return ec.fieldContext_ModelProfileConfig_thinkingBudgetTokens(ctx, field)
 	case "reasoningEffort":
 		return ec.fieldContext_ModelProfileConfig_reasoningEffort(ctx, field)
+	case "thinkingType":
+		return ec.fieldContext_ModelProfileConfig_thinkingType(ctx, field)
+	case "thinkingDisplay":
+		return ec.fieldContext_ModelProfileConfig_thinkingDisplay(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProfileConfig", field.Name)
 }
@@ -15025,6 +15091,10 @@ func (ec *executionContext) childFields_ModelProfileConfigDefaults(ctx context.C
 		return ec.fieldContext_ModelProfileConfigDefaults_thinkingBudgetTokens(ctx, field)
 	case "reasoningEffort":
 		return ec.fieldContext_ModelProfileConfigDefaults_reasoningEffort(ctx, field)
+	case "thinkingType":
+		return ec.fieldContext_ModelProfileConfigDefaults_thinkingType(ctx, field)
+	case "thinkingDisplay":
+		return ec.fieldContext_ModelProfileConfigDefaults_thinkingDisplay(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProfileConfigDefaults", field.Name)
 }

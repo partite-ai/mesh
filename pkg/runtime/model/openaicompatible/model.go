@@ -116,7 +116,8 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	req.ParallelToolCalls = param.NewOpt(true)
 
 	// A service that speaks the OpenAI API holds a model to a shape through the
-	// response format. The answer is then one JSON document and no tool call.
+	// response format. The answer is then one JSON document, unless the model
+	// calls a tool first.
 	if request.OutputSchema != nil {
 		jsonSchema, err := model.JSONSchemaMap(request.OutputSchema)
 		if err != nil {
@@ -127,11 +128,10 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 				JSONSchema: shared.ResponseFormatJSONSchemaJSONSchemaParam{
 					Name:   structuredOutputName,
 					Schema: jsonSchema,
+					Strict: param.NewOpt(true),
 				},
 			},
 		}
-		req.Tools = nil
-		req.ParallelToolCalls = param.Opt[bool]{}
 	}
 
 	resp, err := m.client.Chat.Completions.New(ctx, req, reqOpts...)
@@ -157,7 +157,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, err
 	}
 
-	if request.OutputSchema != nil {
+	if request.OutputSchema != nil && (len(resp.Choices) == 0 || len(resp.Choices[0].Message.ToolCalls) == 0) {
 		if len(resp.Choices) == 0 {
 			return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
 		}

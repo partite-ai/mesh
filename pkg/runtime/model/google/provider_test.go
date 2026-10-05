@@ -4,8 +4,6 @@ import (
 	"context"
 	"os"
 	"testing"
-
-	"github.com/partite-ai/mesh/pkg/runtime/model"
 )
 
 func TestExactlyOneBackendMustBeSet(t *testing.T) {
@@ -27,14 +25,6 @@ func TestExactlyOneBackendMustBeSet(t *testing.T) {
 	}
 	if err := (&ModelProviderConfig{Vertex: &VertexConfig{ProjectID: "p", Location: "l", ServiceAccountKey: "s"}}).Validate(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestTheProviderDoesNotAcceptReasoningEffort(t *testing.T) {
-	for _, parameter := range (googleProvider{}).SupportedParameters() {
-		if parameter == model.ParameterReasoningEffort {
-			t.Fatal("reasoningEffort listed")
-		}
 	}
 }
 

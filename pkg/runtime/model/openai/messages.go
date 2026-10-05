@@ -3,6 +3,7 @@ package openai
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/openai/openai-go/responses"
 
@@ -19,11 +20,17 @@ type modelResponseText struct {
 	part responses.ResponseOutputItemUnion
 }
 
+// GetText joins the message's content parts. A refusal is shown as its text.
 func (m modelResponseText) GetText() string {
-	if m.part.Content[0].Text != "" {
-		return m.part.Content[0].Text
+	var text strings.Builder
+	for _, content := range m.part.Content {
+		if content.Text != "" {
+			text.WriteString(content.Text)
+		} else {
+			text.WriteString(content.Refusal)
+		}
 	}
-	return m.part.Content[0].Refusal
+	return text.String()
 }
 
 func (m modelResponseText) EncodeMessagePart(encoder model.MessagePartEncoder) {
@@ -147,8 +154,15 @@ type modelResponseThinking struct {
 	part responses.ResponseOutputItemUnion
 }
 
+// GetThoughts joins the reasoning summaries. A request that asks for none gets
+// a reasoning item with an empty summary.
 func (m modelResponseThinking) GetThoughts() string {
-	return m.part.AsReasoning().Summary[0].Text
+	summaries := m.part.AsReasoning().Summary
+	texts := make([]string, 0, len(summaries))
+	for _, summary := range summaries {
+		texts = append(texts, summary.Text)
+	}
+	return strings.Join(texts, "\n\n")
 }
 
 func (m modelResponseThinking) getOpenAIPart() responses.ResponseOutputItemUnion {

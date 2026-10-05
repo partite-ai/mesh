@@ -930,6 +930,8 @@ type ModelProfileConfig struct {
 	TopK                 *int             `json:"topK,omitempty"`
 	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
 	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
+	ThinkingType         *ThinkingType    `json:"thinkingType,omitempty"`
+	ThinkingDisplay      *ThinkingDisplay `json:"thinkingDisplay,omitempty"`
 }
 
 // Vendor-suggested values to prefill a new profile with.
@@ -940,6 +942,8 @@ type ModelProfileConfigDefaults struct {
 	TopK                 *int             `json:"topK,omitempty"`
 	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
 	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
+	ThinkingType         *ThinkingType    `json:"thinkingType,omitempty"`
+	ThinkingDisplay      *ThinkingDisplay `json:"thinkingDisplay,omitempty"`
 }
 
 type ModelProfileConfigInput struct {
@@ -950,6 +954,8 @@ type ModelProfileConfigInput struct {
 	TopK                 graphql.Omittable[*int]             `json:"topK,omitempty"`
 	ThinkingBudgetTokens graphql.Omittable[*int]             `json:"thinkingBudgetTokens,omitempty"`
 	ReasoningEffort      graphql.Omittable[*ReasoningEffort] `json:"reasoningEffort,omitempty"`
+	ThinkingType         graphql.Omittable[*ThinkingType]    `json:"thinkingType,omitempty"`
+	ThinkingDisplay      graphql.Omittable[*ThinkingDisplay] `json:"thinkingDisplay,omitempty"`
 }
 
 // One model profile of a provider to change, named by its ID. The profile
@@ -4032,6 +4038,8 @@ const (
 	ProfileParameterTopK                 ProfileParameter = "TOP_K"
 	ProfileParameterThinkingBudgetTokens ProfileParameter = "THINKING_BUDGET_TOKENS"
 	ProfileParameterReasoningEffort      ProfileParameter = "REASONING_EFFORT"
+	ProfileParameterThinkingType         ProfileParameter = "THINKING_TYPE"
+	ProfileParameterThinkingDisplay      ProfileParameter = "THINKING_DISPLAY"
 )
 
 var AllProfileParameter = []ProfileParameter{
@@ -4041,11 +4049,13 @@ var AllProfileParameter = []ProfileParameter{
 	ProfileParameterTopK,
 	ProfileParameterThinkingBudgetTokens,
 	ProfileParameterReasoningEffort,
+	ProfileParameterThinkingType,
+	ProfileParameterThinkingDisplay,
 }
 
 func (e ProfileParameter) IsValid() bool {
 	switch e {
-	case ProfileParameterMaxTokens, ProfileParameterTemperature, ProfileParameterTopP, ProfileParameterTopK, ProfileParameterThinkingBudgetTokens, ProfileParameterReasoningEffort:
+	case ProfileParameterMaxTokens, ProfileParameterTemperature, ProfileParameterTopP, ProfileParameterTopK, ProfileParameterThinkingBudgetTokens, ProfileParameterReasoningEffort, ProfileParameterThinkingType, ProfileParameterThinkingDisplay:
 		return true
 	}
 	return false
@@ -4369,6 +4379,131 @@ func (e *TaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e TaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// What a model returns of its thinking. Each provider accepts its own subset.
+type ThinkingDisplay string
+
+const (
+	// Summaries of the reasoning, with any progress updates mixed in.
+	ThinkingDisplaySummarized ThinkingDisplay = "SUMMARIZED"
+	// Only the progress updates the model writes between tool calls. Reasoning stays hidden.
+	ThinkingDisplayUpdates ThinkingDisplay = "UPDATES"
+	// Nothing. Thinking blocks come back empty.
+	ThinkingDisplayOmitted ThinkingDisplay = "OMITTED"
+)
+
+var AllThinkingDisplay = []ThinkingDisplay{
+	ThinkingDisplaySummarized,
+	ThinkingDisplayUpdates,
+	ThinkingDisplayOmitted,
+}
+
+func (e ThinkingDisplay) IsValid() bool {
+	switch e {
+	case ThinkingDisplaySummarized, ThinkingDisplayUpdates, ThinkingDisplayOmitted:
+		return true
+	}
+	return false
+}
+
+func (e ThinkingDisplay) String() string {
+	return string(e)
+}
+
+func (e *ThinkingDisplay) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ThinkingDisplay(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ThinkingDisplay", str)
+	}
+	return nil
+}
+
+func (e ThinkingDisplay) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ThinkingDisplay) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ThinkingDisplay) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How a model thinks. Each provider accepts its own subset.
+type ThinkingType string
+
+const (
+	// The model decides whether and how much to think.
+	ThinkingTypeAdaptive ThinkingType = "ADAPTIVE"
+	// The model thinks within thinkingBudgetTokens.
+	ThinkingTypeEnabled ThinkingType = "ENABLED"
+	// The model does not think.
+	ThinkingTypeDisabled ThinkingType = "DISABLED"
+	// The model does no up-front thinking but writes progress updates between tool calls.
+	ThinkingTypeBetweenTools ThinkingType = "BETWEEN_TOOLS"
+)
+
+var AllThinkingType = []ThinkingType{
+	ThinkingTypeAdaptive,
+	ThinkingTypeEnabled,
+	ThinkingTypeDisabled,
+	ThinkingTypeBetweenTools,
+}
+
+func (e ThinkingType) IsValid() bool {
+	switch e {
+	case ThinkingTypeAdaptive, ThinkingTypeEnabled, ThinkingTypeDisabled, ThinkingTypeBetweenTools:
+		return true
+	}
+	return false
+}
+
+func (e ThinkingType) String() string {
+	return string(e)
+}
+
+func (e *ThinkingType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ThinkingType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ThinkingType", str)
+	}
+	return nil
+}
+
+func (e ThinkingType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ThinkingType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ThinkingType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

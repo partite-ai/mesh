@@ -170,14 +170,17 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 		data = values[0]
 	}
 
-	call := e.calls[callID]
-	var part genai.FunctionResponse
-	if call.call != nil {
-		part.ID = call.call.geminiID()
-		part.Name = call.call.name
-	} else {
-		part.ID = callID
+	// A function response names the call it answers, and Gemini 3.5 and
+	// later reject one without the name. The name comes from the call, so a
+	// result whose call is not in the history cannot be sent.
+	call, ok := e.calls[callID]
+	if !ok {
+		e.err = fmt.Errorf("tool output for call %s has no call in the history", callID)
+		return
 	}
+	var part genai.FunctionResponse
+	part.ID = call.call.geminiID()
+	part.Name = call.call.name
 
 	part.Parts = mediaParts
 	if isError {

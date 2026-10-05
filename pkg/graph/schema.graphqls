@@ -304,6 +304,28 @@ enum ReasoningEffort {
   MAX
 }
 
+"How a model thinks. Each provider accepts its own subset."
+enum ThinkingType {
+  "The model decides whether and how much to think."
+  ADAPTIVE
+  "The model thinks within thinkingBudgetTokens."
+  ENABLED
+  "The model does not think."
+  DISABLED
+  "The model does no up-front thinking but writes progress updates between tool calls."
+  BETWEEN_TOOLS
+}
+
+"What a model returns of its thinking. Each provider accepts its own subset."
+enum ThinkingDisplay {
+  "Summaries of the reasoning, with any progress updates mixed in."
+  SUMMARIZED
+  "Only the progress updates the model writes between tool calls. Reasoning stays hidden."
+  UPDATES
+  "Nothing. Thinking blocks come back empty."
+  OMITTED
+}
+
 "One inference setting of a model profile."
 enum ProfileParameter {
   MAX_TOKENS
@@ -312,6 +334,8 @@ enum ProfileParameter {
   TOP_K
   THINKING_BUDGET_TOKENS
   REASONING_EFFORT
+  THINKING_TYPE
+  THINKING_DISPLAY
 }
 
 enum TraceRole {
@@ -1326,6 +1350,8 @@ type ModelProfileConfig {
   topK: Int
   thinkingBudgetTokens: Int
   reasoningEffort: ReasoningEffort
+  thinkingType: ThinkingType
+  thinkingDisplay: ThinkingDisplay
 }
 
 "Vendor-suggested values to prefill a new profile with."
@@ -1336,6 +1362,8 @@ type ModelProfileConfigDefaults {
   topK: Int
   thinkingBudgetTokens: Int
   reasoningEffort: ReasoningEffort
+  thinkingType: ThinkingType
+  thinkingDisplay: ThinkingDisplay
 }
 
 "One model a provider serves, as the vendor lists it."
@@ -2469,6 +2497,8 @@ input ModelProfileConfigInput {
   topK: Int
   thinkingBudgetTokens: Int
   reasoningEffort: ReasoningEffort
+  thinkingType: ThinkingType
+  thinkingDisplay: ThinkingDisplay
 }
 
 input NewModelProfile {

@@ -58,9 +58,7 @@ func (m *AnthropicModel) CountTokens(ctx context.Context, input []model.MessageP
 }
 
 func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	// A request held to an output schema offers only the tool that gives the
-	// answer, so it adds none.
-	encoder := partEncoder{takesToolChanges: takesToolChanges(m.conf.Model) && request.OutputSchema == nil}
+	encoder := partEncoder{takesToolChanges: takesToolChanges(m.conf.Model)}
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}
@@ -71,20 +69,15 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 	req.Model = anthropic.Model(m.conf.Model)
 	req.MaxTokens = int64(m.conf.MaxTokens.Value())
 
-	// The Anthropic API holds a model to a shape through a tool it must call.
-	// The one tool is the answer, so the request offers no other tool and the
-	// choice names it.
+	// The Anthropic API holds a model to a shape through the format of the
+	// output. The answer is then one JSON document in the text of the message,
+	// unless the model calls a tool first.
 	if request.OutputSchema != nil {
-		tool, err := structuredOutputTool(request.OutputSchema)
+		jsonSchema, err := model.JSONSchemaMap(request.OutputSchema)
 		if err != nil {
 			return nil, err
 		}
-		req.Tools = []anthropic.ToolUnionParam{tool}
-		req.ToolChoice = anthropic.ToolChoiceUnionParam{
-			OfTool: &anthropic.ToolChoiceToolParam{Name: structuredOutputToolName},
-		}
-		// Thinking and a forced tool choice cannot both be set.
-		req.Thinking = anthropic.ThinkingConfigParamUnion{}
+		req.OutputConfig.Format = anthropic.JSONOutputFormatParam{Schema: jsonSchema}
 	}
 
 	if m.conf.Temperature.HasValue() {
@@ -99,16 +92,14 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 	if m.conf.ReasoningEffort.HasValue() {
 		req.OutputConfig.Effort = anthropic.OutputConfigEffort(string(m.conf.ReasoningEffort.Value()))
 	}
-	if m.conf.ThinkingBudgetTokens.HasValue() && request.OutputSchema == nil {
-		req.Thinking = anthropic.ThinkingConfigParamUnion{
-			OfEnabled: &anthropic.ThinkingConfigEnabledParam{
-				BudgetTokens: int64(m.conf.ThinkingBudgetTokens.Value()),
-			},
-		}
-	}
+	thinking, showsUpdates := thinkingParam(m.conf)
+	req.Thinking = thinking
 	var requestOpts []option.RequestOption
 	if encoder.addsTools {
 		requestOpts = append(requestOpts, option.WithHeaderAdd("anthropic-beta", inlineToolsBeta))
+	}
+	if showsUpdates {
+		requestOpts = append(requestOpts, option.WithHeaderAdd("anthropic-beta", thinkingDisplayUpdatesBeta))
 	}
 	streamResp := m.client.Messages.NewStreaming(ctx, req, requestOpts...)
 	defer streamResp.Close()
@@ -148,7 +139,7 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		return nil, fmt.Errorf("error streaming response: %w", err)
 	}
 
-	if request.OutputSchema != nil {
+	if request.OutputSchema != nil && message.StopReason != anthropic.StopReasonToolUse {
 		part, err := structuredOutputOf(message)
 		if err != nil {
 			return nil, err
@@ -156,6 +147,10 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		trace.SetModelUsage(ctx, message.Usage.InputTokens, message.Usage.OutputTokens, string(message.Model), message.Usage)
 		return []model.ModelResponsePart{part}, nil
 	}
+
+	// When only progress updates come back with text, every non-empty
+	// thinking block is one, so it reads as a message to the user.
+	thinkingReadsAsMessages := returnsOnlyProgressUpdates(m.conf)
 
 	var response []model.ModelResponsePart
 	for _, content := range message.Content {
@@ -183,6 +178,10 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 				name:  contentParam.OfToolUse.Name,
 				input: input,
 			})
+		case contentParam.OfThinking != nil && thinkingReadsAsMessages && contentParam.OfThinking.Thinking != "":
+			response = append(response, modelResponseProgressUpdate{
+				block: contentParam,
+			})
 		case contentParam.OfThinking != nil:
 			response = append(response, modelResponseThinking{
 				block: contentParam,
@@ -199,46 +198,28 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 	return response, nil
 }
 
-// structuredOutputToolName is the tool that carries an answer in the shape a
-// request asked for. The name is of no consequence to the caller: the answer
-// comes back as a structured part.
-const structuredOutputToolName = "respond"
-
-// structuredOutputTool returns the one tool that a request with an output
-// schema offers.
-func structuredOutputTool(schema model.ToolSchema) (anthropic.ToolUnionParam, error) {
-	inputSchema, err := toolInputSchema(schema.EncodeJSONSchema())
-	if err != nil {
-		return anthropic.ToolUnionParam{}, err
-	}
-	return anthropic.ToolUnionParam{
-		OfTool: &anthropic.ToolParam{
-			Name:        structuredOutputToolName,
-			Description: param.NewOpt("Return the answer in the shape this tool describes."),
-			InputSchema: inputSchema,
-		},
-	}, nil
-}
-
 // structuredOutputOf reads the answer of a request that named an output schema.
-// The model was held to one tool, so a message that calls none did not answer.
+// The answer is the text of the message. A message that stopped for a refusal
+// or at the token limit may not hold the whole answer, so it did not answer.
 func structuredOutputOf(message anthropic.Message) (model.ModelResponsePart, error) {
-	for _, content := range message.Content {
-		contentParam := content.ToParam()
-		if contentParam.OfToolUse == nil {
-			continue
-		}
-		raw := content.AsToolUse().Input
-		if len(raw) == 0 {
-			return model.NewStructuredOutputPart(serializable.NewMap()), nil
-		}
-		v, err := serializable.ReadJSON(bytes.NewReader(raw))
-		if err != nil {
-			return nil, fmt.Errorf("error reading structured output: %w", err)
-		}
-		return model.NewStructuredOutputPart(v), nil
+	switch message.StopReason {
+	case anthropic.StopReasonRefusal, anthropic.StopReasonMaxTokens:
+		return nil, fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s", message.StopReason)
 	}
-	return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
+	var text strings.Builder
+	for _, content := range message.Content {
+		if content.Type == "text" {
+			text.WriteString(content.AsText().Text)
+		}
+	}
+	if text.Len() == 0 {
+		return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
+	}
+	v, err := serializable.ReadJSON(strings.NewReader(text.String()))
+	if err != nil {
+		return nil, fmt.Errorf("error reading structured output: %w", err)
+	}
+	return model.NewStructuredOutputPart(v), nil
 }
 
 // inlineToolsBeta lets a request add tools mid-conversation, each defined in

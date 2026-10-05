@@ -92,6 +92,17 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	if m.conf.ReasoningEffort.HasValue() {
 		req.Reasoning.Effort = shared.ReasoningEffort(string(m.conf.ReasoningEffort.Value()))
 	}
+	if m.conf.ThinkingDisplay.Value() == thinkingDisplaySummarized {
+		req.Reasoning.Summary = shared.ReasoningSummaryAuto
+	}
+
+	// Mesh replays the whole history, so OpenAI keeps no response. Each
+	// reasoning item comes back with its encrypted content, which carries it
+	// across requests without a stored response.
+	req.Store = param.NewOpt(false)
+	if isReasoningModel(m.conf.Model) {
+		req.Include = []responses.ResponseIncludable{responses.ResponseIncludableReasoningEncryptedContent}
+	}
 
 	req.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{
 		OfToolChoiceMode: param.NewOpt(responses.ToolChoiceOptionsAuto),
@@ -100,7 +111,8 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	req.ParallelToolCalls = param.NewOpt(true)
 
 	// The OpenAI API holds a model to a shape through the text format of the
-	// response. The answer is then one JSON document and no tool call.
+	// response. The answer is then one JSON document, unless the model calls a
+	// tool first.
 	if request.OutputSchema != nil {
 		jsonSchema, err := model.JSONSchemaMap(request.OutputSchema)
 		if err != nil {
@@ -111,12 +123,10 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
 					Name:   structuredOutputName,
 					Schema: jsonSchema,
+					Strict: param.NewOpt(true),
 				},
 			},
 		}
-		req.Tools = nil
-		req.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{}
-		req.ParallelToolCalls = param.Opt[bool]{}
 	}
 
 	resp, err := m.client.Responses.New(ctx, req)
@@ -142,7 +152,13 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, err
 	}
 
-	if request.OutputSchema != nil {
+	// A response cut short may hold only reasoning, or a partial answer.
+	if resp.Status == responses.ResponseStatusIncomplete {
+		trace.SetModelUsage(ctx, resp.Usage.InputTokens, resp.Usage.OutputTokens, resp.Model, resp.Usage)
+		return nil, fmt.Errorf("model response is incomplete: %s", resp.IncompleteDetails.Reason)
+	}
+
+	if request.OutputSchema != nil && !callsTool(resp) {
 		value, err := serializable.ReadJSON(strings.NewReader(resp.OutputText()))
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
@@ -190,6 +206,16 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	trace.SetModelUsage(ctx, resp.Usage.InputTokens, resp.Usage.OutputTokens, resp.Model, resp.Usage)
 
 	return response, nil
+}
+
+// callsTool reports whether a response calls a tool.
+func callsTool(resp *responses.Response) bool {
+	for _, outputItem := range resp.Output {
+		if _, ok := outputItem.AsAny().(responses.ResponseFunctionToolCall); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // structuredOutputName names the response format of a request with an output

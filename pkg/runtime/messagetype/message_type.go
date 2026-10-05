@@ -1,9 +1,10 @@
 package messagetype
 
 import (
+	"encoding/json"
 	"fmt"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -40,21 +41,23 @@ func (a toolMessageTypeSerializableTypeAdapter) ToSerializableType() serializabl
 }
 
 func MessageTypeFromJSONSchema(rawSchema map[string]any) (MessageType, error) {
-	compiler := jsonschema.NewCompiler()
-	compiler.AddResource("schema.json", rawSchema)
-	schema, err := compiler.Compile("schema.json")
+	encoded, err := json.Marshal(rawSchema)
 	if err != nil {
-		return nil, fmt.Errorf("failed to compile schema: %w", err)
+		return nil, fmt.Errorf("failed to encode schema: %w", err)
+	}
+	resolved, err := resolveJSONSchema(encoded)
+	if err != nil {
+		return nil, err
 	}
 	return &jsonSchemaMessageType{
 		raw:      rawSchema,
-		compiled: schema,
+		resolved: resolved,
 	}, nil
 }
 
 type jsonSchemaMessageType struct {
 	raw      map[string]any
-	compiled *jsonschema.Schema
+	resolved *jsonschema.Resolved
 }
 
 func (j *jsonSchemaMessageType) Validate(value serializable.VMap) error {
@@ -63,7 +66,7 @@ func (j *jsonSchemaMessageType) Validate(value serializable.VMap) error {
 	if e.err != nil {
 		return fmt.Errorf("failed to encode value: %w", e.err)
 	}
-	if err := j.compiled.Validate(e.val); err != nil {
+	if err := j.resolved.Validate(e.val); err != nil {
 		return fmt.Errorf("value does not match schema: %w", err)
 	}
 	return nil

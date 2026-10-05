@@ -5,12 +5,14 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
 	"time"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
 	"github.com/partite-ai/mesh/pkg/mcp"
@@ -69,34 +71,16 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("failed to marshal mesh file: %w", err)
 	}
 
-	compiler := jsonschema.NewCompiler()
-	schemas, err := schemaFS.ReadDir("schema")
+	schema, err := meshFileSchema()
 	if err != nil {
-		return fmt.Errorf("failed to read schema directory: %w", err)
+		return err
 	}
-
-	for _, schema := range schemas {
-		schemaFile, err := schemaFS.Open("schema/" + schema.Name())
-		if err != nil {
-			return fmt.Errorf("failed to open schema file: %w", err)
-		}
-		defer schemaFile.Close()
-		var content map[string]any
-		err = json.NewDecoder(schemaFile).Decode(&content)
-		if err != nil {
-			return fmt.Errorf("failed to decode schema file: %w", err)
-		}
-		if err := compiler.AddResource("https://partite.ai/minimesh/schema/"+schema.Name(), content); err != nil {
-			return fmt.Errorf("failed to add schema file: %w", err)
-		}
+	// The JSON form is what the mesh file is read as, so it is what is checked.
+	var meshFileJSON any
+	if err := json.Unmarshal(jsonContent, &meshFileJSON); err != nil {
+		return fmt.Errorf("failed to read mesh file as JSON: %w", err)
 	}
-
-	schema, err := compiler.Compile("https://partite.ai/minimesh/schema/mesh.json")
-	if err != nil {
-		return fmt.Errorf("failed to compile schema: %w", err)
-	}
-
-	if err := schema.Validate(target); err != nil {
+	if err := schema.Validate(meshFileJSON); err != nil {
 		return fmt.Errorf("failed to validate mesh file: %w", err)
 	}
 
@@ -212,4 +196,46 @@ func run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// schemaBaseURI is where the embedded schemas say they live. They refer to
+// each other relative to it.
+const schemaBaseURI = "https://partite.ai/minimesh/schema/"
+
+// meshFileSchema reads the embedded schemas and resolves the one for a mesh
+// file, loading the others it refers to from the same files.
+func meshFileSchema() (*jsonschema.Resolved, error) {
+	entries, err := schemaFS.ReadDir("schema")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read schema directory: %w", err)
+	}
+	schemas := make(map[string]*jsonschema.Schema, len(entries))
+	for _, entry := range entries {
+		raw, err := schemaFS.ReadFile("schema/" + entry.Name())
+		if err != nil {
+			return nil, fmt.Errorf("failed to read schema file %s: %w", entry.Name(), err)
+		}
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			return nil, fmt.Errorf("failed to decode schema file %s: %w", entry.Name(), err)
+		}
+		schemas[schemaBaseURI+entry.Name()] = &schema
+	}
+	root, ok := schemas[schemaBaseURI+"mesh.json"]
+	if !ok {
+		return nil, errors.New("no schema for a mesh file")
+	}
+	resolved, err := root.Resolve(&jsonschema.ResolveOptions{
+		BaseURI: schemaBaseURI + "mesh.json",
+		Loader: func(uri *url.URL) (*jsonschema.Schema, error) {
+			if schema, ok := schemas[uri.String()]; ok {
+				return schema, nil
+			}
+			return nil, fmt.Errorf("no embedded schema %s", uri)
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile schema: %w", err)
+	}
+	return resolved, nil
 }

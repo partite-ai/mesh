@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -33,6 +34,7 @@ var supportedParameters = []model.Parameter{
 	model.ParameterTemperature,
 	model.ParameterTopP,
 	model.ParameterReasoningEffort,
+	model.ParameterThinkingDisplay,
 }
 
 // acceptedEfforts are the values the reasoning guide lists. Which values a
@@ -44,11 +46,49 @@ func (openAIProvider) Type() model.ProviderType               { return model.Pro
 func (openAIProvider) SupportedParameters() []model.Parameter { return supportedParameters }
 func (openAIProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
+const (
+	thinkingDisplaySummarized model.ThinkingDisplay = "summarized"
+	thinkingDisplayOmitted    model.ThinkingDisplay = "omitted"
+)
+
+// acceptedThinkingDisplays are the displays OpenAI has: reasoning summaries,
+// or none. Messages the model writes between tool calls come back as text
+// either way.
+var acceptedThinkingDisplays = []model.ThinkingDisplay{thinkingDisplaySummarized, thinkingDisplayOmitted}
+
+// ValidateProfile holds reasoningEffort and thinkingDisplay to the accepted
+// sets. A reasoning model rejects temperature and topP unless its effort is
+// none, and an unset effort runs the model's default, which is not none.
 func (openAIProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
 		return fmt.Errorf("OpenAI does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
 	}
+	if profile.ThinkingDisplay.HasValue() && !slices.Contains(acceptedThinkingDisplays, profile.ThinkingDisplay.Value()) {
+		return fmt.Errorf("OpenAI does not accept thinkingDisplay %q; accepted: %v", profile.ThinkingDisplay.Value(), acceptedThinkingDisplays)
+	}
+	if !isReasoningModel(profile.Model) {
+		if profile.ThinkingDisplay.HasValue() {
+			return fmt.Errorf("%s does not reason, so it does not accept thinkingDisplay", profile.Model)
+		}
+		return nil
+	}
+	if profile.ReasoningEffort.Value() != "none" && (profile.Temperature.HasValue() || profile.TopP.HasValue()) {
+		return fmt.Errorf("%s accepts temperature and topP only at reasoningEffort none", profile.Model)
+	}
 	return nil
+}
+
+// nonReasoningModels are the chat models that do not reason, by the start of
+// their IDs. Models released later are assumed to reason.
+var nonReasoningModels = []string{"gpt-3", "gpt-4", "chatgpt-", "gpt-5-chat"}
+
+func isReasoningModel(modelID string) bool {
+	for _, prefix := range nonReasoningModels {
+		if strings.HasPrefix(modelID, prefix) {
+			return false
+		}
+	}
+	return true
 }
 
 // clientOptions builds the options for a client. openai.NewClient first

@@ -157,9 +157,12 @@ func TestListingReadsCapabilitiesIntoThePerModelParameters(t *testing.T) {
 	if len(got) != 2 || got[0].DisplayName != "Claude Opus 5" || got[0].Defaults.MaxTokens.Value() != 128000 {
 		t.Fatalf("got %+v", got)
 	}
-	wantOpus := []model.Parameter{model.ParameterMaxTokens, model.ParameterReasoningEffort}
+	wantOpus := []model.Parameter{model.ParameterMaxTokens, model.ParameterReasoningEffort, model.ParameterThinkingType, model.ParameterThinkingDisplay}
 	if !reflect.DeepEqual(got[0].SupportedParameters, wantOpus) {
 		t.Fatalf("opus parameters %v", got[0].SupportedParameters)
+	}
+	if got[0].Defaults.ReasoningEffort.Value() != "medium" || got[1].Defaults.ReasoningEffort.HasValue() {
+		t.Fatalf("reasoningEffort defaults %q, %q", got[0].Defaults.ReasoningEffort.Value(), got[1].Defaults.ReasoningEffort.Value())
 	}
 	wantHaiku := []model.Parameter{
 		model.ParameterMaxTokens, model.ParameterTemperature, model.ParameterTopP, model.ParameterTopK,

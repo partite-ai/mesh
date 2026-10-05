@@ -10,9 +10,10 @@ type Request struct {
 	// Parts are the message parts of the prompt, in order.
 	Parts []MessagePart
 
-	// OutputSchema, when set, holds the model to an answer in this shape. The
-	// model then returns exactly one ModelResponsePartStructured and calls no
-	// tool, so a request that sets it should define no tools.
+	// OutputSchema, when set, holds the model's answer to this shape. The
+	// request may still define tools. A reply then either calls tools, and
+	// comes back as it would without a schema, or answers, and comes back as
+	// exactly one ModelResponsePartStructured.
 	//
 	// A nil OutputSchema leaves the model free to answer with text and tool
 	// calls, which is what the agent loop asks for.
