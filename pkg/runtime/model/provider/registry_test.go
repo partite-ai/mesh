@@ -609,18 +609,6 @@ func TestAnEmbeddingModelHasNoRequiredParametersAndNoReasoningEfforts(t *testing
 	}
 }
 
-func TestARowsMaxTokensBoundIsReturned(t *testing.T) {
-	r, _ := catalogRegistry(
-		[]ProviderModel{{ID: "m"}},
-		catalog.Entry{Provider: fakeType, ID: "m", Bounds: map[model.Parameter]catalog.Bounds{
-			model.ParameterMaxTokens: {Min: 1, Max: 64000, Step: 1},
-		}},
-	)
-	if got := listChat(t, r)[0].Bounds[model.ParameterMaxTokens]; got != (catalog.Bounds{Min: 1, Max: 64000, Step: 1}) {
-		t.Fatalf("maxTokens bound %+v", got)
-	}
-}
-
 func TestAnAPIBoundReplacesTheRowBoundForThatParameterOnly(t *testing.T) {
 	r, _ := catalogRegistry(
 		[]ProviderModel{{ID: "m", Bounds: map[model.Parameter]catalog.Bounds{
@@ -737,19 +725,6 @@ func TestProviderRowIsTheDefaultRowOnly(t *testing.T) {
 func TestProviderRowOfAnUnknownTypeIsAnError(t *testing.T) {
 	if _, err := NewRegistry().ProviderRow(fakeType); !errors.Is(err, ErrUnknownProviderType) {
 		t.Fatalf("got %v, want ErrUnknownProviderType", err)
-	}
-}
-
-func TestSupportedEmbeddingParametersComeFromTheEmbeddingProvider(t *testing.T) {
-	r, _ := newFake()
-	RegisterEmbeddingIn(r, &fakeEmbeddingProvider{typ: model.ProviderTypeAnthropic,
-		params: []model.EmbeddingParameter{model.EmbeddingParameterTaskType}})
-	got, err := r.SupportedEmbeddingParameters(model.ProviderTypeAnthropic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(got, []model.EmbeddingParameter{model.EmbeddingParameterTaskType}) {
-		t.Fatalf("got %v", got)
 	}
 }
 

@@ -135,6 +135,23 @@ func refuseRejectedEmbeddingProfile(ctx context.Context, registry *provider.Regi
 	return err
 }
 
+// probeRequested reports whether the client asked for the profile probe. A
+// client sets probe false to save a profile for a model the provider does not
+// serve yet. The function logs that profile, so a failure at run time has a
+// trail. conf is the encoded profile, which parses because the mutation
+// encoded it.
+func probeRequested(ctx context.Context, probe bool, conf json.RawMessage) bool {
+	if probe {
+		return true
+	}
+	var profile struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(conf, &profile)
+	log.Info(ctx, "profile saved without a probe at the client's request", "model", profile.Model)
+	return false
+}
+
 // probeConcurrency limits how many profiles one mutation sends to the
 // provider's API at the same time. An API that rate-limits a burst answers
 // 429. The registry reads a 429 as unverified, so an unlimited burst would
@@ -328,14 +345,17 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 		modelProvider = &effective
 	}
 	out := &modelProviderPlan{}
+	// The profiles the plan sends to the provider's API. The calls run after
+	// every entry passes validation, at the end of the function.
+	var probeModels, probeEmbeddings []json.RawMessage
 
-	standingModels := make(map[configuration.ModelProfileID]bool, len(models))
+	storedModels := make(map[configuration.ModelProfileID]json.RawMessage, len(models))
 	for _, held := range models {
-		standingModels[held.ID] = true
+		storedModels[held.ID] = held.ProfileConfig
 	}
 	namedModels := make(map[configuration.ModelProfileID]bool)
 	claimModel := func(id configuration.ModelProfileID) error {
-		if !standingModels[id] {
+		if _, held := storedModels[id]; !held {
 			return fmt.Errorf("model profile %s is not a profile of this provider",
 				id.ExternalRepresentation())
 		}
@@ -365,6 +385,10 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 			return nil, err
 		}
 		out.changeModels = append(out.changeModels, modelProfileChange{id: edit.ID, params: params})
+		if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), storedModels[edit.ID]) &&
+			probeRequested(ctx, edit.Changes.Probe, params.ProfileConfig.Value()) {
+			probeModels = append(probeModels, params.ProfileConfig.Value())
+		}
 	}
 	for _, profileIn := range in.CreateProfiles.Value() {
 		if profileIn == nil {
@@ -375,15 +399,18 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 			return nil, err
 		}
 		out.addModels = append(out.addModels, params)
+		if probeRequested(ctx, profileIn.Probe, params.ProfileConfig) {
+			probeModels = append(probeModels, params.ProfileConfig)
+		}
 	}
 
-	standingEmbeddings := make(map[configuration.EmbeddingProfileID]bool, len(embeddings))
+	storedEmbeddings := make(map[configuration.EmbeddingProfileID]json.RawMessage, len(embeddings))
 	for _, held := range embeddings {
-		standingEmbeddings[held.ID] = true
+		storedEmbeddings[held.ID] = held.ProfileConfig
 	}
 	namedEmbeddings := make(map[configuration.EmbeddingProfileID]bool)
 	claimEmbedding := func(id configuration.EmbeddingProfileID) error {
-		if !standingEmbeddings[id] {
+		if _, held := storedEmbeddings[id]; !held {
 			return fmt.Errorf("embedding profile %s is not a profile of this provider",
 				id.ExternalRepresentation())
 		}
@@ -414,6 +441,10 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 		}
 		out.changeEmbeddings = append(out.changeEmbeddings,
 			embeddingProfileChange{id: edit.ID, params: params})
+		if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), storedEmbeddings[edit.ID]) &&
+			probeRequested(ctx, edit.Changes.Probe, params.ProfileConfig.Value()) {
+			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig.Value())
+		}
 	}
 	for _, profileIn := range in.CreateEmbeddingProfiles.Value() {
 		if profileIn == nil {
@@ -424,6 +455,9 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 			return nil, err
 		}
 		out.addEmbeddings = append(out.addEmbeddings, params)
+		if probeRequested(ctx, profileIn.Probe, params.ProfileConfig) {
+			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
+		}
 	}
 
 	// Call the provider's API only after every entry passes validation.
@@ -432,31 +466,6 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 	if updatedConfig.HasValue() {
 		if err := refuseRejectedCredentials(ctx, registry, modelProvider.ProviderType, modelProvider.ProviderConfig); err != nil {
 			return nil, err
-		}
-	}
-	storedModels := make(map[configuration.ModelProfileID]json.RawMessage, len(models))
-	for _, held := range models {
-		storedModels[held.ID] = held.ProfileConfig
-	}
-	storedEmbeddings := make(map[configuration.EmbeddingProfileID]json.RawMessage, len(embeddings))
-	for _, held := range embeddings {
-		storedEmbeddings[held.ID] = held.ProfileConfig
-	}
-	var probeModels, probeEmbeddings []json.RawMessage
-	for _, params := range out.addModels {
-		probeModels = append(probeModels, params.ProfileConfig)
-	}
-	for _, change := range out.changeModels {
-		if change.params.ProfileConfig.HasValue() && !bytes.Equal(change.params.ProfileConfig.Value(), storedModels[change.id]) {
-			probeModels = append(probeModels, change.params.ProfileConfig.Value())
-		}
-	}
-	for _, params := range out.addEmbeddings {
-		probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
-	}
-	for _, change := range out.changeEmbeddings {
-		if change.params.ProfileConfig.HasValue() && !bytes.Equal(change.params.ProfileConfig.Value(), storedEmbeddings[change.id]) {
-			probeEmbeddings = append(probeEmbeddings, change.params.ProfileConfig.Value())
 		}
 	}
 	if err := probeProfiles(ctx, registry, modelProvider, probeModels, probeEmbeddings); err != nil {

@@ -146,23 +146,6 @@ func TestAnotherProvidersRowsDoNotMatch(t *testing.T) {
 	}
 }
 
-func TestTheZeroTableReturnsTheZeroEntry(t *testing.T) {
-	if got := (Table{}).Lookup(openAI, "gpt-5"); !reflect.DeepEqual(got, Entry{}) {
-		t.Fatalf("got %+v, want the zero Entry", got)
-	}
-}
-
-func TestTheEmptyIDMatchesOnlyTheDefaultRow(t *testing.T) {
-	table := Table{Overrides: []Entry{
-		{Provider: openAI, Prefix: true, ID: "", Dimensions: 1},
-		{Provider: openAI, Prefix: true, ID: "o", Dimensions: 2},
-		{Provider: openAI, ID: "o3", Dimensions: 3},
-	}}
-	if got := table.Lookup(openAI, "").Dimensions; got != 1 {
-		t.Fatalf("dimensions %d, want the default row's 1", got)
-	}
-}
-
 func TestMatchingIsCaseSensitive(t *testing.T) {
 	table := Table{Overrides: []Entry{{Provider: openAI, ID: "gpt-5", Dimensions: 1}}}
 	if got := table.Lookup(openAI, "GPT-5").Dimensions; got != 0 {

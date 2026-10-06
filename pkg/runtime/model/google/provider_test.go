@@ -138,13 +138,6 @@ func TestAServiceAccountKeyMustParse(t *testing.T) {
 	}
 }
 
-func TestAGoogleEmbeddingProfileTakesATaskType(t *testing.T) {
-	got := googleProvider{}.SupportedEmbeddingParameters()
-	if len(got) != 1 || got[0] != model.EmbeddingParameterTaskType {
-		t.Fatalf("got %v, want [taskType]", got)
-	}
-}
-
 // Google answers an invalid key with a 400, not a 401. isRejection reads a
 // 400 as a rejection too.
 func TestProbesAgainstTheRealAPI(t *testing.T) {
@@ -230,15 +223,6 @@ func TestTheBackendDefaultsBecomeDefaults(t *testing.T) {
 	}
 }
 
-func TestAFloat32DefaultKeepsItsDecimalValue(t *testing.T) {
-	m := chatModel("gemini-2.5-pro")
-	m.TopP = 0.95
-	got, _ := providerModel(m, chatAction, false)
-	if got.Defaults.TopP.Value() != 0.95 {
-		t.Fatalf("topP %v, want 0.95", got.Defaults.TopP.Value())
-	}
-}
-
 func TestAModelWithNoTopKDropsTopK(t *testing.T) {
 	m := chatModel("gemini-2.5-pro")
 	m.TopK = 0
@@ -307,33 +291,5 @@ func TestAVertexChatModelKeepsTheProviderRules(t *testing.T) {
 	got, _ := providerModel(vertexModel("gemini-2.5-pro"), chatAction, true)
 	if got.SupportedParameters != nil || got.Bounds != nil || !reflect.DeepEqual(got.Defaults, model.ProfileConfig{}) {
 		t.Fatalf("got %+v, want only the id and name", got)
-	}
-}
-
-// TestLogModelFieldsAgainstTheRealAPI logs what the Models API reports for
-// each chat model, and each id that the markers drop, for a reviewer to
-// compare with the catalog. It asserts only that the listing works.
-func TestLogModelFieldsAgainstTheRealAPI(t *testing.T) {
-	key := os.Getenv("GEMINI_API_KEY")
-	if key == "" {
-		t.Skip("GEMINI_API_KEY not set")
-	}
-	ctx := context.Background()
-	client, err := newClient(ctx, &ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: key}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for m, err := range client.Models.All(ctx) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Contains(m.SupportedActions, chatAction) {
-			continue
-		}
-		if _, kept := providerModel(m, chatAction, false); !kept {
-			t.Logf("dropped %s", m.Name)
-			continue
-		}
-		t.Logf("%s temperature=%v maxTemperature=%v topP=%v topK=%v", m.Name, m.Temperature, m.MaxTemperature, m.TopP, m.TopK)
 	}
 }

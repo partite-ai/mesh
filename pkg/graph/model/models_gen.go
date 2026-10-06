@@ -1168,6 +1168,10 @@ type NewEmbeddingProfile struct {
 	Name          string                       `json:"name"`
 	Description   graphql.Omittable[*string]   `json:"description,omitempty"`
 	Configuration *EmbeddingProfileConfigInput `json:"configuration"`
+	// Send one request to the provider before the write, and refuse the profile
+	// the provider rejects. Set false to write a profile for a model the
+	// provider does not serve yet.
+	Probe bool `json:"probe"`
 }
 
 type NewInput struct {
@@ -1384,6 +1388,10 @@ type NewModelProfile struct {
 	Description   graphql.Omittable[*string]       `json:"description,omitempty"`
 	Configuration *ModelProfileConfigInput         `json:"configuration"`
 	Tags          graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	// Send one request to the provider before the write, and refuse the profile
+	// the provider rejects. Set false to write a profile for a model the
+	// provider does not serve yet.
+	Probe bool `json:"probe"`
 }
 
 type NewModelProvider struct {
@@ -1861,6 +1869,10 @@ type UpdateEmbeddingProfile struct {
 	Name          graphql.Omittable[*string]                      `json:"name,omitempty"`
 	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
 	Configuration graphql.Omittable[*EmbeddingProfileConfigInput] `json:"configuration,omitempty"`
+	// Send one request to the provider before the write, and refuse the profile
+	// the provider rejects. Set false to write a profile for a model the
+	// provider does not serve yet.
+	Probe bool `json:"probe"`
 }
 
 type UpdateInput struct {
@@ -2013,6 +2025,10 @@ type UpdateModelProfile struct {
 	Description   graphql.Omittable[*string]                  `json:"description,omitempty"`
 	Configuration graphql.Omittable[*ModelProfileConfigInput] `json:"configuration,omitempty"`
 	Tags          graphql.Omittable[[]*common.Tag]            `json:"tags,omitempty"`
+	// Send one request to the provider before the write, and refuse the profile
+	// the provider rejects. Set false to write a profile for a model the
+	// provider does not serve yet.
+	Probe bool `json:"probe"`
 }
 
 type UpdateModelProvider struct {

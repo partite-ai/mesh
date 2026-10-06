@@ -3516,6 +3516,8 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 	// Validate every profile in the input before writing anything. The
 	// placeholder row has no ID; the write loops set it after the insert.
 	placeholder := &configuration.ModelProvider{ProviderType: providerType, ProviderConfig: confSeri}
+	// The profiles to check with the provider's API after validation.
+	var probeModels, probeEmbeddings []json.RawMessage
 	var modelParams []*configuration.ModelProfileCreateParams
 	for _, profileIn := range input.Profiles.Value() {
 		if profileIn == nil {
@@ -3526,6 +3528,9 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 			return nil, err
 		}
 		modelParams = append(modelParams, params)
+		if probeRequested(ctx, profileIn.Probe, params.ProfileConfig) {
+			probeModels = append(probeModels, params.ProfileConfig)
+		}
 	}
 	var embeddingParams []*configuration.EmbeddingProfileCreateParams
 	for _, embeddingIn := range input.EmbeddingProfiles.Value() {
@@ -3537,6 +3542,9 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 			return nil, err
 		}
 		embeddingParams = append(embeddingParams, params)
+		if probeRequested(ctx, embeddingIn.Probe, params.ProfileConfig) {
+			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
+		}
 	}
 
 	// Check the credentials before the profiles, so a refused key gives one
@@ -3547,13 +3555,6 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 
 	// Check every profile with the provider's API before the write. One rejection
 	// fails the whole create.
-	var probeModels, probeEmbeddings []json.RawMessage
-	for _, params := range modelParams {
-		probeModels = append(probeModels, params.ProfileConfig)
-	}
-	for _, params := range embeddingParams {
-		probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
-	}
 	if err := probeProfiles(ctx, r.providers, placeholder, probeModels, probeEmbeddings); err != nil {
 		return nil, err
 	}
@@ -3700,8 +3701,10 @@ func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID co
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
-		return nil, err
+	if probeRequested(ctx, input.Probe, params.ProfileConfig) {
+		if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+			return nil, err
+		}
 	}
 	return log.Check(
 		r.modelProfileQueries.CreateModelProfile(ctx, params),
@@ -3722,7 +3725,8 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 	}
 	// The profile row also carries the provider's type and configuration,
 	// so no read of the provider is necessary.
-	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
+	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) &&
+		probeRequested(ctx, input.Probe, params.ProfileConfig.Value()) {
 		owner := &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig}
 		if err := refuseRejectedModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
 			return nil, err
@@ -4673,8 +4677,10 @@ func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerI
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
-		return nil, err
+	if probeRequested(ctx, input.Probe, params.ProfileConfig) {
+		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+			return nil, err
+		}
 	}
 	return log.Check(
 		r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, params),
@@ -4699,7 +4705,8 @@ func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common
 	if err != nil {
 		return nil, err
 	}
-	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
+	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) &&
+		probeRequested(ctx, input.Probe, params.ProfileConfig.Value()) {
 		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
 			return nil, err
 		}

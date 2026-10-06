@@ -34707,7 +34707,11 @@ func (ec *executionContext) unmarshalInputNewEmbeddingProfile(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "configuration"}
+	if _, present := asMap["probe"]; !present {
+		asMap["probe"] = true
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "configuration", "probe"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -34735,6 +34739,13 @@ func (ec *executionContext) unmarshalInputNewEmbeddingProfile(ctx context.Contex
 				return it, err
 			}
 			it.Configuration = data
+		case "probe":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("probe"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Probe = data
 		}
 	}
 	return it, nil
@@ -35817,7 +35828,11 @@ func (ec *executionContext) unmarshalInputNewModelProfile(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "configuration", "tags"}
+	if _, present := asMap["probe"]; !present {
+		asMap["probe"] = true
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "configuration", "tags", "probe"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -35852,6 +35867,13 @@ func (ec *executionContext) unmarshalInputNewModelProfile(ctx context.Context, o
 				return it, err
 			}
 			it.Tags = graphql.OmittableOf(data)
+		case "probe":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("probe"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Probe = data
 		}
 	}
 	return it, nil
@@ -36823,7 +36845,11 @@ func (ec *executionContext) unmarshalInputUpdateEmbeddingProfile(ctx context.Con
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "configuration"}
+	if _, present := asMap["probe"]; !present {
+		asMap["probe"] = true
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "configuration", "probe"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36851,6 +36877,13 @@ func (ec *executionContext) unmarshalInputUpdateEmbeddingProfile(ctx context.Con
 				return it, err
 			}
 			it.Configuration = graphql.OmittableOf(data)
+		case "probe":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("probe"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Probe = data
 		}
 	}
 	return it, nil
@@ -37652,7 +37685,11 @@ func (ec *executionContext) unmarshalInputUpdateModelProfile(ctx context.Context
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "configuration", "tags"}
+	if _, present := asMap["probe"]; !present {
+		asMap["probe"] = true
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "configuration", "tags", "probe"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -37687,6 +37724,13 @@ func (ec *executionContext) unmarshalInputUpdateModelProfile(ctx context.Context
 				return it, err
 			}
 			it.Tags = graphql.OmittableOf(data)
+		case "probe":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("probe"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Probe = data
 		}
 	}
 	return it, nil

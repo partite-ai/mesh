@@ -12209,6 +12209,12 @@ input NewModelProfile {
   description: String
   configuration: ModelProfileConfigInput!
   tags: [Tag!]
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input UpdateModelProfile {
@@ -12216,6 +12222,12 @@ input UpdateModelProfile {
   description: String
   configuration: ModelProfileConfigInput
   tags: [Tag!]
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input NewModelSet {
@@ -13873,12 +13885,24 @@ input NewEmbeddingProfile {
   name: String!
   description: String
   configuration: EmbeddingProfileConfigInput!
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input UpdateEmbeddingProfile {
   name: String
   description: String
   configuration: EmbeddingProfileConfigInput
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input NewMemoryStore {

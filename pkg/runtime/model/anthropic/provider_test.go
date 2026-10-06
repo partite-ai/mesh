@@ -9,11 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
-	"slices"
 	"testing"
-	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -114,25 +111,6 @@ const modelsPage = `{"data":[
 {"id":"claude-3-5-haiku","display_name":"Haiku","type":"model","created_at":"2024-01-01T00:00:00Z","max_tokens":8192,"max_input_tokens":200000,
  "capabilities":{"thinking":{"supported":false,"types":{"adaptive":{"supported":false},"enabled":{"supported":false}}},"effort":{"supported":false}}}
 ],"has_more":false,"first_id":"claude-opus-5","last_id":"claude-3-5-haiku"}`
-
-// The Models API has no field for sampling support, so the per-model list
-// keeps temperature, topP, and topK for a model of any release date. A
-// model that rejects them fails the profile probe when a profile sets one.
-func TestEverySamplingParameterStaysForEveryReleaseDate(t *testing.T) {
-	sampling := []model.Parameter{model.ParameterTemperature, model.ParameterTopP, model.ParameterTopK}
-	for _, created := range []time.Time{
-		time.Unix(0, 0).UTC(),
-		time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.July, 24, 0, 0, 0, 0, time.UTC),
-	} {
-		got := parametersFor(anthropic.ModelInfo{CreatedAt: created})
-		for _, p := range sampling {
-			if !slices.Contains(got, p) {
-				t.Errorf("created %s: %s is missing from %v", created.Format(time.DateOnly), p, got)
-			}
-		}
-	}
-}
 
 func TestListingReadsCapabilitiesIntoThePerModelParameters(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

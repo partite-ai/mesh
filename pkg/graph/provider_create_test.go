@@ -104,13 +104,14 @@ func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
 	}
 	f.modelErr = statusError(400)
 	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
-		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{Name: omit("renamed")})
+		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{Probe: true, Name: omit("renamed")})
 	})
 	if err != nil {
 		t.Fatalf("a rename was probed: %v", err)
 	}
 	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
 		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{
+			Probe:         true,
 			Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048))}),
 		})
 	})
@@ -124,7 +125,7 @@ func TestEmbeddingProfileMutationsProbeTheProfile(t *testing.T) {
 	stored := storedProvider(t, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
 	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
 	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
-		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Name: "e", Configuration: &small})
+		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Probe: true, Name: "e", Configuration: &small})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -132,6 +133,7 @@ func TestEmbeddingProfileMutationsProbeTheProfile(t *testing.T) {
 	f.vector = []float32{1, 2}
 	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
 		return (&mutationResolver{r}).UpdateEmbeddingProfile(ctx, profile.ID, model.UpdateEmbeddingProfile{
+			Probe:         true,
 			Configuration: graphql.OmittableOf(&model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 512}),
 		})
 	})
@@ -139,9 +141,79 @@ func TestEmbeddingProfileMutationsProbeTheProfile(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
-		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Name: "f", Configuration: &small})
+		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Probe: true, Name: "f", Configuration: &small})
 	})
 	if !errors.Is(err, provider.ErrProbeFailed) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreateWritesANestedProfileWithProbeFalseWithoutAProbe(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.modelErr = statusError(404)
+	unprobed := anthropicProfileInput("p")
+	unprobed.Probe = false
+	created, err := (&mutationResolver{r}).CreateModelProvider(context.Background(),
+		newAnthropicProvider("k", unprobed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles, credentials, _ := f.count(); credentials != 1 || profiles != 0 {
+		t.Fatalf("credential probes %d, profile probes %d", credentials, profiles)
+	}
+	held, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) ([]*configuration.ModelProfile, error) {
+		return r.modelProfileQueries.GetModelProfilesByProvider(ctx, created.ID)
+	})
+	if err != nil || len(held) != 1 {
+		t.Fatalf("got %d profiles, %v", len(held), err)
+	}
+}
+
+func TestModelProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.modelErr = statusError(404)
+	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	unprobed := anthropicProfileInput("p")
+	unprobed.Probe = false
+	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return (&mutationResolver{r}).CreateModelProfile(ctx, stored.ID, *unprobed)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return (&mutationResolver{r}).UpdateModelProfile(ctx, profile.ID, model.UpdateModelProfile{
+			Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048))}),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles, _, _ := f.count(); profiles != 0 {
+		t.Fatalf("%d profile probes ran", profiles)
+	}
+}
+
+func TestEmbeddingProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.vector = []float32{1, 2}
+	stored := storedProvider(t, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
+	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
+	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
+		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Name: "e", Configuration: &small})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
+		return (&mutationResolver{r}).UpdateEmbeddingProfile(ctx, profile.ID, model.UpdateEmbeddingProfile{
+			Configuration: graphql.OmittableOf(&model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 512}),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles, _, _ := f.count(); profiles != 0 {
+		t.Fatalf("%d profile probes ran", profiles)
 	}
 }

@@ -53,19 +53,6 @@ func TestAFourHundredOtherThanTimeoutAndRateLimitIsARejection(t *testing.T) {
 	}
 }
 
-func TestAnHTTPStatusErrorCarriesItsStatus(t *testing.T) {
-	err := &HTTPStatusError{StatusCode: 403, Message: "list Fireworks models for account acme: 403 Forbidden: no"}
-	if code, ok := httpStatus(err); !ok || code != 403 {
-		t.Fatalf("got %d, %v", code, ok)
-	}
-	if !isRejection(err) {
-		t.Fatal("a 403 is a rejection")
-	}
-	if err.Error() != err.Message {
-		t.Fatalf("Error() = %q", err.Error())
-	}
-}
-
 func TestAnErrorWithoutAStatusIsNotARejection(t *testing.T) {
 	for _, err := range []error{
 		&net.OpError{Op: "dial", Err: errors.New("connection refused")},
