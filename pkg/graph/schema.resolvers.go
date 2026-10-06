@@ -43,6 +43,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/particle"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/mesh/pkg/webhook"
@@ -151,6 +152,13 @@ func (r *agentVersionResolver) Tasks(ctx context.Context, obj *configuration.Age
 	return log.Check(
 		r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, obj.ID),
 	).LogError(ctx, "failed to get task associations")
+}
+
+// Skills is the resolver for the skills field.
+func (r *agentVersionResolver) Skills(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.SkillAgentAssociation, error) {
+	return log.Check(
+		r.skillAgentAssociationQueries.FindSkillAgentAssociationsForAgentVersion(ctx, obj.ID),
+	).LogError(ctx, "failed to get skill associations")
 }
 
 // MemoryInteractionProfiles is the resolver for the memoryInteractionProfiles field.
@@ -956,6 +964,12 @@ func (r *mutationResolver) DeleteRoutes(ctx context.Context, routeIDs []common.E
 
 // CreateAgent is the resolver for the createAgent field.
 func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent) (*configuration.AgentVersion, error) {
+	if input.Skills.IsSet() {
+		if err := r.checkSkillsDeclareDifferentNames(ctx, input.Skills.Value()); err != nil {
+			return nil, err
+		}
+	}
+
 	agent, err := log.Check(r.agentQueries.CreateAgent(ctx, &configuration.AgentCreateParams{
 		Name:        input.Name,
 		Description: OptOfOmittable(input.Description),
@@ -1065,6 +1079,22 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 		}
 	}
 
+	if input.Skills.IsSet() {
+		for _, skillAssoc := range input.Skills.Value() {
+			_, err := r.skillAgentAssociationQueries.CreateSkillAgentAssociation(
+				ctx,
+				&configuration.SkillAgentAssociationCreateParams{
+					AgentVersionID: version.ID,
+					SkillID:        skillAssoc.SkillID,
+				},
+			)
+			if err != nil {
+				log.Error(ctx, "failed to associate skill with agent", "agent", agent.ID, "skill", skillAssoc.SkillID, "error", err)
+				return nil, err
+			}
+		}
+	}
+
 	if input.MemoryInteractionProfiles.IsSet() {
 		for _, profileAssoc := range input.MemoryInteractionProfiles.Value() {
 			_, err := r.memoryInteractionProfileAgentAssociationQueries.CreateMemoryInteractionProfileAgentAssociation(
@@ -1086,6 +1116,12 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 
 // UpdateAgent is the resolver for the updateAgent field.
 func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) (*configuration.AgentVersion, error) {
+	if input.Skills.IsSet() {
+		if err := r.checkSkillsDeclareDifferentNames(ctx, input.Skills.Value()); err != nil {
+			return nil, err
+		}
+	}
+
 	if input.Name.IsSet() || input.Description.IsSet() {
 		_, err := r.agentQueries.UpdateAgent(ctx, agentID, &configuration.AgentUpdateParams{
 			Name:        OptOfOmittable(input.Name),
@@ -1108,6 +1144,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		input.McpConnections.IsSet() ||
 		input.Particles.IsSet() ||
 		input.Tasks.IsSet() ||
+		input.Skills.IsSet() ||
 		input.MemoryInteractionProfiles.IsSet()) {
 		// No version-related fields to update, return the latest version
 		latestVersion, err := r.agentVersionQueries.GetLatestAgentVersion(ctx, agentID)
@@ -1301,6 +1338,42 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		}
 	}
 
+	if input.Skills.IsSet() {
+		skillAssociations, err := r.skillAgentAssociationQueries.FindSkillAgentAssociationsForAgentVersion(ctx, agentVersion.ID)
+		if err != nil {
+			log.Error(ctx, "failed to retrieve skill associations", "agent", agentID, "error", err)
+			return nil, err
+		}
+		currentSkills := make(map[configuration.SkillID]*configuration.SkillAgentAssociation, len(skillAssociations))
+		for _, a := range skillAssociations {
+			currentSkills[a.SkillID] = a
+		}
+
+		inputSkills := make(map[configuration.SkillID]struct{}, len(input.Skills.Value()))
+		for _, skillAssoc := range input.Skills.Value() {
+			if _, ok := currentSkills[skillAssoc.SkillID]; !ok {
+				_, err := r.skillAgentAssociationQueries.CreateSkillAgentAssociation(ctx, &configuration.SkillAgentAssociationCreateParams{
+					AgentVersionID: agentVersion.ID,
+					SkillID:        skillAssoc.SkillID,
+				})
+				if err != nil {
+					log.Error(ctx, "failed to associate skill with agent", "agent", agentID, "skill", skillAssoc.SkillID, "error", err)
+					return nil, err
+				}
+			}
+			inputSkills[skillAssoc.SkillID] = struct{}{}
+		}
+
+		for skillID, assoc := range currentSkills {
+			if _, ok := inputSkills[skillID]; !ok {
+				if err := r.skillAgentAssociationQueries.DeleteSkillAgentAssociation(ctx, assoc.ID); err != nil {
+					log.Error(ctx, "failed to remove skill from agent", "agent", agentID, "skill", skillID, "error", err)
+					return nil, err
+				}
+			}
+		}
+	}
+
 	if input.MemoryInteractionProfiles.IsSet() {
 		profileAssociations, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, agentVersion.ID)
 		if err != nil {
@@ -1388,6 +1461,15 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
+	}
+
+	skillAssocs, err := r.skillAgentAssociationQueries.FindSkillAgentAssociationsForAgentVersion(ctx, av.ID)
+	if err != nil {
+		return nil, err
+	}
+	newSkills := make([]*model.NewSkillAgentAssociation, 0, len(skillAssocs))
+	for _, assoc := range skillAssocs {
+		newSkills = append(newSkills, &model.NewSkillAgentAssociation{SkillID: assoc.SkillID})
 	}
 
 	var descPtr *string
@@ -1495,6 +1577,7 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		AskQuestionsToUser: graphql.OmittableOf(askQuestionsPtr),
 		McpConnections:     graphql.OmittableOf(newMCPs),
 		Particles:          graphql.OmittableOf(newParticles),
+		Skills:             graphql.OmittableOf(newSkills),
 	}
 
 	for i := 0; ; i++ {
@@ -2195,6 +2278,22 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 			})
 		}
 		updateAgent.Tasks = graphql.OmittableOf(modelTaskAssocs)
+	}
+
+	if input.Skills.IsSet() {
+		updateAgent.Skills = input.Skills
+	} else {
+		skillAssocs, err := r.skillAgentAssociationQueries.FindSkillAgentAssociationsForAgentVersion(ctx, av.ID)
+		if err != nil {
+			return nil, err
+		}
+		modelSkillAssocs := make([]*model.NewSkillAgentAssociation, 0, len(skillAssocs))
+		for _, assoc := range skillAssocs {
+			modelSkillAssocs = append(modelSkillAssocs, &model.NewSkillAgentAssociation{
+				SkillID: assoc.SkillID,
+			})
+		}
+		updateAgent.Skills = graphql.OmittableOf(modelSkillAssocs)
 	}
 
 	if input.MemoryInteractionProfiles.IsSet() {
@@ -3928,10 +4027,10 @@ func (r *mutationResolver) UpdateInstalledParticle(ctx context.Context, input mo
 	if newKvWorkspaceID.IsSet() && !manifestGrantsKV {
 		return nil, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is not allowed (manifest does not grant the KV capability)")
 	}
-	if manifestGrantsKV && !newKvWorkspaceID.IsSet() && !install.KvWorkspaceID.IsSet() {
+	if manifestGrantsKV && !newKvWorkspaceID.IsSet() && !install.KvWorkspaceID.HasValue() {
 		return nil, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability and the install has no binding) — call replacementRequirements first")
 	}
-	dropKV := !manifestGrantsKV && install.KvWorkspaceID.IsSet()
+	dropKV := !manifestGrantsKV && install.KvWorkspaceID.HasValue()
 
 	switch {
 	case newKvWorkspaceID.IsSet():
@@ -4120,6 +4219,125 @@ func (r *mutationResolver) DeleteTaskDefinitions(ctx context.Context, taskDefini
 			return nil, err
 		}
 		results[i] = taskDefinitionID.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// CreateSkill is the resolver for the createSkill field.
+func (r *mutationResolver) CreateSkill(ctx context.Context, input model.NewSkill) (*configuration.Skill, error) {
+	d, err := readSkillSource(*input.Source)
+	if err != nil {
+		return nil, skillInputError(err)
+	}
+	name := d.Name
+	if input.Name.IsSet() && input.Name.Value() != nil {
+		name = *input.Name.Value()
+	}
+	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.Skill, error) {
+		if err := r.checkSkillNameFree(ctx, name); err != nil {
+			return nil, err
+		}
+		created, err := r.skillQueries.CreateSkill(ctx, &configuration.SkillCreateParams{
+			Name:         name,
+			DeclaredName: d.Name,
+			Description:  d.Description,
+			Instructions: d.Instructions,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return created, r.replaceSkillFiles(ctx, created.ID, d)
+	})).LogError(ctx, "failed to create skill")
+}
+
+// UpdateSkill is the resolver for the updateSkill field.
+func (r *mutationResolver) UpdateSkill(ctx context.Context, skillID common.EntityID[configuration.Skill], input model.UpdateSkill) (*configuration.Skill, error) {
+	var d *skill.Definition
+	if input.Source.IsSet() && input.Source.Value() != nil {
+		read, err := readSkillSource(*input.Source.Value())
+		if err != nil {
+			return nil, skillInputError(err)
+		}
+		d = &read
+	}
+	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.Skill, error) {
+		current, err := r.skillQueries.GetSkill(ctx, skillID)
+		if err != nil {
+			return nil, err
+		}
+
+		var params configuration.SkillUpdateParams
+		if input.Name.IsSet() && input.Name.Value() != nil && *input.Name.Value() != current.Name {
+			name := *input.Name.Value()
+			if err := r.checkSkillNameFree(ctx, name); err != nil {
+				return nil, err
+			}
+			params.Name = optional.Of(name)
+		}
+		if d != nil {
+			if d.Name != current.DeclaredName {
+				if err := r.checkDeclaredNameFreeOnAgents(ctx, current, d.Name); err != nil {
+					return nil, err
+				}
+			}
+			params.DeclaredName = optional.Of(d.Name)
+			params.Description = optional.Of(d.Description)
+			params.Instructions = optional.Of(d.Instructions)
+		}
+
+		updated, err := r.skillQueries.UpdateSkill(ctx, skillID, &params)
+		if err != nil {
+			return nil, err
+		}
+		if d != nil {
+			if err := r.replaceSkillFiles(ctx, skillID, *d); err != nil {
+				return nil, err
+			}
+		}
+		return updated, nil
+	})).LogError(ctx, "failed to update skill", "skillID", skillID)
+}
+
+// EditSkillFiles is the resolver for the editSkillFiles field.
+func (r *mutationResolver) EditSkillFiles(ctx context.Context, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) (*configuration.Skill, error) {
+	edit, err := readSkillFolderEdit(input)
+	if err != nil {
+		return nil, skillInputError(err)
+	}
+	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.Skill, error) {
+		current, err := r.skillQueries.GetSkill(ctx, skillID)
+		if err != nil {
+			return nil, err
+		}
+		return r.editSkillFiles(ctx, current, edit)
+	})).LogError(ctx, "failed to edit skill files", "skillID", skillID)
+}
+
+// CopySkill is the resolver for the copySkill field.
+func (r *mutationResolver) CopySkill(ctx context.Context, skillID common.EntityID[configuration.Skill], name string) (*configuration.Skill, error) {
+	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.Skill, error) {
+		if err := r.checkSkillNameFree(ctx, name); err != nil {
+			return nil, err
+		}
+		copied, err := r.skillQueries.CopySkill(ctx, skillID, name)
+		if err != nil {
+			return nil, err
+		}
+		return copied, r.skillFileQueries.CopySkillFiles(ctx, skillID, copied.ID)
+	})).LogError(ctx, "failed to copy skill", "skillID", skillID)
+}
+
+// DeleteSkills is the resolver for the deleteSkills field.
+// The ON DELETE RESTRICT on skill_agent_association.skill_id refuses to delete
+// a skill an agent still uses.
+func (r *mutationResolver) DeleteSkills(ctx context.Context, skillIDs []common.EntityID[configuration.Skill]) (*model.DeleteResults, error) {
+	results := make([]string, len(skillIDs))
+	for i, skillID := range skillIDs {
+		if err := r.skillQueries.DeleteSkill(ctx, skillID); err != nil {
+			log.Error(ctx, "failed to delete skill", "skillID", skillID, "error", err)
+			return nil, err
+		}
+		results[i] = skillID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }
@@ -5510,6 +5728,40 @@ func (r *queryResolver) TaskDefinitionByName(ctx context.Context, name string) (
 	return log.Check(td, err).LogError(ctx, "failed to get task definition by name")
 }
 
+// Skills is the resolver for the skills field.
+func (r *queryResolver) Skills(ctx context.Context, first int, after *string, orderBy model.SkillOrderBy, order model.Order, query *string) (*model.SkillConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil && *query != "" {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&skillPaginatedQueryAdapter{
+			q:       r.skillQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query skills")
+	return (*model.SkillConnection)(conn), err
+}
+
+// Skill is the resolver for the skill field.
+func (r *queryResolver) Skill(ctx context.Context, id common.EntityID[configuration.Skill]) (*configuration.Skill, error) {
+	return r.skillQueries.GetSkill(ctx, id)
+}
+
+// SkillByName is the resolver for the skillByName field.
+func (r *queryResolver) SkillByName(ctx context.Context, name string) (*configuration.Skill, error) {
+	s, err := r.skillQueries.GetSkillByName(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(s, err).LogError(ctx, "failed to get skill by name")
+}
+
 // Workspaces is the resolver for the workspaces field.
 func (r *queryResolver) Workspaces(ctx context.Context, first int, after *string, orderBy model.WorkspaceOrderBy, order model.Order, query *string) (*model.WorkspacesConnection, error) {
 	var queryOpt optional.Optional[string]
@@ -6162,6 +6414,39 @@ func (r *routeResolver) Mesh(ctx context.Context, obj *configuration.Route) (*co
 	).LogError(ctx, "failed to get mesh")
 }
 
+// Files is the resolver for the files field.
+func (r *skillResolver) Files(ctx context.Context, obj *configuration.Skill) ([]*configuration.SkillFile, error) {
+	return log.Check(
+		r.skillFileQueries.FindSkillFilesForSkill(ctx, obj.ID),
+	).LogError(ctx, "failed to get skill files", "skillID", obj.ID)
+}
+
+// AgentUsageCount is the resolver for the agentUsageCount field.
+func (r *skillResolver) AgentUsageCount(ctx context.Context, obj *configuration.Skill) (int, error) {
+	return log.Check(
+		r.skillQueries.GetSkillAgentCount(ctx, obj.ID),
+	).LogError(ctx, "failed to get skill agent count")
+}
+
+// Skill is the resolver for the skill field.
+func (r *skillAgentAssociationResolver) Skill(ctx context.Context, obj *configuration.SkillAgentAssociation) (*configuration.Skill, error) {
+	return log.Check(
+		r.skillQueries.GetSkill(ctx, obj.SkillID),
+	).LogError(ctx, "failed to get skill")
+}
+
+// Content is the resolver for the content field.
+func (r *skillFileResolver) Content(ctx context.Context, obj *configuration.SkillFile) (string, error) {
+	// The queries that list files leave the content out, so it is read here.
+	f, err := log.Check(
+		r.skillFileQueries.GetSkillFile(ctx, obj.ID),
+	).LogError(ctx, "failed to get skill file", "skillFileID", obj.ID)
+	if err != nil {
+		return "", err
+	}
+	return f.Content, nil
+}
+
 // TaskDefinition is the resolver for the taskDefinition field on TaskAgentAssociation.
 func (r *taskAgentAssociationResolver) TaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error) {
 	return log.Check(
@@ -6746,6 +7031,17 @@ func (r *Resolver) Resource() generated.ResourceResolver { return &resourceResol
 // Route returns generated.RouteResolver implementation.
 func (r *Resolver) Route() generated.RouteResolver { return &routeResolver{r} }
 
+// Skill returns generated.SkillResolver implementation.
+func (r *Resolver) Skill() generated.SkillResolver { return &skillResolver{r} }
+
+// SkillAgentAssociation returns generated.SkillAgentAssociationResolver implementation.
+func (r *Resolver) SkillAgentAssociation() generated.SkillAgentAssociationResolver {
+	return &skillAgentAssociationResolver{r}
+}
+
+// SkillFile returns generated.SkillFileResolver implementation.
+func (r *Resolver) SkillFile() generated.SkillFileResolver { return &skillFileResolver{r} }
+
 // TaskAgentAssociation returns generated.TaskAgentAssociationResolver implementation.
 func (r *Resolver) TaskAgentAssociation() generated.TaskAgentAssociationResolver {
 	return &taskAgentAssociationResolver{r}
@@ -6818,6 +7114,9 @@ type particleArtifactResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
 type resourceResolver struct{ *Resolver }
 type routeResolver struct{ *Resolver }
+type skillResolver struct{ *Resolver }
+type skillAgentAssociationResolver struct{ *Resolver }
+type skillFileResolver struct{ *Resolver }
 type taskAgentAssociationResolver struct{ *Resolver }
 type taskDefinitionResolver struct{ *Resolver }
 type traceResolver struct{ *Resolver }

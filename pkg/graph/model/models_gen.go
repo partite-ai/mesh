@@ -145,6 +145,15 @@ type DeleteResults struct {
 	Ids []string `json:"ids"`
 }
 
+// Changes to some files of a skill. Paths are relative to the skill folder, such
+// as SKILL.md or reference/forms.md. A path can't be both put and removed.
+type EditSkillFiles struct {
+	// Files to add, or to put in place of the file the skill has at the path.
+	Put graphql.Omittable[[]*SkillSourceFile] `json:"put,omitempty"`
+	// Paths of files to remove. SKILL.md can't be removed.
+	Remove graphql.Omittable[[]string] `json:"remove,omitempty"`
+}
+
 // What an embedding profile holds. taskType is accepted by Google only.
 type EmbeddingProfileConfig struct {
 	Model          string  `json:"model"`
@@ -930,6 +939,8 @@ type ModelProfileConfig struct {
 	TopK                 *int             `json:"topK,omitempty"`
 	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
 	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
+	ThinkingType         *ThinkingType    `json:"thinkingType,omitempty"`
+	ThinkingDisplay      *ThinkingDisplay `json:"thinkingDisplay,omitempty"`
 }
 
 // Vendor-suggested values to prefill a new profile with.
@@ -940,6 +951,8 @@ type ModelProfileConfigDefaults struct {
 	TopK                 *int             `json:"topK,omitempty"`
 	ThinkingBudgetTokens *int             `json:"thinkingBudgetTokens,omitempty"`
 	ReasoningEffort      *ReasoningEffort `json:"reasoningEffort,omitempty"`
+	ThinkingType         *ThinkingType    `json:"thinkingType,omitempty"`
+	ThinkingDisplay      *ThinkingDisplay `json:"thinkingDisplay,omitempty"`
 }
 
 type ModelProfileConfigInput struct {
@@ -950,6 +963,8 @@ type ModelProfileConfigInput struct {
 	TopK                 graphql.Omittable[*int]             `json:"topK,omitempty"`
 	ThinkingBudgetTokens graphql.Omittable[*int]             `json:"thinkingBudgetTokens,omitempty"`
 	ReasoningEffort      graphql.Omittable[*ReasoningEffort] `json:"reasoningEffort,omitempty"`
+	ThinkingType         graphql.Omittable[*ThinkingType]    `json:"thinkingType,omitempty"`
+	ThinkingDisplay      graphql.Omittable[*ThinkingDisplay] `json:"thinkingDisplay,omitempty"`
 }
 
 // One model profile of a provider to change, named by its ID. The profile
@@ -1108,6 +1123,7 @@ type NewAgent struct {
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
 
@@ -1384,6 +1400,18 @@ type NewRouteSegment struct {
 	Weight int `json:"weight"`
 }
 
+type NewSkill struct {
+	// The skill's name, unique across skills. Left out, it is the name the
+	// skill's SKILL.md declares.
+	Name   graphql.Omittable[*string] `json:"name,omitempty"`
+	Source *SkillSource               `json:"source"`
+}
+
+type NewSkillAgentAssociation struct {
+	// The ID of the skill this agent version can load.
+	SkillID common.EntityID[configuration.Skill] `json:"skillID"`
+}
+
 type NewTaskAgentAssociation struct {
 	// The ID of the task definition to expose to this agent version as a tool.
 	TaskDefinitionID common.EntityID[configuration.TaskDefinition] `json:"taskDefinitionID"`
@@ -1654,6 +1682,33 @@ type SigningKeyParticleCredentialInput struct {
 	Key       string `json:"key"`
 }
 
+type SkillConnection struct {
+	TotalCount int          `json:"totalCount"`
+	PageInfo   *PageInfo    `json:"pageInfo"`
+	Edges      []*SkillEdge `json:"edges"`
+}
+
+type SkillEdge struct {
+	Node   *configuration.Skill `json:"node"`
+	Cursor string               `json:"cursor"`
+}
+
+// A skill folder, as a zip or as its files. Give exactly one of archive and files.
+type SkillSource struct {
+	// A zip of the skill folder.
+	Archive graphql.Omittable[*graphql.Upload] `json:"archive,omitempty"`
+	// The files of the skill folder.
+	Files graphql.Omittable[[]*SkillSourceFile] `json:"files,omitempty"`
+}
+
+// One file of a skill folder. Give exactly one of text and upload.
+type SkillSourceFile struct {
+	// The path of the file in the folder, such as pdf-forms/reference/fields.md.
+	Path   string                             `json:"path"`
+	Text   graphql.Omittable[*string]         `json:"text,omitempty"`
+	Upload graphql.Omittable[*graphql.Upload] `json:"upload,omitempty"`
+}
+
 type TaskDefinitionConnection struct {
 	TotalCount int                   `json:"totalCount"`
 	PageInfo   *PageInfo             `json:"pageInfo"`
@@ -1741,6 +1796,7 @@ type UpdateAgent struct {
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
 
@@ -1891,6 +1947,7 @@ type UpdateMeshAgent struct {
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
 
@@ -1932,6 +1989,13 @@ type UpdateRoute struct {
 	Name        graphql.Omittable[*string]            `json:"name,omitempty"`
 	Description graphql.Omittable[*string]            `json:"description,omitempty"`
 	Segments    graphql.Omittable[[]*NewRouteSegment] `json:"segments,omitempty"`
+}
+
+type UpdateSkill struct {
+	// A new name for the skill, unique across skills.
+	Name graphql.Omittable[*string] `json:"name,omitempty"`
+	// A new skill folder to replace the skill's content with.
+	Source graphql.Omittable[*SkillSource] `json:"source,omitempty"`
 }
 
 type UpdateTaskDefinition struct {
@@ -4032,6 +4096,8 @@ const (
 	ProfileParameterTopK                 ProfileParameter = "TOP_K"
 	ProfileParameterThinkingBudgetTokens ProfileParameter = "THINKING_BUDGET_TOKENS"
 	ProfileParameterReasoningEffort      ProfileParameter = "REASONING_EFFORT"
+	ProfileParameterThinkingType         ProfileParameter = "THINKING_TYPE"
+	ProfileParameterThinkingDisplay      ProfileParameter = "THINKING_DISPLAY"
 )
 
 var AllProfileParameter = []ProfileParameter{
@@ -4041,11 +4107,13 @@ var AllProfileParameter = []ProfileParameter{
 	ProfileParameterTopK,
 	ProfileParameterThinkingBudgetTokens,
 	ProfileParameterReasoningEffort,
+	ProfileParameterThinkingType,
+	ProfileParameterThinkingDisplay,
 }
 
 func (e ProfileParameter) IsValid() bool {
 	switch e {
-	case ProfileParameterMaxTokens, ProfileParameterTemperature, ProfileParameterTopP, ProfileParameterTopK, ProfileParameterThinkingBudgetTokens, ProfileParameterReasoningEffort:
+	case ProfileParameterMaxTokens, ProfileParameterTemperature, ProfileParameterTopP, ProfileParameterTopK, ProfileParameterThinkingBudgetTokens, ProfileParameterReasoningEffort, ProfileParameterThinkingType, ProfileParameterThinkingDisplay:
 		return true
 	}
 	return false
@@ -4319,6 +4387,61 @@ func (e SchemaRefType) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+type SkillOrderBy string
+
+const (
+	SkillOrderByName      SkillOrderBy = "NAME"
+	SkillOrderByCreatedAt SkillOrderBy = "CREATED_AT"
+)
+
+var AllSkillOrderBy = []SkillOrderBy{
+	SkillOrderByName,
+	SkillOrderByCreatedAt,
+}
+
+func (e SkillOrderBy) IsValid() bool {
+	switch e {
+	case SkillOrderByName, SkillOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e SkillOrderBy) String() string {
+	return string(e)
+}
+
+func (e *SkillOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SkillOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SkillOrderBy", str)
+	}
+	return nil
+}
+
+func (e SkillOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SkillOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SkillOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 type TaskDefinitionOrderBy string
 
 const (
@@ -4369,6 +4492,131 @@ func (e *TaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e TaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// What a model returns of its thinking. Each provider accepts its own subset.
+type ThinkingDisplay string
+
+const (
+	// Summaries of the reasoning, with any progress updates mixed in.
+	ThinkingDisplaySummarized ThinkingDisplay = "SUMMARIZED"
+	// Only the progress updates the model writes between tool calls. Reasoning stays hidden.
+	ThinkingDisplayUpdates ThinkingDisplay = "UPDATES"
+	// Nothing. Thinking blocks come back empty.
+	ThinkingDisplayOmitted ThinkingDisplay = "OMITTED"
+)
+
+var AllThinkingDisplay = []ThinkingDisplay{
+	ThinkingDisplaySummarized,
+	ThinkingDisplayUpdates,
+	ThinkingDisplayOmitted,
+}
+
+func (e ThinkingDisplay) IsValid() bool {
+	switch e {
+	case ThinkingDisplaySummarized, ThinkingDisplayUpdates, ThinkingDisplayOmitted:
+		return true
+	}
+	return false
+}
+
+func (e ThinkingDisplay) String() string {
+	return string(e)
+}
+
+func (e *ThinkingDisplay) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ThinkingDisplay(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ThinkingDisplay", str)
+	}
+	return nil
+}
+
+func (e ThinkingDisplay) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ThinkingDisplay) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ThinkingDisplay) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How a model thinks. Each provider accepts its own subset.
+type ThinkingType string
+
+const (
+	// The model decides whether and how much to think.
+	ThinkingTypeAdaptive ThinkingType = "ADAPTIVE"
+	// The model thinks within thinkingBudgetTokens.
+	ThinkingTypeEnabled ThinkingType = "ENABLED"
+	// The model does not think.
+	ThinkingTypeDisabled ThinkingType = "DISABLED"
+	// The model does no up-front thinking but writes progress updates between tool calls.
+	ThinkingTypeBetweenTools ThinkingType = "BETWEEN_TOOLS"
+)
+
+var AllThinkingType = []ThinkingType{
+	ThinkingTypeAdaptive,
+	ThinkingTypeEnabled,
+	ThinkingTypeDisabled,
+	ThinkingTypeBetweenTools,
+}
+
+func (e ThinkingType) IsValid() bool {
+	switch e {
+	case ThinkingTypeAdaptive, ThinkingTypeEnabled, ThinkingTypeDisabled, ThinkingTypeBetweenTools:
+		return true
+	}
+	return false
+}
+
+func (e ThinkingType) String() string {
+	return string(e)
+}
+
+func (e *ThinkingType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ThinkingType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ThinkingType", str)
+	}
+	return nil
+}
+
+func (e ThinkingType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ThinkingType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ThinkingType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

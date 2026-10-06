@@ -64,6 +64,11 @@ models:
   - name: TaskDefinition
   - name: TaskAgentAssociation
     display_name: Agent
+  - name: Skill
+  - name: SkillAgentAssociation
+    display_name: Agent
+  - name: SkillFile
+    skip_update_parameters: true
   - name: Workspace
   - name: InstalledParticleMount
   - name: WorkspacePendingDelete

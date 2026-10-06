@@ -16,6 +16,15 @@ type remoteStoreClient struct {
 	apiKeySecret string
 }
 
+// statusError is a response from the remote store that was not 200 OK.
+type statusError struct {
+	code int
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("error fetching: received status code %d", e.code)
+}
+
 type requestInfo struct {
 	Path   string
 	Query  url.Values
@@ -43,7 +52,7 @@ func (c *remoteStoreClient) Get(ctx context.Context, r requestInfo) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("error fetching: received status code %d", resp.StatusCode)
+		return &statusError{code: resp.StatusCode}
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(r.Target); err != nil {

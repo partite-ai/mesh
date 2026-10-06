@@ -557,6 +557,51 @@ func (a *taskDefinitionPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[conf
 	}
 }
 
+type skillPaginatedQueryAdapter struct {
+	q       configuration.SkillQueries
+	order   model.Order
+	orderBy model.SkillOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *skillPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllSkillsCount(ctx, a.query)
+}
+
+func (a *skillPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.Skill, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.SkillOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.SkillOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllSkills(ctx, op)
+}
+
+func (a *skillPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *skillPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.Skill, string]) *model.SkillEdge {
+	return &model.SkillEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}
+
 type tracePaginatedQueryAdapter struct {
 	q       trace.TraceQueries
 	orderBy model.TraceOrderBy

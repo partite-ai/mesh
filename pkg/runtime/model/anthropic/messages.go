@@ -130,6 +130,29 @@ func (m modelResponseThinking) EncodeMessagePart(encoder model.MessagePartEncode
 	encoder.EncodeModelResponsePart(m)
 }
 
+// modelResponseProgressUpdate is a progress update the model wrote between
+// tool calls. It comes back as a thinking block but is written for the user,
+// so it reads as text. It goes back to the model as the thinking block it was.
+type modelResponseProgressUpdate struct {
+	block anthropic.ContentBlockParamUnion
+}
+
+func (m modelResponseProgressUpdate) GetText() string {
+	return *m.block.GetThinking()
+}
+
+func (m modelResponseProgressUpdate) getAnthropicBlock() anthropic.ContentBlockParamUnion {
+	return m.block
+}
+
+func (m *modelResponseProgressUpdate) setAnthropicBlock(block anthropic.ContentBlockParamUnion) {
+	m.block = block
+}
+
+func (m modelResponseProgressUpdate) EncodeMessagePart(encoder model.MessagePartEncoder) {
+	encoder.EncodeModelResponsePart(m)
+}
+
 type modelResponseOtherBlock struct {
 	union anthropic.ContentBlockParamUnion
 }
@@ -178,6 +201,7 @@ func init() {
 	serde.RegisterSerde(anthropicBlockSerde[modelResponseText, *modelResponseText]{})
 	serde.RegisterSerde(modelResponseToolCallSerde{})
 	serde.RegisterSerde(anthropicBlockSerde[modelResponseThinking, *modelResponseThinking]{})
+	serde.RegisterSerde(anthropicBlockSerde[modelResponseProgressUpdate, *modelResponseProgressUpdate]{})
 	serde.RegisterSerde(anthropicBlockSerde[modelResponseOtherBlock, *modelResponseOtherBlock]{})
 }
 

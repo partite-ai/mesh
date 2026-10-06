@@ -163,6 +163,11 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 				OfComputerCall: &param,
 			})
 		case responses.ResponseReasoningItem:
+			// A request stores no response, so a reasoning item stored without
+			// its encrypted content refers to nothing and is left out.
+			if variant.EncryptedContent == "" {
+				return
+			}
 			param := variant.ToParam()
 			e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
 				OfReasoning: &param,
@@ -179,26 +184,89 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	}
 }
 
-// EncodeToolOutput writes a tool's output. A function call output holds text
-// only, so content that is not text is noted in its place.
+// EncodeToolOutput writes a tool's output. An output that holds only text is
+// one string. One with an image or a PDF the model can take is a list of
+// content items, with the text in input_text items.
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
 	e.currentInputMessage = nil
 
-	text, err := e.resources.ToolOutputText(output)
+	contents, shown, err := e.toolOutputContents(callID, output)
 	if err != nil {
 		e.err = err
 		return
 	}
-	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
-	if isError {
-		message = "ERROR: " + text
+	if !shown {
+		text, err := e.resources.ToolOutputText(output)
+		if err != nil {
+			e.err = err
+			return
+		}
+		e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
+			OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
+				CallID: callID,
+				Output: toolOutputMessage(callID, text, isError),
+			},
+		})
+		return
 	}
-	e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
-		OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
-			CallID: callID,
-			Output: message,
-		},
+
+	// openai-go v1.12.0 types the output as a string, so the item is written
+	// as the API takes it.
+	if isError {
+		contents = append([]map[string]any{{"type": "input_text", "text": "ERROR:"}}, contents...)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"type":    "function_call_output",
+		"call_id": callID,
+		"output":  contents,
 	})
+	if err != nil {
+		e.err = err
+		return
+	}
+	e.messages = append(e.messages, param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(raw)))
+}
+
+func toolOutputMessage(callID, text string, isError bool) string {
+	if isError {
+		return "ERROR: " + text
+	}
+	return fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
+}
+
+// toolOutputContents returns a tool's output as content items, and whether
+// any of them is an image or a PDF the model can take.
+func (e *partEncoder) toolOutputContents(callID string, output []serializable.Value) ([]map[string]any, bool, error) {
+	items, err := e.resources.ToolOutputItems(output)
+	if err != nil {
+		return nil, false, err
+	}
+	var contents []map[string]any
+	shown := false
+	for _, item := range items {
+		if item.AssetID == "" {
+			text := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, item.Text)
+			contents = append(contents, map[string]any{"type": "input_text", "text": text})
+			continue
+		}
+		content, err := e.resources.ReadAsset(item.AssetID)
+		if err != nil {
+			return nil, false, err
+		}
+		switch {
+		case isImage(content.MimeType) && contentLimits.Fits(content):
+			contents = append(contents, map[string]any{"type": "input_image", "image_url": dataURL(content)})
+			shown = true
+		case isPDF(content.MimeType) && contentLimits.Fits(content):
+			contents = append(contents, map[string]any{"type": "input_file", "file_data": dataURL(content), "filename": item.AssetID + ".pdf"})
+			shown = true
+		case resource.IsText(content.MimeType):
+			contents = append(contents, map[string]any{"type": "input_text", "text": content.Text})
+		default:
+			contents = append(contents, map[string]any{"type": "input_text", "text": model.CannotShowContent(content.MimeType)})
+		}
+	}
+	return contents, shown, nil
 }
 
 func (e *partEncoder) EncodeResources(resources *model.Resources) {

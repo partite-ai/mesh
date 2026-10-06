@@ -49,6 +49,9 @@ type ParticleCredentialSecretID = common.EntityID[ParticleCredentialSecret]
 type RouteID = common.EntityID[Route]
 type TaskDefinitionID = common.EntityID[TaskDefinition]
 type TaskAgentAssociationID = common.EntityID[TaskAgentAssociation]
+type SkillID = common.EntityID[Skill]
+type SkillAgentAssociationID = common.EntityID[SkillAgentAssociation]
+type SkillFileID = common.EntityID[SkillFile]
 type WorkspaceID = common.EntityID[Workspace]
 type InstalledParticleMountID = common.EntityID[InstalledParticleMount]
 type WorkspacePendingDeleteID = common.EntityID[WorkspacePendingDelete]
@@ -103,6 +106,9 @@ func init() {
 	common.RegisterIDType[ParticleCredentialSecret]("cprs")
 	common.RegisterIDType[TaskDefinition]("ctsk")
 	common.RegisterIDType[TaskAgentAssociation]("ctaa")
+	common.RegisterIDType[Skill]("cskl")
+	common.RegisterIDType[SkillAgentAssociation]("cska")
+	common.RegisterIDType[SkillFile]("cskf")
 	common.RegisterIDType[Route]("crte")
 	common.RegisterIDType[Workspace]("cwsp")
 	common.RegisterIDType[InstalledParticleMount]("cipm")
@@ -1217,6 +1223,73 @@ type TaskAgentAssociation struct {
 type taskAgentAssociationQueries interface {
 	FindTaskAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*TaskAgentAssociation, error)
 	DeleteTaskAgentAssociationsByTaskDefinition(ctx context.Context, taskDefinitionID TaskDefinitionID) error
+}
+
+// Skill is a set of instructions an agent loads when a task calls for them,
+// with the files those instructions refer to. It comes from an uploaded skill
+// folder, whose files are SkillFiles as they were written, SKILL.md among
+// them. DeclaredName and Description are read from the front matter of that
+// SKILL.md, and Instructions from the rest of it.
+//
+// Name is the skill's own name here, unique across skills, so two skills can
+// come from folders that declare the same name. The agent sees DeclaredName.
+type Skill struct {
+	ID           SkillID `modelg:"pk,computed"`
+	Name         string
+	DeclaredName string
+	Description  string
+	Instructions string
+	CreatedAt    time.Time `modelg:"computed"`
+	UpdatedAt    time.Time `modelg:"computed"`
+}
+
+// SkillFile is one file of a skill, as it was written. Path is relative to the
+// skill folder, such as "SKILL.md" or "reference/forms.md".
+//
+// The queries that list files leave Content out, so it is read only for the
+// file an agent or a client asks for. Size is the length of Content in bytes.
+type SkillFile struct {
+	ID        SkillFileID `modelg:"pk,computed"`
+	SkillID   SkillID     `modelg:"immutable"`
+	Path      string      `modelg:"immutable"`
+	Content   string      `modelg:"immutable"`
+	Size      int64       `modelg:"computed"`
+	CreatedAt time.Time   `modelg:"computed"`
+	UpdatedAt time.Time   `modelg:"computed"`
+}
+
+type skillFileQueries interface {
+	FindSkillFilesForSkill(ctx context.Context, skillID SkillID) ([]*SkillFile, error)
+	FindSkillFilesWithContentForSkill(ctx context.Context, skillID SkillID) ([]*SkillFile, error)
+	FindSkillFilesForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*SkillFile, error)
+	GetSkillFileByPath(ctx context.Context, skillID SkillID, path string) (*SkillFile, error)
+	DeleteSkillFilesForSkill(ctx context.Context, skillID SkillID) error
+	CopySkillFiles(ctx context.Context, fromSkillID SkillID, toSkillID SkillID) error
+	UpsertSkillFile(ctx context.Context, skillID SkillID, path string, content string) error
+	DeleteSkillFileByPath(ctx context.Context, skillID SkillID, path string) error
+}
+
+type skillQueries interface {
+	GetSkillByName(ctx context.Context, name string) (*Skill, error)
+	CopySkill(ctx context.Context, id SkillID, name string) (*Skill, error)
+	FindSkillsSharingAgentVersionsWithDeclaredName(ctx context.Context, skillID SkillID, declaredName string) ([]*Skill, error)
+	FindAllSkills(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Skill, string], error)
+	FindAllSkillsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	GetSkillAgentCount(ctx context.Context, skillID SkillID) (int, error)
+	FindSkillsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Skill, error)
+}
+
+// SkillAgentAssociation gives an AgentVersion a Skill to load.
+type SkillAgentAssociation struct {
+	ID             SkillAgentAssociationID `modelg:"pk,computed"`
+	AgentVersionID AgentVersionID          `modelg:"immutable"`
+	SkillID        SkillID                 `modelg:"immutable"`
+	CreatedAt      time.Time               `modelg:"computed"`
+	UpdatedAt      time.Time               `modelg:"computed"`
+}
+
+type skillAgentAssociationQueries interface {
+	FindSkillAgentAssociationsForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*SkillAgentAssociation, error)
 }
 
 // WorkspaceScope discriminates a workspace's lifetime/visibility.

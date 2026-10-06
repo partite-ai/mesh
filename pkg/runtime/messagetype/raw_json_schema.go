@@ -1,11 +1,10 @@
 package messagetype
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -18,29 +17,20 @@ import (
 // EncodeJSONSchema hands out the schema's top-level keywords with their values
 // as written, so every nested key, such as each property, keeps its place.
 func MessageTypeFromRawJSONSchema(schema json.RawMessage) (MessageType, error) {
-	decoded, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read schema: %w", err)
-	}
-	compiler := jsonschema.NewCompiler()
-	if err := compiler.AddResource("schema.json", decoded); err != nil {
-		return nil, fmt.Errorf("failed to add schema: %w", err)
-	}
-	compiled, err := compiler.Compile("schema.json")
-	if err != nil {
-		return nil, fmt.Errorf("failed to compile schema: %w", err)
-	}
-
 	var keywords map[string]json.RawMessage
 	if err := json.Unmarshal(schema, &keywords); err != nil {
 		return nil, fmt.Errorf("the schema is not a JSON object: %w", err)
 	}
-	return &rawJSONSchemaMessageType{keywords: keywords, compiled: compiled}, nil
+	resolved, err := resolveJSONSchema(schema)
+	if err != nil {
+		return nil, err
+	}
+	return &rawJSONSchemaMessageType{keywords: keywords, resolved: resolved}, nil
 }
 
 type rawJSONSchemaMessageType struct {
 	keywords map[string]json.RawMessage
-	compiled *jsonschema.Schema
+	resolved *jsonschema.Resolved
 }
 
 func (r *rawJSONSchemaMessageType) Validate(value serializable.VMap) error {
@@ -49,11 +39,39 @@ func (r *rawJSONSchemaMessageType) Validate(value serializable.VMap) error {
 	if e.err != nil {
 		return fmt.Errorf("failed to encode value: %w", e.err)
 	}
-	if err := r.compiled.Validate(e.val); err != nil {
+	if err := r.resolved.Validate(e.val); err != nil {
 		return fmt.Errorf("value does not match schema: %w", err)
 	}
 	return nil
 }
+
+// resolveJSONSchema reads a schema and prepares it for validation. The
+// validator knows draft-07 and draft 2020-12. A schema that names another
+// draft, such as 2019-09, is validated as 2020-12, which keeps the keywords
+// most of them share.
+func resolveJSONSchema(raw []byte) (*jsonschema.Resolved, error) {
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, fmt.Errorf("failed to read schema: %w", err)
+	}
+	switch schema.Schema {
+	case "", draft07, draft07Secure, draft202012:
+	default:
+		schema.Schema = ""
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile schema: %w", err)
+	}
+	return resolved, nil
+}
+
+// The $schema values the validator knows.
+const (
+	draft07       = "http://json-schema.org/draft-07/schema#"
+	draft07Secure = "https://json-schema.org/draft-07/schema#"
+	draft202012   = "https://json-schema.org/draft/2020-12/schema"
+)
 
 // EncodeJSONSchema returns a new map each time, so a caller that adds to it,
 // such as one that gives the schema a description, changes nothing here.

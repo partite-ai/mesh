@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
@@ -513,6 +514,26 @@ func (e *userPartEncoder) EncodeSystemInstructionsPart(sectionName string, text 
 	))
 }
 
+// EncodeToolOutput records what a tool call returned. The encoder embeds the
+// null encoder, so without this method tool outputs would be dropped from the
+// trace with no error.
+func (e *userPartEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
+	e.toolOutput = append(e.toolOutput, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "call_id",
+			Value: serializable.VString(callID),
+		},
+		serializable.ObjectProperty{
+			Key:   "output",
+			Value: serializable.NewList(output...),
+		},
+		serializable.ObjectProperty{
+			Key:   "is_error",
+			Value: serializable.VBool(isError),
+		},
+	))
+}
+
 func (e *userPartEncoder) EncodeResources(resources *model.Resources) {
 	e.resources = resources
 }
@@ -626,7 +647,14 @@ func (e *agentPartEncoder) EncodeModelResponsePart(part model.ModelResponsePart)
 			},
 		))
 	case model.ModelResponsePartThinking:
-		e.thinking = append(e.thinking, serializable.VString(p.GetThoughts()))
+		// A model can return a thinking block with no text, such as one whose
+		// thoughts are redacted or kept only as a signature. It has nothing to
+		// show, so the trace leaves it out.
+		thoughts := p.GetThoughts()
+		if strings.TrimSpace(thoughts) == "" {
+			return
+		}
+		e.thinking = append(e.thinking, serializable.VString(thoughts))
 	}
 }
 

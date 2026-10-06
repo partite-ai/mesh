@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"google.golang.org/genai"
 
@@ -66,11 +67,16 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 
 	config := &genai.GenerateContentConfig{
 		SystemInstruction: systemContents,
-		Tools: []*genai.Tool{
-			{
-				FunctionDeclarations: encoder.toolDefs,
+	}
+	// A tool with no declarations is not a tool, so a request without tools
+	// sends none.
+	if len(encoder.toolDefs) > 0 {
+		config.Tools = []*genai.Tool{{FunctionDeclarations: encoder.toolDefs}}
+		config.ToolConfig = &genai.ToolConfig{
+			FunctionCallingConfig: &genai.FunctionCallingConfig{
+				Mode: genai.FunctionCallingConfigModeAuto,
 			},
-		},
+		}
 	}
 
 	if m.conf.MaxTokens.HasValue() {
@@ -92,22 +98,11 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 		config.TopK = &t
 	}
 
-	if m.conf.ThinkingBudgetTokens.HasValue() {
-		t := int32(m.conf.ThinkingBudgetTokens.Value())
-		config.ThinkingConfig = &genai.ThinkingConfig{
-			ThinkingBudget: &t,
-		}
-	}
-
-	config.ToolConfig = &genai.ToolConfig{
-		FunctionCallingConfig: &genai.FunctionCallingConfig{
-			Mode: genai.FunctionCallingConfigModeAuto,
-		},
-	}
+	config.ThinkingConfig = thinkingConfig(m.conf)
 
 	// The Gemini API holds a model to a shape through the response schema. The
-	// answer is then one JSON document and no function call, so the request
-	// declares no tool.
+	// answer is then one JSON document, unless the model calls a function
+	// first.
 	if request.OutputSchema != nil {
 		jsonSchema, err := model.JSONSchemaMap(request.OutputSchema)
 		if err != nil {
@@ -115,16 +110,18 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 		}
 		config.ResponseMIMEType = "application/json"
 		config.ResponseJsonSchema = jsonSchema
-		config.Tools = nil
-		config.ToolConfig = nil
 	}
 
 	resp, err := m.client.Models.GenerateContent(ctx, m.conf.Model, contents, config)
 	if err != nil {
-		var aerr *genai.APIError
+		// The SDK returns APIError as a value, not a pointer.
+		var aerr genai.APIError
 		if errors.As(err, &aerr) {
 			switch aerr.Code {
 			case http.StatusTooManyRequests:
+				if delay, ok := retryDelay(aerr); ok {
+					return nil, model.NewRateLimitError(err, time.Now().Add(delay))
+				}
 				return nil, model.NewProviderError(err)
 			default:
 				if aerr.Code >= 500 {
@@ -135,17 +132,22 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, err
 	}
 
-	if request.OutputSchema != nil {
+	setUsage(ctx, m.conf.Model, resp)
+	candidate, err := finishedCandidate(resp)
+	if err != nil {
+		return nil, err
+	}
+
+	if request.OutputSchema != nil && len(resp.FunctionCalls()) == 0 {
 		value, err := serializable.ReadJSON(strings.NewReader(resp.Text()))
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
-		trace.SetModelUsage(ctx, int64(resp.UsageMetadata.PromptTokenCount), int64(resp.UsageMetadata.CandidatesTokenCount), m.conf.Model, resp.UsageMetadata)
 		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
 
 	var response []model.ModelResponsePart
-	for _, part := range resp.Candidates[0].Content.Parts {
+	for _, part := range candidate.Content.Parts {
 		if part.Text != "" && !part.Thought {
 			response = append(response, modelResponseText{
 				part: part,
@@ -184,7 +186,83 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 		}
 	}
 
-	trace.SetModelUsage(ctx, int64(resp.UsageMetadata.PromptTokenCount), int64(resp.UsageMetadata.CandidatesTokenCount), m.conf.Model, resp.UsageMetadata)
-
 	return response, nil
+}
+
+// thinkingConfig is the thinking a profile asks for, or nil for the model's
+// default.
+func thinkingConfig(conf *model.ProfileConfig) *genai.ThinkingConfig {
+	var config genai.ThinkingConfig
+	set := false
+	if conf.ThinkingBudgetTokens.HasValue() {
+		budget := int32(conf.ThinkingBudgetTokens.Value())
+		config.ThinkingBudget = &budget
+		set = true
+	}
+	if conf.ReasoningEffort.HasValue() {
+		config.ThinkingLevel = genai.ThinkingLevel(strings.ToUpper(string(conf.ReasoningEffort.Value())))
+		set = true
+	}
+	if conf.ThinkingDisplay.Value() == thinkingDisplaySummarized {
+		config.IncludeThoughts = true
+		set = true
+	}
+	if !set {
+		return nil
+	}
+	return &config
+}
+
+// finishedCandidate is the answer of a response that finished. A blocked
+// prompt has no candidate, and an answer cut short, blocked, or with a
+// malformed function call did not finish.
+func finishedCandidate(resp *genai.GenerateContentResponse) (*genai.Candidate, error) {
+	if len(resp.Candidates) == 0 {
+		if resp.PromptFeedback != nil && resp.PromptFeedback.BlockReason != "" {
+			return nil, fmt.Errorf("Gemini blocked the prompt: %s", resp.PromptFeedback.BlockReason)
+		}
+		return nil, errors.New("Gemini returned no answer")
+	}
+	candidate := resp.Candidates[0]
+	switch candidate.FinishReason {
+	case "", genai.FinishReasonUnspecified, genai.FinishReasonStop:
+	default:
+		return nil, fmt.Errorf("Gemini did not finish the answer: %s", candidate.FinishReason)
+	}
+	if candidate.Content == nil {
+		return nil, errors.New("Gemini returned an empty answer")
+	}
+	return candidate, nil
+}
+
+// setUsage records what a response cost.
+func setUsage(ctx context.Context, modelID string, resp *genai.GenerateContentResponse) {
+	usage := resp.UsageMetadata
+	if usage == nil {
+		return
+	}
+	trace.SetModelUsage(ctx, int64(usage.PromptTokenCount), outputTokens(usage), modelID, usage)
+}
+
+// outputTokens is what Gemini bills as output: it counts the thinking apart
+// from the answer.
+func outputTokens(usage *genai.GenerateContentResponseUsageMetadata) int64 {
+	return int64(usage.CandidatesTokenCount) + int64(usage.ThoughtsTokenCount)
+}
+
+// retryDelay reads the delay a rate limit error asks for, from its RetryInfo
+// detail.
+func retryDelay(aerr genai.APIError) (time.Duration, bool) {
+	for _, detail := range aerr.Details {
+		if kind, _ := detail["@type"].(string); !strings.HasSuffix(kind, "google.rpc.RetryInfo") {
+			continue
+		}
+		raw, _ := detail["retryDelay"].(string)
+		delay, err := time.ParseDuration(raw)
+		if err != nil {
+			return 0, false
+		}
+		return delay, true
+	}
+	return 0, false
 }

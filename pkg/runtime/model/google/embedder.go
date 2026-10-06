@@ -91,7 +91,8 @@ func (e *GoogleEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 // translateEmbeddingError turns an error of the API into one that a caller can
 // act on: a fault of the service that may pass.
 func translateEmbeddingError(err error) error {
-	var aerr *genai.APIError
+	// The SDK returns APIError as a value, not a pointer.
+	var aerr genai.APIError
 	if !errors.As(err, &aerr) {
 		return err
 	}

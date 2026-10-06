@@ -22,6 +22,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
+	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -128,6 +129,7 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 
 	agentNodeBuilders := make(map[string]*mesh.AgentNodeBuilder)
 	taskDefUnion := make(map[string]task.TaskDefinition)
+	skillsByAgent := make(map[string][]skill.Skill)
 	addAgentVersion := func(agentVersionInfo *remotestore.AgentVersionInfo) (*mesh.AgentNodeBuilder, error) {
 		if b, ok := agentNodeBuilders[agentVersionInfo.AgentVersionID]; ok {
 			return b, nil
@@ -166,6 +168,18 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 				taskDefUnion[td.Name] = td
 			}
 			contextProvider = append(contextProvider, task.NewConfiguredToolsProvider(defs))
+		}
+
+		skills := make([]skill.Skill, 0, len(agentVersionInfo.Skills))
+		for _, info := range agentVersionInfo.Skills {
+			skills = append(skills, skillFromInfo(info))
+		}
+		if name, ok := skill.DuplicateName(skills); ok {
+			return nil, fmt.Errorf("agent version %s has two skills named %q", agentVersionInfo.AgentVersionID, name)
+		}
+		if len(skills) > 0 {
+			skillsByAgent[agentVersionInfo.AgentVersionID] = skills
+			contextProvider = append(contextProvider, skill.NewContextProvider(agentVersionInfo.AgentVersionID, skills))
 		}
 
 		agent := agent.NewAgent(
@@ -273,6 +287,7 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 		"mcp":                   m.mcpGateway,
 		resource.ReadToolScheme: m.mcpGateway.ResourceReadTool(),
 		"task":                  task.NewToolHandler(taskDefs),
+		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, remoteSkillFileReader{m.rsc}),
 	}
 	if m.particleService != nil {
 		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService)
@@ -287,6 +302,16 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 		return nil, err
 	}
 	return mesh, nil
+}
+
+func skillFromInfo(info *remotestore.SkillInfo) skill.Skill {
+	return skill.Skill{
+		ID:           info.SkillID,
+		Name:         info.Name,
+		Description:  info.Description,
+		Instructions: info.Instructions,
+		FilePaths:    info.FilePaths,
+	}
 }
 
 // taskDefinitionFromInfo unmarshals the wire shape into the runtime task

@@ -71,6 +71,9 @@ type Resolver struct {
 	oauthCallbackURL                                string
 	taskDefinitionQueries                           configuration.TaskDefinitionQueries
 	taskAgentAssociationQueries                     configuration.TaskAgentAssociationQueries
+	skillQueries                                    configuration.SkillQueries
+	skillAgentAssociationQueries                    configuration.SkillAgentAssociationQueries
+	skillFileQueries                                configuration.SkillFileQueries
 	workspaceRegistry                               *workspace.Registry
 	workspaceDownloads                              *download.Issuer
 	memoryService                                   *memory.Service
@@ -191,6 +194,9 @@ func NewResolver(
 		oauthCallbackURL:                                oauthCallbackURL,
 		taskDefinitionQueries:                           taskDefinitionQueries,
 		taskAgentAssociationQueries:                     taskAgentAssociationQueries,
+		skillQueries:                                    configuration.NewSkillQueries(db),
+		skillAgentAssociationQueries:                    configuration.NewSkillAgentAssociationQueries(db),
+		skillFileQueries:                                configuration.NewSkillFileQueries(db),
 		workspaceRegistry:                               workspaceRegistry,
 		workspaceDownloads:                              workspaceDownloads,
 		memoryService:                                   memoryService,

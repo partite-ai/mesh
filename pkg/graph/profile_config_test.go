@@ -70,7 +70,7 @@ func TestAStoredReasoningEffortOutsideTheEnumIsNullWithAFieldError(t *testing.T)
 
 func TestParametersMapToTheEnum(t *testing.T) {
 	got := parametersToGraphQL(rtmodel.AllParameters)
-	if len(got) != 6 || got[0] != model.ProfileParameter("MAX_TOKENS") || got[5] != model.ProfileParameter("REASONING_EFFORT") {
+	if len(got) != 8 || got[0] != model.ProfileParameter("MAX_TOKENS") || got[7] != model.ProfileParameter("THINKING_DISPLAY") {
 		t.Fatalf("got %v", got)
 	}
 	if parametersToGraphQL(nil) != nil {
