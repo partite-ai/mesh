@@ -59,6 +59,9 @@ type ResolverRoot interface {
 	Query() QueryResolver
 	Resource() ResourceResolver
 	Route() RouteResolver
+	Skill() SkillResolver
+	SkillAgentAssociation() SkillAgentAssociationResolver
+	SkillFile() SkillFileResolver
 	TaskAgentAssociation() TaskAgentAssociationResolver
 	TaskDefinition() TaskDefinitionResolver
 	Trace() TraceResolver
@@ -72,7 +75,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -120,6 +123,7 @@ type ComplexityRoot struct {
 		Particles                 func(childComplexity int) int
 		SendMessagesToUser        func(childComplexity int) int
 		SendThinkingToUser        func(childComplexity int) int
+		Skills                    func(childComplexity int) int
 		Tags                      func(childComplexity int) int
 		TaskInstructions          func(childComplexity int) int
 		Tasks                     func(childComplexity int) int
@@ -984,6 +988,7 @@ type ComplexityRoot struct {
 		BeginParticleOAuthExchange       func(childComplexity int, input model.BeginParticleOAuthExchangeInput) int
 		CopyAgent                        func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
 		CopyMesh                         func(childComplexity int, meshID common.EntityID[configuration.Mesh]) int
+		CopySkill                        func(childComplexity int, skillID common.EntityID[configuration.Skill], name string) int
 		CreateAPIKey                     func(childComplexity int, name string, description *string, scopes []string) int
 		CreateAgent                      func(childComplexity int, input model.NewAgent) int
 		CreateEmbeddingProfile           func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
@@ -999,6 +1004,7 @@ type ComplexityRoot struct {
 		CreateModelProvider              func(childComplexity int, input model.NewModelProvider) int
 		CreateModelSet                   func(childComplexity int, input model.NewModelSet) int
 		CreateRoute                      func(childComplexity int, input model.NewRoute) int
+		CreateSkill                      func(childComplexity int, input model.NewSkill) int
 		CreateTaskDefinition             func(childComplexity int, input model.NewTaskDefinition) int
 		CreateWebhookDestination         func(childComplexity int, input model.NewWebhookDestination) int
 		CreateWorkspace                  func(childComplexity int, input model.NewWorkspace) int
@@ -1022,15 +1028,17 @@ type ComplexityRoot struct {
 		DeleteModelProviders             func(childComplexity int, modelProviderIDs []common.EntityID[configuration.ModelProvider]) int
 		DeleteModelSets                  func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
 		DeleteRoutes                     func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
+		DeleteSkills                     func(childComplexity int, skillIDs []common.EntityID[configuration.Skill]) int
 		DeleteTaskDefinitions            func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
 		DeleteTraces                     func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
 		DeleteWebhookDestinations        func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
 		DeleteWorkspaceFile              func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		DeleteWorkspaceKeyValue          func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string) int
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
+		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -1063,6 +1071,7 @@ type ComplexityRoot struct {
 		UpdateModelProvider              func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
 		UpdateModelSet                   func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
 		UpdateRoute                      func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
+		UpdateSkill                      func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.UpdateSkill) int
 		UpdateTaskDefinition             func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
 		UpdateWebhookDestination         func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
 		UploadParticleArtifact           func(childComplexity int, bytes graphql.Upload) int
@@ -1257,6 +1266,9 @@ type ComplexityRoot struct {
 		PingInstalledParticle             func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle]) int
 		Route                             func(childComplexity int, id common.EntityID[configuration.Route]) int
 		Routes                            func(childComplexity int, meshID *common.EntityID[configuration.Mesh], first int, after *string, orderBy model.RouteOrderBy, order model.Order, query *string) int
+		Skill                             func(childComplexity int, id common.EntityID[configuration.Skill]) int
+		SkillByName                       func(childComplexity int, name string) int
+		Skills                            func(childComplexity int, first int, after *string, orderBy model.SkillOrderBy, order model.Order, query *string) int
 		TaskDefinition                    func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
 		TaskDefinitionByName              func(childComplexity int, name string) int
 		TaskDefinitions                   func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
@@ -1323,6 +1335,40 @@ type ComplexityRoot struct {
 		Edges      func(childComplexity int) int
 		PageInfo   func(childComplexity int) int
 		TotalCount func(childComplexity int) int
+	}
+
+	Skill struct {
+		AgentUsageCount func(childComplexity int) int
+		CreatedAt       func(childComplexity int) int
+		DeclaredName    func(childComplexity int) int
+		Description     func(childComplexity int) int
+		Files           func(childComplexity int) int
+		ID              func(childComplexity int) int
+		Instructions    func(childComplexity int) int
+		Name            func(childComplexity int) int
+		UpdatedAt       func(childComplexity int) int
+	}
+
+	SkillAgentAssociation struct {
+		Skill func(childComplexity int) int
+	}
+
+	SkillConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	SkillEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	SkillFile struct {
+		Content func(childComplexity int) int
+		ID      func(childComplexity int) int
+		Path    func(childComplexity int) int
+		Size    func(childComplexity int) int
 	}
 
 	TaskAgentAssociation struct {
@@ -1784,6 +1830,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AgentVersion.SendThinkingToUser(childComplexity), true
+
+	case "AgentVersion.skills":
+		if e.ComplexityRoot.AgentVersion.Skills == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentVersion.Skills(childComplexity), true
 
 	case "AgentVersion.tags":
 		if e.ComplexityRoot.AgentVersion.Tags == nil {
@@ -5547,6 +5600,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CopyMesh(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh])), true
 
+	case "Mutation.copySkill":
+		if e.ComplexityRoot.Mutation.CopySkill == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_copySkill_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CopySkill(childComplexity, args["skillID"].(common.EntityID[configuration.Skill]), args["name"].(string)), true
+
 	case "Mutation.createApiKey":
 		if e.ComplexityRoot.Mutation.CreateAPIKey == nil {
 			break
@@ -5726,6 +5791,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateRoute(childComplexity, args["input"].(model.NewRoute)), true
+
+	case "Mutation.createSkill":
+		if e.ComplexityRoot.Mutation.CreateSkill == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createSkill_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateSkill(childComplexity, args["input"].(model.NewSkill)), true
 
 	case "Mutation.createTaskDefinition":
 		if e.ComplexityRoot.Mutation.CreateTaskDefinition == nil {
@@ -6003,6 +6080,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteRoutes(childComplexity, args["routeIDs"].([]common.EntityID[configuration.Route])), true
 
+	case "Mutation.deleteSkills":
+		if e.ComplexityRoot.Mutation.DeleteSkills == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteSkills_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteSkills(childComplexity, args["skillIDs"].([]common.EntityID[configuration.Skill])), true
+
 	case "Mutation.deleteTaskDefinitions":
 		if e.ComplexityRoot.Mutation.DeleteTaskDefinitions == nil {
 			break
@@ -6075,6 +6164,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteWorkspaces(childComplexity, args["workspaceIDs"].([]common.EntityID[configuration.Workspace])), true
 
+	case "Mutation.editSkillFiles":
+		if e.ComplexityRoot.Mutation.EditSkillFiles == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_editSkillFiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.EditSkillFiles(childComplexity, args["skillID"].(common.EntityID[configuration.Skill]), args["input"].(model.EditSkillFiles)), true
+
 	case "Mutation.initiateOAuthExchange":
 		if e.ComplexityRoot.Mutation.InitiateOAuthExchange == nil {
 			break
@@ -6097,7 +6198,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -6109,7 +6210,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -6494,6 +6595,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateRoute(childComplexity, args["routeID"].(common.EntityID[configuration.Route]), args["input"].(model.UpdateRoute)), true
+
+	case "Mutation.updateSkill":
+		if e.ComplexityRoot.Mutation.UpdateSkill == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateSkill_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateSkill(childComplexity, args["skillID"].(common.EntityID[configuration.Skill]), args["input"].(model.UpdateSkill)), true
 
 	case "Mutation.updateTaskDefinition":
 		if e.ComplexityRoot.Mutation.UpdateTaskDefinition == nil {
@@ -7625,6 +7738,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Routes(childComplexity, args["meshID"].(*common.EntityID[configuration.Mesh]), args["first"].(int), args["after"].(*string), args["order_by"].(model.RouteOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
+	case "Query.skill":
+		if e.ComplexityRoot.Query.Skill == nil {
+			break
+		}
+
+		args, err := ec.field_Query_skill_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Skill(childComplexity, args["id"].(common.EntityID[configuration.Skill])), true
+
+	case "Query.skillByName":
+		if e.ComplexityRoot.Query.SkillByName == nil {
+			break
+		}
+
+		args, err := ec.field_Query_skillByName_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.SkillByName(childComplexity, args["name"].(string)), true
+
+	case "Query.skills":
+		if e.ComplexityRoot.Query.Skills == nil {
+			break
+		}
+
+		args, err := ec.field_Query_skills_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Skills(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.SkillOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
 	case "Query.taskDefinition":
 		if e.ComplexityRoot.Query.TaskDefinition == nil {
 			break
@@ -8035,6 +8184,139 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RoutesConnection.TotalCount(childComplexity), true
+
+	case "Skill.agentUsageCount":
+		if e.ComplexityRoot.Skill.AgentUsageCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.AgentUsageCount(childComplexity), true
+
+	case "Skill.createdAt":
+		if e.ComplexityRoot.Skill.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.CreatedAt(childComplexity), true
+
+	case "Skill.declaredName":
+		if e.ComplexityRoot.Skill.DeclaredName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.DeclaredName(childComplexity), true
+
+	case "Skill.description":
+		if e.ComplexityRoot.Skill.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.Description(childComplexity), true
+
+	case "Skill.files":
+		if e.ComplexityRoot.Skill.Files == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.Files(childComplexity), true
+
+	case "Skill.id":
+		if e.ComplexityRoot.Skill.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.ID(childComplexity), true
+
+	case "Skill.instructions":
+		if e.ComplexityRoot.Skill.Instructions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.Instructions(childComplexity), true
+
+	case "Skill.name":
+		if e.ComplexityRoot.Skill.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.Name(childComplexity), true
+
+	case "Skill.updatedAt":
+		if e.ComplexityRoot.Skill.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Skill.UpdatedAt(childComplexity), true
+
+	case "SkillAgentAssociation.skill":
+		if e.ComplexityRoot.SkillAgentAssociation.Skill == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillAgentAssociation.Skill(childComplexity), true
+
+	case "SkillConnection.edges":
+		if e.ComplexityRoot.SkillConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillConnection.Edges(childComplexity), true
+
+	case "SkillConnection.pageInfo":
+		if e.ComplexityRoot.SkillConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillConnection.PageInfo(childComplexity), true
+
+	case "SkillConnection.totalCount":
+		if e.ComplexityRoot.SkillConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillConnection.TotalCount(childComplexity), true
+
+	case "SkillEdge.cursor":
+		if e.ComplexityRoot.SkillEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillEdge.Cursor(childComplexity), true
+
+	case "SkillEdge.node":
+		if e.ComplexityRoot.SkillEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillEdge.Node(childComplexity), true
+
+	case "SkillFile.content":
+		if e.ComplexityRoot.SkillFile.Content == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillFile.Content(childComplexity), true
+
+	case "SkillFile.id":
+		if e.ComplexityRoot.SkillFile.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillFile.ID(childComplexity), true
+
+	case "SkillFile.path":
+		if e.ComplexityRoot.SkillFile.Path == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillFile.Path(childComplexity), true
+
+	case "SkillFile.size":
+		if e.ComplexityRoot.SkillFile.Size == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillFile.Size(childComplexity), true
 
 	case "TaskAgentAssociation.taskDefinition":
 		if e.ComplexityRoot.TaskAgentAssociation.TaskDefinition == nil {
@@ -8874,6 +9156,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputBasicParticleCredentialInput,
 		ec.unmarshalInputBeginParticleOAuthExchangeInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
+		ec.unmarshalInputEditSkillFiles,
 		ec.unmarshalInputEmbeddingProfileConfigInput,
 		ec.unmarshalInputEmbeddingProfileEdit,
 		ec.unmarshalInputMcpConnectionBasicCredentials,
@@ -8936,6 +9219,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewParticleAgentAssociation,
 		ec.unmarshalInputNewRoute,
 		ec.unmarshalInputNewRouteSegment,
+		ec.unmarshalInputNewSkill,
+		ec.unmarshalInputNewSkillAgentAssociation,
 		ec.unmarshalInputNewTaskAgentAssociation,
 		ec.unmarshalInputNewTaskDefinition,
 		ec.unmarshalInputNewWebhookDestination,
@@ -8944,6 +9229,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputParticleCredentialInput,
 		ec.unmarshalInputRawParticleCredentialInput,
 		ec.unmarshalInputSigningKeyParticleCredentialInput,
+		ec.unmarshalInputSkillSource,
+		ec.unmarshalInputSkillSourceFile,
 		ec.unmarshalInputUpdateAgent,
 		ec.unmarshalInputUpdateEmbeddingProfile,
 		ec.unmarshalInputUpdateInput,
@@ -8961,6 +9248,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUpdateModelProvider,
 		ec.unmarshalInputUpdateModelSet,
 		ec.unmarshalInputUpdateRoute,
+		ec.unmarshalInputUpdateSkill,
 		ec.unmarshalInputUpdateTaskDefinition,
 		ec.unmarshalInputUpdateWebhookDestination,
 		ec.unmarshalInputWebhookHandlerCreateInput,
@@ -9216,6 +9504,16 @@ scalar TaskAgentAssociationID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar SkillID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar SkillFileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillFileID"
+  )
+  @jsonSchema(schema: { type: "string" })
 scalar EmbeddingProfileID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfileID"
@@ -9299,6 +9597,11 @@ enum RouteOrderBy {
 }
 
 enum TaskDefinitionOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum SkillOrderBy {
   NAME
   CREATED_AT
 }
@@ -9480,6 +9783,7 @@ type AgentVersion
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
   tasks: [TaskAgentAssociation!]!
+  skills: [SkillAgentAssociation!]!
 
   """
   How this agent reads and writes memory. A profile takes effect only where the
@@ -10542,6 +10846,17 @@ type TaskDefinitionEdge {
   cursor: String!
 }
 
+type SkillConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [SkillEdge!]!
+}
+
+type SkillEdge {
+  node: Skill!
+  cursor: String!
+}
+
 type Query {
   agentMeshCount(agentID: AgentID!): Int!
 
@@ -10734,6 +11049,16 @@ type Query {
   ): TaskDefinitionConnection!
   taskDefinition(id: TaskDefinitionID!): TaskDefinition
   taskDefinitionByName(name: String!): TaskDefinition
+
+  skills(
+    first: Int! = 10
+    after: String
+    order_by: SkillOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): SkillConnection!
+  skill(id: SkillID!): Skill
+  skillByName(name: String!): Skill
 
   workspaces(
     first: Int! = 10
@@ -11040,6 +11365,7 @@ input NewAgent {
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
@@ -11058,6 +11384,7 @@ input UpdateMeshAgent {
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
@@ -11080,6 +11407,7 @@ input UpdateAgent {
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
@@ -11127,6 +11455,58 @@ input NewTaskAgentAssociation {
   The ID of the task definition to expose to this agent version as a tool.
   """
   taskDefinitionID: TaskDefinitionID!
+}
+
+"""
+Changes to some files of a skill. Paths are relative to the skill folder, such
+as SKILL.md or reference/forms.md. A path can't be both put and removed.
+"""
+input EditSkillFiles {
+  "Files to add, or to put in place of the file the skill has at the path."
+  put: [SkillSourceFile!]
+  "Paths of files to remove. SKILL.md can't be removed."
+  remove: [String!]
+}
+
+input NewSkill {
+  """
+  The skill's name, unique across skills. Left out, it is the name the
+  skill's SKILL.md declares.
+  """
+  name: String
+  source: SkillSource!
+}
+
+input UpdateSkill {
+  "A new name for the skill, unique across skills."
+  name: String
+  "A new skill folder to replace the skill's content with."
+  source: SkillSource
+}
+
+"""
+A skill folder, as a zip or as its files. Give exactly one of archive and files.
+"""
+input SkillSource {
+  "A zip of the skill folder."
+  archive: Upload
+  "The files of the skill folder."
+  files: [SkillSourceFile!]
+}
+
+"""
+One file of a skill folder. Give exactly one of text and upload.
+"""
+input SkillSourceFile {
+  "The path of the file in the folder, such as pdf-forms/reference/fields.md."
+  path: String!
+  text: String
+  upload: Upload
+}
+
+input NewSkillAgentAssociation {
+  "The ID of the skill this agent version can load."
+  skillID: SkillID!
 }
 
 input NewParticleAgentAssociation {
@@ -11911,6 +12291,46 @@ type Mutation {
   """
   deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
 
+  """
+  Create a skill from a skill folder. SKILL.md is at the root of the folder or
+  in the one folder at its root, and its front matter gives the skill's
+  declared name and description. Skills with a scripts folder or with files
+  that are not text are refused.
+  """
+  createSkill(input: NewSkill!): Skill!
+
+  """
+  Rename a skill, replace its content with a new skill folder, or both. A new
+  folder is read the same way as by createSkill, and files that are not in it
+  are removed. Every agent that uses the skill gets the new content.
+
+  A new folder can't change the declared name to one that another skill of an
+  agent using this one already has.
+  """
+  updateSkill(skillID: SkillID!, input: UpdateSkill!): Skill!
+
+  """
+  Add, replace or remove some files of a skill and leave the rest as they are.
+  The skill that results follows the same rules as an uploaded skill folder.
+  Putting SKILL.md replaces the skill's declared name, description and
+  instructions, and can't give it a declared name that another skill of an
+  agent using it already has. Every agent that uses the skill gets the new
+  files.
+  """
+  editSkillFiles(skillID: SkillID!, input: EditSkillFiles!): Skill!
+
+  """
+  Copy a skill and its files to a new name. Agents that use the skill keep
+  using it; none use the copy until it is added to them.
+  """
+  copySkill(skillID: SkillID!, name: String!): Skill!
+
+  """
+  Delete skills. Fails for a skill an agent still uses: remove it from the agent
+  first.
+  """
+  deleteSkills(skillIDs: [SkillID!]!): DeleteResults!
+
   createWorkspace(input: NewWorkspace!): Workspace!
   renameWorkspace(id: WorkspaceID!, name: String!): Workspace!
   deleteWorkspaces(workspaceIDs: [WorkspaceID!]!): DeleteResults!
@@ -12231,6 +12651,59 @@ type TaskAgentAssociation
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociation"
   ) {
   taskDefinition: TaskDefinition!
+}
+
+"""
+A Skill is a set of instructions an agent loads when a task calls for them,
+with the files those instructions refer to. An agent's prompt lists the
+declared name and description of each of its skills, and the agent loads the
+rest with tools.
+"""
+type Skill
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Skill"
+  ) {
+  id: SkillID!
+  """
+  The skill's own name, unique across skills. It lets two skills come from
+  folders that declare the same name, such as two copies of one skill.
+  """
+  name: String!
+  """
+  The name the skill's SKILL.md declares. The agent knows the skill by it, so
+  an agent can't use two skills with the same declared name.
+  """
+  declaredName: String!
+  "Tells the agent when to use the skill."
+  description: String!
+  "The body of SKILL.md, after its front matter."
+  instructions: String!
+  "Every file of the skill as it was written, SKILL.md among them."
+  files: [SkillFile!]!
+  "Number of agents that use this skill."
+  agentUsageCount: Int!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type SkillFile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillFile"
+  ) {
+  id: SkillFileID!
+  "The path of the file within the skill folder."
+  path: String!
+  "The length of the content in bytes."
+  size: Int!
+  "Read only when asked for, so listing files does not read their content."
+  content: String! @goField(forceResolver: true)
+}
+
+type SkillAgentAssociation
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillAgentAssociation"
+  ) {
+  skill: Skill!
 }
 
 type ParticleReplacementRequirements {
@@ -13643,6 +14116,8 @@ func (ec *executionContext) childFields_AgentVersion(ctx context.Context, field 
 		return ec.fieldContext_AgentVersion_particles(ctx, field)
 	case "tasks":
 		return ec.fieldContext_AgentVersion_tasks(ctx, field)
+	case "skills":
+		return ec.fieldContext_AgentVersion_skills(ctx, field)
 	case "memoryInteractionProfiles":
 		return ec.fieldContext_AgentVersion_memoryInteractionProfiles(ctx, field)
 	}
@@ -15653,6 +16128,74 @@ func (ec *executionContext) childFields_RoutesConnection(ctx context.Context, fi
 		return ec.fieldContext_RoutesConnection_edges(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type RoutesConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_Skill(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_Skill_id(ctx, field)
+	case "name":
+		return ec.fieldContext_Skill_name(ctx, field)
+	case "declaredName":
+		return ec.fieldContext_Skill_declaredName(ctx, field)
+	case "description":
+		return ec.fieldContext_Skill_description(ctx, field)
+	case "instructions":
+		return ec.fieldContext_Skill_instructions(ctx, field)
+	case "files":
+		return ec.fieldContext_Skill_files(ctx, field)
+	case "agentUsageCount":
+		return ec.fieldContext_Skill_agentUsageCount(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_Skill_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_Skill_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Skill", field.Name)
+}
+
+func (ec *executionContext) childFields_SkillAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "skill":
+		return ec.fieldContext_SkillAgentAssociation_skill(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SkillAgentAssociation", field.Name)
+}
+
+func (ec *executionContext) childFields_SkillConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_SkillConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_SkillConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_SkillConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SkillConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_SkillEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_SkillEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_SkillEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SkillEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_SkillFile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_SkillFile_id(ctx, field)
+	case "path":
+		return ec.fieldContext_SkillFile_path(ctx, field)
+	case "size":
+		return ec.fieldContext_SkillFile_size(ctx, field)
+	case "content":
+		return ec.fieldContext_SkillFile_content(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SkillFile", field.Name)
 }
 
 func (ec *executionContext) childFields_TaskAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

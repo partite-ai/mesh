@@ -110,3 +110,55 @@ func TestAModelResponseEndsTheMemoryOfAUserMessage(t *testing.T) {
 		t.Errorf("memories = %v, want none after a model response", got)
 	}
 }
+
+// A trace keeps what each tool call returned, after the model response that
+// made the call.
+func TestAUserMessageKeepsToolOutputs(t *testing.T) {
+	enc := &userPartEncoder{}
+	model.NewToolOutputPart("call-1", []serializable.Value{serializable.VString("Five, seven, five.")}, false).EncodeMessagePart(enc)
+	model.NewToolOutputPart("call-2", []serializable.Value{serializable.VString("There is no skill named \"nope\".")}, true).EncodeMessagePart(enc)
+
+	value, err := serializable.ToDeserializedJSON(enc.value())
+	if err != nil {
+		t.Fatalf("ToDeserializedJSON() = %v", err)
+	}
+	outputs, ok := value.(map[string]any)["tool_outputs"].([]any)
+	if !ok || len(outputs) != 2 {
+		t.Fatalf("tool_outputs = %v, want the two that were encoded", value.(map[string]any)["tool_outputs"])
+	}
+	first := outputs[0].(map[string]any)
+	if first["call_id"] != "call-1" || first["is_error"] != false {
+		t.Errorf("first output = %v", first)
+	}
+	if text := first["output"].([]any); len(text) != 1 || text[0] != "Five, seven, five." {
+		t.Errorf("first output text = %v", first["output"])
+	}
+	if second := outputs[1].(map[string]any); second["call_id"] != "call-2" || second["is_error"] != true {
+		t.Errorf("second output = %v", second)
+	}
+}
+
+type thinkingPart struct {
+	model.MessagePart
+	thoughts string
+}
+
+func (p thinkingPart) GetThoughts() string { return p.thoughts }
+
+// A thinking block with no text has nothing to show, so the trace leaves it
+// out and keeps the ones that have some.
+func TestAnAgentMessageSkipsEmptyThinking(t *testing.T) {
+	enc := &agentPartEncoder{}
+	for _, thoughts := range []string{"", "  \n\t", "Count the syllables.", ""} {
+		enc.EncodeModelResponsePart(thinkingPart{thoughts: thoughts})
+	}
+
+	value, err := serializable.ToDeserializedJSON(enc.value())
+	if err != nil {
+		t.Fatalf("ToDeserializedJSON() = %v", err)
+	}
+	thinking, ok := value.(map[string]any)["thinking"].([]any)
+	if !ok || len(thinking) != 1 || thinking[0] != "Count the syllables." {
+		t.Errorf("thinking = %v, want only the block with text", value.(map[string]any)["thinking"])
+	}
+}

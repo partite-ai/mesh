@@ -148,6 +148,7 @@ type AgentVersionInfo struct {
 	McpConnections     []*McpConnectionAssociationInfo `json:"mcp_connections"`
 	Particles          []*ParticleAgentAssociationInfo `json:"particles"`
 	Tasks              []*TaskDefinitionInfo           `json:"tasks"`
+	Skills             []*SkillInfo                    `json:"skills,omitempty"`
 	SendThinkingToUser optional.Optional[bool]         `json:"send_thinking_to_user"`
 	SendMessagesToUser optional.Optional[bool]         `json:"send_messages_to_user"`
 	AskQuestionsToUser optional.Optional[bool]         `json:"ask_questions_to_user"`
@@ -177,6 +178,26 @@ type TaskDefinitionInfo struct {
 	Description       string          `json:"description"`
 	InputMessageType  json.RawMessage `json:"input_message_type"`
 	OutputMessageType json.RawMessage `json:"output_message_type"`
+}
+
+// SkillInfo is one skill of an agent. It names the skill's files without their
+// content, which the runtime reads from /skills/{skill_id}/file when an agent
+// asks for a file.
+//
+// Name is the name the skill's SKILL.md declares, which the agent knows it by.
+type SkillInfo struct {
+	SkillID      string   `json:"skill_id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Instructions string   `json:"instructions"`
+	FilePaths    []string `json:"file_paths,omitempty"`
+}
+
+// SkillFileInfo is one file of a skill, as /skills/{skill_id}/file?path={path}
+// returns it. The endpoint answers 404 when the skill has no file at the path.
+type SkillFileInfo struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
 }
 
 type ModelComplexityType string

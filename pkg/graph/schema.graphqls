@@ -174,6 +174,16 @@ scalar TaskAgentAssociationID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar SkillID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillID"
+  )
+  @jsonSchema(schema: { type: "string" })
+scalar SkillFileID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillFileID"
+  )
+  @jsonSchema(schema: { type: "string" })
 scalar EmbeddingProfileID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.EmbeddingProfileID"
@@ -257,6 +267,11 @@ enum RouteOrderBy {
 }
 
 enum TaskDefinitionOrderBy {
+  NAME
+  CREATED_AT
+}
+
+enum SkillOrderBy {
   NAME
   CREATED_AT
 }
@@ -438,6 +453,7 @@ type AgentVersion
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
   tasks: [TaskAgentAssociation!]!
+  skills: [SkillAgentAssociation!]!
 
   """
   How this agent reads and writes memory. A profile takes effect only where the
@@ -1500,6 +1516,17 @@ type TaskDefinitionEdge {
   cursor: String!
 }
 
+type SkillConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [SkillEdge!]!
+}
+
+type SkillEdge {
+  node: Skill!
+  cursor: String!
+}
+
 type Query {
   agentMeshCount(agentID: AgentID!): Int!
 
@@ -1692,6 +1719,16 @@ type Query {
   ): TaskDefinitionConnection!
   taskDefinition(id: TaskDefinitionID!): TaskDefinition
   taskDefinitionByName(name: String!): TaskDefinition
+
+  skills(
+    first: Int! = 10
+    after: String
+    order_by: SkillOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): SkillConnection!
+  skill(id: SkillID!): Skill
+  skillByName(name: String!): Skill
 
   workspaces(
     first: Int! = 10
@@ -1998,6 +2035,7 @@ input NewAgent {
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
@@ -2016,6 +2054,7 @@ input UpdateMeshAgent {
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
@@ -2038,6 +2077,7 @@ input UpdateAgent {
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
+  skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
 
@@ -2085,6 +2125,58 @@ input NewTaskAgentAssociation {
   The ID of the task definition to expose to this agent version as a tool.
   """
   taskDefinitionID: TaskDefinitionID!
+}
+
+"""
+Changes to some files of a skill. Paths are relative to the skill folder, such
+as SKILL.md or reference/forms.md. A path can't be both put and removed.
+"""
+input EditSkillFiles {
+  "Files to add, or to put in place of the file the skill has at the path."
+  put: [SkillSourceFile!]
+  "Paths of files to remove. SKILL.md can't be removed."
+  remove: [String!]
+}
+
+input NewSkill {
+  """
+  The skill's name, unique across skills. Left out, it is the name the
+  skill's SKILL.md declares.
+  """
+  name: String
+  source: SkillSource!
+}
+
+input UpdateSkill {
+  "A new name for the skill, unique across skills."
+  name: String
+  "A new skill folder to replace the skill's content with."
+  source: SkillSource
+}
+
+"""
+A skill folder, as a zip or as its files. Give exactly one of archive and files.
+"""
+input SkillSource {
+  "A zip of the skill folder."
+  archive: Upload
+  "The files of the skill folder."
+  files: [SkillSourceFile!]
+}
+
+"""
+One file of a skill folder. Give exactly one of text and upload.
+"""
+input SkillSourceFile {
+  "The path of the file in the folder, such as pdf-forms/reference/fields.md."
+  path: String!
+  text: String
+  upload: Upload
+}
+
+input NewSkillAgentAssociation {
+  "The ID of the skill this agent version can load."
+  skillID: SkillID!
 }
 
 input NewParticleAgentAssociation {
@@ -2869,6 +2961,46 @@ type Mutation {
   """
   deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
 
+  """
+  Create a skill from a skill folder. SKILL.md is at the root of the folder or
+  in the one folder at its root, and its front matter gives the skill's
+  declared name and description. Skills with a scripts folder or with files
+  that are not text are refused.
+  """
+  createSkill(input: NewSkill!): Skill!
+
+  """
+  Rename a skill, replace its content with a new skill folder, or both. A new
+  folder is read the same way as by createSkill, and files that are not in it
+  are removed. Every agent that uses the skill gets the new content.
+
+  A new folder can't change the declared name to one that another skill of an
+  agent using this one already has.
+  """
+  updateSkill(skillID: SkillID!, input: UpdateSkill!): Skill!
+
+  """
+  Add, replace or remove some files of a skill and leave the rest as they are.
+  The skill that results follows the same rules as an uploaded skill folder.
+  Putting SKILL.md replaces the skill's declared name, description and
+  instructions, and can't give it a declared name that another skill of an
+  agent using it already has. Every agent that uses the skill gets the new
+  files.
+  """
+  editSkillFiles(skillID: SkillID!, input: EditSkillFiles!): Skill!
+
+  """
+  Copy a skill and its files to a new name. Agents that use the skill keep
+  using it; none use the copy until it is added to them.
+  """
+  copySkill(skillID: SkillID!, name: String!): Skill!
+
+  """
+  Delete skills. Fails for a skill an agent still uses: remove it from the agent
+  first.
+  """
+  deleteSkills(skillIDs: [SkillID!]!): DeleteResults!
+
   createWorkspace(input: NewWorkspace!): Workspace!
   renameWorkspace(id: WorkspaceID!, name: String!): Workspace!
   deleteWorkspaces(workspaceIDs: [WorkspaceID!]!): DeleteResults!
@@ -3189,6 +3321,59 @@ type TaskAgentAssociation
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociation"
   ) {
   taskDefinition: TaskDefinition!
+}
+
+"""
+A Skill is a set of instructions an agent loads when a task calls for them,
+with the files those instructions refer to. An agent's prompt lists the
+declared name and description of each of its skills, and the agent loads the
+rest with tools.
+"""
+type Skill
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Skill"
+  ) {
+  id: SkillID!
+  """
+  The skill's own name, unique across skills. It lets two skills come from
+  folders that declare the same name, such as two copies of one skill.
+  """
+  name: String!
+  """
+  The name the skill's SKILL.md declares. The agent knows the skill by it, so
+  an agent can't use two skills with the same declared name.
+  """
+  declaredName: String!
+  "Tells the agent when to use the skill."
+  description: String!
+  "The body of SKILL.md, after its front matter."
+  instructions: String!
+  "Every file of the skill as it was written, SKILL.md among them."
+  files: [SkillFile!]!
+  "Number of agents that use this skill."
+  agentUsageCount: Int!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type SkillFile
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillFile"
+  ) {
+  id: SkillFileID!
+  "The path of the file within the skill folder."
+  path: String!
+  "The length of the content in bytes."
+  size: Int!
+  "Read only when asked for, so listing files does not read their content."
+  content: String! @goField(forceResolver: true)
+}
+
+type SkillAgentAssociation
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.SkillAgentAssociation"
+  ) {
+  skill: Skill!
 }
 
 type ParticleReplacementRequirements {

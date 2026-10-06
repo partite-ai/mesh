@@ -109,3 +109,36 @@ type readMemoryEncoder struct {
 func (e *readMemoryEncoder) EncodeMemoryPart(description string, records []model.MemoryRecord) {
 	e.description, e.records = description, records
 }
+
+// A section a provider adds to the system prompt is held in the node state
+// too, so a resumed turn keeps it.
+func TestASystemInstructionsPartRoundTripsThroughTheStateOfTheNode(t *testing.T) {
+	var enc messageStateEncoder
+	model.NewSystemInstructionsPart("skill_instructions", "You have skills.").EncodeMessagePart(&enc)
+	if enc.err != nil {
+		t.Fatalf("encode: %v", enc.err)
+	}
+
+	held, err := restoreMessageParts(serializable.NewList(enc.vals...))
+	if err != nil {
+		t.Fatalf("restoreMessageParts() = %v", err)
+	}
+	if len(held) != 1 {
+		t.Fatalf("restored %d parts, want the one that was held", len(held))
+	}
+
+	var got readSystemInstructionsEncoder
+	held[0].EncodeMessagePart(&got)
+	if got.sectionName != "skill_instructions" || got.text != "You have skills." {
+		t.Errorf("the part came back as %q: %q", got.sectionName, got.text)
+	}
+}
+
+type readSystemInstructionsEncoder struct {
+	model.NullMessagePartEncoder
+	sectionName, text string
+}
+
+func (e *readSystemInstructionsEncoder) EncodeSystemInstructionsPart(sectionName, text string) {
+	e.sectionName, e.text = sectionName, text
+}

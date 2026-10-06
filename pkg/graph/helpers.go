@@ -827,7 +827,7 @@ func particleKVBindingNeeded(
 	if !newManifest.Capabilities.KVGranted() {
 		return false, nil
 	}
-	return !install.KvWorkspaceID.IsSet(), nil
+	return !install.KvWorkspaceID.HasValue(), nil
 }
 
 // particleMountsNeedingBinding returns the mount slots in newManifest

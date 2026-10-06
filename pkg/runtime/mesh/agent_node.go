@@ -97,10 +97,13 @@ func (n *agentNode) enter(ctx context.Context, convo conversation.Conversation, 
 	//
 	// They go before the input they were recalled for, and in the conversation
 	// rather than the system prompt: a record distilled from what was said
-	// should carry no more weight than what was said. They are built once,
-	// here, and kept in the node state for every later call of the turn. A
-	// provider that read memory again between two tool calls would produce a
-	// different prompt each time.
+	// should carry no more weight than what was said. A system instructions
+	// part is the exception, since the encoders put it in the system prompt
+	// wherever it is.
+	//
+	// They are built once, here, and kept in the node state for every later
+	// call of the turn. A provider that read memory again between two tool
+	// calls would produce a different prompt each time.
 	contextParts, err := n.contextProvider.GetAgentContextParts(ctx, convo, request, input)
 	if err != nil {
 		log.Error(ctx, "failed to get agent context parts", "error", err)
@@ -408,6 +411,14 @@ func restoreMessageParts(v serializable.Value) ([]model.MessagePart, error) {
 				return nil, recordErr
 			}
 			parts = append(parts, model.NewMemoryPart(description, records))
+		case "system_instructions":
+			data, ok := serializable.GetMapValue[serializable.VMap](m, "data")
+			if !ok {
+				return nil, fmt.Errorf("missing data field in system_instructions item")
+			}
+			sectionName, _ := serializable.GetMapValue[string](data, "section_name")
+			text, _ := serializable.GetMapValue[string](data, "text")
+			parts = append(parts, model.NewSystemInstructionsPart(sectionName, text))
 		case "conversation_history":
 			data, ok := serializable.GetMapValue[serializable.VMap](m, "data")
 			if !ok {
@@ -550,6 +561,24 @@ func (e *messageStateEncoder) EncodeMemoryPart(description string, records []mod
 			Value: serializable.NewMap(
 				serializable.ObjectProperty{Key: "description", Value: serializable.VString(description)},
 				serializable.ObjectProperty{Key: "records", Value: serializable.NewList(held...)},
+			),
+		},
+	))
+}
+
+// EncodeSystemInstructionsPart saves a section a provider added to the system
+// prompt, so every call of the turn has it.
+func (e *messageStateEncoder) EncodeSystemInstructionsPart(sectionName string, text string) {
+	e.vals = append(e.vals, serializable.NewMap(
+		serializable.ObjectProperty{
+			Key:   "type",
+			Value: serializable.VString("system_instructions"),
+		},
+		serializable.ObjectProperty{
+			Key: "data",
+			Value: serializable.NewMap(
+				serializable.ObjectProperty{Key: "section_name", Value: serializable.VString(sectionName)},
+				serializable.ObjectProperty{Key: "text", Value: serializable.VString(text)},
 			),
 		},
 	))

@@ -21,6 +21,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
+	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
@@ -50,6 +51,8 @@ type MeshProvider struct {
 	routeProvider *RouteProvider
 
 	taskDefinitionQueries configuration.TaskDefinitionQueries
+	skillQueries          configuration.SkillQueries
+	skillFileQueries      configuration.SkillFileQueries
 }
 
 // An AgentMemoryProvider is what one agent contributes to its own turns
@@ -115,6 +118,8 @@ func NewMeshProvider(
 		routeProvider:                   routeProvider,
 
 		taskDefinitionQueries: configuration.NewTaskDefinitionQueries(db),
+		skillQueries:          configuration.NewSkillQueries(db),
+		skillFileQueries:      configuration.NewSkillFileQueries(db),
 	}
 }
 
@@ -192,6 +197,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 
 	agentNodeBuilders := make(map[configuration.AgentVersionID]*mesh.AgentNodeBuilder)
 	taskDefUnion := make(map[string]task.TaskDefinition)
+	skillsByAgent := make(map[string][]skill.Skill)
 	addAgentVersion := func(agentVersionID configuration.AgentVersionID) (*mesh.AgentNodeBuilder, error) {
 		if b, ok := agentNodeBuilders[agentVersionID]; ok {
 			return b, nil
@@ -273,6 +279,31 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 
 		if len(taskDefs) > 0 {
 			contextProvider = append(contextProvider, task.NewConfiguredToolsProvider(taskDefs))
+		}
+
+		skillRows, err := m.skillQueries.FindSkillsForAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+		skillFileRows, err := m.skillFileQueries.FindSkillFilesForAgentVersion(ctx, agentVersionID)
+		if err != nil {
+			return nil, err
+		}
+		filePathsBySkill := make(map[configuration.SkillID][]string)
+		for _, f := range skillFileRows {
+			filePathsBySkill[f.SkillID] = append(filePathsBySkill[f.SkillID], f.Path)
+		}
+		skills := make([]skill.Skill, 0, len(skillRows))
+		for _, row := range skillRows {
+			skills = append(skills, skillFromConfig(row, filePathsBySkill[row.ID]))
+		}
+		if name, ok := skill.DuplicateName(skills); ok {
+			return nil, fmt.Errorf("agent version %s has two skills named %q", agentVersionID.ExternalRepresentation(), name)
+		}
+		if len(skills) > 0 {
+			agentKey := agentVersionID.ExternalRepresentation()
+			skillsByAgent[agentKey] = skills
+			contextProvider = append(contextProvider, skill.NewContextProvider(agentKey, skills))
 		}
 
 		tags := make(map[string]string, len(av.Tags))
@@ -390,6 +421,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		resource.ReadToolScheme: m.mcpGateway.ResourceReadTool(),
 		"task":                  task.NewToolHandler(taskDefs),
 		"particle":              particle.NewToolExecutor(m.particleService),
+		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, localSkillFileReader{m.skillFileQueries}),
 	}
 	if m.memoryService != nil {
 		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
@@ -409,6 +441,16 @@ func taskDefinitionFromConfig(t *configuration.TaskDefinition) task.TaskDefiniti
 		Description:      t.Description,
 		InputMessageType: messagetype.MessageTypeFromSerializableType(t.InputMessageType),
 		OutputType:       t.OutputMessageType,
+	}
+}
+
+func skillFromConfig(s *configuration.Skill, filePaths []string) skill.Skill {
+	return skill.Skill{
+		ID:           s.ID.ExternalRepresentation(),
+		Name:         s.DeclaredName,
+		Description:  s.Description,
+		Instructions: s.Instructions,
+		FilePaths:    filePaths,
 	}
 }
 
