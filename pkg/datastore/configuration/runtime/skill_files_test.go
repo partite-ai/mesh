@@ -19,11 +19,13 @@ import (
 
 var registerStdlibOnce sync.Once
 
-func skillTestDB(t *testing.T) *tx.DB {
+// migratedTestDB is a configuration database in a temporary file, migrated to
+// the current schema.
+func migratedTestDB(t *testing.T) *tx.DB {
 	t.Helper()
 	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
 
-	dbURL := "file:" + t.TempDir() + "/skills.db?_pragma=foreign_keys(1)"
+	dbURL := "file:" + t.TempDir() + "/configuration.db?_pragma=foreign_keys(1)"
 	migrator, err := sql.Open("sqlite", dbURL)
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
@@ -50,7 +52,7 @@ func skillTestDB(t *testing.T) *tx.DB {
 // A file is read from the database when the agent asks for it, and a path the
 // skill has no file at is reported as not found rather than as an error.
 func TestLocalSkillFileReaderReadsOneFile(t *testing.T) {
-	db := skillTestDB(t)
+	db := migratedTestDB(t)
 	ctx, _, done, err := db.TransactionCtx(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)

@@ -70,13 +70,22 @@ func (c *MemoryConfiguration) Store(ctx context.Context, id memory.StoreID) (*me
 	})
 }
 
+// memoryStorePage is how many stores one page of the list reads.
+const memoryStorePage = 100
+
+// Stores reads every memory store, a page at a time. The query sorts by the
+// column it is given and builds no SQL without one, so the list names its
+// order.
 func (c *MemoryConfiguration) Stores(ctx context.Context) ([]*memory.Store, error) {
 	return read(ctx, c, func(ctx context.Context) ([]*memory.Store, error) {
 		var out []*memory.Store
 		var cursor optional.Optional[string]
 		for {
 			page, err := c.stores.FindAllMemoryStores(ctx, &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
-				Cursor: cursor,
+				Limit:   optional.Of(memoryStorePage),
+				Order:   common.OrderAsc,
+				OrderBy: optional.Of(configuration.SortColumnName),
+				Cursor:  cursor,
 			})
 			if err != nil {
 				return nil, err
