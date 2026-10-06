@@ -96,7 +96,29 @@ type ConversationRequest struct {
 	UpdatedAt      time.Time     `modelg:"computed"`
 }
 
+type RequestWindowRow struct {
+	RequestID      ConversationRequestID
+	ConversationID ConversationID
+	MeshVersionID  string
+	CreatedAt      time.Time
+}
+
+type RequestWindowParams struct {
+	MeshID       string
+	StartTime    time.Time
+	EndTime      time.Time
+	Cursor       optional.Optional[int64]
+	Limit        int
+	ExcludedTags optional.Optional[[]*common.Tag] `modelg:"converter:json"`
+}
+
+// HasExcludedTags reports whether the caller supplied a non-empty tag filter.
+func (p *RequestWindowParams) HasExcludedTags() bool {
+	return p.ExcludedTags.HasValue() && len(p.ExcludedTags.Value()) > 0
+}
+
 type conversationRequestQueries interface {
+	FindRequestsByWindow(ctx context.Context, params *RequestWindowParams) (common.PagedRowSet[RequestWindowRow, int64], error)
 	FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error)
 	getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error)
 	SetRequestStatus(ctx context.Context, requestID ConversationRequestID, status ConversationRequestStatus) error

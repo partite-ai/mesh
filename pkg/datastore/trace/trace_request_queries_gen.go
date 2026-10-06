@@ -426,3 +426,114 @@ func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceI
 	return allRows__, nil
 
 }
+
+func (q *generatedTraceRequestQueries) FindTraceRequestsByConversationRequestIDs(ctx context.Context, params *TraceRequestLookupParams) ([]TraceRequestSnapshotRow, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT "
+	sqlText__ += "r.conversation_request_id, t.conversation_id, "
+	sqlText__ += "r.id AS trace_request_id, "
+	sqlText__ += "s.mesh_id, "
+	sqlText__ += "s.mesh_version_id, "
+	sqlText__ += "s.mesh_version_ordinal "
+	sqlText__ += "FROM "
+	sqlText__ += "trace_request r "
+	sqlText__ += "JOIN "
+	sqlText__ += "trace t ON t.id = r.trace_id "
+	sqlText__ += "JOIN "
+	sqlText__ += "trace_snapshot s ON s.id = t.snapshot_id "
+	sqlText__ += "WHERE "
+	sqlText__ += "r.conversation_request_id IN ( "
+	sqlText__ += collectErr__(params.RequestIDs.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") ; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []TraceRequestSnapshotRow
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ TraceRequestSnapshotRow
+
+		cvt__2 := converters.EntityIDScanner(&result__.TraceRequestID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__4 := converters.EntityIDScanner(&result__.MeshVersionID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "conversation_request_id":
+				targets__[i__] = &result__.ConversationRequestID
+
+			case "conversation_id":
+				targets__[i__] = &result__.ConversationID
+
+			case "trace_request_id":
+				targets__[i__] = cvt__2
+
+			case "mesh_id":
+				targets__[i__] = cvt__3
+
+			case "mesh_version_id":
+				targets__[i__] = cvt__4
+
+			case "mesh_version_ordinal":
+				targets__[i__] = &result__.MeshVersionOrdinal
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, result__)
+
+	}
+
+	return allRows__, nil
+
+}
