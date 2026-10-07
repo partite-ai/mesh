@@ -7,11 +7,9 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"io"
 	"log/slog"
 	"mime"
 	"net/http"
-	"strings"
 
 	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -173,7 +171,12 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
 	}
 
-	convOpts, respErr := ConversationOptionsFromHeaders(r, a.channelQueries)
+	_, opts, respErr := parseConversationRequest[newEmptyConversationRequest](r, false)
+	if respErr != nil {
+		return respErr
+	}
+
+	convOpts, respErr := opts.conversationOptions(r, a.channelQueries)
 	if respErr != nil {
 		return respErr
 	}
@@ -197,7 +200,7 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 			err: errors.Enhanced(err).WithUserMessage("error creating conversation"),
 		}
 	}
-	trace.Start(r.Context(), convo.ID(), string(meshVersionID))
+	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(meshVersionID))
 
 	var intents []map[string]any
 	for _, intent := range mesh.Intents() {
@@ -225,17 +228,6 @@ func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) respon
 
 // handleNewConversationWithRequest handles creating a new conversation with an initial request.
 func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) response {
-	ct := r.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "application/json"
-	}
-
-	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing content type", slog.Any("error", err))
-		return unsupportedMediaTypeResponse{}
-	}
-
 	var meshID optional.Optional[mesh.ID]
 	var meshOrdinal optional.Optional[int]
 	var meshLabel optional.Optional[string]
@@ -260,15 +252,6 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 
 	if routeIDStr := r.URL.Query().Get("route_id"); routeIDStr != "" {
 		routeID = optional.Of(mesh.RouteID(routeIDStr))
-	}
-
-	convOpts, respErr := ConversationOptionsFromHeaders(r, a.channelQueries)
-	if respErr != nil {
-		return respErr
-	}
-	reqOpts, respErr := RequestOptionsFromHeaders(r)
-	if respErr != nil {
-		return respErr
 	}
 
 	resolvedMeshID, mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
@@ -300,6 +283,21 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 		return &parameterErrorResponse{"intent_name", "intent_name is invalid"}
 	}
 
+	createReq, opts, respErr := parseConversationRequest[newConversationWithInitialRequest](r, true)
+	if respErr != nil {
+		return respErr
+	}
+
+	convOpts, errResp := opts.conversationOptions(r, a.channelQueries)
+	if errResp != nil {
+		return errResp
+	}
+
+	reqOpts, errResp := opts.requestOptions(r)
+	if errResp != nil {
+		return errResp
+	}
+
 	convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
@@ -307,71 +305,45 @@ func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) resp
 			err: errors.Enhanced(err).WithUserMessage("error creating conversation"),
 		}
 	}
-	trace.Start(r.Context(), convo.ID(), string(meshVersionID))
+	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(meshVersionID))
 
-	switch mediaType {
-	case "application/json":
-		return a.addRequestToConversation(r, mesh, convo, inputName, r.Body, nil, reqOpts)
-	case "multipart/form-data":
-		err = r.ParseMultipartForm(1024 * 1024)
+	attachmentMap := make(map[string]string)
+	for _, file := range createReq.Attachments {
+		contentType := file.Header.Get("content-type")
+		ast, err := func() (asset.Asset, error) {
+			f, err := file.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
+				Filename:      file.Filename,
+				ContentType:   contentType,
+				ExposeToModel: true,
+				Size:          file.Size,
+				Body:          f,
+			})
+		}()
+
 		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 			return &errorResponse{
-				err: errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("error parsing multipart form"),
+				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
 			}
 		}
-		files := r.MultipartForm.File["attachments"]
-		attachmentMap := make(map[string]string)
-		for _, file := range files {
-			contentType := file.Header.Get("content-type")
-			ast, err := func() (asset.Asset, error) {
-				f, err := file.Open()
-				if err != nil {
-					return nil, err
-				}
-				defer f.Close()
-				return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
-					Filename:      file.Filename,
-					ContentType:   contentType,
-					ExposeToModel: true,
-					Size:          file.Size,
-					Body:          f,
-				})
-			}()
 
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-				}
-			}
-
-			added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-				}
-			}
-
-			attachmentMap[file.Filename] = added.Handle
-		}
-
-		requests := r.MultipartForm.Value["input_message"]
-		switch len(requests) {
-		case 1:
-			return a.addRequestToConversation(r, mesh, convo, inputName, strings.NewReader(requests[0]), attachmentMap, reqOpts)
-		default:
-			log.LogAttrs(r.Context(), slog.LevelInfo, "exactly one input_message part expected")
-			return &parameterErrorResponse{
-				parameter: "requestBody",
-				message:   "exactly one input_message part expected",
+		added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
+			return &errorResponse{
+				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
 			}
 		}
-	default:
-		log.LogAttrs(r.Context(), slog.LevelInfo, "unsupported content type", slog.String("content_type", ct))
-		return unsupportedMediaTypeResponse{}
+
+		attachmentMap[file.Filename] = added.Handle
 	}
+
+	return a.addRequestToConversation(r, mesh, convo, inputName, createReq.Body, attachmentMap, reqOpts)
 }
 
 // handleGetConversationByExternalID handles looking up a conversation by external_id.
@@ -513,28 +485,12 @@ func (a *ConversationAPI) handleNewConversationRequest(r *http.Request) response
 		return resp
 	}
 
-	reqOpts, resp := RequestOptionsFromHeaders(r)
-	if resp != nil {
-		return resp
-	}
-
 	mesh, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
 		return errorResponse{
 			err: errors.Enhanced(err).WithUserMessage("error getting mesh"),
 		}
-	}
-
-	ct := r.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "application/json"
-	}
-
-	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing content type", slog.Any("error", err))
-		return unsupportedMediaTypeResponse{}
 	}
 
 	inputName := r.PathValue("intent_name")
@@ -556,69 +512,53 @@ func (a *ConversationAPI) handleNewConversationRequest(r *http.Request) response
 		return &parameterErrorResponse{"intent_name", "intent_name is invalid"}
 	}
 
-	switch mediaType {
-	case "application/json":
-		return a.addRequestToConversation(r, mesh, convo, inputName, r.Body, nil, reqOpts)
-	case "multipart/form-data":
-		err = r.ParseMultipartForm(1024 * 1024)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("error parsing multipart form"),
-			}
-		}
-		files := r.MultipartForm.File["attachments"]
-		attachmentMap := make(map[string]string)
-		for _, file := range files {
-			contentType := file.Header.Get("content-type")
-			ast, err := func() (asset.Asset, error) {
-				f, err := file.Open()
-				if err != nil {
-					return nil, err
-				}
-				defer f.Close()
-				return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
-					Filename:      file.Filename,
-					ContentType:   contentType,
-					ExposeToModel: true,
-					Size:          file.Size,
-					Body:          f,
-				})
-			}()
-
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-				}
-			}
-
-			added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-				}
-			}
-
-			attachmentMap[file.Filename] = added.Handle
-		}
-
-		requests := r.MultipartForm.Value["input_message"]
-		switch len(requests) {
-		case 1:
-			return a.addRequestToConversation(r, mesh, convo, inputName, strings.NewReader(requests[0]), attachmentMap, reqOpts)
-		default:
-			log.LogAttrs(r.Context(), slog.LevelInfo, "exactly one input_message part expected")
-			return &parameterErrorResponse{
-				parameter: "requestBody",
-				message:   "exactly one input_message part expected",
-			}
-		}
-	default:
-		log.LogAttrs(r.Context(), slog.LevelInfo, "unsupported content type", slog.String("content_type", ct))
-		return unsupportedMediaTypeResponse{}
+	createReq, opts, errResp := parseConversationRequest[newRequestForExistingConversation](r, true)
+	if errResp != nil {
+		return errResp
 	}
+
+	reqOpts, errResp := opts.requestOptions(r)
+	if errResp != nil {
+		return errResp
+	}
+
+	attachmentMap := make(map[string]string)
+	for _, file := range createReq.Attachments {
+		contentType := file.Header.Get("content-type")
+		ast, err := func() (asset.Asset, error) {
+			f, err := file.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
+				Filename:      file.Filename,
+				ContentType:   contentType,
+				ExposeToModel: true,
+				Size:          file.Size,
+				Body:          f,
+			})
+		}()
+
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
+			return &errorResponse{
+				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
+			}
+		}
+
+		added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
+			return &errorResponse{
+				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
+			}
+		}
+
+		attachmentMap[file.Filename] = added.Handle
+	}
+
+	return a.addRequestToConversation(r, mesh, convo, inputName, createReq.Body, attachmentMap, reqOpts)
 }
 
 func (a *ConversationAPI) handleGetConversationRequests(r *http.Request) response {
@@ -913,7 +853,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 
 		var ew streamEventWriter
 		if jsonLines {
-			ew = newJSONLEventWriter(w)
+			ew = newJSONLEventWriter(w, rc)
 		} else {
 			ew = newSSEEventWriter(r.Context(), w, rc)
 		}
@@ -931,7 +871,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 				log.LogAttrs(r.Context(), slog.LevelDebug, "error writing event", slog.Any("error", err))
 				return
 			}
-			rc.Flush()
+			ew.Flush()
 		}
 	})
 }
@@ -1069,15 +1009,10 @@ func (a *ConversationAPI) addRequestToConversation(
 	mesh *mesh.Mesh,
 	convo conversation.Conversation,
 	inputName string,
-	body io.Reader,
+	message serializable.Value,
 	attachmentMap map[string]string,
 	opts []conversation.RequestOption,
 ) response {
-	message, err := serializable.ReadJSON(body)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "error decoding message", slog.Any("error", err))
-		return &parameterErrorResponse{parameter: "input_message", message: "error decoding input message"}
-	}
 
 	mm, ok := message.(serializable.VMap)
 	if !ok {

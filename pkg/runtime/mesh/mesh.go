@@ -24,6 +24,7 @@ type Mesh struct {
 }
 
 func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inputName string, value serializable.VMap, opts ...conversation.RequestOption) (conversation.RequestID, error) {
+	ctx = trace.ForConversation(ctx, convo)
 	il, ok := m.inputLinks[inputName]
 	if !ok {
 		return "", errors.Enhanced(

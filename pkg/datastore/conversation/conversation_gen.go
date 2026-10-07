@@ -12,6 +12,7 @@ type ConversationCreateParams struct {
 	ExternalID            optional.Optional[string]                `modelg:"immutable"`
 	Tags                  []*common.Tag                            `modelg:"immutable,converter:json"`
 	NotificationChannelID optional.Optional[NotificationChannelID] `modelg:"immutable"`
+	TracingEnabled        bool                                     `modelg:"immutable"`
 }
 
 func init() {
@@ -37,6 +38,8 @@ func init() {
 		"notification_channel_id", "Notification Channel Id",
 
 		"tags", "Tags",
+
+		"tracing_enabled", "Tracing Enabled",
 
 		"updated_at", "Updated At",
 	)

@@ -57,6 +57,10 @@ type Conversation struct {
 	Tags                  []*common.Tag                            `modelg:"immutable,converter:json"`
 	NotificationChannelID optional.Optional[NotificationChannelID] `modelg:"immutable"`
 
+	// TracingEnabled is whether the runtime traces this conversation. The
+	// client sets it when it starts the conversation.
+	TracingEnabled bool `modelg:"immutable"`
+
 	// LastTurnSequence is the sequence of the turn this conversation recorded
 	// last. A recorder allocates the next one from it, so the turns of a
 	// conversation are numbered from one with no gap between them.

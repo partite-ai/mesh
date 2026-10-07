@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/partite-ai/optional"
 )
 
 func headerWith(name, value string) http.Header {
@@ -60,85 +62,54 @@ func TestExternalIDHeader(t *testing.T) {
 }
 
 func TestTagsHeader(t *testing.T) {
+	got, herr := tagsHeader(headerWith(headerConversationTags, "team=platform"), headerConversationTags)
+	if herr != nil || len(got) != 1 || got[0].Name != "team" || got[0].Value != "platform" {
+		t.Fatalf("got %v, %v; want one tag team=platform", got, herr)
+	}
+
+	_, herr = tagsHeader(headerWith(headerRequestTags, "=x"), headerRequestTags)
+	if herr == nil {
+		t.Fatal("expected an error for an empty key")
+	}
+	if herr.Header != headerRequestTags {
+		t.Fatalf("error header = %q, want %q", herr.Header, headerRequestTags)
+	}
+}
+
+func TestTracingHeader(t *testing.T) {
 	t.Run("absent", func(t *testing.T) {
-		got, herr := tagsHeader(http.Header{}, headerConversationTags)
-		if herr != nil || got != nil {
-			t.Fatalf("got %v, %v; want nil, nil", got, herr)
+		got, herr := tracingHeader(http.Header{})
+		if herr != nil || got.HasValue() {
+			t.Fatalf("got %v, %v; want no value, nil", got, herr)
 		}
 	})
 
-	t.Run("array in order", func(t *testing.T) {
-		got, herr := tagsHeader(headerWith(headerConversationTags, `[{"name":"team","value":"platform"},{"name":"Slack Channel","value":"C0123"},{"name":"note","value":"café"}]`), headerConversationTags)
-		if herr != nil {
-			t.Fatalf("unexpected error: %v", herr)
-		}
-		want := [][2]string{{"team", "platform"}, {"Slack Channel", "C0123"}, {"note", "café"}}
-		if len(got) != len(want) {
-			t.Fatalf("got %d tags, want %d", len(got), len(want))
-		}
-		for i, w := range want {
-			if got[i].Name != w[0] || got[i].Value != w[1] {
-				t.Fatalf("tag %d = %+v, want %v", i, got[i], w)
+	for raw, want := range map[string]optional.Optional[bool]{"true": optional.Of(true), "false": optional.Of(false)} {
+		t.Run(raw, func(t *testing.T) {
+			got, herr := tracingHeader(headerWith(headerConversationTracing, raw))
+			if herr != nil || got != want {
+				t.Fatalf("got %v, %v; want %v, nil", got, herr, want)
 			}
-		}
-	})
-
-	t.Run("empty array", func(t *testing.T) {
-		got, herr := tagsHeader(headerWith(headerConversationTags, `[]`), headerConversationTags)
-		if herr != nil || got == nil || len(got) != 0 {
-			t.Fatalf("got %v, %v; want empty non-nil slice, nil", got, herr)
-		}
-	})
-
-	t.Run("empty value is allowed", func(t *testing.T) {
-		got, herr := tagsHeader(headerWith(headerConversationTags, `[{"name":"a","value":""}]`), headerConversationTags)
-		if herr != nil || len(got) != 1 || got[0].Value != "" {
-			t.Fatalf("got %v, %v; want one tag a=\"\"", got, herr)
-		}
-	})
-
-	t.Run("value of exactly 4 KiB", func(t *testing.T) {
-		got, herr := tagsHeader(headerWith(headerRequestTags, `[{"name":"a","value":"`+strings.Repeat("x", 4*1024)+`"}]`), headerRequestTags)
-		if herr != nil || len(got) != 1 {
-			t.Fatalf("got %v, %v; want one tag", got, herr)
-		}
-	})
-
-	var many []string
-	for i := 0; i < 33; i++ {
-		many = append(many, `{"name":"k`+strings.Repeat("a", i)+`","value":"v"}`)
+		})
 	}
-	invalid := map[string]string{
-		"empty":            ``,
-		"malformed":        `[`,
-		"object":           `{"name":"a","value":"b"}`,
-		"string element":   `["a"]`,
-		"null element":     `[null]`,
-		"integer value":    `[{"name":"a","value":1}]`,
-		"missing name":     `[{"value":"x"}]`,
-		"empty name":       `[{"name":"","value":"x"}]`,
-		"name over 255":    `[{"name":"` + strings.Repeat("n", 256) + `","value":"x"}]`,
-		"33 tags":          `[` + strings.Join(many, ",") + `]`,
-		"value over 4 KiB": `[{"name":"a","value":"` + strings.Repeat("x", 4*1024+1) + `"}]`,
-		"over 8 KiB":       `[{"name":"a","value":"` + strings.Repeat("x", 8*1024) + `"}]`,
-	}
-	for name, raw := range invalid {
-		t.Run(name, func(t *testing.T) {
-			_, herr := tagsHeader(headerWith(headerRequestTags, raw), headerRequestTags)
+
+	for _, raw := range []string{"", "0", "False", "off"} {
+		t.Run("invalid "+raw, func(t *testing.T) {
+			_, herr := tracingHeader(headerWith(headerConversationTracing, raw))
 			if herr == nil {
 				t.Fatalf("expected an error for %q", raw)
 			}
-			if herr.Header != headerRequestTags {
-				t.Fatalf("error header = %q, want %q", herr.Header, headerRequestTags)
+			if herr.Header != headerConversationTracing {
+				t.Fatalf("error header = %q, want %q", herr.Header, headerConversationTracing)
 			}
 		})
 	}
 
 	t.Run("two header lines", func(t *testing.T) {
 		h := http.Header{}
-		h.Add(headerRequestTags, `[{"name":"a","value":"1"}]`)
-		h.Add(headerRequestTags, `[{"name":"b","value":"2"}]`)
-		if _, herr := tagsHeader(h, headerRequestTags); herr == nil {
+		h.Add(headerConversationTracing, "true")
+		h.Add(headerConversationTracing, "false")
+		if _, herr := tracingHeader(h); herr == nil {
 			t.Fatal("expected an error for two header lines")
 		}
 	})

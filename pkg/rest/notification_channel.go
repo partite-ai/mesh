@@ -163,7 +163,7 @@ func (a *NotificationChannelAPI) streamEvents(r *http.Request, nChannelID convdb
 
 		var ew streamEventWriter
 		if jsonLines {
-			ew = newJSONLEventWriter(w)
+			ew = newJSONLEventWriter(w, rc)
 		} else {
 			ew = newSSEEventWriter(r.Context(), w, rc)
 		}
@@ -193,7 +193,7 @@ func (a *NotificationChannelAPI) streamEvents(r *http.Request, nChannelID convdb
 					}
 					after = o.NotificationChannelOffset
 				}
-				rc.Flush()
+				ew.Flush()
 				if len(outputs) < catchUpBatchSize {
 					break
 				}

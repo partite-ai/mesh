@@ -53,7 +53,7 @@ func (p *AgentContextProvider) GetAgentContextParts(
 	}
 
 	for _, injection := range p.injections() {
-		part, err := p.inject(ctx, store, injection, request, input)
+		part, err := p.inject(ctx, store, injection, convo, request, input)
 		if err != nil {
 			return nil, err
 		}
@@ -267,6 +267,7 @@ func (p *AgentContextProvider) inject(
 	ctx context.Context,
 	store *Store,
 	injection ContextInjection,
+	convo conversation.Conversation,
 	request conversation.Request,
 	input serializable.Value,
 ) (model.MessagePart, error) {
@@ -274,10 +275,10 @@ func (p *AgentContextProvider) inject(
 		return nil, nil
 	}
 
-	tags, ok := injection.Selection.tagMatches(request)
+	tags, ok := injection.Selection.tagMatches(convo, request)
 	if !ok {
-		// The request has no tag with the key this injection matches, so there
-		// is nothing for it to be about.
+		// Neither the request nor its conversation has a tag with the key this
+		// injection matches, so there is nothing for it to be about.
 		return nil, nil
 	}
 
@@ -349,7 +350,7 @@ func (p *AgentContextProvider) allowExpansion() bool {
 // cannot tell two of one name apart.
 func (p *AgentContextProvider) GetAgentToolDefinitions(
 	ctx context.Context,
-	_ conversation.Conversation,
+	convo conversation.Conversation,
 	request conversation.Request,
 ) ([]*externaltool.Definition, error) {
 	store, err := p.service.config.StoreForMesh(ctx, p.meshID)
@@ -372,7 +373,7 @@ func (p *AgentContextProvider) GetAgentToolDefinitions(
 			continue
 		}
 		for _, tool := range profile.QueryTools {
-			if _, matches := tool.Selection.tagMatches(request); !matches {
+			if _, matches := tool.Selection.tagMatches(convo, request); !matches {
 				continue
 			}
 			if nameTaken[tool.ToolName] {

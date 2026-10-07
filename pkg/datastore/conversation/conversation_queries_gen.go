@@ -49,7 +49,7 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
-	sqlText__ += "conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, created_at, updated_at) "
+	sqlText__ += "conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, created_at, updated_at) "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", params.MeshID)
@@ -69,6 +69,9 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 	sqlText__ += vars__.CreatePlaceholder("notification_channel_id", converters.OptionalValuer(params.NotificationChannelID, func(src__ NotificationChannelID) driver.Valuer {
 		return converters.EntityIDValuer(src__)
 	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tracing_enabled", params.TracingEnabled)
 	sqlText__ += " "
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
@@ -131,6 +134,9 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 
 				case "notification_channel_id":
 					targets__[i__] = cvt__5
+
+				case "tracing_enabled":
+					targets__[i__] = &result__.TracingEnabled
 
 				case "last_turn_sequence":
 					targets__[i__] = &result__.LastTurnSequence
@@ -246,6 +252,9 @@ func (q *generatedConversationQueries) GetConversation(ctx context.Context, id C
 				case "notification_channel_id":
 					targets__[i__] = cvt__5
 
+				case "tracing_enabled":
+					targets__[i__] = &result__.TracingEnabled
+
 				case "last_turn_sequence":
 					targets__[i__] = &result__.LastTurnSequence
 
@@ -359,6 +368,9 @@ func (q *generatedConversationQueries) GetConversationByExternalID(ctx context.C
 
 				case "notification_channel_id":
 					targets__[i__] = cvt__5
+
+				case "tracing_enabled":
+					targets__[i__] = &result__.TracingEnabled
 
 				case "last_turn_sequence":
 					targets__[i__] = &result__.LastTurnSequence

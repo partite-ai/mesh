@@ -26,9 +26,13 @@ type fakeConversation struct {
 	// tags are the tags of every request of this conversation. A tool call
 	// reads them by the request ID it came from.
 	tags []*conversation.Tag
+
+	// conversationTags are the tags of the conversation itself.
+	conversationTags []*conversation.Tag
 }
 
-func (f fakeConversation) ID() string { return f.id }
+func (f fakeConversation) ID() string                { return f.id }
+func (f fakeConversation) Tags() []*conversation.Tag { return f.conversationTags }
 
 func (f fakeConversation) RequestTags(context.Context, conversation.RequestID) ([]*conversation.Tag, error) {
 	return f.tags, nil

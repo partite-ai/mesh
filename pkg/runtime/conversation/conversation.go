@@ -41,6 +41,10 @@ type Conversation interface {
 	// queue runs later, in another process.
 	RequestTags(ctx context.Context, requestID RequestID) ([]*Tag, error)
 
+	// TracingEnabled is whether the runtime traces this conversation. The
+	// client chooses when it starts the conversation.
+	TracingEnabled() bool
+
 	// AddResource takes a resource into the conversation and gives it the next
 	// handle. A resource already in the conversation, from the same source and
 	// with the same URI, keeps the handle and description it entered with.

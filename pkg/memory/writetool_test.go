@@ -3,6 +3,7 @@ package memory_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,6 +152,70 @@ func TestAWriteToolFilesUnderTheTagsOfTheRequest(t *testing.T) {
 	tags := tagsOf(facts[0])
 	if !holds(tags, "user:Ada") || !holds(tags, "channel:email") {
 		t.Errorf("the fact carries %v, want every tag of the request", tags)
+	}
+}
+
+// A write tool copies the tags of the conversation as well as the request's.
+// A tag both carry is written once.
+func TestAWriteToolFilesUnderTheTagsOfTheConversation(t *testing.T) {
+	r, profiles := withWriteTool(t, remembers("remember",
+		memory.TagMapping{
+			Kind: memory.TagMappingKindAllFromRequest,
+		}), true)
+
+	defs := toolsOf(t, r, profiles, nil)
+	got := callIn(t, r, defs[0].URL, map[string]any{"text": "Ada prints on 4x6 thermal labels."},
+		fakeConversation{
+			id: "rcnv_Ada",
+			conversationTags: []*conversation.Tag{
+				{Name: "user", Value: "Ada"},
+				{Name: "channel", Value: "email"},
+			},
+			tags: []*conversation.Tag{
+				{Name: "channel", Value: "email"},
+				{Name: "team", Value: "ui"},
+			},
+		})
+	if got.response.IsError {
+		t.Fatalf("the write was refused: %s", got.text(t))
+	}
+
+	facts := written(t, r)
+	if len(facts) != 1 {
+		t.Fatalf("%d facts written, want 1", len(facts))
+	}
+	tags := tagsOf(facts[0])
+	slices.Sort(tags)
+	want := []string{"channel:email", "team:ui", "user:Ada"}
+	if !slices.Equal(tags, want) {
+		t.Errorf("the fact carries %v, want %v", tags, want)
+	}
+}
+
+// A mapping that names its keys copies those from the request and its
+// conversation, and leaves the rest.
+func TestAWriteToolCopiesTheKeysItNamesFromTheConversation(t *testing.T) {
+	r, profiles := withWriteTool(t, remembers("remember",
+		memory.TagMapping{
+			Kind: memory.TagMappingKindKeysFromRequest,
+			Keys: []string{"user"},
+		}), true)
+
+	defs := toolsOf(t, r, profiles, nil)
+	callIn(t, r, defs[0].URL, map[string]any{"text": "Ada prefers email."},
+		fakeConversation{
+			id:               "rcnv_Ada",
+			conversationTags: []*conversation.Tag{{Name: "user", Value: "Ada"}, {Name: "team", Value: "ui"}},
+			tags:             []*conversation.Tag{{Name: "channel", Value: "email"}},
+		})
+
+	facts := written(t, r)
+	if len(facts) != 1 {
+		t.Fatalf("%d facts written, want 1", len(facts))
+	}
+	tags := tagsOf(facts[0])
+	if strings.Join(tags, " ") != "user:Ada" {
+		t.Errorf("the fact carries %v, want only the key the mapping names", tags)
 	}
 }
 

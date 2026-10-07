@@ -25,7 +25,8 @@ type Conversation struct {
 	MeshVersionID    mesh.VersionID
 	ConversationTags []*common.Tag
 
-	NotificationChannelID optional.Optional[convdb.NotificationChannelID]
+	NotificationChannelID      optional.Optional[convdb.NotificationChannelID]
+	ConversationTracingEnabled bool
 
 	conversationStore *ConversationStore
 }
@@ -142,6 +143,11 @@ func runtimeTags(held []*common.Tag) []*conversation.Tag {
 // Tags are the tags of this conversation, as the runtime reads them.
 func (c *Conversation) Tags() []*conversation.Tag {
 	return runtimeTags(c.ConversationTags)
+}
+
+// TracingEnabled is whether the runtime traces this conversation.
+func (c *Conversation) TracingEnabled() bool {
+	return c.ConversationTracingEnabled
 }
 
 func (c *Conversation) RequestTags(ctx context.Context, requestID conversation.RequestID) ([]*conversation.Tag, error) {
@@ -412,10 +418,18 @@ func WithNotificationChannel(id convdb.NotificationChannelID) ConversationOption
 	}
 }
 
+// WithTracingDisabled stops the runtime from tracing a new conversation.
+func WithTracingDisabled() ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.TracingEnabled = false
+	}
+}
+
 func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID, meshVersionID mesh.VersionID, opts ...ConversationOption) (*Conversation, error) {
 	params := &convdb.ConversationCreateParams{
-		MeshID:        string(meshID),
-		MeshVersionID: string(meshVersionID),
+		MeshID:         string(meshID),
+		MeshVersionID:  string(meshVersionID),
+		TracingEnabled: true,
 	}
 	for _, opt := range opts {
 		opt(params)
@@ -427,12 +441,13 @@ func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID
 	}
 
 	return &Conversation{
-		InternalID:            c.ID,
-		MeshID:                mesh.ID(c.MeshID),
-		MeshVersionID:         mesh.VersionID(c.MeshVersionID),
-		ConversationTags:      c.Tags,
-		NotificationChannelID: c.NotificationChannelID,
-		conversationStore:     cs,
+		InternalID:                 c.ID,
+		MeshID:                     mesh.ID(c.MeshID),
+		MeshVersionID:              mesh.VersionID(c.MeshVersionID),
+		ConversationTags:           c.Tags,
+		NotificationChannelID:      c.NotificationChannelID,
+		ConversationTracingEnabled: c.TracingEnabled,
+		conversationStore:          cs,
 	}, nil
 }
 
@@ -446,12 +461,13 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 		return nil, err
 	}
 	return &Conversation{
-		InternalID:            c.ID,
-		MeshID:                mesh.ID(c.MeshID),
-		MeshVersionID:         mesh.VersionID(c.MeshVersionID),
-		ConversationTags:      c.Tags,
-		NotificationChannelID: c.NotificationChannelID,
-		conversationStore:     cs,
+		InternalID:                 c.ID,
+		MeshID:                     mesh.ID(c.MeshID),
+		MeshVersionID:              mesh.VersionID(c.MeshVersionID),
+		ConversationTags:           c.Tags,
+		NotificationChannelID:      c.NotificationChannelID,
+		ConversationTracingEnabled: c.TracingEnabled,
+		conversationStore:          cs,
 	}, nil
 }
 

@@ -210,14 +210,15 @@ func (e *ToolExecutor) handleQuery(
 
 // tagMatchesForCall are the tags that narrow one call, and whether the call reads
 // anything at all. A selection that reads a request tag looks up the tags of
-// the request this call came from.
+// the request this call came from, and reads them with the tags of its
+// conversation.
 func (e *ToolExecutor) tagMatchesForCall(
 	ctx context.Context,
 	req *externaltool.CallRequest,
 	selection Selection,
 ) ([]mnemonic.TagMatch, bool, error) {
 	if !selection.readsRequest() {
-		tags, ok := selection.tagMatches(nil)
+		tags, ok := selection.tagMatches(nil, nil)
 		return tags, ok, nil
 	}
 	if req.Conversation == nil {
@@ -227,7 +228,7 @@ func (e *ToolExecutor) tagMatchesForCall(
 	if err != nil {
 		return nil, false, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
 	}
-	tags, ok := selection.tagMatchesOf(requestTags)
+	tags, ok := selection.tagMatchesOf(conversation.MergeTags(req.Conversation.Tags(), requestTags))
 	return tags, ok, nil
 }
 
@@ -522,7 +523,8 @@ func (e *ToolExecutor) handleWrite(
 }
 
 // tagsToWrite are the tags to put on what one handleWrite tool writes. It reads the
-// tags of the request where a mapping of the tool asks for them.
+// tags of the request and of its conversation where a mapping of the tool asks
+// for them.
 //
 // The mappings apply in order, and a later one replaces every tag of a key an
 // earlier one set. A key can have several values, so a mapping that brings two
@@ -532,13 +534,13 @@ func (e *ToolExecutor) tagsToWrite(
 	req *externaltool.CallRequest,
 	tool WriteTool,
 ) ([]mnemonic.Tag, error) {
-	var requestTags []*conversation.Tag
+	var mergedTags []*conversation.Tag
 	if tool.readsRequest() && req.Conversation != nil {
-		tags, err := req.Conversation.RequestTags(ctx, req.RequestID)
+		requestTags, err := req.Conversation.RequestTags(ctx, req.RequestID)
 		if err != nil {
 			return nil, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
 		}
-		requestTags = tags
+		mergedTags = conversation.MergeTags(req.Conversation.Tags(), requestTags)
 	}
-	return tool.tagsFor(requestTags), nil
+	return tool.tagsFor(mergedTags), nil
 }

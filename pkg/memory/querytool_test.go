@@ -85,9 +85,21 @@ func toolsOf(
 	request conversation.Request,
 ) []*externaltool.Definition {
 	t.Helper()
+	return toolsIn(t, r, profiles, fakeConversation{id: "rcnv_Ada"}, request)
+}
+
+// toolsIn is toolsOf for a request of the conversation given.
+func toolsIn(
+	t *testing.T,
+	r recorded,
+	profiles []*memory.InteractionProfile,
+	convo conversation.Conversation,
+	request conversation.Request,
+) []*externaltool.Definition {
+	t.Helper()
 	defs, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) ([]*externaltool.Definition, error) {
 		return r.svc.AgentContextProvider(r.meshID.ExternalRepresentation(), profiles).
-			GetAgentToolDefinitions(ctx, fakeConversation{id: "rcnv_Ada"}, request)
+			GetAgentToolDefinitions(ctx, convo, request)
 	})
 	if err != nil {
 		t.Fatalf("GetAgentToolDefinitions: %v", err)
@@ -98,6 +110,12 @@ func toolsOf(
 // call runs one tool through the executor and returns what it answered. The
 // tags are the ones of the request the call came from.
 func call(t *testing.T, r recorded, toolURL *url.URL, args map[string]any, tags ...*conversation.Tag) *captureReplier {
+	t.Helper()
+	return callIn(t, r, toolURL, args, fakeConversation{id: "rcnv_Ada", tags: tags})
+}
+
+// callIn is call for a request of the conversation given.
+func callIn(t *testing.T, r recorded, toolURL *url.URL, args map[string]any, convo fakeConversation) *captureReplier {
 	t.Helper()
 	props := make([]serializable.ObjectProperty, 0, len(args))
 	for k, v := range args {
@@ -118,7 +136,7 @@ func call(t *testing.T, r recorded, toolURL *url.URL, args map[string]any, tags 
 			t.Fatal("memory answers no tool scheme")
 		}
 		return struct{}{}, executor.HandleToolRequest(ctx, &externaltool.CallRequest{
-			Conversation: fakeConversation{id: "rcnv_Ada", tags: tags},
+			Conversation: convo,
 			ToolURL:      toolURL,
 			Input:        serializable.NewMap(props...),
 			Replier:      replier,
@@ -229,6 +247,33 @@ func TestAQueryToolMatchesTheTagOfTheRequest(t *testing.T) {
 		t.Errorf("the tool read the same records for another request:\n%s", other)
 	}
 
+}
+
+// A query tool reads the tags of the conversation as well as the request's,
+// both when it is offered and when a call is answered.
+func TestAQueryToolMatchesTheTagOfTheConversation(t *testing.T) {
+	r, profiles := withQueryTool(t, searches("search_memory",
+		memory.Selection{
+			Kind: memory.SelectionKindTags,
+			Tags: []memory.SelectionTag{{
+				Source: memory.TagSourceKindRequestTag,
+				TagKey: "user",
+			}},
+		}), false)
+
+	convo := fakeConversation{id: "rcnv_Ada", conversationTags: []*conversation.Tag{{Name: "user", Value: "Bo"}}}
+	defs := toolsIn(t, r, profiles, convo, fakeRequest{})
+	if len(defs) != 1 {
+		t.Fatalf("%d tools offered, want 1", len(defs))
+	}
+
+	text := callIn(t, r, defs[0].URL, map[string]any{"query": "label printer"}, convo).text(t)
+	if !strings.Contains(text, "out of ribbon") {
+		t.Errorf("the tool left out what the tag of the conversation reads:\n%s", text)
+	}
+	if strings.Contains(text, "jams every few labels") {
+		t.Errorf("the tool read another value of that key:\n%s", text)
+	}
 }
 
 // A request that says nothing of who it came from is offered no tool that reads

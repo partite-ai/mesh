@@ -83,9 +83,22 @@ func contextOf(
 	input serializable.Value,
 ) []model.MessagePart {
 	t.Helper()
+	return contextIn(t, r, profiles, fakeConversation{id: "rcnv_Ada"}, request, input)
+}
+
+// contextIn is contextOf for a request of the conversation given.
+func contextIn(
+	t *testing.T,
+	r recorded,
+	profiles []*memory.InteractionProfile,
+	convo conversation.Conversation,
+	request conversation.Request,
+	input serializable.Value,
+) []model.MessagePart {
+	t.Helper()
 	parts, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) ([]model.MessagePart, error) {
 		return r.svc.AgentContextProvider(r.meshID.ExternalRepresentation(), profiles).
-			GetAgentContextParts(ctx, fakeConversation{id: "rcnv_Ada"}, request, input)
+			GetAgentContextParts(ctx, convo, request, input)
 	})
 	if err != nil {
 		t.Fatalf("GetAgentContextParts: %v", err)
@@ -268,6 +281,32 @@ func TestAnInjectionMatchesTheTagOfTheRequest(t *testing.T) {
 	_, text := sectionOf(t, contextOf(t, r, profiles, request, nil))
 	if !strings.Contains(text, "out of ribbon") {
 		t.Errorf("the section left out the records of the tag the request carried:\n%s", text)
+	}
+	if strings.Contains(text, "jams every few labels") {
+		t.Errorf("the section holds a record of another value of that key:\n%s", text)
+	}
+}
+
+// An injection reads the tags of the conversation as well as the request's. A
+// conversation tagged user:Bo reads Bo's records for a request with no tags.
+func TestAnInjectionMatchesTheTagOfTheConversation(t *testing.T) {
+	injection := chunksOf(
+		"what this customer said",
+		memory.Selection{
+			Kind: memory.SelectionKindTags,
+			Tags: []memory.SelectionTag{{
+				Source: memory.TagSourceKindRequestTag,
+				TagKey: "user",
+			}},
+		},
+		memory.QuerySource{Kind: memory.QuerySourceKindFixed, Text: "label printer"},
+	)
+	r, profiles := withInjection(t, injection, false)
+
+	convo := fakeConversation{id: "rcnv_Ada", conversationTags: []*conversation.Tag{{Name: "user", Value: "Bo"}}}
+	_, text := sectionOf(t, contextIn(t, r, profiles, convo, fakeRequest{}, nil))
+	if !strings.Contains(text, "out of ribbon") {
+		t.Errorf("the section left out the records of the tag the conversation carried:\n%s", text)
 	}
 	if strings.Contains(text, "jams every few labels") {
 		t.Errorf("the section holds a record of another value of that key:\n%s", text)

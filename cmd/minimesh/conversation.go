@@ -63,6 +63,7 @@ func (c *memConversation) AddRequest(ctx context.Context, inputName string, valu
 // Tags are the tags of this conversation. A conversation held in memory carries
 // none of its own, so every tag a request reads is one of that request.
 func (c *memConversation) Tags() []*conversation.Tag { return nil }
+func (c *memConversation) TracingEnabled() bool      { return true }
 
 func (c *memConversation) RequestTags(ctx context.Context, requestID conversation.RequestID) ([]*conversation.Tag, error) {
 	return c.requestTags[requestID], nil

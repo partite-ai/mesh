@@ -54,6 +54,15 @@ func WithProvider(ctx context.Context, provider Provider) context.Context {
 	return context.WithValue(ctx, traceProviderKey, provider)
 }
 
+// ForConversation returns ctx without a provider when the conversation is not
+// traced, so every trace call under it returns without doing anything.
+func ForConversation(ctx context.Context, convo conversation.Conversation) context.Context {
+	if convo.TracingEnabled() {
+		return ctx
+	}
+	return context.WithValue(ctx, traceProviderKey, nil)
+}
+
 type hopIDKeyType struct{}
 
 var hopIDKey hopIDKeyType

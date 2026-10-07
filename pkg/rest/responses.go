@@ -154,17 +154,26 @@ func writeJsonError(w http.ResponseWriter, status int, data any) {
 type streamEventWriter interface {
 	WriteEvent(id string, event string, data any) error
 	WriteError(msg string)
+	Flush()
 	Close()
 }
 
+// sseEventWriter writes server-sent events, and pings every 15 seconds so the
+// connection stays open while no events come.
+//
+// mu guards every write and flush of the response, the ping's included. Once
+// Close returns, nothing writes to or flushes the response, because net/http
+// finishes it when the handler returns.
 type sseEventWriter struct {
 	mu     sync.Mutex
 	w      http.ResponseWriter
+	rc     *http.ResponseController
+	closed bool
 	cancel func()
 }
 
 func newSSEEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController) *sseEventWriter {
-	ew := &sseEventWriter{w: w}
+	ew := &sseEventWriter{w: w, rc: rc}
 
 	tickerCtx, cancel := context.WithCancel(ctx)
 	ew.cancel = cancel
@@ -176,19 +185,29 @@ func newSSEEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.Resp
 			case <-tickerCtx.Done():
 				return
 			case <-ticker.C:
-				ew.mu.Lock()
-				_, err := ew.w.Write([]byte(": ping\n\n"))
-				if err != nil {
-					ew.mu.Unlock()
+				if !ew.ping() {
 					return
 				}
-				ew.mu.Unlock()
-				rc.Flush()
 			}
 		}
 	}()
 
 	return ew
+}
+
+// ping writes and flushes a comment. It reports false once the writer is
+// closed or the write fails.
+func (ew *sseEventWriter) ping() bool {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
+	if ew.closed {
+		return false
+	}
+	if _, err := ew.w.Write([]byte(": ping\n\n")); err != nil {
+		return false
+	}
+	ew.rc.Flush()
+	return true
 }
 
 func (ew *sseEventWriter) WriteEvent(id string, event string, data any) error {
@@ -225,9 +244,18 @@ func (ew *sseEventWriter) WriteError(msg string) {
 	_, _ = ew.w.Write([]byte("data: " + string(dataBytes) + "\n\n"))
 }
 
+func (ew *sseEventWriter) Flush() {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
+	ew.rc.Flush()
+}
+
+// Close stops the ping. A ping that is running finishes first, and no ping
+// writes after Close returns.
 func (ew *sseEventWriter) Close() {
 	ew.mu.Lock()
 	defer ew.mu.Unlock()
+	ew.closed = true
 	if ew.cancel != nil {
 		ew.cancel()
 		ew.cancel = nil
@@ -235,11 +263,12 @@ func (ew *sseEventWriter) Close() {
 }
 
 type jsonlEventWriter struct {
-	w http.ResponseWriter
+	w  http.ResponseWriter
+	rc *http.ResponseController
 }
 
-func newJSONLEventWriter(w http.ResponseWriter) *jsonlEventWriter {
-	return &jsonlEventWriter{w: w}
+func newJSONLEventWriter(w http.ResponseWriter, rc *http.ResponseController) *jsonlEventWriter {
+	return &jsonlEventWriter{w: w, rc: rc}
 }
 
 func (ew *jsonlEventWriter) WriteEvent(id string, event string, data any) error {
@@ -257,6 +286,10 @@ func (ew *jsonlEventWriter) WriteError(msg string) {
 		"error": msg,
 	})
 	_, _ = ew.w.Write(append(dataBytes, '\n'))
+}
+
+func (ew *jsonlEventWriter) Flush() {
+	ew.rc.Flush()
 }
 
 func (ew *jsonlEventWriter) Close() {

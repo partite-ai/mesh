@@ -45,6 +45,9 @@ paths:
         - $ref: "#/components/parameters/ConversationExternalIdHeader"
         - $ref: "#/components/parameters/ConversationTagsHeader"
         - $ref: "#/components/parameters/NotificationChannelHeader"
+        - $ref: "#/components/parameters/ConversationTracingHeader"
+      requestBody:
+        $ref: "#/components/requestBodies/CreateEmptyConversation"
       responses:
         "200":
           description: Successful operation
@@ -135,8 +138,9 @@ paths:
         - $ref: "#/components/parameters/ConversationTagsHeader"
         - $ref: "#/components/parameters/RequestTagsHeader"
         - $ref: "#/components/parameters/NotificationChannelHeader"
+        - $ref: "#/components/parameters/ConversationTracingHeader"
       requestBody:
-        $ref: "#/components/requestBodies/CreateRequestWithAttachments"
+        $ref: "#/components/requestBodies/CreateConversationWithInitialRequest"
       responses:
         "200":
           description: Successful operation
@@ -287,7 +291,8 @@ paths:
                           type: array
                           items:
                             $ref: "#/components/schemas/MessageEventData"
-                      required: [request_id, input_message, status, tags, events]
+                      required:
+                        [request_id, input_message, status, tags, events]
                 required: [requests]
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -681,8 +686,28 @@ security:
 
 components:
   requestBodies:
-    CreateRequestWithAttachments:
+    CreateEmptyConversation:
+      description: Optional body containing information about the conversation to create.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/CreateEmptyConversationRequest"
+      required: false
+
+    CreateConversationWithInitialRequest:
       description: Information about the initial message and any assets to include with the request to start the conversation.
+      content:
+        application/json:
+          schema:
+            description: The initial request to start the conversation. The structure of this object must conform to the input message type schema defined on the Intent.
+            type: object
+            additionalProperties: true
+        multipart/form-data:
+          schema:
+            $ref: "#/components/schemas/CreateConversationWithInitialRequest"
+      required: true
+    CreateRequestWithAttachments:
+      description: Information about the request and any assets to include with the request.
       content:
         application/json:
           schema:
@@ -708,22 +733,32 @@ components:
       name: Partite-Conversation-Tags
       in: header
       description: >
-        Optional tags for the new conversation, as a JSON array of `{"name", "value"}` objects
-        (the same shape the API returns). Names must be unique, 1 to 255 bytes; values at most
-        4 KiB; at most 32 tags; the header at most 8 KiB. Escape non-ASCII as `\uXXXX`. Tags are
-        immutable.
+        Optional tags for the new conversation, as comma-separated key=value pairs, on one header
+        line or several. Keys may repeat. Plain values are sent as they are; percent-encode
+        ",", "%", non-ASCII characters, and spaces at either end of a value. Keys must be 1 to
+        255 bytes, alphanumeric or one of the following special characters: -_./[]; values at
+        most 4 KiB after decoding; at most 32 tags; the header at most 8 KiB. Tags are immutable.
       required: false
       schema:
-        type: string
+        type: array
+        items:
+          type: string
+      example: ["team=platform", "note=caf%C3%A9"]
     RequestTagsHeader:
       name: Partite-Request-Tags
       in: header
       description: >
-        Optional tags for the new request, as a JSON array of `{"name", "value"}` objects. Same
-        form and limits as `Partite-Conversation-Tags`. Tags are immutable.
+        Optional tags for the new request, as comma-separated key=value pairs, on one header
+        line or several. Keys may repeat. Plain values are sent as they are; percent-encode
+        ",", "%", non-ASCII characters, and spaces at either end of a value. Keys must be 1 to
+        255 bytes, alphanumeric or one of the following special characters: -_./[]; values at
+        most 4 KiB after decoding; at most 32 tags; the header at most 8 KiB. Tags are immutable.
       required: false
       schema:
-        type: string
+        type: array
+        items:
+          type: string
+      example: ["team=platform", "note=caf%C3%A9"]
     NotificationChannelHeader:
       name: Partite-Notification-Channel
       in: header
@@ -736,6 +771,17 @@ components:
       required: false
       schema:
         type: string
+    ConversationTracingHeader:
+      name: Partite-Conversation-Tracing
+      in: header
+      description: >
+        Optional. `false` turns off tracing for the new conversation, so the
+        mesh records no trace for any of its requests. Defaults to `true`.
+        Cannot be changed later.
+      required: false
+      schema:
+        type: string
+        enum: ["true", "false"]
   responses:
     BadRequest:
       description: The request was invalid or cannot be otherwise served.
@@ -762,6 +808,94 @@ components:
           schema:
             $ref: "#/components/schemas/GenericErrorResponse"
   schemas:
+    ConversationCreateOptions:
+      description: Settings for conversation.
+      type: object
+      properties:
+        tags:
+          description: Tags to apply to the conversation.
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+        external_id:
+          description: >
+            Optional client-chosen external ID for the new conversation: 1 to
+            255 bytes. Immutable and unique (per organization). Use `GET /conversations/lookup/external-id/{external_id}`
+            to find the conversation again.
+          type: string
+        notification_channel:
+          description: >
+            Optional notification channel for the new conversation: 1 to 255 bytes. Every request output the conversation writes is
+            also appended to this channel, readable via
+            `GET /notification-channels/{notification_channel_id}/events`. The
+            channel is created implicitly on first use and cannot be changed later.
+          type: string
+        tracing_enabled:
+          description: >
+            Optional. `false` turns off tracing for the new conversation, so the
+            mesh records no trace for any of its requests. Defaults to `true`.
+            Cannot be changed later.
+          type: boolean
+      required: []
+    RequestCreateOptions:
+      description: Settings for request.
+      type: object
+      properties:
+        tags:
+          description: Tags to apply to the request.
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+      required: []
+    CreateEmptyConversationRequest:
+      description: Settings for conversation.
+      type: object
+      properties:
+        tags:
+          description: Tags to apply to the conversation.
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+        external_id:
+          description: >
+            Optional client-chosen external ID for the new conversation: 1 to 255 bytes. Immutable and unique (per organization). Use `GET /conversations/lookup/external-id/{external_id}`
+            to find the conversation again.
+          type: string
+        notification_channel:
+          description: >
+            Optional notification channel for the new conversation: 1 to 255 bytes. Every request output the conversation writes is
+            also appended to this channel, readable via
+            `GET /notification-channels/{notification_channel_id}/events`. The
+            channel is created implicitly on first use and cannot be changed later.
+          type: string
+        tracing_enabled:
+          description: >
+            Optional. `false` turns off tracing for the new conversation, so the
+            mesh records no trace for any of its requests. Defaults to `true`.
+            Cannot be changed later.
+          type: boolean
+      required: []
+    CreateConversationWithInitialRequest:
+      description: Create a conversation with initial request and attachments.
+      type: object
+      properties:
+        input_message:
+          description: The input message to provide to the mesh. The structure of this object must conform to the input message type schema defined on the Intent. Within the input message, any asset references may use the syntax `attachment://<filename>` format to refer to assets attached in the same multipart/form-data body.
+          type: object
+          additionalProperties: true
+        conversation_options:
+          description: Conversation options
+          $ref: "#/components/schemas/ConversationCreateOptions"
+        request_options:
+          description: Request options
+          $ref: "#/components/schemas/RequestCreateOptions"
+        attachments:
+          description: Multiple parts, each representing a file upload including a `Content-Type` header and a `filename` attribute in the `Content-Disposition` header for the part
+          type: array
+          items:
+            type: string
+            format: binary
+      required: [input_message]
     CreateRequestWithAttachmentsRequest:
       description: Create a request and attachments.
       type: object
@@ -770,6 +904,9 @@ components:
           description: The input message to provide to the mesh. The structure of this object must conform to the input message type schema defined on the Intent. Within the input message, any asset references may use the syntax `attachment://<filename>` format to refer to assets attached in the same multipart/form-data body.
           type: object
           additionalProperties: true
+        request_options:
+          description: Request options
+          $ref: "#/components/schemas/RequestCreateOptions"
         attachments:
           description: Multiple parts, each representing a file upload including a `Content-Type` header and a `filename` attribute in the `Content-Disposition` header for the part
           type: array
@@ -819,7 +956,15 @@ components:
         updated_at:
           type: string
           format: date-time
-      required: [conversation_id, mesh_id, mesh_version_id, tags, created_at, updated_at]
+      required:
+        [
+          conversation_id,
+          mesh_id,
+          mesh_version_id,
+          tags,
+          created_at,
+          updated_at,
+        ]
     ListIntentsResponse:
       description: Response returned when listing intents for a mesh version.
       type: object

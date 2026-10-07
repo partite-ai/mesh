@@ -39,8 +39,8 @@ const (
 	// TagSourceKindFixed uses the value in the configuration.
 	TagSourceKindFixed TagSourceKind = iota + 1
 
-	// TagSourceKindRequestTag uses every value the request has under
-	// the key it reads.
+	// TagSourceKindRequestTag uses every value the request and its
+	// conversation have under the key it reads.
 	TagSourceKindRequestTag
 )
 
@@ -175,11 +175,12 @@ type QueryTool struct {
 type TagMappingKind int
 
 const (
-	// TagMappingKindAllFromRequest copies every tag of the request.
+	// TagMappingKindAllFromRequest copies every tag of the request and of its
+	// conversation.
 	TagMappingKindAllFromRequest TagMappingKind = iota + 1
 
-	// TagMappingKindKeysFromRequest copies the request tags with the keys
-	// the mapping lists.
+	// TagMappingKindKeysFromRequest copies the tags of the request and of its
+	// conversation with the keys the mapping lists.
 	TagMappingKindKeysFromRequest
 
 	// TagMappingKindFixed adds one tag from the configuration.
@@ -192,8 +193,8 @@ const (
 type TagMapping struct {
 	Kind TagMappingKind `json:"kind"`
 
-	// Keys are the tag keys to copy from the request. At least one is required
-	// when the mapping copies listed keys.
+	// Keys are the tag keys to copy from the request and its conversation. At
+	// least one is required when the mapping copies listed keys.
 	Keys []string `json:"keys,omitempty"`
 
 	// TagKey and TagValue are the tag a fixed mapping adds.
@@ -213,17 +214,22 @@ type WriteTool struct {
 }
 
 // tagMatches are the tag matches that narrow one read of memory, and whether
-// the read happens at all. A selection that reads a request tag runs only if
-// the request has one with that key.
-func (selection Selection) tagMatches(request conversation.Request) ([]mnemonic.TagMatch, bool) {
-	var requestTags []*conversation.Tag
+// the read happens at all. A selection that reads a request tag reads the tags
+// of the request and of its conversation together, and runs only if one of
+// them has that key.
+func (selection Selection) tagMatches(convo conversation.Conversation, request conversation.Request) ([]mnemonic.TagMatch, bool) {
+	var conversationTags, requestTags []*conversation.Tag
+	if convo != nil {
+		conversationTags = convo.Tags()
+	}
 	if request != nil {
 		requestTags = request.Tags()
 	}
-	return selection.tagMatchesOf(requestTags)
+	return selection.tagMatchesOf(conversation.MergeTags(conversationTags, requestTags))
 }
 
-// tagMatchesOf is tagMatches for a request whose tags have already been read.
+// tagMatchesOf is tagMatches for tags that have already been read: the
+// conversation's and the request's together.
 //
 // Each mapping becomes one match: the key to query the store by, and the values
 // to accept. The values within a match are alternatives and a record must match
@@ -321,14 +327,15 @@ func (selection Selection) readsRequest() bool {
 	return false
 }
 
-// mappedTags are the tags that one mapping applies.
-func (mapping TagMapping) tags(requestTags []*conversation.Tag) []mnemonic.Tag {
+// tags are the tags that one mapping applies, given the tags of the request
+// and of its conversation together.
+func (mapping TagMapping) tags(mergedTags []*conversation.Tag) []mnemonic.Tag {
 	switch mapping.Kind {
 	case TagMappingKindFixed:
 		return []mnemonic.Tag{{Key: mapping.TagKey, Value: mapping.TagValue}}
 	case TagMappingKindKeysFromRequest:
 		var out []mnemonic.Tag
-		for _, tag := range requestTags {
+		for _, tag := range mergedTags {
 			if tag == nil {
 				continue
 			}
@@ -341,8 +348,8 @@ func (mapping TagMapping) tags(requestTags []*conversation.Tag) []mnemonic.Tag {
 		}
 		return out
 	case TagMappingKindAllFromRequest:
-		out := make([]mnemonic.Tag, 0, len(requestTags))
-		for _, tag := range requestTags {
+		out := make([]mnemonic.Tag, 0, len(mergedTags))
+		for _, tag := range mergedTags {
 			if tag == nil {
 				continue
 			}
@@ -354,8 +361,9 @@ func (mapping TagMapping) tags(requestTags []*conversation.Tag) []mnemonic.Tag {
 	}
 }
 
-// readsRequestTags reports whether any of a tool's mappings copies from the
-// request, which decides whether the request is read at all.
+// readsRequest reports whether any of a tool's mappings copies from the
+// request and its conversation, which decides whether their tags are read at
+// all.
 func (tool WriteTool) readsRequest() bool {
 	for _, mapping := range tool.TagMappings {
 		switch mapping.Kind {
@@ -383,10 +391,10 @@ func tagsWithoutKey(tags []mnemonic.Tag, key string) []mnemonic.Tag {
 // The mappings apply in order, and a later one replaces every tag of a key an
 // earlier one set. A key can have several values, so a mapping that brings two
 // values for one key applies both.
-func (tool WriteTool) tagsFor(requestTags []*conversation.Tag) []mnemonic.Tag {
+func (tool WriteTool) tagsFor(mergedTags []*conversation.Tag) []mnemonic.Tag {
 	var out []mnemonic.Tag
 	for _, mapping := range tool.TagMappings {
-		applied := mapping.tags(requestTags)
+		applied := mapping.tags(mergedTags)
 		for _, tag := range applied {
 			out = tagsWithoutKey(out, tag.Key)
 		}

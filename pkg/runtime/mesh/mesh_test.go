@@ -169,6 +169,7 @@ func (m *mockConversation) AddRequest(ctx context.Context, inputName string, val
 }
 
 func (m *mockConversation) Tags() []*conversation.Tag { return m.tags }
+func (m *mockConversation) TracingEnabled() bool      { return true }
 
 func (m *mockConversation) RequestTags(ctx context.Context, requestID conversation.RequestID) ([]*conversation.Tag, error) {
 	return nil, nil

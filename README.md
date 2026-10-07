@@ -339,7 +339,7 @@ See [the specification in this repository](server_initiated_http.md) for details
 The Inference API is a REST API used by clients to initiate Conversations and submit requests to the conversation. It consists of several operation (see OpenAPI [docs](https://docs.partite.ai/conversation-api/index.html) for parameter specifications and response formats):
 
 - Initiate a new conversation - `POST /conversations/new`  
-  To initiate a new Conversation, POST a request to this endpoint with information about the first request in the conversation. The endpoint will return information about the created Conversation and Request. Optional `Partite-Conversation-External-Id` (raw string) and `Partite-Conversation-Tags` (JSON array of `{"name","value"}` objects) headers set an immutable client-chosen external ID and tags on the new conversation; `Partite-Request-Tags` sets tags on the first request.
+  To initiate a new Conversation, POST a request to this endpoint with information about the first request in the conversation. The endpoint will return information about the created Conversation and Request. Optional `Partite-Conversation-External-Id` (raw string) and `Partite-Conversation-Tags` (comma-separated `key=value` pairs; percent-encode `,`, `%`, and non-ASCII characters in values) headers set an immutable client-chosen external ID and tags on the new conversation; `Partite-Request-Tags` sets tags on the first request. `Partite-Conversation-Tracing: false` turns off tracing for the conversation; it is on by default.
 - Get a conversation - `GET /conversations/{conversation_id}`
   Returns the conversation.
 - Get a conversation by external ID - `GET /conversations/lookup/external-id/{external_id}`

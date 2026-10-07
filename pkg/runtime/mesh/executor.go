@@ -23,6 +23,7 @@ type ActionExecutor struct {
 }
 
 func (e *ActionExecutor) ExecuteTraverseLinkAction(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, actionID string, linkID LinkID, message serializable.VMap) error {
+	ctx = trace.ForConversation(ctx, convo)
 	return catchPanic(ctx, func() error {
 		return e.doExecuteTraverseLinkAction(ctx, convo, requestID, checkpointID, actionID, linkID, message)
 	})
@@ -75,6 +76,7 @@ func (e *ActionExecutor) doExecuteTraverseLinkAction(ctx context.Context, convo 
 }
 
 func (e *ActionExecutor) ExecuteCallToolAction(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, actionID string, toolURL *url.URL, message serializable.VMap) error {
+	ctx = trace.ForConversation(ctx, convo)
 	return catchPanic(ctx, func() error {
 		return e.doExecuteCallToolAction(ctx, convo, requestID, checkpointID, actionID, toolURL, message)
 	})
@@ -129,6 +131,7 @@ func (e *ActionExecutor) doExecuteCallToolAction(ctx context.Context, convo conv
 }
 
 func (e *ActionExecutor) ExecuteCompleteAction(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, actionID string, results []serializable.Value, isError bool) error {
+	ctx = trace.ForConversation(ctx, convo)
 	return catchPanic(ctx, func() error {
 		return e.doExecuteCompleteAction(ctx, convo, requestID, checkpointID, actionID, results, isError)
 	})
