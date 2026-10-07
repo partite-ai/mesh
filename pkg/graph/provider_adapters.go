@@ -15,15 +15,17 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
 )
 
-// A providerAdapter maps one vendor's provider config between the GraphQL
+// A providerAdapter maps one provider type's config between the GraphQL
 // shapes and the stored JSON. It does no validation; the registry does.
 type providerAdapter interface {
 	providerType() rtmodel.ProviderType
 	graphQLType() model.ModelProviderType
 
-	// hasInput reports whether this vendor's member of the input is set.
+	// hasInput reports whether this provider type's member of the input is
+	// set.
 	hasInput(in *model.ModelProviderConfigInput) bool
-	// providerConfigFromInput reads this vendor's member of the input.
+	// providerConfigFromInput reads this provider type's member of the
+	// input.
 	// It returns an error when the member is absent.
 	providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error)
 	providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error)
@@ -121,7 +123,7 @@ func (anthropicAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.Mode
 	if err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigAnthropic{APIKey: conf.ApiKey}, nil
+	return &model.ModelProviderConfigAnthropic{APIKeySet: conf.ApiKey != ""}, nil
 }
 
 type openAIAdapter struct{}
@@ -145,7 +147,7 @@ func (openAIAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelPr
 	if err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigOpenAi{APIKey: conf.ApiKey}, nil
+	return &model.ModelProviderConfigOpenAi{APIKeySet: conf.ApiKey != ""}, nil
 }
 
 type googleAdapter struct{}
@@ -187,13 +189,13 @@ func (googleAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelPr
 	}
 	out := &model.ModelProviderConfigGoogleGenAi{}
 	if conf.Gemini != nil {
-		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKey: conf.Gemini.ApiKey}
+		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: conf.Gemini.ApiKey != ""}
 	}
 	if conf.Vertex != nil {
 		out.Vertex = &model.ModelProviderConfigGoogleGenAIVertex{
-			ProjectID:         conf.Vertex.ProjectID,
-			Location:          conf.Vertex.Location,
-			ServiceAccountKey: conf.Vertex.ServiceAccountKey,
+			ProjectID:            conf.Vertex.ProjectID,
+			Location:             conf.Vertex.Location,
+			ServiceAccountKeySet: conf.Vertex.ServiceAccountKey != "",
 		}
 	}
 	return out, nil
@@ -229,8 +231,8 @@ func (openAICompatibleAdapter) providerConfigToGraphQL(raw json.RawMessage) (mod
 		return nil, err
 	}
 	return &model.ModelProviderConfigOpenAICompatible{
-		URL:      conf.URL,
-		APIToken: OptionalToPointer(conf.ApiToken),
+		URL:         conf.URL,
+		APITokenSet: conf.ApiToken.HasValue() && conf.ApiToken.Value() != "",
 	}, nil
 }
 
@@ -262,7 +264,7 @@ func (fireworksAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.Mode
 	if err != nil {
 		return nil, err
 	}
-	out := &model.ModelProviderConfigFireworks{APIKey: conf.ApiKey}
+	out := &model.ModelProviderConfigFireworks{APIKeySet: conf.ApiKey != ""}
 	if conf.AccountID != "" {
 		out.AccountID = &conf.AccountID
 	}
@@ -290,5 +292,5 @@ func (cerebrasAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.Model
 	if err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigCerebras{APIKey: conf.ApiKey}, nil
+	return &model.ModelProviderConfigCerebras{APIKeySet: conf.ApiKey != ""}, nil
 }

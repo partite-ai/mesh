@@ -3,14 +3,17 @@ package openaicompatible
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/openai/openai-go"
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 func TestAConfigNeedsAnHTTPURL(t *testing.T) {
@@ -60,13 +63,37 @@ func TestListChatModelsReadsTheModelsRouteWithTheToken(t *testing.T) {
 	}
 }
 
-func TestListChatModelsReturnsTheServerErrorUnchanged(t *testing.T) {
+// The SDK error must not be in the chain. With no HTTP status in the chain,
+// isRejection cannot read the 404 as a refusal of the credentials, also
+// when Fireworks joins the error with the error of another route.
+func TestAMissingModelsRouteIsMarkedAndCarriesNoStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "no such route", http.StatusNotFound)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"message":"no such route","type":"invalid_request_error"}}`))
 	}))
 	defer srv.Close()
-	if _, err := ListChatModels(context.Background(), srv.URL, ""); err == nil {
-		t.Fatal("expected an error")
+	_, err := ListChatModels(context.Background(), srv.URL, "")
+	if !errors.Is(err, provider.ErrNoModelListing) {
+		t.Fatalf("got %v", err)
+	}
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) {
+		t.Fatalf("the SDK error is in the chain: %v", err)
+	}
+	if !strings.Contains(err.Error(), "no such route") {
+		t.Fatalf("the server's text is lost: %q", err.Error())
+	}
+}
+
+func TestARefusedListingIsNotMarkedAsAMissingRoute(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bad token", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	_, err := ListChatModels(context.Background(), srv.URL, "tok")
+	if err == nil || errors.Is(err, provider.ErrNoModelListing) {
+		t.Fatalf("got %v", err)
 	}
 }
 

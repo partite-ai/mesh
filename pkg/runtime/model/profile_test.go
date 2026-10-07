@@ -22,7 +22,7 @@ func TestSetParametersReturnsOnlyTheFieldsWithAValue(t *testing.T) {
 	}
 }
 
-// Rows written by the old per-vendor structs must read into the shared one.
+// Rows written by the old per-provider structs must read into the shared one.
 func TestAnAnthropicRowWithAnIntegerMaxTokensReads(t *testing.T) {
 	raw := `{"model":"claude-sonnet-4-6","maxTokens":64000,"thinkingBudgetTokens":10000}`
 	var conf ProfileConfig
@@ -76,7 +76,7 @@ func TestAnUnsetParameterIsOmittedWhenWritten(t *testing.T) {
 	}
 }
 
-func TestAnEmbeddingRowOfEachVendorReads(t *testing.T) {
+func TestAnEmbeddingRowOfEachProviderReads(t *testing.T) {
 	for _, raw := range []string{
 		`{"model":"text-embedding-3-small","dimensions":1536,"sendDimensions":true}`,
 		`{"model":"gemini-embedding-001","dimensions":768,"taskType":"RETRIEVAL_DOCUMENT"}`,
@@ -87,6 +87,20 @@ func TestAnEmbeddingRowOfEachVendorReads(t *testing.T) {
 		}
 		if conf.Model == "" || conf.Dimensions == 0 {
 			t.Fatalf("got %+v from %s", conf, raw)
+		}
+	}
+}
+
+func TestEveryNamedReasoningEffortIsValidAndAnyOtherValueIsNot(t *testing.T) {
+	for _, e := range []ReasoningEffort{ReasoningEffortNone, ReasoningEffortMinimal, ReasoningEffortLow,
+		ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax} {
+		if !e.Valid() {
+			t.Errorf("%q.Valid() = false, want true", e)
+		}
+	}
+	for _, e := range []ReasoningEffort{"", "adaptive", "LOW"} {
+		if e.Valid() {
+			t.Errorf("%q.Valid() = true, want false", e)
 		}
 	}
 }

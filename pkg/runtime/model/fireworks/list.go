@@ -75,7 +75,7 @@ type accountModelsPage struct {
 // ListModels reads the public catalog, then the user's account when one is
 // set. When the documented route fails, it reads the undocumented
 // OpenAI-shaped route at the inference base instead.
-func (p fireworksProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+func (p fireworksProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	out, err := p.listAccount(ctx, c.ApiKey, publicAccount, servedPublicly)
 	if err != nil {
 		fallback, fallbackErr := openaicompatible.ListChatModels(ctx, p.inferenceBase, c.ApiKey)
@@ -94,8 +94,8 @@ func (p fireworksProvider) ListModels(ctx context.Context, c *ModelProviderConfi
 	return out, nil
 }
 
-func (p fireworksProvider) listAccount(ctx context.Context, apiKey, account string, include func(accountModel) bool) ([]provider.ModelInfo, error) {
-	var out []provider.ModelInfo
+func (p fireworksProvider) listAccount(ctx context.Context, apiKey, account string, include func(accountModel) bool) ([]provider.ProviderModel, error) {
+	var out []provider.ProviderModel
 	token := ""
 	for {
 		page, err := p.fetchPage(ctx, apiKey, account, token)
@@ -110,7 +110,7 @@ func (p fireworksProvider) listAccount(ctx context.Context, apiKey, account stri
 			if name == "" {
 				name = m.Name
 			}
-			out = append(out, provider.ModelInfo{ID: m.Name, DisplayName: name})
+			out = append(out, provider.ProviderModel{ID: m.Name, DisplayName: name})
 		}
 		// A next page token equal to the one just used means the server is
 		// not advancing. Stop here instead of looping forever.
@@ -142,7 +142,10 @@ func (p fireworksProvider) fetchPage(ctx context.Context, apiKey, account, pageT
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list Fireworks models for account %s: %s: %s", account, resp.Status, body)
+		return nil, &provider.HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			Message:    fmt.Sprintf("list Fireworks models for account %s: %s: %s", account, resp.Status, body),
+		}
 	}
 	var page accountModelsPage
 	if err := json.Unmarshal(body, &page); err != nil {

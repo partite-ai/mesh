@@ -5,19 +5,19 @@ import (
 	"strings"
 
 	"github.com/99designs/gqlgen/graphql"
-	"github.com/partite-ai/optional"
-
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+	"github.com/partite-ai/optional"
 )
 
 // The profile config has one shape for every provider, so this mapping is
 // shared and no adapter takes part.
 
 // profileConfigFromInput changes case only. gqlgen has already checked the
-// enum value against the schema; the vendor's ValidateProfile runs in the
-// registry after this mapping.
+// enum value against the schema; the provider's ValidateProfile runs in
+// the registry after this mapping.
 func profileConfigFromInput(in *model.ModelProfileConfigInput) *rtmodel.ProfileConfig {
 	out := &rtmodel.ProfileConfig{
 		Model:                in.Model,
@@ -83,19 +83,6 @@ func profileConfigToGraphQL(ctx context.Context, c *rtmodel.ProfileConfig) *mode
 	}
 }
 
-func profileDefaultsToGraphQL(ctx context.Context, c *rtmodel.ProfileConfig) *model.ModelProfileConfigDefaults {
-	return &model.ModelProfileConfigDefaults{
-		MaxTokens:            OptionalToPointer(c.MaxTokens),
-		Temperature:          OptionalToPointer(c.Temperature),
-		TopP:                 OptionalToPointer(c.TopP),
-		TopK:                 OptionalToPointer(c.TopK),
-		ThinkingBudgetTokens: OptionalToPointer(c.ThinkingBudgetTokens),
-		ReasoningEffort:      reasoningEffortToGraphQL(ctx, c.ReasoningEffort),
-		ThinkingType:         thinkingTypeToGraphQL(ctx, c.ThinkingType),
-		ThinkingDisplay:      thinkingDisplayToGraphQL(ctx, c.ThinkingDisplay),
-	}
-}
-
 var parameterNames = map[rtmodel.Parameter]model.ProfileParameter{
 	rtmodel.ParameterMaxTokens:            model.ProfileParameter("MAX_TOKENS"),
 	rtmodel.ParameterTemperature:          model.ProfileParameter("TEMPERATURE"),
@@ -118,11 +105,62 @@ func parametersToGraphQL(ps []rtmodel.Parameter) []model.ProfileParameter {
 	return out
 }
 
-func modelInfoToGraphQL(ctx context.Context, info provider.ModelInfo) *model.ModelInfo {
-	return &model.ModelInfo{
+func parameterBoundsToGraphQL(bounds map[rtmodel.Parameter]catalog.Bounds) []*model.ParameterBounds {
+	out := []*model.ParameterBounds{}
+	for _, p := range rtmodel.AllParameters {
+		b, ok := bounds[p]
+		if !ok {
+			continue
+		}
+		out = append(out, &model.ParameterBounds{Parameter: parameterNames[p], Min: b.Min, Max: b.Max, Step: b.Step})
+	}
+	return out
+}
+
+func reasoningEffortsToGraphQL(efforts []rtmodel.ReasoningEffort) []model.ReasoningEffort {
+	if efforts == nil {
+		return nil
+	}
+	out := make([]model.ReasoningEffort, 0, len(efforts))
+	for _, e := range efforts {
+		out = append(out, model.ReasoningEffort(strings.ToUpper(string(e))))
+	}
+	return out
+}
+
+var embeddingParameterNames = map[rtmodel.EmbeddingParameter]model.EmbeddingParameter{
+	rtmodel.EmbeddingParameterTaskType: model.EmbeddingParameterTaskType,
+}
+
+func embeddingParametersToGraphQL(ps []rtmodel.EmbeddingParameter) []model.EmbeddingParameter {
+	out := make([]model.EmbeddingParameter, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, embeddingParameterNames[p])
+	}
+	return out
+}
+
+func listedModelToGraphQL(info provider.ListedModel) *model.ListedModel {
+	out := &model.ListedModel{
 		ID:                  info.ID,
 		DisplayName:         info.DisplayName,
 		SupportedParameters: parametersToGraphQL(info.SupportedParameters),
-		Defaults:            profileDefaultsToGraphQL(ctx, &info.Defaults),
+		RequiredParameters:  parametersToGraphQL(info.RequiredParameters),
+		Bounds:              parameterBoundsToGraphQL(info.Bounds),
+		ReasoningEfforts:    reasoningEffortsToGraphQL(info.ReasoningEfforts),
+		Flagship:            info.Flagship,
+		Defaults: &model.ModelProfileConfigDefaults{
+			Temperature: OptionalToPointer(info.Defaults.Temperature),
+			TopP:        OptionalToPointer(info.Defaults.TopP),
+			TopK:        OptionalToPointer(info.Defaults.TopK),
+		},
 	}
+	if info.Role == catalog.RoleEmbedding {
+		out.Embedding = &model.EmbeddingModelInfo{}
+		if info.Dimensions > 0 {
+			dimensions := info.Dimensions
+			out.Embedding.DefaultDimensions = &dimensions
+		}
+	}
+	return out
 }

@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
@@ -24,12 +22,12 @@ type anthropicProvider struct {
 var _ provider.Provider[*ModelProviderConfig] = anthropicProvider{}
 
 func init() {
-	provider.Register[*ModelProviderConfig](anthropicProvider{})
+	provider.Register(anthropicProvider{})
 }
 
 // supportedParameters is the provider-level list. temperature, topP, and
-// topK stay on it because models released before Claude Opus 4.7 accept
-// them; parametersFor drops them for later models.
+// topK stay on it for every model: the Models API does not say which
+// models reject them.
 var supportedParameters = []model.Parameter{
 	model.ParameterMaxTokens,
 	model.ParameterTemperature,
@@ -73,28 +71,16 @@ func (p anthropicProvider) NewModel(_ context.Context, c *ModelProviderConfig, p
 	return newModel(c, profile, p.opts()...), nil
 }
 
-// samplingCutoff is the created_at the Models API reports for Claude Opus
-// 4.7 (two days before the announced release). Models with a created_at on
-// or after it return a 400 error for a non-default temperature, topP, or
-// topK. The Models API has no capability field for sampling, so created_at
-// is the only signal. A created_at set to the epoch, which the API uses
-// when the release date is unknown, counts as before the cutoff.
-// TestSamplingCutoffAgainstTheRealAPI checks the value against the service.
-var samplingCutoff = time.Date(2026, time.April, 14, 0, 0, 0, 0, time.UTC)
-
 // parametersFor is the provider list narrowed by what the Models API reports
-// for one model: temperature, topP, and topK need a release date before
-// samplingCutoff, thinkingBudgetTokens needs thinking of type "enabled",
+// for one model: thinkingBudgetTokens needs thinking of type "enabled",
 // thinkingType and thinkingDisplay need thinking, and reasoningEffort needs
-// the effort capability.
+// the effort capability. The API has no capability field for sampling, so
+// temperature, topP, and topK stay. A model that rejects them fails the
+// profile probe when a profile sets one.
 func parametersFor(info anthropic.ModelInfo) []model.Parameter {
 	out := make([]model.Parameter, 0, len(supportedParameters))
 	for _, parameter := range supportedParameters {
 		switch parameter {
-		case model.ParameterTemperature, model.ParameterTopP, model.ParameterTopK:
-			if !info.CreatedAt.Before(samplingCutoff) {
-				continue
-			}
 		case model.ParameterThinkingBudgetTokens:
 			if !info.Capabilities.Thinking.Types.Enabled.Supported {
 				continue
@@ -113,28 +99,20 @@ func parametersFor(info anthropic.ModelInfo) []model.Parameter {
 	return out
 }
 
-// ListModels reads the Models API. Each entry carries the model's maximum
-// output tokens as the prefill for maxTokens, the effort a request sends by
-// default as the prefill for reasoningEffort, and the parameters from
-// parametersFor.
-func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+// ListModels reads the Models API. Each entry carries the parameters from
+// parametersFor. The API's max_tokens field is the model's output limit,
+// not a default, so ListModels does not read it.
+func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(c.ApiKey)}, p.opts()...)...)
-	var out []provider.ModelInfo
+	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 	for pager.Next() {
 		info := pager.Current()
-		modelInfo := provider.ModelInfo{
+		out = append(out, provider.ProviderModel{
 			ID:                  info.ID,
 			DisplayName:         info.DisplayName,
 			SupportedParameters: parametersFor(info),
-		}
-		if info.MaxTokens > 0 {
-			modelInfo.Defaults.MaxTokens = optional.Of(int(info.MaxTokens))
-		}
-		if info.Capabilities.Effort.Supported {
-			modelInfo.Defaults.ReasoningEffort = optional.Of(defaultReasoningEffort)
-		}
-		out = append(out, modelInfo)
+		})
 	}
 	if err := pager.Err(); err != nil {
 		return nil, fmt.Errorf("list Anthropic models: %w", err)

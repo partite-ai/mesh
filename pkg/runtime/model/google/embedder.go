@@ -80,8 +80,8 @@ func (e *GoogleEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 			return nil, fmt.Errorf("no vector for the text at index %d", i)
 		}
 		if len(embedding.Values) != e.conf.Dimensions {
-			return nil, fmt.Errorf("a vector of %d dimensions, want the %d the profile states",
-				len(embedding.Values), e.conf.Dimensions)
+			return nil, fmt.Errorf("%w: a vector of %d dimensions, want the %d the profile states",
+				model.ErrDimensionMismatch, len(embedding.Values), e.conf.Dimensions)
 		}
 		out[i] = embedding.Values
 	}

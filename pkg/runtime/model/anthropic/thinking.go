@@ -28,11 +28,6 @@ var acceptedThinkingTypes = []model.ThinkingType{thinkingTypeAdaptive, thinkingT
 
 var acceptedThinkingDisplays = []model.ThinkingDisplay{thinkingDisplaySummarized, thinkingDisplayUpdates, thinkingDisplayOmitted}
 
-// defaultReasoningEffort is the effort a new profile is prefilled with. A
-// profile that sets none sends none, and the model runs the API default,
-// which differs by model (medium on Claude Opus 5.5, high on the rest).
-const defaultReasoningEffort model.ReasoningEffort = "medium"
-
 // thinkingDisplayUpdatesBeta lets a request ask for display "updates".
 const thinkingDisplayUpdatesBeta = "thinking-display-updates-2026-08-18"
 

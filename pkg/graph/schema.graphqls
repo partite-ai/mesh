@@ -1028,6 +1028,15 @@ type ModelProvider
 
   "The parameters a model profile of this provider may set."
   supportedParameters: [ProfileParameter!]!
+
+  "Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
+  supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
 
 union ModelProviderConfig =
@@ -1038,12 +1047,13 @@ union ModelProviderConfig =
   | ModelProviderConfigFireworks
   | ModelProviderConfigCerebras
 
+"A provider's stored configuration. Secret fields are not returned; each has a boolean that says whether it is set."
 type ModelProviderConfigAnthropic {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConfigOpenAI {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConfigGoogleGenAI {
@@ -1052,28 +1062,29 @@ type ModelProviderConfigGoogleGenAI {
 }
 
 type ModelProviderConfigGoogleGenAIGeminiApi {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConfigGoogleGenAIVertex {
-  serviceAccountKey: String!
+  serviceAccountKeySet: Boolean!
   projectID: String!
   location: String!
 }
 
 type ModelProviderConfigOpenAICompatible {
   url: String!
-  apiToken: String
+  "False when the provider sends no token."
+  apiTokenSet: Boolean!
 }
 
 type ModelProviderConfigFireworks {
-  apiKey: String!
+  apiKeySet: Boolean!
   "Fireworks account id. When set, the model list includes this account's models."
   accountID: String
 }
 
 type ModelProviderConfigCerebras {
-  apiKey: String!
+  apiKeySet: Boolean!
 }
 
 type ModelProviderConnection {
@@ -1370,25 +1381,82 @@ type ModelProfileConfig {
   thinkingDisplay: ThinkingDisplay
 }
 
-"Vendor-suggested values to prefill a new profile with."
+"Values the provider applies when a profile leaves the parameter unset. Google reports them; other providers report none."
 type ModelProfileConfigDefaults {
-  maxTokens: Int
   temperature: Float
   topP: Float
   topK: Int
-  thinkingBudgetTokens: Int
-  reasoningEffort: ReasoningEffort
-  thinkingType: ThinkingType
-  thinkingDisplay: ThinkingDisplay
 }
 
-"One model a provider serves, as the vendor lists it."
-type ModelInfo {
+"Which optional parameters an embedding model accepts. dimensions and sendDimensions are accepted by every provider and have no value here."
+enum EmbeddingParameter {
+  TASK_TYPE
+}
+
+"The range a picker offers for one numeric parameter."
+type ParameterBounds {
+  parameter: ProfileParameter!
+  min: Float!
+  max: Float!
+  step: Float!
+}
+
+"What an embedding model produces."
+type EmbeddingModelInfo {
+  "The vector size the model produces when a request names none. Null when unknown."
+  defaultDimensions: Int
+}
+
+"One model a provider serves, as its API lists it and the catalog describes it."
+type ListedModel {
   id: String!
   displayName: String!
-  "Null when the vendor does not distinguish per model."
+  "Null for an embedding model."
   supportedParameters: [ProfileParameter!]
+  "Parameters a profile on this model must set. Empty when the server has no catalog row that names one."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds the provider's API or the catalog knows for this model. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values this model accepts. Empty when it accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "True for a model the catalog marks as one of the provider's leading models."
+  flagship: Boolean!
   defaults: ModelProfileConfigDefaults!
+  "Null for a model that is not an embedding model."
+  embedding: EmbeddingModelInfo
+}
+
+"What every provider of one type supports."
+type ModelProviderCapabilities {
+  supportsModelProfiles: Boolean!
+  supportsEmbeddingProfiles: Boolean!
+  "The parameters a model profile of this provider type may set."
+  supportedParameters: [ProfileParameter!]!
+
+  "Parameters a profile on this provider must set when no listing describes its model. Empty when the server has no catalog row for the provider."
+  requiredParameters: [ProfileParameter!]!
+  "Bounds for a profile whose model no listing describes. A parameter with no entry has no known bound."
+  bounds: [ParameterBounds!]!
+  "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  reasoningEfforts: [ReasoningEffort!]
+  "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
+  supportedEmbeddingParameters: [EmbeddingParameter!]!
+}
+
+"The provider's answer to probeModelProfile or probeEmbeddingProfile."
+type ProfileProbeResult {
+  outcome: ProbeOutcome!
+  "When REJECTED, the provider's message or the validation message. When UNVERIFIED, why the provider gave no answer. Null when ACCEPTED."
+  message: String
+}
+
+enum ProbeOutcome {
+  "The provider answered the request."
+  ACCEPTED
+  "The provider rejected the request, or the profile failed validation."
+  REJECTED
+  "The provider gave no answer about the profile: it was unreachable, overloaded, or rate limited, or it did not answer in 30 seconds. A create or update of the profile does not fail for this reason."
+  UNVERIFIED
 }
 
 type ModelProfileSummaryConnection {
@@ -1650,10 +1718,12 @@ type Query {
   ): ModelProfileSummaryConnection!
 
   modelProfile(id: ModelProfileID!): ModelProfile!
-  "The models a provider serves, read from the vendor on each call."
-  modelProviderModels(providerID: ModelProviderID!): [ModelInfo!]!
+  "The models a provider serves, read from its API on each call."
+  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
   "The embedding models a provider serves. Empty for a provider that does not embed."
-  modelProviderEmbeddingModels(providerID: ModelProviderID!): [ModelInfo!]!
+  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ListedModel!]!
+  "What every provider of a type supports. A client can read it before a provider of that type exists."
+  modelProviderCapabilities(providerType: ModelProviderType!): ModelProviderCapabilities!
   modelProfileByProviderAndName(
     providerID: ModelProviderID!
     name: String!
@@ -2495,7 +2565,8 @@ input NewModelProvider {
 input UpdateModelProvider {
   name: String
   description: String
-  providerConfig: ModelProviderConfigInput!
+  "The new configuration. Omitted, or set with no member, keeps the stored one."
+  providerConfig: ModelProviderConfigInput
   tags: [Tag!]
 
   "Model profiles to remove with this update."
@@ -2515,6 +2586,19 @@ input UpdateModelProvider {
 
   "Embedding profiles to write with this update."
   createEmbeddingProfiles: [NewEmbeddingProfile!]
+}
+
+"Where an operation reads a provider's credentials. Set exactly one member."
+input ModelProviderCredentials {
+  "A saved provider. The server reads its stored configuration; the client sends no secret."
+  providerID: ModelProviderID
+  "Credentials that are not saved: a new provider, or a changed key on a saved one."
+  unsaved: UnsavedModelProviderCredentials
+}
+
+input UnsavedModelProviderCredentials {
+  providerType: ModelProviderType!
+  providerConfig: ModelProviderConfigInput!
 }
 
 """
@@ -2598,6 +2682,12 @@ input NewModelProfile {
   description: String
   configuration: ModelProfileConfigInput!
   tags: [Tag!]
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input UpdateModelProfile {
@@ -2605,6 +2695,12 @@ input UpdateModelProfile {
   description: String
   configuration: ModelProfileConfigInput
   tags: [Tag!]
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input NewModelSet {
@@ -2909,6 +3005,23 @@ type Mutation {
     id: ModelProfileID!
     input: UpdateModelProfile!
   ): ModelProfile!
+  """
+  Builds the profile's model under these credentials and sends one request.
+  Writes nothing. No provider call is made when the profile fails validation;
+  the result then carries the validation message.
+  """
+  probeModelProfile(
+    credentials: ModelProviderCredentials!
+    configuration: ModelProfileConfigInput!
+  ): ProfileProbeResult!
+  """
+  Builds the profile's embedder under these credentials and embeds one text.
+  Writes nothing.
+  """
+  probeEmbeddingProfile(
+    credentials: ModelProviderCredentials!
+    configuration: EmbeddingProfileConfigInput!
+  ): ProfileProbeResult!
   deleteModelProfiles(modelProfileIDs: [ModelProfileID!]!): DeleteResults!
 
   createModelSet(input: NewModelSet!): ModelSet!
@@ -4245,12 +4358,24 @@ input NewEmbeddingProfile {
   name: String!
   description: String
   configuration: EmbeddingProfileConfigInput!
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input UpdateEmbeddingProfile {
   name: String
   description: String
   configuration: EmbeddingProfileConfigInput
+  """
+  Send one request to the provider before the write, and refuse the profile
+  the provider rejects. Set false to write a profile for a model the
+  provider does not serve yet.
+  """
+  probe: Boolean! = true
 }
 
 input NewMemoryStore {

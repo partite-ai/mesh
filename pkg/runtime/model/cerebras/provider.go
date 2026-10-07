@@ -21,7 +21,7 @@ type cerebrasProvider struct {
 var _ provider.Provider[*ModelProviderConfig] = cerebrasProvider{}
 
 func init() {
-	provider.Register[*ModelProviderConfig](cerebrasProvider{base: defaultBase})
+	provider.Register(cerebrasProvider{base: defaultBase})
 }
 
 var supportedParameters = []model.Parameter{
@@ -48,6 +48,6 @@ func (p cerebrasProvider) NewModel(_ context.Context, c *ModelProviderConfig, pr
 	return openaicompatible.NewChatModel(p.base, c.ApiKey, false, profile), nil
 }
 
-func (p cerebrasProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ModelInfo, error) {
+func (p cerebrasProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	return openaicompatible.ListChatModels(ctx, p.base, c.ApiKey)
 }

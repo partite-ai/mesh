@@ -12,31 +12,35 @@ import (
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/download"
 )
 
 type Resolver struct {
-	db                                              *tx.DB
-	agentVersionQueries                             configuration.AgentVersionQueries
-	agentQueries                                    configuration.AgentQueries
-	inputQueries                                    configuration.InputQueries
-	linkQueries                                     configuration.LinkQueries
-	meshVersionQueries                              configuration.MeshVersionQueries
-	meshQueries                                     configuration.MeshQueries
-	inputResponseQueries                            configuration.InputResponseQueries
-	linkResponseQueries                             configuration.LinkResponseQueries
-	mcpConnectionQueries                            configuration.McpConnectionQueries
-	mcpConnectionAgentAssociationQueries            configuration.McpConnectionAgentAssociationQueries
-	mcpConnectionSubscriptionQueries                configuration.McpConnectionSubscriptionQueries
-	mcpConnectionTunnelKeyQueries                   configuration.McpConnectionTunnelKeyQueries
-	mcpTunnelStore                                  *confruntime.McpTunnelStore
-	apiKeyQueries                                   configuration.ApiKeyQueries
-	webhookDestinationQueries                       configuration.WebhookDestinationQueries
-	webhookHandlerQueries                           configuration.WebhookHandlerQueries
-	modelProviderQueries                            configuration.ModelProviderQueries
-	modelProfileQueries                             configuration.ModelProfileQueries
-	embeddingProfileQueries                         configuration.EmbeddingProfileQueries
+	db                                   *tx.DB
+	agentVersionQueries                  configuration.AgentVersionQueries
+	agentQueries                         configuration.AgentQueries
+	inputQueries                         configuration.InputQueries
+	linkQueries                          configuration.LinkQueries
+	meshVersionQueries                   configuration.MeshVersionQueries
+	meshQueries                          configuration.MeshQueries
+	inputResponseQueries                 configuration.InputResponseQueries
+	linkResponseQueries                  configuration.LinkResponseQueries
+	mcpConnectionQueries                 configuration.McpConnectionQueries
+	mcpConnectionAgentAssociationQueries configuration.McpConnectionAgentAssociationQueries
+	mcpConnectionSubscriptionQueries     configuration.McpConnectionSubscriptionQueries
+	mcpConnectionTunnelKeyQueries        configuration.McpConnectionTunnelKeyQueries
+	mcpTunnelStore                       *confruntime.McpTunnelStore
+	apiKeyQueries                        configuration.ApiKeyQueries
+	webhookDestinationQueries            configuration.WebhookDestinationQueries
+	webhookHandlerQueries                configuration.WebhookHandlerQueries
+	modelProviderQueries                 configuration.ModelProviderQueries
+	modelProfileQueries                  configuration.ModelProfileQueries
+	embeddingProfileQueries              configuration.EmbeddingProfileQueries
+
+	providers *provider.Registry
+
 	memoryStoreQueries                              configuration.MemoryStoreQueries
 	memoryStoreScopeQueries                         configuration.MemoryStoreScopeQueries
 	memoryInteractionProfileQueries                 configuration.MemoryInteractionProfileQueries
@@ -140,65 +144,66 @@ func NewResolver(
 	taskAgentAssociationQueries := configuration.NewTaskAgentAssociationQueries(db)
 
 	return &Resolver{
-		agentVersionQueries:                             agentVersionQueries,
-		agentQueries:                                    agentQueries,
-		inputQueries:                                    inputQueries,
-		linkQueries:                                     linkQueries,
-		meshVersionQueries:                              meshVersionQueries,
-		meshQueries:                                     meshQueries,
-		inputResponseQueries:                            inputResponseQueries,
-		linkResponseQueries:                             linkResponseQueries,
-		mcpConnectionQueries:                            mcpConnectionQueries,
-		mcpConnectionAgentAssociationQueries:            mcpConnectionAgentAssociationQueries,
-		mcpConnectionSubscriptionQueries:                configuration.NewMcpConnectionSubscriptionQueries(db),
-		mcpConnectionTunnelKeyQueries:                   configuration.NewMcpConnectionTunnelKeyQueries(db),
-		mcpTunnelStore:                                  confruntime.NewMcpTunnelStore(db),
-		apiKeyQueries:                                   apiKeyQueries,
-		webhookDestinationQueries:                       webhookDestinationQueries,
-		webhookHandlerQueries:                           webhookHandlerQueries,
-		modelProviderQueries:                            modelProviderQueries,
-		modelProfileQueries:                             modelProfileQueries,
-		embeddingProfileQueries:                         embeddingProfileQueries,
-		memoryStoreQueries:                              memoryStoreQueries,
-		memoryStoreScopeQueries:                         memoryStoreScopeQueries,
-		memoryInteractionProfileQueries:                 memoryInteractionProfileQueries,
+		agentVersionQueries:                  agentVersionQueries,
+		agentQueries:                         agentQueries,
+		inputQueries:                         inputQueries,
+		linkQueries:                          linkQueries,
+		meshVersionQueries:                   meshVersionQueries,
+		meshQueries:                          meshQueries,
+		inputResponseQueries:                 inputResponseQueries,
+		linkResponseQueries:                  linkResponseQueries,
+		mcpConnectionQueries:                 mcpConnectionQueries,
+		mcpConnectionAgentAssociationQueries: mcpConnectionAgentAssociationQueries,
+		mcpConnectionSubscriptionQueries:     configuration.NewMcpConnectionSubscriptionQueries(db),
+		mcpConnectionTunnelKeyQueries:        configuration.NewMcpConnectionTunnelKeyQueries(db),
+		mcpTunnelStore:                       confruntime.NewMcpTunnelStore(db),
+		apiKeyQueries:                        apiKeyQueries,
+		webhookDestinationQueries:            webhookDestinationQueries,
+		webhookHandlerQueries:                webhookHandlerQueries,
+		modelProviderQueries:                 modelProviderQueries,
+		modelProfileQueries:                  modelProfileQueries,
+		embeddingProfileQueries:              embeddingProfileQueries,
+		providers:                            provider.Default,
+		memoryStoreQueries:                   memoryStoreQueries,
+		memoryStoreScopeQueries:              memoryStoreScopeQueries,
+		memoryInteractionProfileQueries:      memoryInteractionProfileQueries,
 		memoryInteractionProfileAgentAssociationQueries: memoryInteractionProfileAgentAssociationQueries,
-		modelSetQueries:                                 modelSetQueries,
-		modelSetRuleQueries:                             modelSetRuleQueries,
-		traceQueries:                                    traceQueries,
-		requestQueries:                                  requestQueries,
-		messageQueries:                                  messageQueries,
-		hopQueries:                                      hopQueries,
-		modelTraceQueries:                               modelTraceQueries,
-		snapshotQueries:                                 snapshotQueries,
-		conversationResourceQueries:                     conversationResourceQueries,
-		conversationQueries:                             conversationQueries,
-		conversationRequestQueries:                      conversationRequestQueries,
-		requestOutputQueries:                            requestOutputQueries,
-		mcpConnectionStore:                              mcpConnectionStore,
-		oauthClient:                                     oauthClient,
-		gateway:                                         gateway,
-		db:                                              db,
-		mcpRoundTripper:                                 mcpRoundTripper,
-		routeQueries:                                    routeQueries,
-		installedParticleQueries:                        installedParticleQueries,
-		particleArtifactQueries:                         particleArtifactQueries,
-		particleCredentialQueries:                       particleCredentialQueries,
-		particleCredentialSecretQueries:                 particleCredentialSecretQueries,
-		particleAgentAssociationQueries:                 particleAgentAssociationQueries,
-		workspaceQueries:                                workspaceQueries,
-		installedParticleMountQueries:                   installedParticleMountQueries,
-		workspacePendingDeleteQueries:                   workspacePendingDeleteQueries,
-		particleService:                                 particleService,
-		oauthExchangeStore:                              oauthExchangeStore,
-		oauthCallbackURL:                                oauthCallbackURL,
-		taskDefinitionQueries:                           taskDefinitionQueries,
-		taskAgentAssociationQueries:                     taskAgentAssociationQueries,
-		skillQueries:                                    configuration.NewSkillQueries(db),
-		skillAgentAssociationQueries:                    configuration.NewSkillAgentAssociationQueries(db),
-		skillFileQueries:                                configuration.NewSkillFileQueries(db),
-		workspaceRegistry:                               workspaceRegistry,
-		workspaceDownloads:                              workspaceDownloads,
-		memoryService:                                   memoryService,
+		modelSetQueries:                 modelSetQueries,
+		modelSetRuleQueries:             modelSetRuleQueries,
+		traceQueries:                    traceQueries,
+		requestQueries:                  requestQueries,
+		messageQueries:                  messageQueries,
+		hopQueries:                      hopQueries,
+		modelTraceQueries:               modelTraceQueries,
+		snapshotQueries:                 snapshotQueries,
+		conversationResourceQueries:     conversationResourceQueries,
+		conversationQueries:             conversationQueries,
+		conversationRequestQueries:      conversationRequestQueries,
+		requestOutputQueries:            requestOutputQueries,
+		mcpConnectionStore:              mcpConnectionStore,
+		oauthClient:                     oauthClient,
+		gateway:                         gateway,
+		db:                              db,
+		mcpRoundTripper:                 mcpRoundTripper,
+		routeQueries:                    routeQueries,
+		installedParticleQueries:        installedParticleQueries,
+		particleArtifactQueries:         particleArtifactQueries,
+		particleCredentialQueries:       particleCredentialQueries,
+		particleCredentialSecretQueries: particleCredentialSecretQueries,
+		particleAgentAssociationQueries: particleAgentAssociationQueries,
+		workspaceQueries:                workspaceQueries,
+		installedParticleMountQueries:   installedParticleMountQueries,
+		workspacePendingDeleteQueries:   workspacePendingDeleteQueries,
+		particleService:                 particleService,
+		oauthExchangeStore:              oauthExchangeStore,
+		oauthCallbackURL:                oauthCallbackURL,
+		taskDefinitionQueries:           taskDefinitionQueries,
+		taskAgentAssociationQueries:     taskAgentAssociationQueries,
+		skillQueries:                    configuration.NewSkillQueries(db),
+		skillAgentAssociationQueries:    configuration.NewSkillAgentAssociationQueries(db),
+		skillFileQueries:                configuration.NewSkillFileQueries(db),
+		workspaceRegistry:               workspaceRegistry,
+		workspaceDownloads:              workspaceDownloads,
+		memoryService:                   memoryService,
 	}
 }

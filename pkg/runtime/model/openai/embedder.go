@@ -79,8 +79,8 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 			vector[i] = float32(v)
 		}
 		if len(vector) != e.conf.Dimensions {
-			return nil, fmt.Errorf("a vector of %d dimensions, want the %d the profile states",
-				len(vector), e.conf.Dimensions)
+			return nil, fmt.Errorf("%w: a vector of %d dimensions, want the %d the profile states",
+				model.ErrDimensionMismatch, len(vector), e.conf.Dimensions)
 		}
 		out[d.Index] = vector
 	}
