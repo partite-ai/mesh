@@ -548,6 +548,11 @@ func run(ctx context.Context) error {
 		scopeChecker,
 		runtimeAPI,
 	))
+	mux.Handle("/agui/", authz.RequireScopeMiddleware(
+		authz.ScopeMeshConverse,
+		scopeChecker,
+		rest.NewAGUIAPI(txDB, meshProvider, convoStore),
+	))
 	mux.Handle("/notification-channels/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,

@@ -48,9 +48,10 @@ type MeshProvider struct {
 
 	routeProvider *RouteProvider
 
-	taskDefinitionQueries configuration.TaskDefinitionQueries
-	skillQueries          configuration.SkillQueries
-	skillFileQueries      configuration.SkillFileQueries
+	taskDefinitionQueries       configuration.TaskDefinitionQueries
+	taskDefinitionUIFormQueries configuration.TaskDefinitionUIFormQueries
+	skillQueries                configuration.SkillQueries
+	skillFileQueries            configuration.SkillFileQueries
 }
 
 // An AgentMemoryProvider is what one agent contributes to its own turns
@@ -115,9 +116,10 @@ func NewMeshProvider(
 		particleAgentAssociationQueries: configuration.NewParticleAgentAssociationQueries(db),
 		routeProvider:                   routeProvider,
 
-		taskDefinitionQueries: configuration.NewTaskDefinitionQueries(db),
-		skillQueries:          configuration.NewSkillQueries(db),
-		skillFileQueries:      configuration.NewSkillFileQueries(db),
+		taskDefinitionQueries:       configuration.NewTaskDefinitionQueries(db),
+		taskDefinitionUIFormQueries: configuration.NewTaskDefinitionUIFormQueries(db),
+		skillQueries:                configuration.NewSkillQueries(db),
+		skillFileQueries:            configuration.NewSkillFileQueries(db),
 	}
 }
 
@@ -247,7 +249,10 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 
 		var taskDefs []task.TaskDefinition
 		for _, t := range taskDefinitions {
-			td := taskDefinitionFromConfig(t)
+			td, err := m.taskDefinitionFromConfig(ctx, t)
+			if err != nil {
+				return nil, err
+			}
 			taskDefs = append(taskDefs, td)
 			taskDefUnion[td.Name] = td
 		}
@@ -410,13 +415,22 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 	return mesh, nil
 }
 
-func taskDefinitionFromConfig(t *configuration.TaskDefinition) task.TaskDefinition {
+func (m *MeshProvider) taskDefinitionFromConfig(ctx context.Context, t *configuration.TaskDefinition) (task.TaskDefinition, error) {
+	forms, err := m.taskDefinitionUIFormQueries.FindTaskDefinitionUIFormsForTaskDefinition(ctx, t.ID)
+	if err != nil {
+		return task.TaskDefinition{}, err
+	}
+	uiForms := make([]task.UIForm, 0, len(forms))
+	for _, f := range forms {
+		uiForms = append(uiForms, task.UIForm{Type: task.UIFormType(f.Type), Definition: f.Definition})
+	}
 	return task.TaskDefinition{
 		Name:             t.Name,
 		Description:      t.Description,
 		InputMessageType: messagetype.MessageTypeFromSerializableType(t.InputMessageType),
 		OutputType:       t.OutputMessageType,
-	}
+		UIForms:          uiForms,
+	}, nil
 }
 
 func skillFromConfig(s *configuration.Skill, filePaths []string) skill.Skill {

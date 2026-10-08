@@ -1029,6 +1029,42 @@ components:
           description: A JSON Schema describing the object that must be submitted to complete this task. The schema is captured on the task when it is created, so it remains authoritative for this task even if the task definition is later modified or deleted.
           type: object
           additionalProperties: true
+        processing_instructions:
+          description: How a client can present this task, such as a UI form from the task definition. Captured on the task when it is created, like `output_schema`. A client that understands none of them can still complete the task from `input` and `output_schema`. Tasks created before processing instructions existed do not have this property.
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessingInstruction"
+    ProcessingInstruction:
+      description: One way a client can present a task. `type` says what `content` holds.
+      type: object
+      required:
+        - type
+        - content
+      properties:
+        type:
+          description: The kind of instruction. `a2ui` is an A2UI v0.9 surface.
+          type: string
+          enum:
+            - a2ui
+        content:
+          oneOf:
+            - $ref: "#/components/schemas/A2UISurfaceInstruction"
+    A2UISurfaceInstruction:
+      description: The content of an `a2ui` instruction. A client renders the components as an A2UI v0.9 surface whose data model is the task's `input`. Every event action completes the task, with the action's context as the output.
+      type: object
+      required:
+        - catalogId
+        - components
+      properties:
+        catalogId:
+          description: The catalog the components come from.
+          type: string
+        components:
+          description: The surface's A2UI v0.9 components. The entry component has id `root`.
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     SSEEvent:
       oneOf:
         - $ref: "#/components/schemas/ErrorEvent"
@@ -1136,9 +1172,12 @@ components:
           const: task_response
         data:
           description: |-
-            The response submitted to complete the task. An object conforming to the `output_schema` of the task event referenced by `in_reply_to` (e.g. `{"answer": "..."}` for the built-in `ask_question` task).
-          type: object
-          additionalProperties: true
+            The response submitted to complete the task. An object conforming to the `output_schema` of the task event referenced by `in_reply_to` (e.g. `{"answer": "..."}` for the built-in `ask_question` task), or the string `"cancelled"` when the user cancelled the task. A cancelled task returns an error to the agent, and the request goes on.
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: string
+              const: cancelled
         in_reply_to:
           description: The ID of the task event this is a response to.
           type: string

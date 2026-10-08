@@ -215,8 +215,8 @@ type MutationResolver interface {
 	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
 	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
 	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
-	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
-	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
@@ -380,7 +380,11 @@ type TaskAgentAssociationResolver interface {
 	TaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error)
 }
 type TaskDefinitionResolver interface {
+	UIForms(ctx context.Context, obj *configuration.TaskDefinition) ([]*configuration.TaskDefinitionUIForm, error)
 	AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error)
+}
+type TaskUIFormResolver interface {
+	Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.TaskUIFormType, error)
 }
 type TraceResolver interface {
 	MeshSnapshot(ctx context.Context, obj *trace1.Trace) (*trace.MeshSnapshot, error)
@@ -404,7 +408,7 @@ type TraceModelResolver interface {
 	ProviderType(ctx context.Context, obj *trace1.TraceModel) (model.ModelProviderType, error)
 	Configuration(ctx context.Context, obj *trace1.TraceModel) (*model.ModelProfileConfig, error)
 
-	Usage(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	Usage(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *trace1.TraceRequest) (string, error)
@@ -420,7 +424,7 @@ type WebhookDestinationResolver interface {
 }
 type WebhookHandlerResolver interface {
 	Type(ctx context.Context, obj *configuration.WebhookHandler) (string, error)
-	Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error)
+	Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error)
 }
 type WorkspaceResolver interface {
 	Scope(ctx context.Context, obj *configuration.Workspace) (model.WorkspaceScope, error)
@@ -29890,6 +29894,38 @@ func (ec *executionContext) fieldContext_TaskDefinition_outputMessageType(_ cont
 	return graphql.NewScalarFieldContext("TaskDefinition", field, false, false, errors.New("field of type SerializableType does not have child fields"))
 }
 
+func (ec *executionContext) _TaskDefinition_uiForms(ctx context.Context, field graphql.CollectedField, obj *configuration.TaskDefinition) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TaskDefinition_uiForms(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.TaskDefinition().UIForms(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*configuration.TaskDefinitionUIForm) graphql.Marshaler {
+			return ec.marshalNTaskUIForm2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐTaskDefinitionUIFormᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TaskDefinition_uiForms(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TaskDefinition",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TaskUIForm(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _TaskDefinition_agentUsageCount(ctx context.Context, field graphql.CollectedField, obj *configuration.TaskDefinition) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -30099,6 +30135,52 @@ func (ec *executionContext) _TaskDefinitionEdge_cursor(ctx context.Context, fiel
 }
 func (ec *executionContext) fieldContext_TaskDefinitionEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TaskDefinitionEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TaskUIForm_type(ctx context.Context, field graphql.CollectedField, obj *configuration.TaskDefinitionUIForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TaskUIForm_type(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.TaskUIForm().Type(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.TaskUIFormType) graphql.Marshaler {
+			return ec.marshalNTaskUIFormType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormType(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TaskUIForm_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TaskUIForm", field, true, true, errors.New("field of type TaskUIFormType does not have child fields"))
+}
+
+func (ec *executionContext) _TaskUIForm_definition(ctx context.Context, field graphql.CollectedField, obj *configuration.TaskDefinitionUIForm) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TaskUIForm_definition(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Definition, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TaskUIForm_definition(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TaskUIForm", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _ToolDefinitionPart_name(ctx context.Context, field graphql.CollectedField, obj *model.ToolDefinitionPart) (ret graphql.Marshaler) {
@@ -36376,7 +36458,7 @@ func (ec *executionContext) unmarshalInputNewTaskDefinition(ctx context.Context,
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "overwriteExisting"}
+	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "uiForms", "overwriteExisting"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36411,6 +36493,13 @@ func (ec *executionContext) unmarshalInputNewTaskDefinition(ctx context.Context,
 				return it, err
 			}
 			it.OutputMessageType = data
+		case "uiForms":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("uiForms"))
+			data, err := ec.unmarshalOTaskUIFormInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UIForms = graphql.OmittableOf(data)
 		case "overwriteExisting":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("overwriteExisting"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
@@ -36791,6 +36880,43 @@ func (ec *executionContext) unmarshalInputSkillSourceFile(ctx context.Context, o
 				return it, err
 			}
 			it.Upload = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputTaskUIFormInput(ctx context.Context, obj any) (model.TaskUIFormInput, error) {
+	var it model.TaskUIFormInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"type", "definition"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "type":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("type"))
+			data, err := ec.unmarshalNTaskUIFormType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormType(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Type = data
+		case "definition":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("definition"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Definition = data
 		}
 	}
 	return it, nil
@@ -38103,7 +38229,7 @@ func (ec *executionContext) unmarshalInputUpdateTaskDefinition(ctx context.Conte
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType"}
+	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "uiForms"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -38138,6 +38264,13 @@ func (ec *executionContext) unmarshalInputUpdateTaskDefinition(ctx context.Conte
 				return it, err
 			}
 			it.OutputMessageType = graphql.OmittableOf(data)
+		case "uiForms":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("uiForms"))
+			data, err := ec.unmarshalOTaskUIFormInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UIForms = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -51946,6 +52079,42 @@ func (ec *executionContext) _TaskDefinition(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "uiForms":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._TaskDefinition_uiForms(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "agentUsageCount":
 			field := field
 
@@ -52084,6 +52253,81 @@ func (ec *executionContext) _TaskDefinitionEdge(ctx context.Context, sel ast.Sel
 			out.Values[i] = ec._TaskDefinitionEdge_cursor(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var taskUIFormImplementors = []string{"TaskUIForm"}
+
+func (ec *executionContext) _TaskUIForm(ctx context.Context, sel ast.SelectionSet, obj *configuration.TaskDefinitionUIForm) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, taskUIFormImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TaskUIForm")
+		case "type":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._TaskUIForm_type(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "definition":
+			out.Values[i] = ec._TaskUIForm_definition(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -58557,6 +58801,47 @@ func (ec *executionContext) marshalNTaskDefinitionOrderBy2githubᚗcomᚋpartite
 	return v
 }
 
+func (ec *executionContext) marshalNTaskUIForm2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐTaskDefinitionUIFormᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.TaskDefinitionUIForm) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTaskUIForm2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐTaskDefinitionUIForm(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTaskUIForm2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐTaskDefinitionUIForm(ctx context.Context, sel ast.SelectionSet, v *configuration.TaskDefinitionUIForm) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TaskUIForm(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNTaskUIFormInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormInput(ctx context.Context, v any) (*model.TaskUIFormInput, error) {
+	res, err := ec.unmarshalInputTaskUIFormInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNTaskUIFormType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormType(ctx context.Context, v any) (model.TaskUIFormType, error) {
+	var res model.TaskUIFormType
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNTaskUIFormType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormType(ctx context.Context, sel ast.SelectionSet, v model.TaskUIFormType) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNThinkingDisplay2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx context.Context, v any) (model.ThinkingDisplay, error) {
 	var res model.ThinkingDisplay
 	err := res.UnmarshalGQL(v)
@@ -61049,6 +61334,24 @@ func (ec *executionContext) marshalOTaskDefinition2ᚖgithubᚗcomᚋpartiteᚑa
 		return graphql.Null
 	}
 	return ec._TaskDefinition(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOTaskUIFormInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormInputᚄ(ctx context.Context, v any) ([]*model.TaskUIFormInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.TaskUIFormInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNTaskUIFormInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTaskUIFormInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalOThinkingDisplay2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplayᚄ(ctx context.Context, v any) ([]model.ThinkingDisplay, error) {

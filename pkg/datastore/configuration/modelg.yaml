@@ -64,6 +64,10 @@ models:
   - name: TaskDefinition
   - name: TaskAgentAssociation
     display_name: Agent
+  - name: TaskDefinitionUIForm
+    skip_update_parameters: true
+    display_name: Task Definition UI Form
+    queries: taskDefinitionUIFormQueries
   - name: Skill
   - name: SkillAgentAssociation
     display_name: Agent
