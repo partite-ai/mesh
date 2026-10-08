@@ -130,6 +130,24 @@ func TestNilEffortsMapToNullAndEmptyEffortsToAnEmptyList(t *testing.T) {
 	}
 }
 
+func TestThinkingValuesMapToTheEnumsAndUnknownValuesAreLeftOut(t *testing.T) {
+	got := listedModelToGraphQL(provider.ListedModel{
+		Role:             catalog.RoleChat,
+		ThinkingTypes:    []rtmodel.ThinkingType{"adaptive", "deep", "between_tools"},
+		ThinkingDisplays: []rtmodel.ThinkingDisplay{},
+	})
+	if !slices.Equal(got.ThinkingTypes, []model.ThinkingType{model.ThinkingTypeAdaptive, model.ThinkingTypeBetweenTools}) {
+		t.Errorf("types %v, want [ADAPTIVE BETWEEN_TOOLS]", got.ThinkingTypes)
+	}
+	if got.ThinkingDisplays == nil || len(got.ThinkingDisplays) != 0 {
+		t.Errorf("displays %#v, want an empty non-nil list", got.ThinkingDisplays)
+	}
+	unknown := listedModelToGraphQL(provider.ListedModel{Role: catalog.RoleChat})
+	if unknown.ThinkingTypes != nil || unknown.ThinkingDisplays != nil {
+		t.Errorf("types %#v, displays %#v; want nil for both", unknown.ThinkingTypes, unknown.ThinkingDisplays)
+	}
+}
+
 func TestAnEmbeddingModelCarriesItsDefaultDimensions(t *testing.T) {
 	sized := listedModelToGraphQL(provider.ListedModel{Role: catalog.RoleEmbedding, Dimensions: 1536})
 	if sized.Embedding == nil || sized.Embedding.DefaultDimensions == nil || *sized.Embedding.DefaultDimensions != 1536 {

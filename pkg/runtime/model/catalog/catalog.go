@@ -1,8 +1,8 @@
 // Package catalog holds what mesh knows about a provider's models beyond
 // what the provider APIs report: which models a listing hides, which parameters a
 // model rejects or needs, the range of each numeric parameter, and the
-// reasoning efforts a model accepts. The package defines the rows and the
-// lookup and has no rows. A binary that has rows gives them to
+// reasoning efforts and thinking settings a model accepts. The package
+// defines the rows and the lookup and has no rows. A binary that has rows gives them to
 // provider.Registry.UseCatalog. With no rows, the registry changes nothing.
 package catalog
 
@@ -51,6 +51,12 @@ type Entry struct {
 	// ReasoningEfforts are the values reasoningEffort accepts. Nil says
 	// nothing; an empty non-nil slice says none.
 	ReasoningEfforts []model.ReasoningEffort
+	// ThinkingTypes are the values thinkingType accepts. Nil says nothing;
+	// an empty non-nil slice says none.
+	ThinkingTypes []model.ThinkingType
+	// ThinkingDisplays are the values thinkingDisplay accepts. Nil says
+	// nothing; an empty non-nil slice says none.
+	ThinkingDisplays []model.ThinkingDisplay
 
 	Flagship bool
 
@@ -148,6 +154,12 @@ func (e *Entry) apply(row Entry) {
 	}
 	if row.ReasoningEfforts != nil {
 		e.ReasoningEfforts = slices.Clone(row.ReasoningEfforts)
+	}
+	if row.ThinkingTypes != nil {
+		e.ThinkingTypes = slices.Clone(row.ThinkingTypes)
+	}
+	if row.ThinkingDisplays != nil {
+		e.ThinkingDisplays = slices.Clone(row.ThinkingDisplays)
 	}
 	if row.Flagship {
 		e.Flagship = true

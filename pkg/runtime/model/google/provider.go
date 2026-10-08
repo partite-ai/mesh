@@ -190,6 +190,9 @@ func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provide
 //   - A model with no topK "doesn't use top-k sampling, and topK isn't
 //     allowed as a generation parameter", so its list is the provider list
 //     less topK.
+//   - thinking says "Whether the model supports thinking features". The
+//     API writes proto JSON, which leaves out a false bool, so a model
+//     without it does not think and accepts no thinkingDisplay.
 func providerModel(m *genai.Model, action string, vertex bool) (provider.ProviderModel, bool) {
 	var id string
 	if vertex {
@@ -215,6 +218,10 @@ func providerModel(m *genai.Model, action string, vertex bool) (provider.Provide
 	info := provider.ProviderModel{ID: id, DisplayName: name}
 	if vertex || action != chatAction {
 		return info, true
+	}
+	info.ThinkingDisplays = []model.ThinkingDisplay{}
+	if m.Thinking {
+		info.ThinkingDisplays = slices.Clone(acceptedThinkingDisplays)
 	}
 	if m.Temperature != 0 {
 		info.Defaults.Temperature = optional.Of(widen(m.Temperature))

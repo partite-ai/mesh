@@ -169,6 +169,8 @@ type ModelProviderResolver interface {
 	RequiredParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.ProfileParameter, error)
 	Bounds(ctx context.Context, obj *configuration.ModelProvider) ([]*model.ParameterBounds, error)
 	ReasoningEfforts(ctx context.Context, obj *configuration.ModelProvider) ([]model.ReasoningEffort, error)
+	ThinkingTypes(ctx context.Context, obj *configuration.ModelProvider) ([]model.ThinkingType, error)
+	ThinkingDisplays(ctx context.Context, obj *configuration.ModelProvider) ([]model.ThinkingDisplay, error)
 	SupportedEmbeddingParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.EmbeddingParameter, error)
 }
 type ModelSetResolver interface {
@@ -9366,6 +9368,52 @@ func (ec *executionContext) fieldContext_ListedModel_reasoningEfforts(_ context.
 	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type ReasoningEffort does not have child fields"))
 }
 
+func (ec *executionContext) _ListedModel_thinkingTypes(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_thinkingTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ThinkingTypes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ThinkingType) graphql.Marshaler {
+			return ec.marshalOThinkingType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingTypeᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_thinkingTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type ThinkingType does not have child fields"))
+}
+
+func (ec *executionContext) _ListedModel_thinkingDisplays(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ListedModel_thinkingDisplays(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ThinkingDisplays, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ThinkingDisplay) graphql.Marshaler {
+			return ec.marshalOThinkingDisplay2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplayᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ListedModel_thinkingDisplays(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ListedModel", field, false, false, errors.New("field of type ThinkingDisplay does not have child fields"))
+}
+
 func (ec *executionContext) _ListedModel_flagship(ctx context.Context, field graphql.CollectedField, obj *model.ListedModel) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17972,6 +18020,52 @@ func (ec *executionContext) fieldContext_ModelProvider_reasoningEfforts(_ contex
 	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type ReasoningEffort does not have child fields"))
 }
 
+func (ec *executionContext) _ModelProvider_thinkingTypes(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_thinkingTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().ThinkingTypes(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ThinkingType) graphql.Marshaler {
+			return ec.marshalOThinkingType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingTypeᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_thinkingTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type ThinkingType does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProvider_thinkingDisplays(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProvider_thinkingDisplays(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ModelProvider().ThinkingDisplays(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ThinkingDisplay) graphql.Marshaler {
+			return ec.marshalOThinkingDisplay2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplayᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProvider_thinkingDisplays(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProvider", field, true, true, errors.New("field of type ThinkingDisplay does not have child fields"))
+}
+
 func (ec *executionContext) _ModelProvider_supportedEmbeddingParameters(ctx context.Context, field graphql.CollectedField, obj *configuration.ModelProvider) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18140,6 +18234,52 @@ func (ec *executionContext) _ModelProviderCapabilities_reasoningEfforts(ctx cont
 }
 func (ec *executionContext) fieldContext_ModelProviderCapabilities_reasoningEfforts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type ReasoningEffort does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderCapabilities_thinkingTypes(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCapabilities_thinkingTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ThinkingTypes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ThinkingType) graphql.Marshaler {
+			return ec.marshalOThinkingType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingTypeᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCapabilities_thinkingTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type ThinkingType does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderCapabilities_thinkingDisplays(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderCapabilities_thinkingDisplays(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ThinkingDisplays, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ThinkingDisplay) graphql.Marshaler {
+			return ec.marshalOThinkingDisplay2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplayᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderCapabilities_thinkingDisplays(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderCapabilities", field, false, false, errors.New("field of type ThinkingDisplay does not have child fields"))
 }
 
 func (ec *executionContext) _ModelProviderCapabilities_supportedEmbeddingParameters(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderCapabilities) (ret graphql.Marshaler) {
@@ -41465,6 +41605,10 @@ func (ec *executionContext) _ListedModel(ctx context.Context, sel ast.SelectionS
 			}
 		case "reasoningEfforts":
 			out.Values[i] = ec._ListedModel_reasoningEfforts(ctx, field, obj)
+		case "thinkingTypes":
+			out.Values[i] = ec._ListedModel_thinkingTypes(ctx, field, obj)
+		case "thinkingDisplays":
+			out.Values[i] = ec._ListedModel_thinkingDisplays(ctx, field, obj)
 		case "flagship":
 			out.Values[i] = ec._ListedModel_flagship(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -46450,6 +46594,72 @@ func (ec *executionContext) _ModelProvider(ctx context.Context, sel ast.Selectio
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "thinkingTypes":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_thinkingTypes(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "thinkingDisplays":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ModelProvider_thinkingDisplays(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "supportedEmbeddingParameters":
 			field := field
 
@@ -46547,6 +46757,10 @@ func (ec *executionContext) _ModelProviderCapabilities(ctx context.Context, sel 
 			}
 		case "reasoningEfforts":
 			out.Values[i] = ec._ModelProviderCapabilities_reasoningEfforts(ctx, field, obj)
+		case "thinkingTypes":
+			out.Values[i] = ec._ModelProviderCapabilities_thinkingTypes(ctx, field, obj)
+		case "thinkingDisplays":
+			out.Values[i] = ec._ModelProviderCapabilities_thinkingDisplays(ctx, field, obj)
 		case "supportedEmbeddingParameters":
 			out.Values[i] = ec._ModelProviderCapabilities_supportedEmbeddingParameters(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -58395,6 +58609,26 @@ func (ec *executionContext) marshalNTaskDefinitionOrderBy2githubᚗcomᚋpartite
 	return v
 }
 
+func (ec *executionContext) unmarshalNThinkingDisplay2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx context.Context, v any) (model.ThinkingDisplay, error) {
+	var res model.ThinkingDisplay
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNThinkingDisplay2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx context.Context, sel ast.SelectionSet, v model.ThinkingDisplay) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNThinkingType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingType(ctx context.Context, v any) (model.ThinkingType, error) {
+	var res model.ThinkingType
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNThinkingType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingType(ctx context.Context, sel ast.SelectionSet, v model.ThinkingType) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNTime2timeᚐTime(ctx context.Context, v any) (time.Time, error) {
 	res, err := graphql.UnmarshalTime(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -60869,6 +61103,43 @@ func (ec *executionContext) marshalOTaskDefinition2ᚖgithubᚗcomᚋpartiteᚑa
 	return ec._TaskDefinition(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalOThinkingDisplay2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplayᚄ(ctx context.Context, v any) ([]model.ThinkingDisplay, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]model.ThinkingDisplay, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNThinkingDisplay2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOThinkingDisplay2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplayᚄ(ctx context.Context, sel ast.SelectionSet, v []model.ThinkingDisplay) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThinkingDisplay2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalOThinkingDisplay2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingDisplay(ctx context.Context, v any) (*model.ThinkingDisplay, error) {
 	if v == nil {
 		return nil, nil
@@ -60883,6 +61154,43 @@ func (ec *executionContext) marshalOThinkingDisplay2ᚖgithubᚗcomᚋpartiteᚑ
 		return graphql.Null
 	}
 	return v
+}
+
+func (ec *executionContext) unmarshalOThinkingType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingTypeᚄ(ctx context.Context, v any) ([]model.ThinkingType, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]model.ThinkingType, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNThinkingType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingType(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOThinkingType2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingTypeᚄ(ctx context.Context, sel ast.SelectionSet, v []model.ThinkingType) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThinkingType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingType(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalOThinkingType2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐThinkingType(ctx context.Context, v any) (*model.ThinkingType, error) {

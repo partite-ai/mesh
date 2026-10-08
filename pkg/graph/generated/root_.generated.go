@@ -386,6 +386,8 @@ type ComplexityRoot struct {
 		ReasoningEfforts    func(childComplexity int) int
 		RequiredParameters  func(childComplexity int) int
 		SupportedParameters func(childComplexity int) int
+		ThinkingDisplays    func(childComplexity int) int
+		ThinkingTypes       func(childComplexity int) int
 	}
 
 	McpConnection struct {
@@ -906,6 +908,8 @@ type ComplexityRoot struct {
 		SupportsEmbeddingProfiles    func(childComplexity int) int
 		SupportsModelProfiles        func(childComplexity int) int
 		Tags                         func(childComplexity int) int
+		ThinkingDisplays             func(childComplexity int) int
+		ThinkingTypes                func(childComplexity int) int
 		UpdatedAt                    func(childComplexity int) int
 	}
 
@@ -917,6 +921,8 @@ type ComplexityRoot struct {
 		SupportedParameters          func(childComplexity int) int
 		SupportsEmbeddingProfiles    func(childComplexity int) int
 		SupportsModelProfiles        func(childComplexity int) int
+		ThinkingDisplays             func(childComplexity int) int
+		ThinkingTypes                func(childComplexity int) int
 	}
 
 	ModelProviderConfigAnthropic struct {
@@ -2953,6 +2959,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ListedModel.SupportedParameters(childComplexity), true
+
+	case "ListedModel.thinkingDisplays":
+		if e.ComplexityRoot.ListedModel.ThinkingDisplays == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.ThinkingDisplays(childComplexity), true
+
+	case "ListedModel.thinkingTypes":
+		if e.ComplexityRoot.ListedModel.ThinkingTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ListedModel.ThinkingTypes(childComplexity), true
 
 	case "McpConnection.agentUsageCount":
 		if e.ComplexityRoot.McpConnection.AgentUsageCount == nil {
@@ -5318,6 +5338,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProvider.Tags(childComplexity), true
 
+	case "ModelProvider.thinkingDisplays":
+		if e.ComplexityRoot.ModelProvider.ThinkingDisplays == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.ThinkingDisplays(childComplexity), true
+
+	case "ModelProvider.thinkingTypes":
+		if e.ComplexityRoot.ModelProvider.ThinkingTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProvider.ThinkingTypes(childComplexity), true
+
 	case "ModelProvider.updatedAt":
 		if e.ComplexityRoot.ModelProvider.UpdatedAt == nil {
 			break
@@ -5373,6 +5407,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ModelProviderCapabilities.SupportsModelProfiles(childComplexity), true
+
+	case "ModelProviderCapabilities.thinkingDisplays":
+		if e.ComplexityRoot.ModelProviderCapabilities.ThinkingDisplays == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCapabilities.ThinkingDisplays(childComplexity), true
+
+	case "ModelProviderCapabilities.thinkingTypes":
+		if e.ComplexityRoot.ModelProviderCapabilities.ThinkingTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderCapabilities.ThinkingTypes(childComplexity), true
 
 	case "ModelProviderConfigAnthropic.apiKeySet":
 		if e.ComplexityRoot.ModelProviderConfigAnthropic.APIKeySet == nil {
@@ -10562,6 +10610,10 @@ type ModelProvider
   bounds: [ParameterBounds!]!
   "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
   reasoningEfforts: [ReasoningEffort!]
+  "The thinkingType values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  thinkingTypes: [ThinkingType!]
+  "The thinkingDisplay values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  thinkingDisplays: [ThinkingDisplay!]
   "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
   supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
@@ -10946,6 +10998,10 @@ type ListedModel {
   bounds: [ParameterBounds!]!
   "The reasoningEffort values this model accepts. Empty when it accepts none. Null when unknown."
   reasoningEfforts: [ReasoningEffort!]
+  "The thinkingType values this model accepts at some reasoningEffort. Empty when it accepts none. Null when unknown."
+  thinkingTypes: [ThinkingType!]
+  "The thinkingDisplay values this model accepts. Empty when it accepts none. Null when unknown."
+  thinkingDisplays: [ThinkingDisplay!]
   "True for a model the catalog marks as one of the provider's leading models."
   flagship: Boolean!
   defaults: ModelProfileConfigDefaults!
@@ -10966,6 +11022,10 @@ type ModelProviderCapabilities {
   bounds: [ParameterBounds!]!
   "The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
   reasoningEfforts: [ReasoningEffort!]
+  "The thinkingType values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  thinkingTypes: [ThinkingType!]
+  "The thinkingDisplay values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown."
+  thinkingDisplays: [ThinkingDisplay!]
   "The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models."
   supportedEmbeddingParameters: [EmbeddingParameter!]!
 }
@@ -14930,6 +14990,10 @@ func (ec *executionContext) childFields_ListedModel(ctx context.Context, field g
 		return ec.fieldContext_ListedModel_bounds(ctx, field)
 	case "reasoningEfforts":
 		return ec.fieldContext_ListedModel_reasoningEfforts(ctx, field)
+	case "thinkingTypes":
+		return ec.fieldContext_ListedModel_thinkingTypes(ctx, field)
+	case "thinkingDisplays":
+		return ec.fieldContext_ListedModel_thinkingDisplays(ctx, field)
 	case "flagship":
 		return ec.fieldContext_ListedModel_flagship(ctx, field)
 	case "defaults":
@@ -15976,6 +16040,10 @@ func (ec *executionContext) childFields_ModelProvider(ctx context.Context, field
 		return ec.fieldContext_ModelProvider_bounds(ctx, field)
 	case "reasoningEfforts":
 		return ec.fieldContext_ModelProvider_reasoningEfforts(ctx, field)
+	case "thinkingTypes":
+		return ec.fieldContext_ModelProvider_thinkingTypes(ctx, field)
+	case "thinkingDisplays":
+		return ec.fieldContext_ModelProvider_thinkingDisplays(ctx, field)
 	case "supportedEmbeddingParameters":
 		return ec.fieldContext_ModelProvider_supportedEmbeddingParameters(ctx, field)
 	}
@@ -15996,6 +16064,10 @@ func (ec *executionContext) childFields_ModelProviderCapabilities(ctx context.Co
 		return ec.fieldContext_ModelProviderCapabilities_bounds(ctx, field)
 	case "reasoningEfforts":
 		return ec.fieldContext_ModelProviderCapabilities_reasoningEfforts(ctx, field)
+	case "thinkingTypes":
+		return ec.fieldContext_ModelProviderCapabilities_thinkingTypes(ctx, field)
+	case "thinkingDisplays":
+		return ec.fieldContext_ModelProviderCapabilities_thinkingDisplays(ctx, field)
 	case "supportedEmbeddingParameters":
 		return ec.fieldContext_ModelProviderCapabilities_supportedEmbeddingParameters(ctx, field)
 	}

@@ -64,10 +64,19 @@ func TestListingAgainstTheRealAPI(t *testing.T) {
 	if len(models) == 0 || len(embeds) == 0 || models[0].DisplayName == "" {
 		t.Fatalf("models %d embeds %d", len(models), len(embeds))
 	}
+	thinking := 0
 	for _, m := range models {
 		if len(m.ID) > 7 && m.ID[:7] == "models/" {
 			t.Fatalf("id keeps the models/ prefix: %s", m.ID)
 		}
+		if len(m.ThinkingDisplays) > 0 {
+			thinking++
+		}
+	}
+	// The thinking field decides the displays; a listing where no model
+	// sets it means the API stopped writing it.
+	if thinking == 0 {
+		t.Fatal("no model in the listing reports thinking")
 	}
 }
 
@@ -232,6 +241,26 @@ func TestAModelWithNoTopKDropsTopK(t *testing.T) {
 	}
 	if got.Defaults.TopK.HasValue() {
 		t.Fatal("a model with no topK has a topK default")
+	}
+}
+
+func TestOnlyAThinkingModelListsThinkingDisplays(t *testing.T) {
+	thinking := chatModel("gemini-3.8-flash")
+	thinking.Thinking = true
+	got, _ := providerModel(thinking, chatAction, false)
+	if !slices.Equal(got.ThinkingDisplays, acceptedThinkingDisplays) {
+		t.Fatalf("thinking model displays %v, want %v", got.ThinkingDisplays, acceptedThinkingDisplays)
+	}
+	got, _ = providerModel(chatModel("gemini-2.0-flash"), chatAction, false)
+	if got.ThinkingDisplays == nil || len(got.ThinkingDisplays) != 0 {
+		t.Fatalf("model without thinking displays %#v, want an empty list", got.ThinkingDisplays)
+	}
+}
+
+func TestAVertexModelLeavesTheThinkingDisplaysToTheCatalog(t *testing.T) {
+	got, ok := providerModel(vertexModel("gemini-3.8-flash"), chatAction, true)
+	if !ok || got.ThinkingDisplays != nil {
+		t.Fatalf("ok %v, displays %#v; want nil", ok, got.ThinkingDisplays)
 	}
 }
 

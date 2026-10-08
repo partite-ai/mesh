@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/partite-ai/optional"
@@ -103,10 +104,12 @@ func TestReasoningEffortGoesOutAsOutputConfigEffort(t *testing.T) {
 	}
 }
 
-// modelsPage is one Models API page: an adaptive-only model with effort,
+// modelsPage is one Models API page: two adaptive-only models with effort,
 // and an old model with neither thinking nor effort.
 const modelsPage = `{"data":[
 {"id":"claude-opus-5","display_name":"Claude Opus 5","type":"model","created_at":"2026-07-24T00:00:00Z","max_tokens":128000,"max_input_tokens":1000000,
+ "capabilities":{"thinking":{"supported":true,"types":{"adaptive":{"supported":true},"enabled":{"supported":false}}},"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true},"xhigh":{"supported":true},"max":{"supported":true}}}},
+{"id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","type":"model","created_at":"2026-10-07T00:00:00Z","max_tokens":128000,"max_input_tokens":1000000,
  "capabilities":{"thinking":{"supported":true,"types":{"adaptive":{"supported":true},"enabled":{"supported":false}}},"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true},"xhigh":{"supported":true},"max":{"supported":true}}}},
 {"id":"claude-3-5-haiku","display_name":"Haiku","type":"model","created_at":"2024-01-01T00:00:00Z","max_tokens":8192,"max_input_tokens":200000,
  "capabilities":{"thinking":{"supported":false,"types":{"adaptive":{"supported":false},"enabled":{"supported":false}}},"effort":{"supported":false}}}
@@ -122,7 +125,7 @@ func TestListingReadsCapabilitiesIntoThePerModelParameters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].DisplayName != "Claude Opus 5" {
+	if len(got) != 3 || got[0].DisplayName != "Claude Opus 5" {
 		t.Fatalf("got %+v", got)
 	}
 	// Opus has adaptive thinking only and the effort capability.
@@ -136,8 +139,42 @@ func TestListingReadsCapabilitiesIntoThePerModelParameters(t *testing.T) {
 	wantHaiku := []model.Parameter{
 		model.ParameterMaxTokens, model.ParameterTemperature, model.ParameterTopP, model.ParameterTopK,
 	}
-	if !reflect.DeepEqual(got[1].SupportedParameters, wantHaiku) {
-		t.Fatalf("haiku parameters %v", got[1].SupportedParameters)
+	if !reflect.DeepEqual(got[2].SupportedParameters, wantHaiku) {
+		t.Fatalf("haiku parameters %v", got[2].SupportedParameters)
+	}
+}
+
+func TestListingReadsThinkingValuesPerModel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, modelsPage)
+	}))
+	defer srv.Close()
+	got, err := anthropicProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaryOrNothing := []model.ThinkingDisplay{thinkingDisplaySummarized, thinkingDisplayOmitted}
+	for _, c := range []struct {
+		id       string
+		types    []model.ThinkingType
+		displays []model.ThinkingDisplay
+	}{
+		// The API reports no enabled thinking for either 5-series model.
+		{"claude-opus-5", []model.ThinkingType{thinkingTypeAdaptive, thinkingTypeDisabled}, summaryOrNothing},
+		{"claude-haiku-5-5", []model.ThinkingType{thinkingTypeAdaptive, thinkingTypeDisabled}, summaryOrNothing},
+		{"claude-3-5-haiku", []model.ThinkingType{}, []model.ThinkingDisplay{}},
+	} {
+		i := slices.IndexFunc(got, func(m provider.ProviderModel) bool { return m.ID == c.id })
+		if i < 0 {
+			t.Fatalf("%s is not listed", c.id)
+		}
+		if !reflect.DeepEqual(got[i].ThinkingTypes, c.types) {
+			t.Errorf("%s types %#v, want %#v", c.id, got[i].ThinkingTypes, c.types)
+		}
+		if !reflect.DeepEqual(got[i].ThinkingDisplays, c.displays) {
+			t.Errorf("%s displays %#v, want %#v", c.id, got[i].ThinkingDisplays, c.displays)
+		}
 	}
 }
 

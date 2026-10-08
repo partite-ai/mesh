@@ -118,12 +118,32 @@ func parameterBoundsToGraphQL(bounds map[rtmodel.Parameter]catalog.Bounds) []*mo
 }
 
 func reasoningEffortsToGraphQL(efforts []rtmodel.ReasoningEffort) []model.ReasoningEffort {
-	if efforts == nil {
+	return enumsToGraphQL[rtmodel.ReasoningEffort, model.ReasoningEffort](efforts)
+}
+
+func thinkingTypesToGraphQL(types []rtmodel.ThinkingType) []model.ThinkingType {
+	return enumsToGraphQL[rtmodel.ThinkingType, model.ThinkingType](types)
+}
+
+func thinkingDisplaysToGraphQL(displays []rtmodel.ThinkingDisplay) []model.ThinkingDisplay {
+	return enumsToGraphQL[rtmodel.ThinkingDisplay, model.ThinkingDisplay](displays)
+}
+
+// enumsToGraphQL maps a list of values to the GraphQL enum. It keeps nil
+// as nil and an empty list as empty. A value the enum does not have is
+// left out: thinkingType and thinkingDisplay are open sets in Go.
+func enumsToGraphQL[R ~string, G interface {
+	~string
+	IsValid() bool
+}](vs []R) []G {
+	if vs == nil {
 		return nil
 	}
-	out := make([]model.ReasoningEffort, 0, len(efforts))
-	for _, e := range efforts {
-		out = append(out, model.ReasoningEffort(strings.ToUpper(string(e))))
+	out := make([]G, 0, len(vs))
+	for _, v := range vs {
+		if g := G(strings.ToUpper(string(v))); g.IsValid() {
+			out = append(out, g)
+		}
 	}
 	return out
 }
@@ -148,6 +168,8 @@ func listedModelToGraphQL(info provider.ListedModel) *model.ListedModel {
 		RequiredParameters:  parametersToGraphQL(info.RequiredParameters),
 		Bounds:              parameterBoundsToGraphQL(info.Bounds),
 		ReasoningEfforts:    reasoningEffortsToGraphQL(info.ReasoningEfforts),
+		ThinkingTypes:       thinkingTypesToGraphQL(info.ThinkingTypes),
+		ThinkingDisplays:    thinkingDisplaysToGraphQL(info.ThinkingDisplays),
 		Flagship:            info.Flagship,
 		Defaults: &model.ModelProfileConfigDefaults{
 			Temperature: OptionalToPointer(info.Defaults.Temperature),

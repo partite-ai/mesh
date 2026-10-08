@@ -61,22 +61,52 @@ func isModel(modelID string, models ...string) bool {
 }
 
 // takesThinkingOff reports whether a model accepts thinking type "disabled".
-// Later models always think. Claude Opus 5 accepts it only at effort high or
-// below.
+// Later models always think. Claude Opus 5 and Claude Haiku 5.5 accept it
+// only at effort high or below.
 func takesThinkingOff(modelID string) bool {
-	return inGeneration(modelID, olderGenerations) || isModel(modelID, "claude-sonnet-5", "claude-opus-5")
+	return inGeneration(modelID, olderGenerations) || isModel(modelID, "claude-sonnet-5", "claude-opus-5", "claude-haiku-5-5")
+}
+
+// takesThinkingOffOnlyAtHighOrBelow reports whether a model rejects thinking
+// type "disabled" at effort xhigh or max.
+func takesThinkingOffOnlyAtHighOrBelow(modelID string) bool {
+	return isModel(modelID, "claude-opus-5", "claude-haiku-5-5")
 }
 
 // writesProgressUpdates reports whether a model writes progress updates
 // between tool calls, which display "updates" shows.
 func writesProgressUpdates(modelID string) bool {
-	return !inGeneration(modelID, olderGenerations) && !isModel(modelID, "claude-sonnet-5", "claude-opus-5", "claude-mythos-5")
+	return !inGeneration(modelID, olderGenerations) &&
+		!isModel(modelID, "claude-sonnet-5", "claude-opus-5", "claude-mythos-5", "claude-mythos-preview", "claude-haiku-5-5")
 }
 
 // takesBetweenTools reports whether a model accepts thinking type
 // "between_tools".
 func takesBetweenTools(modelID string) bool {
 	return isModel(modelID, "claude-sonnet-5-5")
+}
+
+// thinkingTypesFor is the thinking types a model accepts at some effort, by
+// model ID. The Models API reports adaptive and enabled per model, so this
+// list keeps both and the listing narrows it.
+func thinkingTypesFor(modelID string) []model.ThinkingType {
+	out := []model.ThinkingType{thinkingTypeAdaptive, thinkingTypeEnabled}
+	if takesThinkingOff(modelID) {
+		out = append(out, thinkingTypeDisabled)
+	}
+	if takesBetweenTools(modelID) {
+		out = append(out, thinkingTypeBetweenTools)
+	}
+	return out
+}
+
+// thinkingDisplaysFor is the thinking displays a model accepts, by model ID.
+func thinkingDisplaysFor(modelID string) []model.ThinkingDisplay {
+	out := []model.ThinkingDisplay{thinkingDisplaySummarized}
+	if writesProgressUpdates(modelID) {
+		out = append(out, thinkingDisplayUpdates)
+	}
+	return append(out, thinkingDisplayOmitted)
 }
 
 // resolvedThinkingType is the thinking type a profile asks for. A profile
@@ -119,19 +149,17 @@ func validateThinking(profile *model.ProfileConfig) error {
 	if thinkingType != thinkingTypeEnabled && profile.ThinkingBudgetTokens.HasValue() {
 		return fmt.Errorf("thinkingBudgetTokens needs thinkingType enabled, not %s", thinkingType)
 	}
-	switch thinkingType {
-	case thinkingTypeDisabled:
-		if !takesThinkingOff(profile.Model) {
+	if !slices.Contains(thinkingTypesFor(profile.Model), thinkingType) {
+		if thinkingType == thinkingTypeDisabled {
 			return fmt.Errorf("%s always thinks and does not accept thinkingType disabled; lower reasoningEffort instead", profile.Model)
 		}
-		if isModel(profile.Model, "claude-opus-5") && highestEffort {
+		return fmt.Errorf("%s does not accept thinkingType %s", profile.Model, thinkingType)
+	}
+	if highestEffort {
+		if thinkingType == thinkingTypeDisabled && takesThinkingOffOnlyAtHighOrBelow(profile.Model) {
 			return fmt.Errorf("%s accepts thinkingType disabled only at reasoningEffort high or below", profile.Model)
 		}
-	case thinkingTypeBetweenTools:
-		if !takesBetweenTools(profile.Model) {
-			return fmt.Errorf("%s does not accept thinkingType between_tools", profile.Model)
-		}
-		if highestEffort {
+		if thinkingType == thinkingTypeBetweenTools {
 			return errors.New("thinkingType between_tools needs reasoningEffort high or below")
 		}
 	}
@@ -139,7 +167,7 @@ func validateThinking(profile *model.ProfileConfig) error {
 		if thinkingType == thinkingTypeDisabled || thinkingType == thinkingTypeBetweenTools {
 			return fmt.Errorf("thinkingDisplay does not apply to thinkingType %s", thinkingType)
 		}
-		if profile.ThinkingDisplay.Value() == thinkingDisplayUpdates && !writesProgressUpdates(profile.Model) {
+		if !slices.Contains(thinkingDisplaysFor(profile.Model), profile.ThinkingDisplay.Value()) {
 			return fmt.Errorf("%s writes no progress updates, so it does not accept thinkingDisplay updates", profile.Model)
 		}
 	}

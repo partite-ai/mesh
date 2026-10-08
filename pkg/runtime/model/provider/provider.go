@@ -33,6 +33,14 @@ type ProviderModel struct {
 	// Bounds are limits the API reports. Nil when it reports none.
 	Bounds map[model.Parameter]catalog.Bounds
 
+	// ThinkingTypes are the values thinkingType accepts on this model, by
+	// the API and the provider's own rules. They win over the catalog row.
+	// Nil when the provider does not say; the catalog row then applies.
+	ThinkingTypes []model.ThinkingType
+	// ThinkingDisplays are the values thinkingDisplay accepts on this
+	// model. Nil when the provider does not say.
+	ThinkingDisplays []model.ThinkingDisplay
+
 	// Defaults are values the API documents as the default it applies
 	// when a request omits the parameter. Only temperature, topP, and
 	// topK are read. Model is left empty.
@@ -60,6 +68,12 @@ type ListedModel struct {
 	// ReasoningEfforts are the values reasoningEffort accepts. Nil says
 	// nothing is known; an empty non-nil slice says none.
 	ReasoningEfforts []model.ReasoningEffort
+	// ThinkingTypes are the values thinkingType accepts. Nil says nothing
+	// is known; an empty non-nil slice says none.
+	ThinkingTypes []model.ThinkingType
+	// ThinkingDisplays are the values thinkingDisplay accepts. Nil says
+	// nothing is known; an empty non-nil slice says none.
+	ThinkingDisplays []model.ThinkingDisplay
 	// Defaults are the API's documented default values; see ProviderModel.
 	Defaults model.ProfileConfig
 

@@ -673,6 +673,43 @@ func TestNilEffortsStayNilAndEmptyEffortsStayEmpty(t *testing.T) {
 	}
 }
 
+func TestTheProvidersThinkingValuesWinOverTheRowAndTheRowFillsTheRest(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{
+			{ID: "told", ThinkingTypes: []model.ThinkingType{"adaptive"}, ThinkingDisplays: []model.ThinkingDisplay{}},
+			{ID: "untold"},
+		},
+		catalog.Entry{Provider: fakeType, Prefix: true, ID: "",
+			ThinkingTypes:    []model.ThinkingType{"adaptive", "disabled"},
+			ThinkingDisplays: []model.ThinkingDisplay{"summarized"}},
+	)
+	got := listChat(t, r)
+	told := byID(t, got, "told")
+	if !slices.Equal(told.ThinkingTypes, []model.ThinkingType{"adaptive"}) {
+		t.Errorf("told types %v, want the provider's [adaptive]", told.ThinkingTypes)
+	}
+	if told.ThinkingDisplays == nil || len(told.ThinkingDisplays) != 0 {
+		t.Errorf("told displays %#v, want the provider's empty list", told.ThinkingDisplays)
+	}
+	untold := byID(t, got, "untold")
+	if !slices.Equal(untold.ThinkingTypes, []model.ThinkingType{"adaptive", "disabled"}) ||
+		!slices.Equal(untold.ThinkingDisplays, []model.ThinkingDisplay{"summarized"}) {
+		t.Errorf("untold types %v, displays %v; want the row's", untold.ThinkingTypes, untold.ThinkingDisplays)
+	}
+}
+
+func TestAnEmbeddingModelHasNoThinkingValues(t *testing.T) {
+	r, _ := catalogRegistry(
+		[]ProviderModel{{ID: "e", ThinkingTypes: []model.ThinkingType{"adaptive"}}},
+		catalog.Entry{Provider: fakeType, ID: "e", Role: catalog.RoleEmbedding,
+			ThinkingDisplays: []model.ThinkingDisplay{"summarized"}},
+	)
+	got := byID(t, listEmbedding(t, r), "e")
+	if got.ThinkingTypes != nil || got.ThinkingDisplays != nil {
+		t.Fatalf("types %v, displays %v; want nil for both", got.ThinkingTypes, got.ThinkingDisplays)
+	}
+}
+
 func TestTheRowsOtherFieldsReachTheListing(t *testing.T) {
 	r, _ := catalogRegistry(
 		[]ProviderModel{{ID: "m"}},

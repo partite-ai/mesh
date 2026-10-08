@@ -911,6 +911,24 @@ func (r *modelProviderResolver) ReasoningEfforts(ctx context.Context, obj *confi
 	return reasoningEffortsToGraphQL(row.ReasoningEfforts), nil
 }
 
+// ThinkingTypes is the resolver for the thinkingTypes field.
+func (r *modelProviderResolver) ThinkingTypes(ctx context.Context, obj *configuration.ModelProvider) ([]model.ThinkingType, error) {
+	row, err := r.providers.ProviderRow(obj.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	return thinkingTypesToGraphQL(row.ThinkingTypes), nil
+}
+
+// ThinkingDisplays is the resolver for the thinkingDisplays field.
+func (r *modelProviderResolver) ThinkingDisplays(ctx context.Context, obj *configuration.ModelProvider) ([]model.ThinkingDisplay, error) {
+	row, err := r.providers.ProviderRow(obj.ProviderType)
+	if err != nil {
+		return nil, err
+	}
+	return thinkingDisplaysToGraphQL(row.ThinkingDisplays), nil
+}
+
 // SupportedEmbeddingParameters is the resolver for the supportedEmbeddingParameters field.
 func (r *modelProviderResolver) SupportedEmbeddingParameters(ctx context.Context, obj *configuration.ModelProvider) ([]model.EmbeddingParameter, error) {
 	return providerEmbeddingParameters(r.providers, obj.ProviderType)
@@ -5628,6 +5646,8 @@ func (r *queryResolver) ModelProviderCapabilities(ctx context.Context, providerT
 		RequiredParameters:           parametersToGraphQL(row.RequiredParameters),
 		Bounds:                       parameterBoundsToGraphQL(row.Bounds),
 		ReasoningEfforts:             reasoningEffortsToGraphQL(row.ReasoningEfforts),
+		ThinkingTypes:                thinkingTypesToGraphQL(row.ThinkingTypes),
+		ThinkingDisplays:             thinkingDisplaysToGraphQL(row.ThinkingDisplays),
 		SupportedEmbeddingParameters: embeddingParams,
 	}, nil
 }

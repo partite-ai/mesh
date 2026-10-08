@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/partite-ai/optional"
@@ -55,12 +56,36 @@ func TestListModelsAppliesTheCatalog(t *testing.T) {
 	if len(models) != 1 || models[0].ID != "gpt-4.1" {
 		t.Fatalf("got %+v", models)
 	}
+	if got := models[0].ThinkingDisplays; got == nil || len(got) != 0 {
+		t.Fatalf("gpt-4.1 does not reason; displays %#v, want an empty list", got)
+	}
 	embeds, err := p.ListEmbeddingModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(embeds) != 1 || embeds[0].ID != "text-embedding-3-small" {
 		t.Fatalf("got %+v", embeds)
+	}
+}
+
+func TestAReasoningModelListsBothDisplays(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": []map[string]any{
+			{"id": "gpt-6", "object": "model"},
+		}})
+	}))
+	defer srv.Close()
+	models, err := openAIProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []model.ThinkingDisplay{thinkingDisplaySummarized, thinkingDisplayOmitted}
+	if len(models) != 1 || !slices.Equal(models[0].ThinkingDisplays, want) {
+		t.Fatalf("got %+v, want displays %v", models, want)
+	}
+	if models[0].ThinkingTypes != nil {
+		t.Fatalf("types %#v, want nil: OpenAI takes no thinkingType", models[0].ThinkingTypes)
 	}
 }
 

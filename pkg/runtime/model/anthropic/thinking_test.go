@@ -29,6 +29,9 @@ func TestModelRules(t *testing.T) {
 		{"claude-haiku-4-5", true, false, false},
 		{"claude-3-7-sonnet-latest", true, false, false},
 		{"claude-opus-6", false, true, false},
+		{"claude-haiku-5-5", true, false, false},
+		{"claude-mythos-preview", false, false, false},
+		{"claude-mythos-5-1", false, true, false},
 	} {
 		if got := takesThinkingOff(c.model); got != c.thinkingOff {
 			t.Errorf("takesThinkingOff(%q) = %v", c.model, got)
@@ -96,6 +99,20 @@ func TestValidateThinking(t *testing.T) {
 			p.ThinkingDisplay = optional.Of(thinkingDisplaySummarized)
 		}), "does not apply"},
 		{"updates on a model without progress updates", profile("claude-opus-5", func(p *model.ProfileConfig) {
+			p.ThinkingDisplay = optional.Of(thinkingDisplayUpdates)
+		}), "no progress updates"},
+		{"disabled on Haiku 5.5 at high", profile("claude-haiku-5-5", func(p *model.ProfileConfig) {
+			p.ThinkingType = optional.Of(thinkingTypeDisabled)
+			p.ReasoningEffort = optional.Of(model.ReasoningEffort("high"))
+		}), ""},
+		{"disabled on Haiku 5.5 at xhigh", profile("claude-haiku-5-5", func(p *model.ProfileConfig) {
+			p.ThinkingType = optional.Of(thinkingTypeDisabled)
+			p.ReasoningEffort = optional.Of(model.ReasoningEffort("xhigh"))
+		}), "high or below"},
+		{"between_tools on Haiku 5.5", profile("claude-haiku-5-5", func(p *model.ProfileConfig) {
+			p.ThinkingType = optional.Of(thinkingTypeBetweenTools)
+		}), "does not accept thinkingType between_tools"},
+		{"updates on Haiku 5.5", profile("claude-haiku-5-5", func(p *model.ProfileConfig) {
 			p.ThinkingDisplay = optional.Of(thinkingDisplayUpdates)
 		}), "no progress updates"},
 	} {

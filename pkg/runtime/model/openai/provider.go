@@ -141,8 +141,20 @@ func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep f
 	return out, nil
 }
 
+// ListModels lists the chat models. A reasoning model accepts every
+// thinking display, and a model that does not reason accepts none.
 func (p openAIProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return p.list(ctx, c, isChatModel)
+	out, err := p.list(ctx, c, isChatModel)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].ThinkingDisplays = []model.ThinkingDisplay{}
+		if isReasoningModel(out[i].ID) {
+			out[i].ThinkingDisplays = slices.Clone(acceptedThinkingDisplays)
+		}
+	}
+	return out, nil
 }
 
 func (p openAIProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {

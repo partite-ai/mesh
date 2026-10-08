@@ -383,6 +383,10 @@ func merge(info ProviderModel, row catalog.Entry, role catalog.Role, providerLis
 	if role == catalog.RoleChat {
 		out.RequiredParameters = row.RequiredParameters
 		out.ReasoningEfforts = row.ReasoningEfforts
+		// Every model matches its provider default row, so the provider's
+		// per-model list wins over the row, as an API bound does.
+		out.ThinkingTypes = firstNonNil(info.ThinkingTypes, row.ThinkingTypes)
+		out.ThinkingDisplays = firstNonNil(info.ThinkingDisplays, row.ThinkingDisplays)
 		supported := info.SupportedParameters
 		if supported == nil {
 			supported = providerList
@@ -403,6 +407,15 @@ func merge(info ProviderModel, row catalog.Entry, role catalog.Role, providerLis
 		out.Bounds = bounds
 	}
 	return out
+}
+
+// firstNonNil returns a, or b when a is nil. An empty non-nil a is
+// returned: it says none.
+func firstNonNil[S ~[]E, E any](a, b S) S {
+	if a != nil {
+		return a
+	}
+	return b
 }
 
 // ProbeModel builds the profile's model with NewModel and sends one

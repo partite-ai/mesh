@@ -99,9 +99,36 @@ func parametersFor(info anthropic.ModelInfo) []model.Parameter {
 	return out
 }
 
+// thinkingTypesListed is thinkingTypesFor less the types the Models API
+// says the model rejects. A model that does not think accepts none.
+func thinkingTypesListed(info anthropic.ModelInfo) []model.ThinkingType {
+	if !info.Capabilities.Thinking.Supported {
+		return []model.ThinkingType{}
+	}
+	return slices.DeleteFunc(thinkingTypesFor(info.ID), func(t model.ThinkingType) bool {
+		switch t {
+		case thinkingTypeAdaptive:
+			return !info.Capabilities.Thinking.Types.Adaptive.Supported
+		case thinkingTypeEnabled:
+			return !info.Capabilities.Thinking.Types.Enabled.Supported
+		}
+		return false
+	})
+}
+
+// thinkingDisplaysListed is thinkingDisplaysFor, or none for a model that
+// does not think.
+func thinkingDisplaysListed(info anthropic.ModelInfo) []model.ThinkingDisplay {
+	if !info.Capabilities.Thinking.Supported {
+		return []model.ThinkingDisplay{}
+	}
+	return thinkingDisplaysFor(info.ID)
+}
+
 // ListModels reads the Models API. Each entry carries the parameters from
-// parametersFor. The API's max_tokens field is the model's output limit,
-// not a default, so ListModels does not read it.
+// parametersFor and the thinking values from thinkingTypesListed and
+// thinkingDisplaysListed. The API's max_tokens field is the model's output
+// limit, not a default, so ListModels does not read it.
 func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(c.ApiKey)}, p.opts()...)...)
 	var out []provider.ProviderModel
@@ -112,6 +139,8 @@ func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfi
 			ID:                  info.ID,
 			DisplayName:         info.DisplayName,
 			SupportedParameters: parametersFor(info),
+			ThinkingTypes:       thinkingTypesListed(info),
+			ThinkingDisplays:    thinkingDisplaysListed(info),
 		})
 	}
 	if err := pager.Err(); err != nil {

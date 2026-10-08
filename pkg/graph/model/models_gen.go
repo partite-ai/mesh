@@ -252,6 +252,10 @@ type ListedModel struct {
 	Bounds []*ParameterBounds `json:"bounds"`
 	// The reasoningEffort values this model accepts. Empty when it accepts none. Null when unknown.
 	ReasoningEfforts []ReasoningEffort `json:"reasoningEfforts,omitempty"`
+	// The thinkingType values this model accepts at some reasoningEffort. Empty when it accepts none. Null when unknown.
+	ThinkingTypes []ThinkingType `json:"thinkingTypes,omitempty"`
+	// The thinkingDisplay values this model accepts. Empty when it accepts none. Null when unknown.
+	ThinkingDisplays []ThinkingDisplay `json:"thinkingDisplays,omitempty"`
 	// True for a model the catalog marks as one of the provider's leading models.
 	Flagship bool                        `json:"flagship"`
 	Defaults *ModelProfileConfigDefaults `json:"defaults"`
@@ -1008,6 +1012,10 @@ type ModelProviderCapabilities struct {
 	Bounds []*ParameterBounds `json:"bounds"`
 	// The reasoningEffort values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown.
 	ReasoningEfforts []ReasoningEffort `json:"reasoningEfforts,omitempty"`
+	// The thinkingType values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown.
+	ThinkingTypes []ThinkingType `json:"thinkingTypes,omitempty"`
+	// The thinkingDisplay values for a profile whose model no listing describes. Empty when the provider accepts none. Null when unknown.
+	ThinkingDisplays []ThinkingDisplay `json:"thinkingDisplays,omitempty"`
 	// The optional parameters an embedding profile of this provider may set. Empty when the provider has no embedding models.
 	SupportedEmbeddingParameters []EmbeddingParameter `json:"supportedEmbeddingParameters"`
 }
