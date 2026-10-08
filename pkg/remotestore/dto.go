@@ -151,7 +151,6 @@ type AgentVersionInfo struct {
 	Skills             []*SkillInfo                    `json:"skills,omitempty"`
 	SendThinkingToUser optional.Optional[bool]         `json:"send_thinking_to_user"`
 	SendMessagesToUser optional.Optional[bool]         `json:"send_messages_to_user"`
-	AskQuestionsToUser optional.Optional[bool]         `json:"ask_questions_to_user"`
 
 	// MemoryProfiles are the memory interaction profiles for this agent. They
 	// apply where the mesh has a memory store attached, and contribute nothing

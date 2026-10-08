@@ -38,7 +38,6 @@ type AgentSnapshotResolver interface {
 type AgentVersionResolver interface {
 	SendThinkingToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
 	SendMessagesToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
-	AskQuestionsToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error)
 
 	Agent(ctx context.Context, obj *configuration.AgentVersion) (*configuration.Agent, error)
 	OutboundLinks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.Link, error)
@@ -5262,29 +5261,6 @@ func (ec *executionContext) _AgentVersion_sendMessagesToUser(ctx context.Context
 	)
 }
 func (ec *executionContext) fieldContext_AgentVersion_sendMessagesToUser(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("AgentVersion", field, true, true, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _AgentVersion_askQuestionsToUser(ctx context.Context, field graphql.CollectedField, obj *configuration.AgentVersion) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_AgentVersion_askQuestionsToUser(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.AgentVersion().AskQuestionsToUser(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_AgentVersion_askQuestionsToUser(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AgentVersion", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
@@ -34579,7 +34555,7 @@ func (ec *executionContext) unmarshalInputNewAgent(ctx context.Context, obj any)
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "mcpConnections", "particles", "tasks", "skills", "memoryInteractionProfiles"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "mcpConnections", "particles", "tasks", "skills", "memoryInteractionProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -34649,13 +34625,6 @@ func (ec *executionContext) unmarshalInputNewAgent(ctx context.Context, obj any)
 				return it, err
 			}
 			it.SendMessagesToUser = graphql.OmittableOf(data)
-		case "askQuestionsToUser":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("askQuestionsToUser"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AskQuestionsToUser = graphql.OmittableOf(data)
 		case "mcpConnections":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
 			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
@@ -36256,7 +36225,7 @@ func (ec *executionContext) unmarshalInputNewTaskDefinition(ctx context.Context,
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType"}
+	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "overwriteExisting"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36291,6 +36260,13 @@ func (ec *executionContext) unmarshalInputNewTaskDefinition(ctx context.Context,
 				return it, err
 			}
 			it.OutputMessageType = data
+		case "overwriteExisting":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("overwriteExisting"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.OverwriteExisting = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -36717,7 +36693,7 @@ func (ec *executionContext) unmarshalInputUpdateAgent(ctx context.Context, obj a
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "mcpConnections", "particles", "tasks", "skills", "memoryInteractionProfiles"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "mcpConnections", "particles", "tasks", "skills", "memoryInteractionProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36787,13 +36763,6 @@ func (ec *executionContext) unmarshalInputUpdateAgent(ctx context.Context, obj a
 				return it, err
 			}
 			it.SendMessagesToUser = graphql.OmittableOf(data)
-		case "askQuestionsToUser":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("askQuestionsToUser"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AskQuestionsToUser = graphql.OmittableOf(data)
 		case "mcpConnections":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
 			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
@@ -37557,7 +37526,7 @@ func (ec *executionContext) unmarshalInputUpdateMeshAgent(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "askQuestionsToUser", "mcpConnections", "particles", "tasks", "skills", "memoryInteractionProfiles"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "mcpConnections", "particles", "tasks", "skills", "memoryInteractionProfiles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -37627,13 +37596,6 @@ func (ec *executionContext) unmarshalInputUpdateMeshAgent(ctx context.Context, o
 				return it, err
 			}
 			it.SendMessagesToUser = graphql.OmittableOf(data)
-		case "askQuestionsToUser":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("askQuestionsToUser"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AskQuestionsToUser = graphql.OmittableOf(data)
 		case "mcpConnections":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
 			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
@@ -38594,42 +38556,6 @@ func (ec *executionContext) _AgentVersion(ctx context.Context, sel ast.Selection
 					}
 				}()
 				res = ec._AgentVersion_sendMessagesToUser(ctx, field, obj)
-				if res == graphql.Null {
-					atomic.AddUint32(&fs.Invalids, 1)
-				}
-				return res
-			}
-
-			if field.Deferrable != nil {
-				dfs, ok := deferred[field.Deferrable.Label]
-				di := 0
-				if ok {
-					dfs.AddField(field)
-					di = len(dfs.Values) - 1
-				} else {
-					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
-					deferred[field.Deferrable.Label] = dfs
-				}
-				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
-					return innerFunc(ctx, dfs)
-				})
-
-				// don't run the out.Concurrently() call below
-				out.Values[i] = graphql.Null
-				continue
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "askQuestionsToUser":
-			field := field
-
-			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._AgentVersion_askQuestionsToUser(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}

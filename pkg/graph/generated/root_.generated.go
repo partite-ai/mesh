@@ -108,7 +108,6 @@ type ComplexityRoot struct {
 
 	AgentVersion struct {
 		Agent                     func(childComplexity int) int
-		AskQuestionsToUser        func(childComplexity int) int
 		CreatedAt                 func(childComplexity int) int
 		ID                        func(childComplexity int) int
 		Identity                  func(childComplexity int) int
@@ -1758,13 +1757,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AgentVersion.Agent(childComplexity), true
-
-	case "AgentVersion.askQuestionsToUser":
-		if e.ComplexityRoot.AgentVersion.AskQuestionsToUser == nil {
-			break
-		}
-
-		return e.ComplexityRoot.AgentVersion.AskQuestionsToUser(childComplexity), true
 
 	case "AgentVersion.createdAt":
 		if e.ComplexityRoot.AgentVersion.CreatedAt == nil {
@@ -9970,7 +9962,6 @@ type AgentVersion
   inputMessageType: SerializableType!
   sendThinkingToUser: Boolean!
   sendMessagesToUser: Boolean!
-  askQuestionsToUser: Boolean!
   ordinal: Int!
   createdAt: Time!
 
@@ -11627,7 +11618,6 @@ input NewAgent {
   inputMessageType: SerializableTMap!
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
-  askQuestionsToUser: Boolean
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
@@ -11647,7 +11637,6 @@ input UpdateMeshAgent {
   inputMessageType: SerializableTMap
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
-  askQuestionsToUser: Boolean
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   tasks: [NewTaskAgentAssociation!]
@@ -11669,7 +11658,6 @@ input UpdateAgent {
   inputMessageType: SerializableTMap
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
-  askQuestionsToUser: Boolean
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
@@ -12583,7 +12571,11 @@ type Mutation {
     input: BeginParticleOAuthExchangeInput!
   ): ParticleOAuthExchange!
 
-  "Create a new author-defined TaskDefinition. Name must be unique."
+  """
+  Create a new author-defined TaskDefinition. Name must be unique unless
+  overwriteExisting is set, in which case an existing definition with the same
+  name is updated instead.
+  """
   createTaskDefinition(input: NewTaskDefinition!): TaskDefinition!
 
   """
@@ -13223,6 +13215,13 @@ input NewTaskDefinition {
   inputMessageType: SerializableTMap!
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableTMap!
+  """
+  When true and a TaskDefinition with this name already exists, overwrite its
+  description and schemas and return it instead of failing on the duplicate
+  name. Lets the same configuration be applied to a database that already has
+  the definition, such as one seeded with the built-in tasks.
+  """
+  overwriteExisting: Boolean
 }
 
 input UpdateTaskDefinition {
@@ -14420,8 +14419,6 @@ func (ec *executionContext) childFields_AgentVersion(ctx context.Context, field 
 		return ec.fieldContext_AgentVersion_sendThinkingToUser(ctx, field)
 	case "sendMessagesToUser":
 		return ec.fieldContext_AgentVersion_sendMessagesToUser(ctx, field)
-	case "askQuestionsToUser":
-		return ec.fieldContext_AgentVersion_askQuestionsToUser(ctx, field)
 	case "ordinal":
 		return ec.fieldContext_AgentVersion_ordinal(ctx, field)
 	case "createdAt":

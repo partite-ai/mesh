@@ -1156,7 +1156,6 @@ type NewAgent struct {
 	InputMessageType          *serializable.TMap                                                `json:"inputMessageType"`
 	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
-	AskQuestionsToUser        graphql.Omittable[*bool]                                          `json:"askQuestionsToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
@@ -1470,6 +1469,11 @@ type NewTaskDefinition struct {
 	InputMessageType *serializable.TMap `json:"inputMessageType"`
 	// JSON Schema the user must satisfy when completing the task.
 	OutputMessageType *serializable.TMap `json:"outputMessageType"`
+	// When true and a TaskDefinition with this name already exists, overwrite its
+	// description and schemas and return it instead of failing on the duplicate
+	// name. Lets the same configuration be applied to a database that already has
+	// the definition, such as one seeded with the built-in tasks.
+	OverwriteExisting graphql.Omittable[*bool] `json:"overwriteExisting,omitempty"`
 }
 
 type NewWebhookDestination struct {
@@ -1857,7 +1861,6 @@ type UpdateAgent struct {
 	InputMessageType          graphql.Omittable[*serializable.TMap]                             `json:"inputMessageType,omitempty"`
 	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
-	AskQuestionsToUser        graphql.Omittable[*bool]                                          `json:"askQuestionsToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
@@ -2012,7 +2015,6 @@ type UpdateMeshAgent struct {
 	InputMessageType          graphql.Omittable[*serializable.TMap]                             `json:"inputMessageType,omitempty"`
 	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
-	AskQuestionsToUser        graphql.Omittable[*bool]                                          `json:"askQuestionsToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
