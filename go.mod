@@ -18,7 +18,7 @@ require (
 	github.com/iancoleman/strcase v0.3.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/openai/openai-go v1.12.0
-	github.com/partite-ai/mnemonic v0.0.0-20260921225307-a67e62b1b466
+	github.com/partite-ai/mnemonic v0.0.0-20261008155839-2ec6215eca3b
 	github.com/partite-ai/modelg v0.0.0-20261005214543-2209b24d58b5
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf

@@ -154,8 +154,8 @@ github.com/openai/openai-go v1.12.0 h1:NBQCnXzqOTv5wsgNC36PrFEiskGfO5wccfCWDo9S1
 github.com/openai/openai-go v1.12.0/go.mod h1:g461MYGXEXBVdV5SaR/5tNzNbSfwTBBefwc+LlDCK0Y=
 github.com/partite-ai/mcp-lite v0.0.0-20261004050552-6db41744d075 h1:nr/JWQ1aFIvZ21VOXjI6yI5sIFCP1A3JFVSOr4CfFwI=
 github.com/partite-ai/mcp-lite v0.0.0-20261004050552-6db41744d075/go.mod h1:m5eUjpPzEU1CJjvbPB9+96MZppqDkR+zNrt+XSEEIvU=
-github.com/partite-ai/mnemonic v0.0.0-20260921225307-a67e62b1b466 h1:fo8hUl1puYDgLtItCrI3zox2d6OLTOvg06sPtjOlorM=
-github.com/partite-ai/mnemonic v0.0.0-20260921225307-a67e62b1b466/go.mod h1:EY9gqXUMNLc3gM+zAdvcTBknBKeyuWjlJQaueusuY7M=
+github.com/partite-ai/mnemonic v0.0.0-20261008155839-2ec6215eca3b h1:I5mLtlC0/Gu8HBqdmN60ZVjx6qO3umsPy4UKXwH1r0g=
+github.com/partite-ai/mnemonic v0.0.0-20261008155839-2ec6215eca3b/go.mod h1:EY9gqXUMNLc3gM+zAdvcTBknBKeyuWjlJQaueusuY7M=
 github.com/partite-ai/modelg v0.0.0-20261005214543-2209b24d58b5 h1:3lhorIvK1EgD1AdFHK3k3BF1YCYgt+6+kvyjvEhSqfo=
 github.com/partite-ai/modelg v0.0.0-20261005214543-2209b24d58b5/go.mod h1:rNMUBiIrnBSrDflP+vPKUsOvPiXMCD+iZx+CFLNAFuM=
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85 h1:xMahvnd9CfbBl7K2RpbwI4dhTTyELvhpoCii8jksG0c=
