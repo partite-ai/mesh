@@ -2,8 +2,6 @@ package runtime
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -252,29 +250,6 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			td := taskDefinitionFromConfig(t)
 			taskDefs = append(taskDefs, td)
 			taskDefUnion[td.Name] = td
-		}
-
-		if av.AskQuestionsToUser.Value() {
-			const askQuestion = "ask_question"
-			alreadyLocal := slices.ContainsFunc(taskDefs, func(td task.TaskDefinition) bool {
-				return td.Name == askQuestion
-			})
-			if !alreadyLocal {
-				aqDef, ok := taskDefUnion[askQuestion]
-				if !ok {
-					aq, err := m.taskDefinitionQueries.GetTaskDefinitionByName(ctx, askQuestion)
-					if err != nil && !errors.Is(err, sql.ErrNoRows) {
-						return nil, err
-					}
-					if aq != nil {
-						aqDef, ok = taskDefinitionFromConfig(aq), true
-						taskDefUnion[askQuestion] = aqDef
-					}
-				}
-				if ok {
-					taskDefs = append(taskDefs, aqDef)
-				}
-			}
 		}
 
 		if len(taskDefs) > 0 {

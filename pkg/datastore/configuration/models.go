@@ -143,8 +143,7 @@ type AgentVersion struct {
 	InputMessageType   *serializable.TMap
 	SendThinkingToUser optional.Optional[bool]
 	SendMessagesToUser optional.Optional[bool]
-	AskQuestionsToUser optional.Optional[bool] // FUTURE: We should allow defining arbitrary tasks the agents can send to users, each with a tool name and schema.
-	CreatedAt          time.Time               `modelg:"computed"`
+	CreatedAt          time.Time `modelg:"computed"`
 }
 
 type AgentVersionCreateParams struct {
@@ -157,7 +156,6 @@ type AgentVersionCreateParams struct {
 	InputMessageType   optional.Optional[*serializable.TMap]
 	SendThinkingToUser optional.Optional[bool]
 	SendMessagesToUser optional.Optional[bool]
-	AskQuestionsToUser optional.Optional[bool]
 }
 
 type agentVersionQueries interface {

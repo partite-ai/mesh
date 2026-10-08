@@ -106,11 +106,6 @@ func (r *agentVersionResolver) SendMessagesToUser(ctx context.Context, obj *conf
 	return obj.SendMessagesToUser.Value(), nil
 }
 
-// AskQuestionsToUser is the resolver for the askQuestionsToUser field.
-func (r *agentVersionResolver) AskQuestionsToUser(ctx context.Context, obj *configuration.AgentVersion) (bool, error) {
-	return obj.AskQuestionsToUser.Value(), nil
-}
-
 // Agent is the resolver for the agent field.
 func (r *agentVersionResolver) Agent(ctx context.Context, obj *configuration.AgentVersion) (*configuration.Agent, error) {
 	return log.Check(
@@ -1037,7 +1032,6 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 		InputMessageType:   optional.Of(input.InputMessageType),
 		SendThinkingToUser: OptOfOmittable(input.SendThinkingToUser),
 		SendMessagesToUser: OptOfOmittable(input.SendMessagesToUser),
-		AskQuestionsToUser: OptOfOmittable(input.AskQuestionsToUser),
 	})).LogError(ctx, "failed to create agent version")
 
 	if err != nil {
@@ -1189,7 +1183,6 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		input.InputMessageType.IsSet() ||
 		input.SendThinkingToUser.IsSet() ||
 		input.SendMessagesToUser.IsSet() ||
-		input.AskQuestionsToUser.IsSet() ||
 		input.McpConnections.IsSet() ||
 		input.Particles.IsSet() ||
 		input.Tasks.IsSet() ||
@@ -1213,7 +1206,6 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		InputMessageType:   OptOfOmittablePtr(input.InputMessageType),
 		SendThinkingToUser: OptOfOmittable(input.SendThinkingToUser),
 		SendMessagesToUser: OptOfOmittable(input.SendMessagesToUser),
-		AskQuestionsToUser: OptOfOmittable(input.AskQuestionsToUser),
 	})
 
 	if err != nil {
@@ -1521,6 +1513,15 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		newSkills = append(newSkills, &model.NewSkillAgentAssociation{SkillID: assoc.SkillID})
 	}
 
+	taskAssocs, err := r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, av.ID)
+	if err != nil {
+		return nil, err
+	}
+	newTasks := make([]*model.NewTaskAgentAssociation, 0, len(taskAssocs))
+	for _, assoc := range taskAssocs {
+		newTasks = append(newTasks, &model.NewTaskAgentAssociation{TaskDefinitionID: assoc.TaskDefinitionID})
+	}
+
 	var descPtr *string
 	if agent.Description.HasValue() {
 		d := agent.Description.Value()
@@ -1543,12 +1544,6 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 	if av.SendMessagesToUser.HasValue() {
 		v := av.SendMessagesToUser.Value()
 		sendMessagesPtr = &v
-	}
-
-	var askQuestionsPtr *bool
-	if av.AskQuestionsToUser.HasValue() {
-		v := av.AskQuestionsToUser.Value()
-		askQuestionsPtr = &v
 	}
 
 	newMCPs := []*model.NewMcpConnectionAgentAssociation{}
@@ -1623,9 +1618,9 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		InputMessageType:   av.InputMessageType,
 		SendThinkingToUser: graphql.OmittableOf(sendThinkingPtr),
 		SendMessagesToUser: graphql.OmittableOf(sendMessagesPtr),
-		AskQuestionsToUser: graphql.OmittableOf(askQuestionsPtr),
 		McpConnections:     graphql.OmittableOf(newMCPs),
 		Particles:          graphql.OmittableOf(newParticles),
+		Tasks:              graphql.OmittableOf(newTasks),
 		Skills:             graphql.OmittableOf(newSkills),
 	}
 
@@ -2242,13 +2237,6 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 	} else {
 		v := av.SendMessagesToUser.Value()
 		updateAgent.SendMessagesToUser = graphql.OmittableOf(&v)
-	}
-
-	if input.AskQuestionsToUser.IsSet() {
-		updateAgent.AskQuestionsToUser = graphql.OmittableOf(input.AskQuestionsToUser.Value())
-	} else {
-		v := av.AskQuestionsToUser.Value()
-		updateAgent.AskQuestionsToUser = graphql.OmittableOf(&v)
 	}
 
 	if input.McpConnections.IsSet() {
@@ -4288,7 +4276,28 @@ func (r *mutationResolver) BeginParticleOAuthExchange(ctx context.Context, input
 }
 
 // CreateTaskDefinition is the resolver for the createTaskDefinition field.
+// With overwriteExisting, a definition that already has the name is updated in
+// place instead. This is a lookup followed by a write rather than an
+// INSERT ... ON CONFLICT because the unique name index is per-org in the
+// enterprise schema, on a column this shared query can't name. Both run in the
+// request's transaction, and a concurrent create of the same name still fails
+// on the unique index rather than duplicating.
 func (r *mutationResolver) CreateTaskDefinition(ctx context.Context, input model.NewTaskDefinition) (*configuration.TaskDefinition, error) {
+	if overwrite := input.OverwriteExisting.Value(); overwrite != nil && *overwrite {
+		existing, err := r.taskDefinitionQueries.GetTaskDefinitionByName(ctx, input.Name)
+		switch {
+		case err == nil:
+			return log.Check(
+				r.taskDefinitionQueries.UpdateTaskDefinition(ctx, existing.ID, &configuration.TaskDefinitionUpdateParams{
+					Description:       optional.Of(input.Description),
+					InputMessageType:  optional.Of(input.InputMessageType),
+					OutputMessageType: optional.Of(input.OutputMessageType),
+				}),
+			).LogError(ctx, "failed to overwrite existing task definition")
+		case !errors.Is(err, sql.ErrNoRows):
+			return log.Check(existing, err).LogError(ctx, "failed to look up task definition by name")
+		}
+	}
 	return log.Check(
 		r.taskDefinitionQueries.CreateTaskDefinition(ctx, &configuration.TaskDefinitionCreateParams{
 			Name:              input.Name,

@@ -19,7 +19,6 @@ INSERT INTO agent_version (
     input_message_type, 
     send_thinking_to_user,
     send_messages_to_user,
-    ask_questions_to_user,
     created_at
 ) VALUES (
     :agent_id,
@@ -33,7 +32,6 @@ INSERT INTO agent_version (
     CASE WHEN :input_message_type.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :input_message_type ELSE (SELECT input_message_type FROM old_version) END,
     CASE WHEN :send_thinking_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :send_thinking_to_user ELSE (SELECT send_thinking_to_user FROM old_version) END,
     CASE WHEN :send_messages_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :send_messages_to_user ELSE (SELECT send_messages_to_user FROM old_version) END,
-    CASE WHEN :ask_questions_to_user.IsSet OR (SELECT COUNT(*) AS cnt FROM old_version) = 0 THEN :ask_questions_to_user ELSE (SELECT ask_questions_to_user FROM old_version) END,
     NOW()
 ) RETURNING *;
 
