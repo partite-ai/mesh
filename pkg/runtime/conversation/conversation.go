@@ -28,6 +28,10 @@ type Conversation interface {
 	ID() string
 	AddRequest(ctx context.Context, inputName string, input serializable.Value, opts ...RequestOption) (RequestID, error)
 	UpdateRequest(ctx context.Context, requestID RequestID, updater RequestUpdater) error
+
+	// CancelRequest cancels an active request. The request gets a cancelled
+	// output, which ends its output stream.
+	CancelRequest(ctx context.Context, requestID RequestID) error
 	GetRequestOutputs(ctx context.Context, requestID RequestID, opts ...GetRequestOutputsOption) iter.Seq2[RequestOutput, error]
 	GetRequestOutput(ctx context.Context, requestID RequestID, outputID RequestOutputID) (RequestOutput, error)
 
@@ -104,7 +108,6 @@ type Request interface {
 	AddThinking(ctx context.Context, data serializable.Value) error
 	AddResponse(ctx context.Context, data serializable.Value) error
 	AddError(ctx context.Context, data serializable.Value) error
-	Cancel(ctx context.Context) error
 }
 
 type RequestUpdater func(ctx context.Context, req Request) error

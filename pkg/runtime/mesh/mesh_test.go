@@ -182,6 +182,10 @@ func (m *mockConversation) UpdateRequest(ctx context.Context, requestID conversa
 	})
 }
 
+func (m *mockConversation) CancelRequest(ctx context.Context, requestID conversation.RequestID) error {
+	return nil
+}
+
 func (m *mockConversation) GetRequestOutputs(ctx context.Context, requestID conversation.RequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	return func(yield func(conversation.RequestOutput, error) bool) {
 		for output := range m.chs[requestID] {
@@ -317,10 +321,6 @@ func (r *mockConversationRequest) addOutput(ctx context.Context, itemType conver
 		ResumeToken: resumeToken,
 		InReplyTo:   inReplyTo,
 	}
-	return nil
-}
-
-func (r *mockConversationRequest) Cancel(ctx context.Context) error {
 	return nil
 }
 

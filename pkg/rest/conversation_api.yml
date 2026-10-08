@@ -327,6 +327,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete:
@@ -379,7 +381,13 @@ paths:
       tags:
         - Requests
       summary: Gets the results of a request as an event stream.
-      description: Gets the results of a request, as a stream of events. This allows for real-time updates and progress tracking.
+      description: >
+        Gets the results of a request, as a stream of events. This allows for
+        real-time updates and progress tracking. The Accept header selects the
+        format: `text/event-stream` streams as SSE, and `application/x-ndjson`
+        or `application/jsonl` streams as JSON lines. With no Accept header, or
+        `*/*`, the format is `text/event-stream`. An Accept header that allows
+        none of these returns 406.
       operationId: getRequestEvents
       parameters:
         - name: conversation_id
@@ -416,6 +424,12 @@ paths:
                 $ref: "#/components/schemas/SSEEvent"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "406":
+          description: The Accept header allows none of the formats.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericErrorResponse"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -585,12 +599,14 @@ paths:
       description: >
         Reads the event queue of a notification channel. Every request output of
         every conversation created with this channel appears here, across
-        conversations, in a single resumable sequence. The request Content-Type
-        selects the mode: `text/event-stream` (default) streams as SSE,
+        conversations, in a single resumable sequence. The Accept header
+        selects the mode: `text/event-stream` streams as SSE,
         `application/x-ndjson` or `application/jsonl` streams as JSON lines, and
-        `application/json` returns one page and closes. A channel that has not
-        been created returns 404. A created channel with no events reads as
-        empty; streams wait for the first event.
+        `application/json` returns one page and closes. With no Accept header,
+        or `*/*`, the mode is `text/event-stream`. An Accept header that allows
+        none of these returns 406. A channel that has not been created returns
+        404. A created channel with no events reads as empty; streams wait for
+        the first event.
       operationId: getNotificationChannelEvents
       parameters:
         - name: notification_channel_id
@@ -631,15 +647,21 @@ paths:
                 $ref: "#/components/schemas/NotificationChannelEventList"
             application/jsonl:
               schema:
-                $ref: "#/components/schemas/NotificationChannelEvent"
+                $ref: "#/components/schemas/NotificationChannelStreamData"
             application/x-ndjson:
               schema:
-                $ref: "#/components/schemas/NotificationChannelEvent"
+                $ref: "#/components/schemas/NotificationChannelStreamData"
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/NotificationChannelSSEEvent"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "406":
+          description: The Accept header allows none of the formats.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericErrorResponse"
         "404":
           description: The channel has not been created.
           content:
@@ -1058,7 +1080,7 @@ components:
           thinking: "#/components/schemas/ThinkingEventDetails"
           response: "#/components/schemas/ResponseEventDetails"
           error: "#/components/schemas/ErrorEventDetails"
-          cancel: "#/components/schemas/CancelEventDetails"
+          cancelled: "#/components/schemas/CancelEventDetails"
           server_error: "#/components/schemas/ServerErrorEventDetails"
     MessageEventData:
       description: Details about a message from the model
@@ -1079,7 +1101,7 @@ components:
           thinking: "#/components/schemas/ThinkingEventDetails"
           response: "#/components/schemas/ResponseEventDetails"
           error: "#/components/schemas/ErrorEventDetails"
-          cancel: "#/components/schemas/CancelEventDetails"
+          cancelled: "#/components/schemas/CancelEventDetails"
     ServerErrorEventDetails:
       description: Details about an error that occurred during request processing
       type: object
@@ -1187,7 +1209,7 @@ components:
           description: The ID of the cancellation event
           type: string
         type:
-          const: cancel
+          const: cancelled
         data:
           description: A description of the cancellation.
           type: string
@@ -1206,8 +1228,10 @@ components:
         exactly as the per-request events endpoint delivers it, wrapped in
         the event id and routing ids.
       type: object
-      required: [id, conversation_id, request_id, output]
+      required: [type, id, conversation_id, request_id, output]
       properties:
+        type:
+          const: notification
         id:
           description: >
             The event's opaque id (`rnco_…`). Send it as `Last-Event-ID` to
@@ -1225,6 +1249,16 @@ components:
           type: string
         output:
           $ref: "#/components/schemas/MessageEventData"
+    NotificationChannelStreamData:
+      description: One line of a notification channel stream, either an event or a server error.
+      oneOf:
+        - $ref: "#/components/schemas/NotificationChannelEvent"
+        - $ref: "#/components/schemas/ServerErrorEventDetails"
+      discriminator:
+        propertyName: type
+        mapping:
+          notification: "#/components/schemas/NotificationChannelEvent"
+          server_error: "#/components/schemas/ServerErrorEventDetails"
     NotificationChannelEventList:
       description: One page of notification channel events.
       type: object

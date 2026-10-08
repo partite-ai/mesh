@@ -102,20 +102,18 @@ func (a *NotificationChannelAPI) handleGetEvents(r *http.Request) response {
 		return respErr
 	}
 
-	ct := r.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "text/event-stream"
+	ct, ok := negotiateMediaType(r, []string{"text/event-stream", "application/x-ndjson", "application/jsonl", "application/json"})
+	if !ok {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "no acceptable media type", slog.String("accept", r.Header.Get("Accept")))
+		return varyAcceptResponse{notAcceptableResponse{}}
 	}
 	switch ct {
 	case "text/event-stream":
-		return a.streamEvents(r, nChannel.ID, after, false, ct)
+		return varyAcceptResponse{a.streamEvents(r, nChannel.ID, after, false, ct)}
 	case "application/x-ndjson", "application/jsonl":
-		return a.streamEvents(r, nChannel.ID, after, true, ct)
-	case "application/json":
-		return a.fetchEvents(r, nChannel.ID, after)
+		return varyAcceptResponse{a.streamEvents(r, nChannel.ID, after, true, ct)}
 	default:
-		log.LogAttrs(r.Context(), slog.LevelInfo, "unsupported content type", slog.String("content_type", ct))
-		return unsupportedMediaTypeResponse{}
+		return varyAcceptResponse{a.fetchEvents(r, nChannel.ID, after)}
 	}
 }
 
@@ -223,13 +221,15 @@ func (a *NotificationChannelAPI) resolveNotificationChannel(r *http.Request, ext
 
 // notificationChannelOutputJSON wraps one request output in the channel
 // envelope: the event id and routing ids around the output, which is
-// serialized exactly as the per-request events endpoint serializes it.
+// serialized exactly as the per-request events endpoint serializes it. Its
+// type, "notification", tells it apart from a server_error in a stream.
 func notificationChannelOutputJSON(o *convdb.NotificationChannelOutput) map[string]any {
 	var inReplyTo optional.Optional[conversation.RequestOutputID]
 	if o.InReplyTo.HasValue() {
 		inReplyTo = optional.Of(conversation.RequestOutputID(o.InReplyTo.Value()))
 	}
 	m := map[string]any{
+		"type":            "notification",
 		"id":              eventIDToken(o.NotificationChannelOffset),
 		"conversation_id": o.ConversationID.ExternalRepresentation(),
 		"request_id":      o.RequestID.ExternalRepresentation(),

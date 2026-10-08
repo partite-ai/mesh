@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -187,6 +188,31 @@ func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation
 	})
 }
 
+// CancelRequest cancels an active request by adding a cancelled output, which
+// ends its output stream.
+//
+// It locks the request for update before it reads the status, so it waits for
+// an output being added to commit. It does not go through UpdateRequest: that
+// takes a share lock, and upgrading it here could deadlock with a writer that
+// holds the share lock too.
+func (c *Conversation) CancelRequest(ctx context.Context, requestID conversation.RequestID) error {
+	parsedReqID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
+	if err != nil {
+		return err
+	}
+
+	cr, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(ctx, c.InternalID, parsedReqID, convdb.LockModeForUpdate)
+	if err != nil {
+		return err
+	}
+	if cr.Status != convdb.ConversationRequestStatusActive {
+		return errors.Enhanced(errors.New("request not active")).WithCategory(errors.ErrorCategoryConflict).WithUserMessage("request is not active")
+	}
+
+	_, err = c.conversationStore.AddRequestOutput(ctx, c.InternalID, parsedReqID, c.NotificationChannelID, conversation.RequestOutputTypeCancelled, serializable.VString("request was cancelled"), nil, optional.Optional[convdb.ConversationRequestOutputID]{})
+	return err
+}
+
 func (c *Conversation) GetRequestOutputs(ctx context.Context, requestID conversation.RequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	parsedID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
 	if err != nil {
@@ -292,10 +318,6 @@ func (r *conversationRequest) AddResponse(ctx context.Context, data serializable
 }
 func (r *conversationRequest) AddError(ctx context.Context, data serializable.Value) error {
 	return r.addOutput(ctx, conversation.RequestOutputTypeError, data, nil, optional.Optional[conversation.RequestOutputID]{})
-}
-
-func (r *conversationRequest) Cancel(ctx context.Context) error {
-	return r.store.CancelRequest(ctx, r.convID, r.id)
 }
 
 func (r *conversationRequest) addOutput(ctx context.Context, itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[conversation.RequestOutputID]) error {
@@ -647,10 +669,6 @@ func (cs *ConversationStore) AddRequest(ctx context.Context, conversationID conv
 		Status:         convdb.ConversationRequestStatusActive,
 		Tags:           tags,
 	})
-}
-
-func (cs *ConversationStore) CancelRequest(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID) error {
-	return cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusCancelled)
 }
 
 func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, notificationChannelID optional.Optional[convdb.NotificationChannelID], itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[convdb.ConversationRequestOutputID]) (*convdb.ConversationRequestOutput, error) {

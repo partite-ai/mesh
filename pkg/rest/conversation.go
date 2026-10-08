@@ -623,9 +623,7 @@ func (a *ConversationAPI) handleCancelRequest(r *http.Request) response {
 
 	reqID := conversation.RequestID(r.PathValue("request_id"))
 
-	err := convo.UpdateRequest(r.Context(), reqID, func(ctx context.Context, req conversation.Request) error {
-		return req.Cancel(ctx)
-	})
+	err := convo.CancelRequest(r.Context(), reqID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error cancelling request", slog.Any("error", err))
 		return &errorResponse{
@@ -819,21 +817,12 @@ func (a *ConversationAPI) handleAttachArtifactForm(r *http.Request) response {
 }
 
 func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtime.Conversation) response {
-	ct := r.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "text/event-stream"
+	ct, ok := negotiateMediaType(r, []string{"text/event-stream", "application/x-ndjson", "application/jsonl"})
+	if !ok {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "no acceptable media type", slog.String("accept", r.Header.Get("Accept")))
+		return varyAcceptResponse{notAcceptableResponse{}}
 	}
-
-	jsonLines := false
-	switch ct {
-	case "text/event-stream":
-		// supported
-	case "application/x-ndjson", "application/jsonl":
-		jsonLines = true
-	default:
-		log.LogAttrs(r.Context(), slog.LevelInfo, "unsupported content type", slog.String("content_type", ct))
-		return unsupportedMediaTypeResponse{}
-	}
+	jsonLines := ct != "text/event-stream"
 
 	opts := []conversation.GetRequestOutputsOption{runtime.LoadInNewTx(a.db)}
 	lastEventID := r.Header.Get("Last-Event-ID")
@@ -849,6 +838,7 @@ func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtim
 	return funcResponse(func(w http.ResponseWriter) {
 		rc := http.NewResponseController(w)
 		w.Header().Set("Content-Type", ct)
+		w.Header().Add("Vary", "Accept")
 		w.WriteHeader(http.StatusOK)
 
 		var ew streamEventWriter

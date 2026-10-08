@@ -104,6 +104,27 @@ func (r unsupportedMediaTypeResponse) WriteResponse(w http.ResponseWriter) {
 	writeJsonError(w, http.StatusUnsupportedMediaType, map[string]string{"error": "unsupported media type"})
 }
 
+type notAcceptableResponse struct{}
+
+func (r notAcceptableResponse) CanCommit() bool {
+	return false
+}
+
+func (r notAcceptableResponse) WriteResponse(w http.ResponseWriter) {
+	writeJsonError(w, http.StatusNotAcceptable, map[string]string{"error": "not acceptable"})
+}
+
+// varyAcceptResponse sets Vary: Accept on a response whose format the Accept
+// header picked.
+type varyAcceptResponse struct {
+	response
+}
+
+func (r varyAcceptResponse) WriteResponse(w http.ResponseWriter) {
+	w.Header().Add("Vary", "Accept")
+	r.response.WriteResponse(w)
+}
+
 type errorResponse struct {
 	err error
 }

@@ -77,6 +77,11 @@ func (c *memConversation) UpdateRequest(ctx context.Context, requestID conversat
 	})
 }
 
+func (c *memConversation) CancelRequest(ctx context.Context, requestID conversation.RequestID) error {
+	req := &memConversationRequest{conv: c, requestID: requestID}
+	return req.addOutput(ctx, conversation.RequestOutputTypeCancelled, serializable.VString("request was cancelled"), nil, optional.Optional[conversation.RequestOutputID]{})
+}
+
 func (c *memConversation) GetRequestOutputs(ctx context.Context, requestID conversation.RequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	ch, exists := c.requests[requestID]
 	if !exists {
@@ -199,10 +204,6 @@ func (r *memConversationRequest) addOutput(ctx context.Context, itemType convers
 		ResumeToken: resumeToken,
 		InReplyTo:   inReplyTo,
 	}
-	return nil
-}
-
-func (r *memConversationRequest) Cancel(ctx context.Context) error {
 	return nil
 }
 
