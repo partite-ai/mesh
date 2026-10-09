@@ -35999,7 +35999,11 @@ func (ec *executionContext) unmarshalInputNewModelProvider(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "providerType", "providerConfig", "tags", "profiles", "embeddingProfiles"}
+	if _, present := asMap["probe"]; !present {
+		asMap["probe"] = true
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "providerType", "providerConfig", "tags", "profiles", "embeddingProfiles", "probe"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36055,6 +36059,13 @@ func (ec *executionContext) unmarshalInputNewModelProvider(ctx context.Context, 
 				return it, err
 			}
 			it.EmbeddingProfiles = graphql.OmittableOf(data)
+		case "probe":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("probe"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Probe = data
 		}
 	}
 	return it, nil
@@ -37849,7 +37860,11 @@ func (ec *executionContext) unmarshalInputUpdateModelProvider(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "providerConfig", "tags", "deleteProfileIDs", "updateProfiles", "createProfiles", "deleteEmbeddingProfileIDs", "updateEmbeddingProfiles", "createEmbeddingProfiles"}
+	if _, present := asMap["probe"]; !present {
+		asMap["probe"] = true
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "providerConfig", "tags", "deleteProfileIDs", "updateProfiles", "createProfiles", "deleteEmbeddingProfileIDs", "updateEmbeddingProfiles", "createEmbeddingProfiles", "probe"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -37926,6 +37941,13 @@ func (ec *executionContext) unmarshalInputUpdateModelProvider(ctx context.Contex
 				return it, err
 			}
 			it.CreateEmbeddingProfiles = graphql.OmittableOf(data)
+		case "probe":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("probe"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Probe = data
 		}
 	}
 	return it, nil

@@ -147,8 +147,8 @@ func TestAServiceAccountKeyMustParse(t *testing.T) {
 	}
 }
 
-// Google answers an invalid key with a 400, not a 401. isRejection reads a
-// 400 as a rejection too.
+// Google answers an invalid key with a 400 or a 401. isRejection reads both
+// as a rejection.
 func TestProbesAgainstTheRealAPI(t *testing.T) {
 	key := os.Getenv("GEMINI_API_KEY")
 	if key == "" {
@@ -161,12 +161,15 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 	}
 	badRaw, _ := json.Marshal(&ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: key[:len(key)-1] + "0"}})
 	err := provider.ProbeCredentials(ctx, model.ProviderTypeGoogleGenAI, badRaw)
-	t.Logf("bad key (expect a 400): %v", err)
+	t.Logf("bad key (expect a 400 or 401): %v", err)
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("bad key: %v", err)
 	}
 	if err := provider.ProbeModel(ctx, model.ProviderTypeGoogleGenAI, raw,
-		&model.ProfileConfig{Model: "gemini-2.5-flash", MaxTokens: optional.Of(16)}); err != nil {
+		// Low effort keeps the thinking short, so the answer fits in maxTokens
+		// and comes back inside the probe's timeout.
+		&model.ProfileConfig{Model: "gemini-3.8-flash", MaxTokens: optional.Of(1024),
+			ReasoningEffort: optional.Of(model.ReasoningEffortLow)}); err != nil {
 		t.Fatalf("known-good profile: %v", err)
 	}
 	err = provider.ProbeModel(ctx, model.ProviderTypeGoogleGenAI, raw, &model.ProfileConfig{Model: "no-such-model"})

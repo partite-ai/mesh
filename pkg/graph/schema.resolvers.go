@@ -3555,8 +3555,10 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 
 	// Check the credentials before the profiles, so a refused key gives one
 	// error and not one rejection for each profile.
-	if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
-		return nil, err
+	if credentialProbeRequested(ctx, input.Probe, providerType) {
+		if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
+			return nil, err
+		}
 	}
 
 	// Check every profile with the provider's API before the write. One rejection
