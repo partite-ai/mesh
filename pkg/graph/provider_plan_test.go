@@ -64,6 +64,7 @@ func TestAPlanReadsWhatAnUpdateDoesToTheProfiles(t *testing.T) {
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, openAIProvider(),
 		optional.Uninitialized[json.RawMessage](), models, embeddings,
 		model.UpdateModelProvider{
+			Probe: true,
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{
 				configuration.ModelProfileID(1),
 			}),
@@ -118,6 +119,7 @@ func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), models, nil,
 		model.UpdateModelProvider{
+			Probe: true,
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{
 				configuration.ModelProfileID(9),
 			}),
@@ -129,6 +131,7 @@ func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 	_, err = planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), models, nil,
 		model.UpdateModelProvider{
+			Probe: true,
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{
 				configuration.ModelProfileID(1),
 			}),
@@ -145,6 +148,7 @@ func TestAPlanRefusesAProfileItCannotChange(t *testing.T) {
 		optional.Uninitialized[json.RawMessage](), nil,
 		[]*configuration.EmbeddingProfile{{ID: configuration.EmbeddingProfileID(1)}},
 		model.UpdateModelProvider{
+			Probe: true,
 			DeleteEmbeddingProfileIDs: graphql.OmittableOf([]configuration.EmbeddingProfileID{
 				configuration.EmbeddingProfileID(2),
 			}),
@@ -161,6 +165,7 @@ func TestAPlanRefusesAnEmbeddingProfileWhereTheProviderServesNone(t *testing.T) 
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
 		model.UpdateModelProvider{
+			Probe: true,
 			CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
 				Probe: true,
 				Name:  "embeds",
@@ -267,6 +272,7 @@ func TestANestedEmbeddingEditIsCheckedAgainstTheNewProviderConfig(t *testing.T) 
 	stale := openAIProvider()
 	stale.ProviderConfig = json.RawMessage(`{"apiKey":""}`)
 	in := model.UpdateModelProvider{
+		Probe: true,
 		CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
 			Probe:         true,
 			Name:          "embeds",
@@ -296,7 +302,7 @@ func TestACredentialsOnlyUpdateProbesTheCredentialsAndNoProfile(t *testing.T) {
 	f := newFakeProbes()
 	models := []*configuration.ModelProfile{{ID: configuration.ModelProfileID(1), Name: "held", ProfileConfig: json.RawMessage(`{"model":"claude","maxTokens":1024}`)}}
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
-		optional.Of(json.RawMessage(`{"apiKey":"rotated"}`)), models, nil, model.UpdateModelProvider{})
+		optional.Of(json.RawMessage(`{"apiKey":"rotated"}`)), models, nil, model.UpdateModelProvider{Probe: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,12 +312,25 @@ func TestACredentialsOnlyUpdateProbesTheCredentialsAndNoProfile(t *testing.T) {
 	}
 }
 
+func TestACredentialsUpdateWithProbeFalseSkipsTheCredentialProbe(t *testing.T) {
+	f := newFakeProbes()
+	f.listErr = statusError(401)
+	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
+		optional.Of(json.RawMessage(`{"apiKey":"unchecked"}`)), nil, nil, model.UpdateModelProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, credentials, _ := f.count(); credentials != 0 {
+		t.Fatalf("%d credential probes ran", credentials)
+	}
+}
+
 func TestRefusedCredentialsFailThePlanBeforeAnyProfileProbe(t *testing.T) {
 	f := newFakeProbes()
 	f.listErr = statusError(401)
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Of(json.RawMessage(`{"apiKey":"bad"}`)), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a"), anthropicProfileInput("b")})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a"), anthropicProfileInput("b")})})
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("got %v", err)
 	}
@@ -328,7 +347,7 @@ func TestUnverifiedCredentialsLetTheProfileProbesRun(t *testing.T) {
 	f.listErr = statusError(503)
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Of(json.RawMessage(`{"apiKey":"k"}`)), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
 	if err != nil || len(plan.addModels) != 1 {
 		t.Fatalf("got %v", err)
 	}
@@ -341,7 +360,7 @@ func TestANewProfileIsProbed(t *testing.T) {
 	f := newFakeProbes()
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +376,7 @@ func TestAChangedConfigurationIsProbedAndARenameIsNot(t *testing.T) {
 
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), models, nil,
-		model.UpdateModelProvider{UpdateProfiles: graphql.OmittableOf([]*model.ModelProfileEdit{{
+		model.UpdateModelProvider{Probe: true, UpdateProfiles: graphql.OmittableOf([]*model.ModelProfileEdit{{
 			ID:      configuration.ModelProfileID(2),
 			Changes: &model.UpdateModelProfile{Probe: true, Name: omit("renamed"), Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(1024))})},
 		}})})
@@ -370,7 +389,7 @@ func TestAChangedConfigurationIsProbedAndARenameIsNot(t *testing.T) {
 
 	_, err = planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), models, nil,
-		model.UpdateModelProvider{UpdateProfiles: graphql.OmittableOf([]*model.ModelProfileEdit{{
+		model.UpdateModelProvider{Probe: true, UpdateProfiles: graphql.OmittableOf([]*model.ModelProfileEdit{{
 			ID:      configuration.ModelProfileID(2),
 			Changes: &model.UpdateModelProfile{Probe: true, Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048))})},
 		}})})
@@ -387,7 +406,7 @@ func TestARejectedNestedProfileFailsThePlan(t *testing.T) {
 	f.modelErr = statusError(404)
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
 	if !errors.Is(err, provider.ErrProbeFailed) || !strings.Contains(err.Error(), "model claude with maxTokens") {
 		t.Fatalf("got %v", err)
 	}
@@ -398,7 +417,7 @@ func TestAnUnverifiedNestedProfileIsWritten(t *testing.T) {
 	f.modelErr = statusError(429)
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")})})
 	if err != nil || len(plan.addModels) != 1 {
 		t.Fatalf("got %v", err)
 	}
@@ -409,7 +428,7 @@ func TestAWrongDimensionsEmbeddingProfileFailsThePlan(t *testing.T) {
 	f.vector = []float32{1, 2}
 	_, err := planModelProviderProfiles(context.Background(), f.registry, openAIProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
-		model.UpdateModelProvider{CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
+		model.UpdateModelProvider{Probe: true, CreateEmbeddingProfiles: graphql.OmittableOf([]*model.NewEmbeddingProfile{{
 			Probe:         true,
 			Name:          "embeds",
 			Configuration: &model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536},
@@ -424,6 +443,7 @@ func TestAPlanNamingAnotherProvidersProfileFailsBeforeAnyProbe(t *testing.T) {
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Of(json.RawMessage(`{"apiKey":"k"}`)), nil, nil,
 		model.UpdateModelProvider{
+			Probe:            true,
 			DeleteProfileIDs: graphql.OmittableOf([]configuration.ModelProfileID{configuration.ModelProfileID(9)}),
 			CreateProfiles:   graphql.OmittableOf([]*model.NewModelProfile{anthropicProfileInput("a")}),
 		})
@@ -444,7 +464,7 @@ func TestAProfileWithProbeFalseIsWrittenAndNotProbed(t *testing.T) {
 	unprobed.Probe = false
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{unprobed})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{unprobed})})
 	if err != nil || len(plan.addModels) != 1 {
 		t.Fatalf("got %v", err)
 	}
@@ -459,7 +479,7 @@ func TestAChangedConfigurationWithProbeFalseIsNotProbed(t *testing.T) {
 	models := []*configuration.ModelProfile{{ID: configuration.ModelProfileID(2), Name: "held", ProfileConfig: json.RawMessage(`{"model":"claude","maxTokens":1024}`)}}
 	plan, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), models, nil,
-		model.UpdateModelProvider{UpdateProfiles: graphql.OmittableOf([]*model.ModelProfileEdit{{
+		model.UpdateModelProvider{Probe: true, UpdateProfiles: graphql.OmittableOf([]*model.ModelProfileEdit{{
 			ID:      configuration.ModelProfileID(2),
 			Changes: &model.UpdateModelProfile{Configuration: graphql.OmittableOf(&model.ModelProfileConfigInput{Model: "claude", MaxTokens: graphql.OmittableOf(ptr(2048))})},
 		}})})
@@ -480,7 +500,7 @@ func TestARejectedSiblingFailsAPlanThatHoldsAProbeFalseProfile(t *testing.T) {
 	unprobed.Probe = false
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Uninitialized[json.RawMessage](), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{unprobed, anthropicProfileInput("b")})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{unprobed, anthropicProfileInput("b")})})
 	if !errors.Is(err, provider.ErrProbeFailed) {
 		t.Fatalf("got %v", err)
 	}
@@ -496,7 +516,7 @@ func TestProbeFalseDoesNotSkipTheCredentialProbe(t *testing.T) {
 	unprobed.Probe = false
 	_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 		optional.Of(json.RawMessage(`{"apiKey":"bad"}`)), nil, nil,
-		model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{unprobed})})
+		model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf([]*model.NewModelProfile{unprobed})})
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("got %v", err)
 	}
@@ -536,7 +556,7 @@ func TestAtMostFourProbesAreInFlight(t *testing.T) {
 		defer wg.Done()
 		_, planErr = planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 			optional.Uninitialized[json.RawMessage](), nil, nil,
-			model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf(profilesNamed("a", "b", "c", "d", "e", "f", "g", "h", "i"))})
+			model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf(profilesNamed("a", "b", "c", "d", "e", "f", "g", "h", "i"))})
 	}()
 	waitFor(t, "four probes to start", func() bool { p, _, _ := f.count(); return p == 4 })
 	time.Sleep(50 * time.Millisecond)
@@ -565,7 +585,7 @@ func TestTheFirstRejectionIsThePlansErrorNotASiblingsCancellation(t *testing.T) 
 	go func() {
 		_, err := planModelProviderProfiles(context.Background(), f.registry, anthropicProvider(),
 			optional.Uninitialized[json.RawMessage](), nil, nil,
-			model.UpdateModelProvider{CreateProfiles: graphql.OmittableOf(profilesNamed("bad", "slow"))})
+			model.UpdateModelProvider{Probe: true, CreateProfiles: graphql.OmittableOf(profilesNamed("bad", "slow"))})
 		done <- err
 	}()
 	waitFor(t, "two probes to start", func() bool { p, _, _ := f.count(); return p == 2 })

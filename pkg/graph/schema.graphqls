@@ -2568,6 +2568,14 @@ input NewModelProvider {
 
   "Embedding profiles to write with this provider."
   embeddingProfiles: [NewEmbeddingProfile!]
+
+  """
+  List the provider's models with the credentials before the write, and
+  refuse credentials the provider rejects. Set false to write credentials
+  the provider can't check yet. It doesn't cover the profiles, which each
+  take their own probe.
+  """
+  probe: Boolean! = true
 }
 
 input UpdateModelProvider {
@@ -2594,6 +2602,14 @@ input UpdateModelProvider {
 
   "Embedding profiles to write with this update."
   createEmbeddingProfiles: [NewEmbeddingProfile!]
+
+  """
+  List the provider's models with a new providerConfig before the write,
+  and refuse credentials the provider rejects. Set false to write credentials
+  the provider can't check yet. It doesn't cover the profiles, which each
+  take their own probe.
+  """
+  probe: Boolean! = true
 }
 
 "Where an operation reads a provider's credentials. Set exactly one member."

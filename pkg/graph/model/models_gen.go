@@ -1411,6 +1411,11 @@ type NewModelProvider struct {
 	Profiles graphql.Omittable[[]*NewModelProfile] `json:"profiles,omitempty"`
 	// Embedding profiles to write with this provider.
 	EmbeddingProfiles graphql.Omittable[[]*NewEmbeddingProfile] `json:"embeddingProfiles,omitempty"`
+	// List the provider's models with the credentials before the write, and
+	// refuse credentials the provider rejects. Set false to write credentials
+	// the provider can't check yet. It doesn't cover the profiles, which each
+	// take their own probe.
+	Probe bool `json:"probe"`
 }
 
 type NewModelSet struct {
@@ -2059,6 +2064,11 @@ type UpdateModelProvider struct {
 	UpdateEmbeddingProfiles graphql.Omittable[[]*EmbeddingProfileEdit] `json:"updateEmbeddingProfiles,omitempty"`
 	// Embedding profiles to write with this update.
 	CreateEmbeddingProfiles graphql.Omittable[[]*NewEmbeddingProfile] `json:"createEmbeddingProfiles,omitempty"`
+	// List the provider's models with a new providerConfig before the write,
+	// and refuse credentials the provider rejects. Set false to write credentials
+	// the provider can't check yet. It doesn't cover the profiles, which each
+	// take their own probe.
+	Probe bool `json:"probe"`
 }
 
 type UpdateModelSet struct {

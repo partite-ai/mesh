@@ -16,7 +16,7 @@ import (
 )
 
 func newAnthropicProvider(key string, profiles ...*model.NewModelProfile) model.NewModelProvider {
-	in := model.NewModelProvider{Name: "a", ProviderType: model.ModelProviderTypeAnthropic, ProviderConfig: anthropicInput(key)}
+	in := model.NewModelProvider{Name: "a", ProviderType: model.ModelProviderTypeAnthropic, ProviderConfig: anthropicInput(key), Probe: true}
 	if len(profiles) > 0 {
 		in.Profiles = graphql.OmittableOf(profiles)
 	}
@@ -47,6 +47,22 @@ func TestCreateProbesTheCredentialsFirstAndWritesNothingWhenRefused(t *testing.T
 	}
 	if providerCount(t, txDB) != 0 {
 		t.Fatal("a provider was written")
+	}
+}
+
+func TestCreateWithProbeFalseWritesCredentialsTheProviderRefuses(t *testing.T) {
+	r, txDB, f := providerResolver(t)
+	f.listErr = statusError(401)
+	in := newAnthropicProvider("unchecked")
+	in.Probe = false
+	if _, err := (&mutationResolver{r}).CreateModelProvider(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if _, credentials, _ := f.count(); credentials != 0 {
+		t.Fatalf("%d credential probes ran", credentials)
+	}
+	if providerCount(t, txDB) != 1 {
+		t.Fatal("the provider was not written")
 	}
 }
 
