@@ -230,9 +230,9 @@ func parseSkillFile(content string) (name, description, instructions string, err
 	return name, description, instructions, nil
 }
 
-// ValidateName checks a skill name: at most 64 lowercase letters, digits and
-// hyphens, with no hyphen at either end and no two hyphens in a row. Both the
-// name a SKILL.md declares and a skill's own name follow it.
+// ValidateName checks the name a SKILL.md declares: at most 64 lowercase
+// letters, digits and hyphens, with no hyphen at either end and no two hyphens
+// in a row.
 func ValidateName(name string) error {
 	if name == "" {
 		return fmt.Errorf("a skill name can't be empty")

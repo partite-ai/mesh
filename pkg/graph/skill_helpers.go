@@ -96,12 +96,10 @@ func skillInputError(err error) error {
 	return perrors.Enhanced(err).WithCategory(perrors.ErrorCategoryValidation).WithUserMessage(err.Error())
 }
 
-// checkSkillNameFree checks that a name is a valid skill name that no skill
-// has yet.
+// checkSkillNameFree checks that no skill has a name yet. A skill's own name
+// is only shown to people, so any text will do; the agent knows the skill by
+// the name its SKILL.md declares.
 func (r *Resolver) checkSkillNameFree(ctx context.Context, name string) error {
-	if err := skill.ValidateName(name); err != nil {
-		return skillInputError(err)
-	}
 	_, err := r.skillQueries.GetSkillByName(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

@@ -275,11 +275,17 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 		t.Errorf("acme-haiku = %+v", acmeHaiku)
 	}
 
-	badName := "Acme Haiku"
-	bad := newSkill(t, map[string]string{"SKILL.md": haikuSkillFile})
-	bad.Name = graphql.OmittableOf(&badName)
-	if _, err := m.CreateSkill(ctx, bad); err == nil {
-		t.Error("a skill was named \"Acme Haiku\"")
+	// A skill's own name is free text. Only the declared name is held to the
+	// rules of SKILL.md.
+	displayName := "Acme Haiku (Classic)"
+	display := newSkill(t, map[string]string{"SKILL.md": haikuSkillFile})
+	display.Name = graphql.OmittableOf(&displayName)
+	displayed, err := m.CreateSkill(ctx, display)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if displayed.Name != displayName || displayed.DeclaredName != "haiku" {
+		t.Errorf("%s = %+v", displayName, displayed)
 	}
 
 	// A copy has the content and files under a new name, and no agents.
