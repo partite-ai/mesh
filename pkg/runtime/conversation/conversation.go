@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"iter"
 
 	"github.com/partite-ai/mesh/pkg/asset"
@@ -13,6 +14,10 @@ import (
 )
 
 type RequestID string
+
+// ErrRequestNotActive is returned when a request is changed after it has
+// ended: it completed, failed, or was cancelled.
+var ErrRequestNotActive = errors.New("request not active")
 
 // A Tag is a name and a value on a conversation or a request. It is what the
 // application records about a turn beyond its content: who it came from, what

@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"strconv"
 
@@ -175,7 +174,7 @@ func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation
 		return err
 	}
 	if cr.Status != convdb.ConversationRequestStatusActive {
-		return fmt.Errorf("request not active")
+		return conversation.ErrRequestNotActive
 	}
 	return updater(ctx, &conversationRequest{
 		id:                    parsedReqID,
@@ -206,7 +205,7 @@ func (c *Conversation) CancelRequest(ctx context.Context, requestID conversation
 		return err
 	}
 	if cr.Status != convdb.ConversationRequestStatusActive {
-		return errors.Enhanced(errors.New("request not active")).WithCategory(errors.ErrorCategoryConflict).WithUserMessage("request is not active")
+		return errors.Enhanced(conversation.ErrRequestNotActive).WithCategory(errors.ErrorCategoryConflict).WithUserMessage("request is not active")
 	}
 
 	_, err = c.conversationStore.AddRequestOutput(ctx, c.InternalID, parsedReqID, c.NotificationChannelID, conversation.RequestOutputTypeCancelled, serializable.VString("request was cancelled"), nil, optional.Optional[convdb.ConversationRequestOutputID]{})

@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	stderrors "errors"
 	"testing"
 	"time"
 
@@ -70,6 +71,9 @@ func TestCancelRequestNotActive(t *testing.T) {
 	if !ok || ce.ErrorCategory() != errors.ErrorCategoryConflict {
 		t.Fatalf("cancel error = %v, want a conflict", err)
 	}
+	if !stderrors.Is(err, conversation.ErrRequestNotActive) {
+		t.Fatalf("cancel error = %v, want ErrRequestNotActive", err)
+	}
 
 	var types []conversation.RequestOutputType
 	for output, err := range cs.GetRequestOutputs(ctx, conv.InternalID, req.ID, conversation.GetRequestOutputsOptionNonBlocking{}, runtime.LoadInNewTx(txDB)) {
@@ -80,5 +84,29 @@ func TestCancelRequestNotActive(t *testing.T) {
 	}
 	if len(types) != 1 || types[0] != conversation.RequestOutputTypeResponse {
 		t.Fatalf("outputs = %v, want only the response", types)
+	}
+}
+
+// TestUpdateRequestNotActive updates a request that is already done. It
+// returns ErrRequestNotActive and does not run the updater.
+func TestUpdateRequestNotActive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeResponse, `"done"`)
+
+	updaterRan := false
+	_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, conv.UpdateRequest(ctx, conversation.RequestID(req.ID.ExternalRepresentation()), func(ctx context.Context, r conversation.Request) error {
+			updaterRan = true
+			return nil
+		})
+	})
+	if !stderrors.Is(err, conversation.ErrRequestNotActive) {
+		t.Fatalf("update error = %v, want ErrRequestNotActive", err)
+	}
+	if updaterRan {
+		t.Fatal("updater ran for an inactive request")
 	}
 }
