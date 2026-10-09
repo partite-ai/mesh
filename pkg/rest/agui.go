@@ -201,7 +201,10 @@ func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !write(aguiEvent{"type": "RUN_STARTED", "threadId": input.ThreadID, "runId": input.RunID}) {
-		a.cancelAbandonedRun(r.Context(), run)
+		// A run that failed to start has no request to cancel.
+		if !isRunErr {
+			a.cancelAbandonedRun(r.Context(), run)
+		}
 		return
 	}
 	if isRunErr {
