@@ -215,8 +215,8 @@ type MutationResolver interface {
 	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
 	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
 	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
-	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error)
-	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
@@ -317,7 +317,7 @@ type QueryResolver interface {
 	ModelProfileByProviderAndName(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], name string) (*configuration.ModelProfile, error)
 	ModelSets(ctx context.Context, first int, after *string, orderBy model.ModelSetOrderBy, order model.Order, query *string) (*model.ModelSetsConnection, error)
 	ModelSet(ctx context.Context, id common.EntityID[configuration.ModelSet]) (*configuration.ModelSet, error)
-	Traces(ctx context.Context, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) (*model.TraceConnection, error)
+	Traces(ctx context.Context, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) (*model.TraceConnection, error)
 	Trace(ctx context.Context, id *common.EntityID[trace1.Trace], conversationID *string) (*trace1.Trace, error)
 	InstalledParticles(ctx context.Context, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) (*model.InstalledParticleConnection, error)
 	InstalledParticle(ctx context.Context, id common.EntityID[configuration.InstalledParticle]) (*configuration.InstalledParticle, error)
@@ -408,7 +408,7 @@ type TraceModelResolver interface {
 	ProviderType(ctx context.Context, obj *trace1.TraceModel) (model.ModelProviderType, error)
 	Configuration(ctx context.Context, obj *trace1.TraceModel) (*model.ModelProfileConfig, error)
 
-	Usage(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	Usage(ctx context.Context, obj *trace1.TraceModel) (any, error)
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *trace1.TraceRequest) (string, error)
@@ -424,7 +424,7 @@ type WebhookDestinationResolver interface {
 }
 type WebhookHandlerResolver interface {
 	Type(ctx context.Context, obj *configuration.WebhookHandler) (string, error)
-	Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error)
+	Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error)
 }
 type WorkspaceResolver interface {
 	Scope(ctx context.Context, obj *configuration.Workspace) (model.WorkspaceScope, error)
@@ -4313,6 +4313,14 @@ func (ec *executionContext) field_Query_traces_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["query"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "filter",
+		func(ctx context.Context, v any) (*model.TraceFilter, error) {
+			return ec.unmarshalOTraceFilter2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceFilter(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["filter"] = arg5
 	return args, nil
 }
 
@@ -26635,7 +26643,7 @@ func (ec *executionContext) _Query_traces(ctx context.Context, field graphql.Col
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().Traces(ctx, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.TraceOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string))
+			return ec.Resolvers.Query().Traces(ctx, fc.Args["first"].(int), fc.Args["after"].(*string), fc.Args["order_by"].(model.TraceOrderBy), fc.Args["order"].(model.Order), fc.Args["query"].(*string), fc.Args["filter"].(*model.TraceFilter))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.TraceConnection) graphql.Marshaler {
@@ -36917,6 +36925,64 @@ func (ec *executionContext) unmarshalInputTaskUIFormInput(ctx context.Context, o
 				return it, err
 			}
 			it.Definition = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputTraceFilter(ctx context.Context, obj any) (model.TraceFilter, error) {
+	var it model.TraceFilter
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"meshID", "meshVersionID", "createdAfter", "createdBefore", "status"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "meshID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("meshID"))
+			data, err := ec.unmarshalOMeshID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MeshID = graphql.OmittableOf(data)
+		case "meshVersionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("meshVersionID"))
+			data, err := ec.unmarshalOMeshVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MeshVersionID = graphql.OmittableOf(data)
+		case "createdAfter":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("createdAfter"))
+			data, err := ec.unmarshalOTime2ᚖtimeᚐTime(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CreatedAfter = graphql.OmittableOf(data)
+		case "createdBefore":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("createdBefore"))
+			data, err := ec.unmarshalOTime2ᚖtimeᚐTime(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CreatedBefore = graphql.OmittableOf(data)
+		case "status":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("status"))
+			data, err := ec.unmarshalORequestStatus2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐRequestStatus(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Status = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -61533,6 +61599,14 @@ func (ec *executionContext) marshalOToolUsePart2ᚕᚖgithubᚗcomᚋpartiteᚑa
 	}
 
 	return ret
+}
+
+func (ec *executionContext) unmarshalOTraceFilter2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceFilter(ctx context.Context, v any) (*model.TraceFilter, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputTraceFilter(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalOTraceHopID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[trace1.TraceHop], error) {

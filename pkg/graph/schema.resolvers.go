@@ -3032,7 +3032,7 @@ func (r *mutationResolver) RevokeMcpConnectionTunnelKey(ctx context.Context, mcp
 }
 
 // InvokeMcpConnectionTool is the resolver for the invokeMcpConnectionTool field.
-func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error) {
+func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error) {
 	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
 	if err != nil {
 		return nil, err
@@ -3054,7 +3054,7 @@ func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConne
 }
 
 // InvokeInstalledParticleTool is the resolver for the invokeInstalledParticleTool field.
-func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error) {
+func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error) {
 	argumentsJSON, err := json.Marshal(orEmptyArguments(arguments))
 	if err != nil {
 		return nil, fmt.Errorf("failed to render the arguments: %w", err)
@@ -5740,19 +5740,49 @@ func (r *queryResolver) ModelSet(ctx context.Context, id common.EntityID[configu
 }
 
 // Traces is the resolver for the traces field.
-func (r *queryResolver) Traces(ctx context.Context, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) (*model.TraceConnection, error) {
+func (r *queryResolver) Traces(ctx context.Context, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) (*model.TraceConnection, error) {
 	var queryOpt optional.Optional[string]
 	if query != nil {
 		queryOpt = optional.Of(*query)
 	}
+	adapter := &tracePaginatedQueryAdapter{
+		q:       r.traceQueries,
+		orderBy: orderBy,
+		order:   order,
+		query:   queryOpt,
+	}
+	if filter != nil {
+		adapter.meshID = OptValueOfOmittable(filter.MeshID)
+		adapter.meshVersionID = OptValueOfOmittable(filter.MeshVersionID)
+		// SQLite stores created_at as text in the server's zone, so the bounds
+		// must be in that zone too for the comparison to hold.
+		if v := filter.CreatedAfter.Value(); v != nil {
+			adapter.createdAfter = optional.Of(v.Local())
+		}
+		if v := filter.CreatedBefore.Value(); v != nil {
+			adapter.createdBefore = optional.Of(v.Local())
+		}
+		if status := filter.Status.Value(); status != nil {
+			match, err := r.requestIDsByStatus(ctx, *status)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case match.exclude && len(match.ids) == 0:
+				// Every request is complete, and NOT IN () is invalid SQL.
+			case match.exclude:
+				adapter.excludedRequestIDs = optional.Of(match.ids)
+			case len(match.ids) == 0:
+				// No trace can match, and IN () is invalid SQL.
+				return &model.TraceConnection{PageInfo: &model.PageInfo{}, Edges: []*model.TraceEdge{}}, nil
+			default:
+				adapter.requestIDs = optional.Of(match.ids)
+			}
+		}
+	}
 	conn, err := log.Check(PaginatedQuery(
 		ctx,
-		&tracePaginatedQueryAdapter{
-			q:       r.traceQueries,
-			orderBy: orderBy,
-			order:   order,
-			query:   queryOpt,
-		},
+		adapter,
 		first,
 		after,
 	)).LogError(ctx, "failed to query traces")
@@ -6988,7 +7018,7 @@ func (r *traceModelResolver) Configuration(ctx context.Context, obj *trace.Trace
 }
 
 // Usage is the resolver for the usage field.
-func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (interface{}, error) {
+func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (any, error) {
 	if obj.Usage.IsNil() {
 		return nil, nil
 	}
@@ -7077,7 +7107,7 @@ func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.We
 }
 
 // Config is the resolver for the config field.
-func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error) {
+func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error) {
 	return obj.Config, nil
 }
 

@@ -256,6 +256,23 @@ enum TraceOrderBy {
   CREATED_AT
 }
 
+"Narrows traces to those that ran on a mesh, or a version of one, in a window of time. Every field given must match."
+input TraceFilter {
+  "The mesh the trace ran on, whichever version of it, as recorded when it ran: meshSnapshot.id, not meshSnapshot.meshID. Traces of a mesh that has since been deleted still match."
+  meshID: MeshID
+  "The mesh version the trace ran on: meshSnapshot.versionID."
+  meshVersionID: MeshVersionID
+  "Traces created at or after this time."
+  createdAfter: Time
+  "Traces created at or before this time."
+  createdBefore: Time
+  """
+  Traces with a request in this status: ACTIVE for requests still running or
+  waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones.
+  """
+  status: RequestStatus
+}
+
 enum InstalledParticleOrderBy {
   NAME
   CREATED_AT
@@ -1759,6 +1776,7 @@ type Query {
     order_by: TraceOrderBy! = CREATED_AT
     order: Order! = DESC
     query: String
+    filter: TraceFilter
   ): TraceConnection!
   trace(id: TraceID, conversationID: String): Trace!
 

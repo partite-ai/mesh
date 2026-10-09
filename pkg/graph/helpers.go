@@ -13,8 +13,11 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	credentials "github.com/partite-ai/particles/credentials"
 	prt "github.com/partite-ai/particles/runtime"
@@ -33,6 +36,15 @@ func OptOfOmittablePtr[T any](value graphql.Omittable[*T]) optional.Optional[*T]
 		return optional.Uninitialized[*T]()
 	}
 	return optional.Of(value.Value())
+}
+
+// OptValueOfOmittable is set only when the input holds a value, so an explicit
+// null reads the same as an omitted field. Filters want this: null means no filter.
+func OptValueOfOmittable[T any](value graphql.Omittable[*T]) optional.Optional[T] {
+	if v := value.Value(); v != nil {
+		return optional.Of(*v)
+	}
+	return optional.Uninitialized[T]()
 }
 
 func routeSegmentsFromInput(input []*model.NewRouteSegment) ([]configuration.RouteSegment, error) {
@@ -1076,4 +1088,44 @@ func stringSliceSetEqual(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// With exclude set, traces match by a request not in ids.
+type requestStatusMatch struct {
+	ids     modelg.InValues
+	exclude bool
+}
+
+// Traces store only the encrypted external request ID, so the status filter can't join to
+// conversation_request in SQL. COMPLETE is matched as neither ACTIVE nor CANCELLED, because a list of
+// complete requests would grow with all traffic.
+func (r *queryResolver) requestIDsByStatus(ctx context.Context, status model.RequestStatus) (requestStatusMatch, error) {
+	var statuses []conversation.ConversationRequestStatus
+	exclude := false
+	switch status {
+	case model.RequestStatusActive:
+		statuses = []conversation.ConversationRequestStatus{conversation.ConversationRequestStatusActive}
+	case model.RequestStatusCancelled:
+		statuses = []conversation.ConversationRequestStatus{conversation.ConversationRequestStatusCancelled}
+	case model.RequestStatusComplete:
+		statuses = []conversation.ConversationRequestStatus{
+			conversation.ConversationRequestStatusActive,
+			conversation.ConversationRequestStatusCancelled,
+		}
+		exclude = true
+	default:
+		return requestStatusMatch{}, fmt.Errorf("unknown request status %s", status)
+	}
+	ids := modelg.InValues{}
+	for _, s := range statuses {
+		rows, err := log.Check(r.conversationRequestQueries.FindRequestIDsByStatus(ctx, s)).
+			LogError(ctx, "failed to find requests by status")
+		if err != nil {
+			return requestStatusMatch{}, err
+		}
+		for _, row := range rows {
+			ids = append(ids, row.ID.ExternalRepresentation())
+		}
+	}
+	return requestStatusMatch{ids: ids, exclude: exclude}, nil
 }
