@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/cel-go/cel"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -17,7 +18,7 @@ type UIFormType string
 
 const (
 	// UIFormTypeA2UI is an A2UI v0.9 surface. Its definition is an
-	// [A2UISurface] in JSON.
+	// [A2UIForm] in JSON.
 	UIFormTypeA2UI UIFormType = "a2ui"
 )
 
@@ -35,49 +36,124 @@ type UIForm struct {
 // renderer has.
 const A2UIBasicCatalogID = "https://a2ui.org/specification/v0_9/basic_catalog.json"
 
-// A2UISurface is the definition of an a2ui form: the components of an A2UI
-// v0.9 surface and the catalog they come from. It is a template, not A2UI
-// messages: the surface ID and the data model are known only when the task
-// starts. The data model starts as the task input, and every event action
-// completes the task with its context as the output.
-type A2UISurface struct {
-	CatalogID  string            `json:"catalogId"`
-	Components []json.RawMessage `json:"components"`
+// A2UIForm is the definition of an a2ui form: an A2UI v0.9 surface for each
+// state of the task, and the catalog their components come from. It is a
+// template, not A2UI messages: the surface ID and the data model are known
+// only when the task starts.
+//
+// Catalog, if set, is a full A2UI catalog definition, which names its catalog
+// in its catalogId. Without it, the components come from the basic catalog.
+//
+// Open is the surface shown while the task is open. Its data model is the task
+// input, and every event action completes the task with its context as the
+// output. Completed, if set, replaces it once the task is completed, with the
+// output as its data model. Without it, the surface is deleted once the task is
+// completed, as is a cancelled task's surface.
+type A2UIForm struct {
+	Catalog   json.RawMessage `json:"catalog,omitempty"`
+	Open      *A2UISurface    `json:"open"`
+	Completed *A2UISurface    `json:"completed,omitempty"`
+
+	// CatalogID is the catalogId of Catalog, or the basic catalog's.
+	CatalogID string `json:"-"`
 }
 
-// ParseA2UISurface reads the definition of an a2ui form. A definition with no
+// A2UISurface is the components of an a2ui form in one state of its task, and
+// the overlays that fill in values of them from the task input. Overlays is
+// keyed by component ID, then by a JSON pointer into the component, and holds
+// CEL expressions.
+type A2UISurface struct {
+	Components []json.RawMessage            `json:"components"`
+	Overlays   map[string]map[string]string `json:"overlays,omitempty"`
+}
+
+// ParseA2UIForm reads the definition of an a2ui form. A definition with no
 // catalog uses the basic catalog.
-func ParseA2UISurface(definition string) (*A2UISurface, error) {
+func ParseA2UIForm(definition string) (*A2UIForm, error) {
 	d := json.NewDecoder(strings.NewReader(definition))
 	d.DisallowUnknownFields()
-	var s A2UISurface
-	if err := d.Decode(&s); err != nil {
+	var f A2UIForm
+	if err := d.Decode(&f); err != nil {
 		return nil, fmt.Errorf("invalid a2ui definition: %w", err)
 	}
 	if d.More() {
 		return nil, fmt.Errorf("invalid a2ui definition: more than one JSON value")
 	}
-	if s.CatalogID == "" {
-		s.CatalogID = A2UIBasicCatalogID
+	if f.Open == nil {
+		return nil, fmt.Errorf("invalid a2ui definition: no open surface")
 	}
-	return &s, nil
+	f.CatalogID = A2UIBasicCatalogID
+	if len(f.Catalog) > 0 {
+		var catalog struct {
+			CatalogID string `json:"catalogId"`
+		}
+		if err := json.Unmarshal(f.Catalog, &catalog); err != nil {
+			return nil, fmt.Errorf("invalid a2ui definition: catalog is not an A2UI catalog: %w", err)
+		}
+		if catalog.CatalogID == "" {
+			return nil, fmt.Errorf("invalid a2ui definition: catalog has no catalogId")
+		}
+		f.CatalogID = catalog.CatalogID
+	}
+	return &f, nil
 }
 
-// ProcessingInstructions returns a task's UI forms as the processing
-// instructions of its task output: a list of {type, content}, where content is
-// the parsed form in the shape its type defines. For an a2ui form, that is
-// {catalogId, components}, with the catalog filled in.
-func ProcessingInstructions(forms []UIForm) (serializable.VList, error) {
-	instructions := make([]serializable.Value, 0, len(forms))
+// a2uiPresentation is the content of an a2ui presentation: the
+// catalog's ID and the surfaces, with their overlays applied. A client already
+// has the catalog itself.
+type a2uiPresentation struct {
+	CatalogID string       `json:"catalogId"`
+	Open      *A2UISurface `json:"open"`
+	Completed *A2UISurface `json:"completed,omitempty"`
+}
+
+// UIFormInputError is an error of a task input that does not fit a UI form of
+// the task: an overlay fails on it, or makes a component the catalog does not
+// allow.
+type UIFormInputError struct {
+	Err error
+}
+
+func (e *UIFormInputError) Error() string { return e.Err.Error() }
+
+func (e *UIFormInputError) Unwrap() error { return e.Err }
+
+// Presentations returns a task's UI forms as the presentations of its task
+// output: a list of {type, content}, where content is the parsed form in the
+// shape its type defines. For an a2ui form, that is
+// {catalogId, open, completed}, with the overlays applied to the components.
+// The components of a surface with overlays are checked against the catalog
+// again; one that does not fit it is a [UIFormInputError].
+func Presentations(forms []UIForm, input serializable.Value) (serializable.VList, error) {
+	presentations := make([]serializable.Value, 0, len(forms))
 	for _, form := range forms {
 		var content serializable.Value
 		switch form.Type {
 		case UIFormTypeA2UI:
-			s, err := ParseA2UISurface(form.Definition)
+			f, err := ParseA2UIForm(form.Definition)
 			if err != nil {
 				return nil, err
 			}
-			b, err := json.Marshal(s)
+			catalog, err := f.catalog()
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range []*A2UISurface{f.Open, f.Completed} {
+				if s == nil || len(s.Overlays) == 0 {
+					continue
+				}
+				s.Components, err = applyOverlays(s, input)
+				if err != nil {
+					return nil, &UIFormInputError{Err: err}
+				}
+				s.Overlays = nil
+				for _, raw := range s.Components {
+					if err := validateRawComponent(catalog, raw); err != nil {
+						return nil, &UIFormInputError{Err: err}
+					}
+				}
+			}
+			b, err := json.Marshal(a2uiPresentation{CatalogID: f.CatalogID, Open: f.Open, Completed: f.Completed})
 			if err != nil {
 				return nil, err
 			}
@@ -88,12 +164,12 @@ func ProcessingInstructions(forms []UIForm) (serializable.VList, error) {
 		default:
 			return nil, fmt.Errorf("unknown UI form type %q", form.Type)
 		}
-		instructions = append(instructions, serializable.NewMap(
+		presentations = append(presentations, serializable.NewMap(
 			serializable.ObjectProperty{Key: "type", Value: serializable.VString(form.Type)},
 			serializable.ObjectProperty{Key: "content", Value: content},
 		))
 	}
-	return serializable.NewList(instructions...), nil
+	return serializable.NewList(presentations...), nil
 }
 
 // ValidateUIForms checks a task definition's UI forms against its input and
@@ -112,11 +188,11 @@ func ValidateUIForms(forms []UIForm, input *serializable.TMap, output *serializa
 
 		switch form.Type {
 		case UIFormTypeA2UI:
-			s, err := ParseA2UISurface(form.Definition)
+			f, err := ParseA2UIForm(form.Definition)
 			if err != nil {
 				return err
 			}
-			if err := ValidateA2UISurface(s, input, output); err != nil {
+			if err := ValidateA2UIForm(f, input, output); err != nil {
 				return fmt.Errorf("a2ui form: %w", err)
 			}
 		}
@@ -124,83 +200,68 @@ func ValidateUIForms(forms []UIForm, input *serializable.TMap, output *serializa
 	return nil
 }
 
-// a2uiBasicComponents are the components of the basic catalog, and for the
-// input components, the kind of value each writes to the data model.
-var a2uiBasicComponents = map[string]valueKind{
-	"AudioPlayer":   kindUnknown,
-	"Button":        kindUnknown,
-	"Card":          kindUnknown,
+// a2uiBasicInputKinds are the input components of the basic catalog, and the
+// kind of value each writes to the data model.
+var a2uiBasicInputKinds = map[string]valueKind{
 	"CheckBox":      kindBool,
 	"ChoicePicker":  kindList,
-	"Column":        kindUnknown,
 	"DateTimeInput": kindString,
-	"Divider":       kindUnknown,
-	"Icon":          kindUnknown,
-	"Image":         kindUnknown,
-	"List":          kindUnknown,
-	"Modal":         kindUnknown,
-	"Row":           kindUnknown,
 	"Slider":        kindNumber,
-	"Tabs":          kindUnknown,
-	"Text":          kindUnknown,
 	"TextField":     kindString,
-	"Video":         kindUnknown,
 }
 
-// ValidateA2UISurface checks an a2ui form against the task's input and output
+// ValidateA2UIForm checks an a2ui form against the task's input and output
 // types.
 //
-// The components must have unique IDs, a component with ID "root", and
-// children that exist. With the basic catalog, each component must be one of
-// its components.
+// The components of each surface must have unique IDs, a component with ID
+// "root", and children that exist, and each must fit its schema in the
+// catalog as written. Each overlay must name a place in a component, and its
+// expression must compile against the task's input type and make a kind of
+// value the catalog allows there. An expression that can make an empty
+// optional must not set a value the catalog requires.
 //
-// Every event action completes the task, so each action's context must match
-// the output type. A value bound to a path takes its type from the task input
-// when the path is in it, and else from the basic input component that writes
-// the path, such as a TextField. A path that neither gives a type is not
+// Every event action of the open surface completes the task, so each action's
+// context must match the output type. A value bound to a path takes its type
+// from the task input when the path is in it, and else from the basic input
+// component that writes the path, such as a TextField. A value an overlay sets
+// takes the type of its expression. A value whose type is not known is not
 // checked; the output is checked again when the task completes.
-func ValidateA2UISurface(s *A2UISurface, input *serializable.TMap, output *serializable.TMap) error {
-	if len(s.Components) == 0 {
-		return fmt.Errorf("no components")
+//
+// The completed surface shows the output, so its paths must be in the output
+// type, and it has no event actions, since there is no task left to complete.
+func ValidateA2UIForm(f *A2UIForm, input *serializable.TMap, output *serializable.TMap) error {
+	catalog, err := f.catalog()
+	if err != nil {
+		return err
 	}
-	basic := s.CatalogID == A2UIBasicCatalogID
+	basic := len(f.Catalog) == 0
+	if err := validateA2UIOpenSurface(f.Open, catalog, basic, input, output); err != nil {
+		return fmt.Errorf("open surface: %w", err)
+	}
+	if f.Completed != nil {
+		if err := validateA2UICompletedSurface(f.Completed, catalog, input, output); err != nil {
+			return fmt.Errorf("completed surface: %w", err)
+		}
+	}
+	return nil
+}
 
-	components := make([]map[string]any, 0, len(s.Components))
-	ids := make(map[string]bool, len(s.Components))
-	for i, raw := range s.Components {
-		var c map[string]any
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.UseNumber()
-		if err := d.Decode(&c); err != nil {
-			return fmt.Errorf("component %d is not an object", i)
-		}
-		id, _ := c["id"].(string)
-		if id == "" {
-			return fmt.Errorf("component %d has no id", i)
-		}
-		if ids[id] {
-			return fmt.Errorf("component id %q is used more than once", id)
-		}
-		ids[id] = true
-		name, _ := c["component"].(string)
-		if name == "" {
-			return fmt.Errorf("component %q has no component type", id)
-		}
-		if _, ok := a2uiBasicComponents[name]; basic && !ok {
-			return fmt.Errorf("component %q has type %q, which the basic catalog does not have", id, name)
-		}
-		components = append(components, c)
+func validateA2UIOpenSurface(s *A2UISurface, catalog *a2uiCatalog, basic bool, input *serializable.TMap, output *serializable.TMap) error {
+	components, err := checkA2UIComponents(s, catalog)
+	if err != nil {
+		return err
 	}
-	if !ids["root"] {
-		return fmt.Errorf("no component with id \"root\"")
+	overlayTypes, err := checkOverlays(s, components, catalog, input)
+	if err != nil {
+		return err
 	}
 
 	// The kinds of value the basic input components write, by path.
 	written := map[string]valueKind{}
 	if basic {
 		for _, c := range components {
-			kind := a2uiBasicComponents[c["component"].(string)]
-			if path, ok := bindingPath(c["value"]); ok && kind != kindUnknown {
+			kind, ok := a2uiBasicInputKinds[c["component"].(string)]
+			if path, isPath := bindingPath(c["value"]); ok && isPath {
 				written[path] = kind
 			}
 		}
@@ -208,29 +269,133 @@ func ValidateA2UISurface(s *A2UISurface, input *serializable.TMap, output *seria
 
 	actions := 0
 	for _, c := range components {
-		id := c["id"].(string)
-		for _, child := range childIDs(c) {
-			if !ids[child] {
-				return fmt.Errorf("component %q has child %q, which is not a component", id, child)
-			}
-		}
-		action, ok := c["action"].(map[string]any)
-		if !ok {
-			continue
-		}
-		event, ok := action["event"].(map[string]any)
+		name, contextValues, ok := eventAction(c)
 		if !ok {
 			continue
 		}
 		actions++
-		name, _ := event["name"].(string)
-		contextValues, _ := event["context"].(map[string]any)
-		if err := checkActionContext(contextValues, input, output, written); err != nil {
-			return fmt.Errorf("action %q of component %q: %w", name, id, err)
+		// The types of the context values that overlays set, by key.
+		overlaid := map[string]*cel.Type{}
+		for pointer, t := range overlayTypes[c["id"].(string)] {
+			tokens, _ := pointerTokens(pointer)
+			if len(tokens) == 4 && tokens[0] == "action" && tokens[1] == "event" && tokens[2] == "context" {
+				overlaid[tokens[3]] = t
+			}
+		}
+		if err := checkActionContext(contextValues, overlaid, input, output, written); err != nil {
+			return fmt.Errorf("action %q of component %q: %w", name, c["id"], err)
 		}
 	}
 	if actions == 0 {
 		return fmt.Errorf("no component has an event action, so nothing can complete the task")
+	}
+	return nil
+}
+
+func validateA2UICompletedSurface(s *A2UISurface, catalog *a2uiCatalog, input *serializable.TMap, output *serializable.TMap) error {
+	components, err := checkA2UIComponents(s, catalog)
+	if err != nil {
+		return err
+	}
+	if _, err := checkOverlays(s, components, catalog, input); err != nil {
+		return err
+	}
+	for _, c := range components {
+		if name, _, ok := eventAction(c); ok {
+			return fmt.Errorf("component %q has event action %q, but the task is already completed", c["id"], name)
+		}
+		if err := checkOutputPaths(c, output); err != nil {
+			return fmt.Errorf("component %q: %w", c["id"], err)
+		}
+	}
+	return nil
+}
+
+// checkA2UIComponents parses the components of a surface and checks their IDs,
+// their children, and each against the catalog.
+func checkA2UIComponents(s *A2UISurface, catalog *a2uiCatalog) ([]map[string]any, error) {
+	if len(s.Components) == 0 {
+		return nil, fmt.Errorf("no components")
+	}
+	components := make([]map[string]any, 0, len(s.Components))
+	ids := make(map[string]bool, len(s.Components))
+	for i, raw := range s.Components {
+		var c map[string]any
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		if err := d.Decode(&c); err != nil {
+			return nil, fmt.Errorf("component %d is not an object", i)
+		}
+		id, _ := c["id"].(string)
+		if id == "" {
+			return nil, fmt.Errorf("component %d has no id", i)
+		}
+		if ids[id] {
+			return nil, fmt.Errorf("component id %q is used more than once", id)
+		}
+		ids[id] = true
+		name, _ := c["component"].(string)
+		if name == "" {
+			return nil, fmt.Errorf("component %q has no component type", id)
+		}
+		if err := catalog.validateComponent(c); err != nil {
+			return nil, fmt.Errorf("component %q: %w", id, err)
+		}
+		components = append(components, c)
+	}
+	if !ids["root"] {
+		return nil, fmt.Errorf("no component with id \"root\"")
+	}
+	for _, c := range components {
+		for _, child := range childIDs(c) {
+			if !ids[child] {
+				return nil, fmt.Errorf("component %q has child %q, which is not a component", c["id"], child)
+			}
+		}
+	}
+	return components, nil
+}
+
+// eventAction returns the name and context of a component's event action.
+func eventAction(c map[string]any) (string, map[string]any, bool) {
+	action, ok := c["action"].(map[string]any)
+	if !ok {
+		return "", nil, false
+	}
+	event, ok := action["event"].(map[string]any)
+	if !ok {
+		return "", nil, false
+	}
+	name, _ := event["name"].(string)
+	contextValues, _ := event["context"].(map[string]any)
+	return name, contextValues, true
+}
+
+// checkOutputPaths checks that each absolute path a component binds to is in
+// the output type. A relative path, as a list template uses, is not checked.
+func checkOutputPaths(value any, output *serializable.TMap) error {
+	if path, ok := bindingPath(value); ok {
+		if !strings.HasPrefix(path, "/") {
+			return nil
+		}
+		if _, ok := resolvePointer(output, path); !ok && !output.AdditionalProperties.Value() {
+			return fmt.Errorf("path %q is not in the task output", path)
+		}
+		return nil
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		for _, item := range v {
+			if err := checkOutputPaths(item, output); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if err := checkOutputPaths(item, output); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -258,14 +423,31 @@ func childIDs(c map[string]any) []string {
 }
 
 // checkActionContext checks that an action's context makes a value of the
-// output type.
-func checkActionContext(contextValues map[string]any, input *serializable.TMap, output *serializable.TMap, written map[string]valueKind) error {
+// output type. overlaid holds the types of the context values overlays set.
+func checkActionContext(contextValues map[string]any, overlaid map[string]*cel.Type, input *serializable.TMap, output *serializable.TMap, written map[string]valueKind) error {
 	for _, p := range output.Properties {
-		if _, ok := contextValues[p.Name]; p.Required && !ok {
+		_, inContext := contextValues[p.Name]
+		_, inOverlay := overlaid[p.Name]
+		if p.Required && !inContext && !inOverlay {
 			return fmt.Errorf("context has no %q, which the output requires", p.Name)
 		}
 	}
+	for key, t := range overlaid {
+		p := output.Properties.Get(key)
+		if p == nil {
+			if !output.AdditionalProperties.Value() {
+				return fmt.Errorf("an overlay sets context %q, which the output does not have", key)
+			}
+			continue
+		}
+		if got := kindOfCELType(t); got != kindUnknown && got != kindOfType(p.Type) {
+			return fmt.Errorf("context %q: the overlay makes a %s, but the output needs a %s", key, got, kindOfType(p.Type))
+		}
+	}
 	for key, value := range contextValues {
+		if _, ok := overlaid[key]; ok {
+			continue
+		}
 		p := output.Properties.Get(key)
 		if p == nil {
 			if !output.AdditionalProperties.Value() {

@@ -14,7 +14,7 @@ import (
 
 // ToolHandler routes `task://<name>` tool calls to the conversation as task
 // outputs that the user is expected to complete. The output schema and the
-// processing instructions of each known task are denormalized onto the task
+// presentations of each known task are denormalized onto the task
 // record so the conversation stays self-contained: in-flight tasks are immune
 // to later config edits/deletes, clients receive the schema and the UI forms in
 // the task event, and the completion handler validates the submitted body
@@ -47,7 +47,12 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 		).WithUserMessage(fmt.Sprintf("unknown task type %q", taskType))
 	}
 
-	instructions, err := ProcessingInstructions(def.UIForms)
+	presentations, err := Presentations(def.UIForms, req.Input)
+	if inputErr, ok := errors.AsT[*UIFormInputError](err); ok {
+		return errors.Enhanced(
+			fmt.Errorf("task type %q: %w", taskType, err),
+		).WithUserMessage(fmt.Sprintf("the input does not fit the UI form of task type %q: %v", taskType, inputErr))
+	}
 	if err != nil {
 		return errors.Enhanced(
 			fmt.Errorf("task type %q: %w", taskType, err),
@@ -68,8 +73,8 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 			Value: serializable.JsonSchemaFromType(def.OutputType).AsVMap(),
 		},
 		serializable.ObjectProperty{
-			Key:   "processing_instructions",
-			Value: instructions,
+			Key:   "presentations",
+			Value: presentations,
 		},
 	)
 

@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
 func chatIntent(name string) *mesh.IntentDescription {
@@ -303,13 +304,13 @@ func eventJSON(t *testing.T, v any) string {
 func TestAGUITaskEventsInterrupt(t *testing.T) {
 	task := taskOutput(t, `{"input":{"question":"Ship it?"},"task_type":"confirmation",
 		"output_schema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]},
-		"processing_instructions":[]}`)
+		"presentations":[]}`)
 	events := aguiTaskEvents("thread", "run", task)
 	if len(events) != 1 || events[0]["type"] != "RUN_FINISHED" {
 		t.Fatalf("events = %v", events)
 	}
 	id := task.ID.ExternalRepresentation()
-	want := `{"outcome":{"interrupts":[{"id":"` + id + `","metadata":{"input":{"question":"Ship it?"},"processingInstructions":[]},"reason":"confirmation","responseSchema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]}}],"type":"interrupt"},"runId":"run","threadId":"thread","type":"RUN_FINISHED"}`
+	want := `{"outcome":{"interrupts":[{"id":"` + id + `","metadata":{"input":{"question":"Ship it?"},"presentations":[]},"reason":"confirmation","responseSchema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]}}],"type":"interrupt"},"runId":"run","threadId":"thread","type":"RUN_FINISHED"}`
 	if got := eventJSON(t, events[0]); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -317,7 +318,7 @@ func TestAGUITaskEventsInterrupt(t *testing.T) {
 
 func TestAGUITaskEventsA2UI(t *testing.T) {
 	task := taskOutput(t, `{"input":{"question":"Ship it?"},"task_type":"confirmation","output_schema":{"type":"object"},
-		"processing_instructions":[{"type":"a2ui","content":{"catalogId":"cat","components":[{"id":"root","component":"Text","text":"hi"}]}}]}`)
+		"presentations":[{"type":"a2ui","content":{"catalogId":"cat","open":{"components":[{"id":"root","component":"Text","text":"hi"}]}}}]}`)
 	events := aguiTaskEvents("thread", "run", task)
 	if got := eventTypes(events); !reflect.DeepEqual(got, []string{"ACTIVITY_SNAPSHOT", "RUN_FINISHED"}) {
 		t.Fatalf("types = %v", got)
@@ -336,20 +337,107 @@ func TestAGUITaskEventsA2UI(t *testing.T) {
 	}
 }
 
+// a2uiTask is a task with an a2ui form whose completed surface shows the
+// reason.
+const a2uiTask = `{"input":{"question":"Ship it?"},"task_type":"confirmation","output_schema":{"type":"object"},
+	"presentations":[{"type":"a2ui","content":{"catalogId":"cat",
+	"open":{"components":[{"id":"root","component":"Text","text":"form"}]},
+	"completed":{"components":[{"id":"root","component":"Text","text":{"path":"/reason"}}]}}}]}`
+
+// taskResponse is the response to a task.
+func taskResponse(t *testing.T, task conversation.RequestOutput, data string) conversation.RequestOutput {
+	t.Helper()
+	v, err := serializable.ReadJSON(strings.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conversation.RequestOutput{ID: task.ID + 100, OutputType: conversation.RequestOutputTypeTaskResponse,
+		Data: v, InReplyTo: optional.Of(task.ID)}
+}
+
+func TestAGUIA2UIAnsweredOperations(t *testing.T) {
+	task := taskOutput(t, a2uiTask)
+	id := task.ID.ExternalRepresentation()
+	output := serializable.NewMap(serializable.ObjectProperty{Key: "reason", Value: serializable.VString("ready")})
+
+	operations, ok := aguiA2UIAnsweredOperations(task, output)
+	if !ok {
+		t.Fatal("no operations for a completed task")
+	}
+	want := `[{"createSurface":{"catalogId":"cat","surfaceId":"` + id + `"},"version":"v0.9"},` +
+		`{"updateComponents":{"components":[{"id":"root","component":"Text","text":{"path":"/reason"}}],"surfaceId":"` + id + `"},"version":"v0.9"},` +
+		`{"updateDataModel":{"path":"/","surfaceId":"` + id + `","value":{"reason":"ready"}},"version":"v0.9"}]`
+	if got := eventJSON(t, operations); got != want {
+		t.Errorf("completed:\ngot  %s\nwant %s", got, want)
+	}
+
+	operations, ok = aguiA2UIAnsweredOperations(task, nil)
+	want = `[{"deleteSurface":{"surfaceId":"` + id + `"},"version":"v0.9"}]`
+	if got := eventJSON(t, operations); !ok || got != want {
+		t.Errorf("cancelled:\ngot  %s\nwant %s", got, want)
+	}
+
+	noCompleted := taskOutput(t, `{"input":{},"presentations":[{"type":"a2ui","content":{"catalogId":"cat",
+		"open":{"components":[{"id":"root","component":"Text","text":"form"}]}}}]}`)
+	operations, ok = aguiA2UIAnsweredOperations(noCompleted, output)
+	want = `[{"deleteSurface":{"surfaceId":"` + id + `"},"version":"v0.9"}]`
+	if got := eventJSON(t, operations); !ok || got != want {
+		t.Errorf("no completed surface:\ngot  %s\nwant %s", got, want)
+	}
+	plain := taskOutput(t, `{"input":{},"presentations":[]}`)
+	if operations, ok := aguiA2UIAnsweredOperations(plain, nil); ok {
+		t.Errorf("a task with no form has no surface, got %v", operations)
+	}
+}
+
 func TestAGUIThreadMessagesShowsSurfaces(t *testing.T) {
-	surface := taskOutput(t, `{"input":{},"task_type":"confirmation","output_schema":{"type":"object"},
-		"processing_instructions":[{"type":"a2ui","content":{"catalogId":"cat","components":[]}}]}`)
-	plain := taskOutput(t, `{"input":{},"task_type":"ask_question","output_schema":{"type":"object"},"processing_instructions":[]}`)
+	open := taskOutput(t, a2uiTask)
+	completed := taskOutput(t, a2uiTask)
+	completed.ID = 8
+	cancelled := taskOutput(t, a2uiTask)
+	cancelled.ID = 9
+	plain := taskOutput(t, `{"input":{},"task_type":"ask_question","output_schema":{"type":"object"},"presentations":[]}`)
+	plain.ID = 10
+	noCompleted := taskOutput(t, `{"input":{},"presentations":[{"type":"a2ui","content":{"catalogId":"cat",
+		"open":{"components":[{"id":"root","component":"Text","text":"form"}]}}}]}`)
+	noCompleted.ID = 11
 	messages, _ := aguiThreadMessages([]aguiThreadTurn{{
 		requestID: "rreq_1",
 		input:     serializable.NewMap(serializable.ObjectProperty{Key: "user_request", Value: serializable.VString("hi")}),
-		outputs:   []conversation.RequestOutput{surface, plain},
+		outputs: []conversation.RequestOutput{
+			open, completed, cancelled, plain, noCompleted,
+			taskResponse(t, completed, `{"reason":"ready"}`),
+			taskResponse(t, cancelled, `"cancelled"`),
+			taskResponse(t, noCompleted, `{"reason":"ready"}`),
+		},
 	}})
-	if len(messages) != 2 {
-		t.Fatalf("messages = %v, want the user message and one surface", messages)
+	if len(messages) != 3 {
+		t.Fatalf("messages = %v, want the user message, the open surface and the completed surface", messages)
 	}
-	if messages[1]["role"] != "activity" || messages[1]["activityType"] != "a2ui-surface" || messages[1]["id"] != surface.ID.ExternalRepresentation() {
-		t.Errorf("surface message = %v", messages[1])
+	for i, task := range []conversation.RequestOutput{open, completed} {
+		m := messages[i+1]
+		if m["role"] != "activity" || m["activityType"] != "a2ui-surface" || m["id"] != task.ID.ExternalRepresentation() {
+			t.Errorf("surface message %d = %v", i, m)
+		}
+	}
+	if got := eventJSON(t, messages[1]["content"]); !strings.Contains(got, `"text":"form"`) {
+		t.Errorf("open task shows %s, want the open surface", got)
+	}
+	if got := eventJSON(t, messages[2]["content"]); !strings.Contains(got, `"value":{"reason":"ready"}`) {
+		t.Errorf("completed task shows %s, want the completed surface with the output", got)
+	}
+}
+
+func TestAGUIThreadMessagesLeavesOutSurfacesOfEndedRequests(t *testing.T) {
+	task := taskOutput(t, a2uiTask)
+	cancelled := conversation.RequestOutput{ID: 20, OutputType: conversation.RequestOutputTypeCancelled}
+	messages, _ := aguiThreadMessages([]aguiThreadTurn{{
+		requestID: "rreq_1",
+		input:     serializable.NewMap(serializable.ObjectProperty{Key: "user_request", Value: serializable.VString("hi")}),
+		outputs:   []conversation.RequestOutput{task, cancelled},
+	}})
+	if len(messages) != 1 {
+		t.Errorf("messages = %v, want only the user message", messages)
 	}
 }
 

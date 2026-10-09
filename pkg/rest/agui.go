@@ -125,6 +125,10 @@ type aguiRun struct {
 	// after is the output the run's stream starts after: the answered task,
 	// when the run answers one.
 	after optional.Optional[conversation.RequestOutputID]
+
+	// surfaceEvents are sent at the start of the run, before its stream: they
+	// update the surfaces of the tasks the run answers or cancels.
+	surfaceEvents []aguiEvent
 }
 
 type aguiEvent map[string]any
@@ -203,6 +207,12 @@ func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 	if isRunErr {
 		write(aguiEvent{"type": "RUN_ERROR", "code": runErr.code, "message": runErr.message})
 		return
+	}
+	for _, event := range run.surfaceEvents {
+		if !write(event) {
+			a.cancelAbandonedRun(r.Context(), run)
+			return
+		}
 	}
 
 	streamOpts := []conversation.GetRequestOutputsOption{runtime.LoadInNewTx(a.db)}
@@ -288,13 +298,27 @@ type aguiThreadTurn struct {
 // aguiThreadMessages returns a thread's AG-UI messages, and its state after the
 // last response. A message has the ID its events had in the run, so a client
 // that saw the run and then loads the thread sees the same messages. A task
-// with an A2UI surface is an activity message, so the surface shows again.
-// Errors, cancellations and other tasks are not messages.
+// with an A2UI surface is an activity message, so the surface shows again, as
+// it was last shown: a completed task shows its completed surface, and a task
+// with no completed surface, a cancelled task, or one whose request ended
+// without an answer, shows nothing. Errors, cancellations and other tasks are not messages.
 func aguiThreadMessages(turns []aguiThreadTurn) ([]map[string]any, map[string]any) {
 	messages := []map[string]any{}
 	var state map[string]any
 	for _, turn := range turns {
 		messages = append(messages, map[string]any{"id": turn.requestID, "role": "user", "content": aguiInputText(turn.input)})
+		answers := map[common.EntityID[conversation.RequestOutput]]serializable.Value{}
+		ended := false
+		for _, output := range turn.outputs {
+			switch output.OutputType {
+			case conversation.RequestOutputTypeTaskResponse:
+				if output.InReplyTo.HasValue() {
+					answers[output.InReplyTo.Value()] = output.Data
+				}
+			case conversation.RequestOutputTypeResponse, conversation.RequestOutputTypeError, conversation.RequestOutputTypeCancelled:
+				ended = true
+			}
+		}
 		for _, output := range turn.outputs {
 			id := output.ID.ExternalRepresentation()
 			switch output.OutputType {
@@ -310,7 +334,19 @@ func aguiThreadMessages(turns []aguiThreadTurn) ([]map[string]any, map[string]an
 				messages = append(messages, map[string]any{"id": id, "role": "assistant", "content": aguiResponseText(output.Data)})
 				state = map[string]any{"response": serializable.JsonMarshaller{Value: output.Data}}
 			case conversation.RequestOutputTypeTask:
-				if operations, ok := aguiA2UIOperations(output); ok {
+				operations, ok := aguiA2UIOperations(output)
+				answer, answered := answers[output.ID]
+				if ok && !answered && ended {
+					continue
+				}
+				if ok && answered {
+					form, _ := aguiA2UIForm(output)
+					if _, hasCompleted := form.Get("completed"); answer == taskCancelledResponse || !hasCompleted {
+						continue
+					}
+					operations, _ = aguiA2UIAnsweredOperations(output, answer)
+				}
+				if ok {
 					messages = append(messages, map[string]any{"id": id, "role": "activity", "activityType": "a2ui-surface",
 						"content": map[string]any{"a2ui_operations": operations}})
 				}
@@ -370,7 +406,8 @@ func (a *AGUIAPI) startRun(r *http.Request, input *aguiRunInput, options *option
 
 	// A new message means the user moved on, so the thread's active request
 	// is cancelled, together with any task it waits on.
-	if err := cancelActiveRequests(ctx, convo); err != nil {
+	surfaceEvents, err := cancelActiveRequests(ctx, convo)
+	if err != nil {
 		return nil, err
 	}
 
@@ -409,7 +446,7 @@ func (a *AGUIAPI) startRun(r *http.Request, input *aguiRunInput, options *option
 		}
 		return nil, err
 	}
-	return &aguiRun{convo: convo, requestID: requestID}, nil
+	return &aguiRun{convo: convo, requestID: requestID, surfaceEvents: surfaceEvents}, nil
 }
 
 // answerInterrupts completes or cancels the tasks a run's resume entries
@@ -420,6 +457,7 @@ func (a *AGUIAPI) answerInterrupts(ctx context.Context, meshID mesh.ID, input *a
 		return nil, err
 	}
 	var run *aguiRun
+	var surfaceEvents []aguiEvent
 	for _, entry := range input.Resume {
 		switch entry.Status {
 		case "resolved":
@@ -439,6 +477,10 @@ func (a *AGUIAPI) answerInterrupts(ctx context.Context, meshID mesh.ID, input *a
 		default:
 			return nil, &aguiRunError{"invalid_input", fmt.Sprintf("resume status %q is not resolved or cancelled", entry.Status)}
 		}
+		surfaceEvents = append(surfaceEvents, run.surfaceEvents...)
+	}
+	if run != nil {
+		run.surfaceEvents = surfaceEvents
 	}
 	return run, nil
 }
@@ -462,7 +504,7 @@ func (a *AGUIAPI) answerA2UIAction(ctx context.Context, meshID mesh.ID, threadID
 
 // answerTask completes an open task of a conversation with an output, or
 // cancels it when the output is nil. The run continues the task's request
-// just after the task.
+// just after the task, and first updates the task's surface, if it has one.
 func answerTask(ctx context.Context, m *mesh.Mesh, convo *runtime.Conversation, taskIDStr string, output serializable.Value) (*aguiRun, error) {
 	notOpen := &aguiRunError{"task_not_open", fmt.Sprintf("task %q is not open", taskIDStr)}
 	taskID, err := common.ParseID[conversation.RequestOutput](taskIDStr)
@@ -495,7 +537,11 @@ func answerTask(ctx context.Context, m *mesh.Mesh, convo *runtime.Conversation, 
 		}
 		return nil, err
 	}
-	return &aguiRun{convo: convo, requestID: requestID, after: optional.Of(task.ID)}, nil
+	run := &aguiRun{convo: convo, requestID: requestID, after: optional.Of(task.ID)}
+	if operations, ok := aguiA2UIAnsweredOperations(task, output); ok {
+		run.surfaceEvents = []aguiEvent{aguiSurfaceSnapshot(task, operations)}
+	}
+	return run, nil
 }
 
 // aguiTaskOutput reads a task output a client sent. Nothing sent reads as nil.
@@ -534,21 +580,61 @@ func taskRequest(ctx context.Context, convo *runtime.Conversation, taskID conver
 	return "", nil
 }
 
-// cancelActiveRequests cancels the active requests of a conversation.
-func cancelActiveRequests(ctx context.Context, convo *runtime.Conversation) error {
+// cancelActiveRequests cancels the active requests of a conversation. It
+// returns the events that delete the surface of the task each request waits
+// on, so the client does not leave a form open that can no longer complete.
+func cancelActiveRequests(ctx context.Context, convo *runtime.Conversation) ([]aguiEvent, error) {
 	requests, err := convo.GetRequests(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var events []aguiEvent
 	for _, req := range requests {
 		if req.Status != convdb.ConversationRequestStatusActive {
 			continue
 		}
-		if err := convo.CancelRequest(ctx, conversation.RequestID(req.ID.ExternalRepresentation())); err != nil {
-			return err
+		requestID := conversation.RequestID(req.ID.ExternalRepresentation())
+		task, ok, err := shownOpenTask(ctx, convo, requestID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			if operations, ok := aguiA2UIAnsweredOperations(task, nil); ok {
+				events = append(events, aguiSurfaceSnapshot(task, operations))
+			}
+		}
+		if err := convo.CancelRequest(ctx, requestID); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return events, nil
+}
+
+// shownOpenTask returns the open task of a request that the client was shown.
+// A run ends on the first task it reaches, so that is the request's first
+// task with no response; the request's later open tasks were never sent.
+func shownOpenTask(ctx context.Context, convo *runtime.Conversation, requestID conversation.RequestID) (conversation.RequestOutput, bool, error) {
+	var tasks []conversation.RequestOutput
+	answered := map[common.EntityID[conversation.RequestOutput]]bool{}
+	for output, err := range convo.GetRequestOutputs(ctx, requestID, conversation.GetRequestOutputsOptionNonBlocking{}) {
+		if err != nil {
+			return conversation.RequestOutput{}, false, err
+		}
+		switch output.OutputType {
+		case conversation.RequestOutputTypeTask:
+			tasks = append(tasks, output)
+		case conversation.RequestOutputTypeTaskResponse:
+			if output.InReplyTo.HasValue() {
+				answered[output.InReplyTo.Value()] = true
+			}
+		}
+	}
+	for _, task := range tasks {
+		if !answered[task.ID] {
+			return task, true, nil
+		}
+	}
+	return conversation.RequestOutput{}, false, nil
 }
 
 // existingThreadConversation returns the conversation of a thread that has
@@ -761,22 +847,21 @@ func aguiOutputEvents(threadID, runID string, output conversation.RequestOutput)
 	return nil, false
 }
 
-// aguiTaskEvents ends a run on a task. A task with an a2ui processing
-// instruction shows as an A2UI surface, and any other task as an interrupt.
+// aguiTaskEvents ends a run on a task. A task with an a2ui
+// presentation shows as an A2UI surface, and any other task as an interrupt.
 // The surface ID and the interrupt ID are the task ID.
 func aguiTaskEvents(threadID, runID string, task conversation.RequestOutput) []aguiEvent {
 	id := task.ID.ExternalRepresentation()
 	if operations, ok := aguiA2UIOperations(task); ok {
 		return []aguiEvent{
-			{"type": "ACTIVITY_SNAPSHOT", "messageId": id, "activityType": "a2ui-surface", "replace": true,
-				"content": map[string]any{"a2ui_operations": operations}},
+			aguiSurfaceSnapshot(task, operations),
 			{"type": "RUN_FINISHED", "threadId": threadID, "runId": runID},
 		}
 	}
 
 	data, _ := task.Data.(serializable.VMap)
 	interrupt := map[string]any{"id": id, "reason": "task"}
-	metadata := map[string]any{"processingInstructions": []any{}}
+	metadata := map[string]any{"presentations": []any{}}
 	if data != nil {
 		if taskType, ok := data.Get("task_type"); ok {
 			if s, ok := taskType.(serializable.VString); ok {
@@ -789,8 +874,8 @@ func aguiTaskEvents(threadID, runID string, task conversation.RequestOutput) []a
 		if input, ok := data.Get("input"); ok && input != nil {
 			metadata["input"] = serializable.JsonMarshaller{Value: input}
 		}
-		if instructions, ok := data.Get("processing_instructions"); ok && instructions != nil {
-			metadata["processingInstructions"] = serializable.JsonMarshaller{Value: instructions}
+		if presentations, ok := data.Get("presentations"); ok && presentations != nil {
+			metadata["presentations"] = serializable.JsonMarshaller{Value: presentations}
 		}
 	}
 	interrupt["metadata"] = metadata
@@ -798,44 +883,89 @@ func aguiTaskEvents(threadID, runID string, task conversation.RequestOutput) []a
 		"outcome": map[string]any{"type": "interrupt", "interrupts": []any{interrupt}}}}
 }
 
-// aguiA2UIOperations returns the A2UI v0.9 messages that show a task's a2ui
-// processing instruction: create the surface, add its components, and set its
-// data model to the task input.
+// aguiA2UIOperations returns the A2UI v0.9 messages that show the open
+// surface of a task's a2ui presentation, with the task input as the
+// data model. It reports false when the task has no a2ui presentation.
 func aguiA2UIOperations(task conversation.RequestOutput) ([]any, bool) {
+	form, ok := aguiA2UIForm(task)
+	if !ok {
+		return nil, false
+	}
+	var input serializable.Value = serializable.NewMap()
+	if data, ok := task.Data.(serializable.VMap); ok {
+		if v, ok := data.Get("input"); ok && v != nil {
+			input = v
+		}
+	}
+	return aguiA2UISurfaceOperations(task, form, "open", input)
+}
+
+// aguiA2UIAnsweredOperations returns the A2UI v0.9 messages that show a task's
+// surface once the task is answered: its completed surface, with the output as
+// the data model, or the deletion of the surface when output is nil because
+// the task was cancelled, or when the form has no completed surface. It
+// reports false when the task has no a2ui presentation.
+func aguiA2UIAnsweredOperations(task conversation.RequestOutput, output serializable.Value) ([]any, bool) {
+	form, ok := aguiA2UIForm(task)
+	if !ok {
+		return nil, false
+	}
+	if output != nil {
+		if operations, ok := aguiA2UISurfaceOperations(task, form, "completed", output); ok {
+			return operations, true
+		}
+	}
+	return []any{map[string]any{"version": "v0.9", "deleteSurface": map[string]any{
+		"surfaceId": task.ID.ExternalRepresentation()}}}, true
+}
+
+// aguiSurfaceSnapshot is the event that replaces a task's surface with the
+// result of A2UI operations.
+func aguiSurfaceSnapshot(task conversation.RequestOutput, operations []any) aguiEvent {
+	return aguiEvent{"type": "ACTIVITY_SNAPSHOT", "messageId": task.ID.ExternalRepresentation(),
+		"activityType": "a2ui-surface", "replace": true, "content": map[string]any{"a2ui_operations": operations}}
+}
+
+// aguiA2UIForm returns the content of a task's a2ui presentation.
+func aguiA2UIForm(task conversation.RequestOutput) (serializable.VMap, bool) {
 	data, ok := task.Data.(serializable.VMap)
 	if !ok {
 		return nil, false
 	}
-	instructions, ok := data.Get("processing_instructions")
+	presentations, ok := data.Get("presentations")
 	if !ok {
 		return nil, false
 	}
-	list, ok := instructions.(serializable.VList)
+	list, ok := presentations.(serializable.VList)
 	if !ok {
 		return nil, false
 	}
-	var surface serializable.VMap
 	var err error
 	for _, item := range list.Items(&err) {
-		instruction, ok := item.(serializable.VMap)
+		presentation, ok := item.(serializable.VMap)
 		if !ok {
 			continue
 		}
-		if t, _ := instruction.Get("type"); t == serializable.VString("a2ui") {
-			content, _ := instruction.Get("content")
-			surface, _ = content.(serializable.VMap)
-			break
+		if t, _ := presentation.Get("type"); t == serializable.VString("a2ui") {
+			content, _ := presentation.Get("content")
+			form, ok := content.(serializable.VMap)
+			return form, ok && err == nil
 		}
 	}
-	if err != nil || surface == nil {
+	return nil, false
+}
+
+// aguiA2UISurfaceOperations returns the A2UI v0.9 messages that show one
+// surface of an a2ui form, with the surface ID of the task. It reports false
+// when the form has no such surface.
+func aguiA2UISurfaceOperations(task conversation.RequestOutput, form serializable.VMap, state string, dataModel serializable.Value) ([]any, bool) {
+	surface, _ := form.Get(state)
+	surfaceMap, ok := surface.(serializable.VMap)
+	if !ok {
 		return nil, false
 	}
-	catalogID, _ := surface.Get("catalogId")
-	components, _ := surface.Get("components")
-	var input serializable.Value = serializable.NewMap()
-	if v, ok := data.Get("input"); ok && v != nil {
-		input = v
-	}
+	catalogID, _ := form.Get("catalogId")
+	components, _ := surfaceMap.Get("components")
 
 	id := task.ID.ExternalRepresentation()
 	return []any{
@@ -844,7 +974,7 @@ func aguiA2UIOperations(task conversation.RequestOutput) ([]any, bool) {
 		map[string]any{"version": "v0.9", "updateComponents": map[string]any{
 			"surfaceId": id, "components": serializable.JsonMarshaller{Value: components}}},
 		map[string]any{"version": "v0.9", "updateDataModel": map[string]any{
-			"surfaceId": id, "path": "/", "value": serializable.JsonMarshaller{Value: input}}},
+			"surfaceId": id, "path": "/", "value": serializable.JsonMarshaller{Value: dataModel}}},
 	}, true
 }
 

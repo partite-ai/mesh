@@ -3468,12 +3468,34 @@ type TaskDefinition
 "The kind of a task's UI form."
 enum TaskUIFormType {
   """
-  An A2UI v0.9 surface. The definition is JSON with the components of the
-  surface and, optionally, the catalog they come from:
-  {"catalogId": "...", "components": [...]}. The catalog defaults to the A2UI
-  basic catalog. The surface's data model starts as the task input, and every
-  event action completes the task with its context as the output, so each
-  action's context must match the task's output schema.
+  An A2UI v0.9 surface for each state of the task. The definition is JSON:
+  {"catalog": {...}, "open": {"components": [...]},
+  "completed": {"components": [...]}}. The catalog is optional: if set, it is a
+  full A2UI catalog definition, and its catalogId is the catalog clients render
+  the surface with. It must stand alone, with every $ref pointing into it.
+  Without it, the components come from the A2UI basic catalog. Each component
+  must fit its schema in the catalog as written.
+
+  The open surface shows while the task is open. Its data model starts as the
+  task input, and every event action completes the task with its context as
+  the output, so each action's context must match the task's output schema.
+
+  The completed surface is optional. Once the task is completed, it replaces
+  the open surface, with the task output as its data model. It has no event
+  actions. Without it, the surface is removed once the task is completed, as is
+  a cancelled task's surface.
+
+  Each surface can have "overlays" that set values of its components from the
+  task input when the task starts, so the components stay plain A2UI:
+  {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
+  'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
+  into the component, and each value is a CEL expression that sees the task
+  input as input. It is checked against the input schema when the form is
+  saved, and its type against what the catalog allows at its pointer. An
+  expression whose value is an empty optional, such as input.?subtitle, removes
+  the value at its pointer, so it cannot set a value the catalog requires. When
+  the task starts, the components overlays set are checked against the catalog
+  again, and the task fails with an error to the agent if one does not fit.
   """
   A2UI
 }

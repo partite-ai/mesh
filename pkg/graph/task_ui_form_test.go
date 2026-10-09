@@ -29,12 +29,14 @@ var (
 	}}
 )
 
-const confirmTaskForm = `{"components": [
+const confirmTaskForm = `{"open": {"components": [
   {"id": "root", "component": "Column", "children": ["question", "yes", "no"]},
   {"id": "question", "component": "Text", "text": {"path": "/question"}},
-  {"id": "yes", "component": "Button", "action": {"event": {"name": "yes", "context": {"confirmed": true}}}},
-  {"id": "no", "component": "Button", "action": {"event": {"name": "no", "context": {"confirmed": false}}}}
-]}`
+  {"id": "yes", "component": "Button", "child": "yes_label", "action": {"event": {"name": "yes", "context": {"confirmed": true}}}},
+  {"id": "yes_label", "component": "Text", "text": "Yes"},
+  {"id": "no", "component": "Button", "child": "no_label", "action": {"event": {"name": "no", "context": {"confirmed": false}}}},
+  {"id": "no_label", "component": "Text", "text": "No"}
+]}}`
 
 func taskUIFormsOf(ctx context.Context, t *testing.T, r *Resolver, td *configuration.TaskDefinition) map[model.TaskUIFormType]string {
 	t.Helper()
@@ -123,7 +125,7 @@ func TestCreateTaskDefinitionRefusesAnInvalidForm(t *testing.T) {
 		Description:       "Ask the user to confirm.",
 		InputMessageType:  confirmTaskInput,
 		OutputMessageType: confirmTaskOutput,
-		UIForms:           graphql.OmittableOf([]*model.TaskUIFormInput{{Type: model.TaskUIFormTypeA2ui, Definition: `{"components": [{"id": "root", "component": "Text", "text": "hi"}]}`}}),
+		UIForms:           graphql.OmittableOf([]*model.TaskUIFormInput{{Type: model.TaskUIFormTypeA2ui, Definition: `{"open": {"components": [{"id": "root", "component": "Text", "text": "hi"}]}}`}}),
 	})
 	if err == nil || !strings.Contains(err.Error(), "nothing can complete the task") {
 		t.Fatalf("error = %v, want one about the form", err)
