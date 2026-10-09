@@ -17,6 +17,7 @@ func taskDefinitionTestResolver(t *testing.T) *Resolver {
 	t.Helper()
 	r, txDB := subscriptionResolver(t)
 	r.taskDefinitionQueries = configuration.NewTaskDefinitionQueries(txDB)
+	r.taskDefinitionUIFormQueries = configuration.NewTaskDefinitionUIFormQueries(txDB)
 	return r
 }
 
@@ -138,6 +139,7 @@ func TestCreateTaskDefinitionOverwriteExisting(t *testing.T) {
 func TestCopyAgentCopiesTasks(t *testing.T) {
 	r, txDB := subscriptionResolver(t)
 	r.taskDefinitionQueries = configuration.NewTaskDefinitionQueries(txDB)
+	r.taskDefinitionUIFormQueries = configuration.NewTaskDefinitionUIFormQueries(txDB)
 	r.taskAgentAssociationQueries = configuration.NewTaskAgentAssociationQueries(txDB)
 	r.agentQueries = configuration.NewAgentQueries(txDB)
 	r.agentVersionQueries = configuration.NewAgentVersionQueries(txDB)

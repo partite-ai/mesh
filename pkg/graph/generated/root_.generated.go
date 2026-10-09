@@ -64,6 +64,7 @@ type ResolverRoot interface {
 	SkillFile() SkillFileResolver
 	TaskAgentAssociation() TaskAgentAssociationResolver
 	TaskDefinition() TaskDefinitionResolver
+	TaskUIForm() TaskUIFormResolver
 	Trace() TraceResolver
 	TraceHop() TraceHopResolver
 	TraceMessage() TraceMessageResolver
@@ -75,7 +76,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -1060,8 +1061,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -1421,6 +1422,7 @@ type ComplexityRoot struct {
 		InputMessageType  func(childComplexity int) int
 		Name              func(childComplexity int) int
 		OutputMessageType func(childComplexity int) int
+		UIForms           func(childComplexity int) int
 		UpdatedAt         func(childComplexity int) int
 	}
 
@@ -1433,6 +1435,11 @@ type ComplexityRoot struct {
 	TaskDefinitionEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	TaskUIForm struct {
+		Definition func(childComplexity int) int
+		Type       func(childComplexity int) int
 	}
 
 	ToolDefinitionPart struct {
@@ -6355,7 +6362,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -6367,7 +6374,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -8609,6 +8616,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TaskDefinition.OutputMessageType(childComplexity), true
 
+	case "TaskDefinition.uiForms":
+		if e.ComplexityRoot.TaskDefinition.UIForms == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TaskDefinition.UIForms(childComplexity), true
+
 	case "TaskDefinition.updatedAt":
 		if e.ComplexityRoot.TaskDefinition.UpdatedAt == nil {
 			break
@@ -8650,6 +8664,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TaskDefinitionEdge.Node(childComplexity), true
+
+	case "TaskUIForm.definition":
+		if e.ComplexityRoot.TaskUIForm.Definition == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TaskUIForm.Definition(childComplexity), true
+
+	case "TaskUIForm.type":
+		if e.ComplexityRoot.TaskUIForm.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TaskUIForm.Type(childComplexity), true
 
 	case "ToolDefinitionPart.description":
 		if e.ComplexityRoot.ToolDefinitionPart.Description == nil {
@@ -9467,6 +9495,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputSigningKeyParticleCredentialInput,
 		ec.unmarshalInputSkillSource,
 		ec.unmarshalInputSkillSourceFile,
+		ec.unmarshalInputTaskUIFormInput,
 		ec.unmarshalInputUnsavedModelProviderCredentials,
 		ec.unmarshalInputUpdateAgent,
 		ec.unmarshalInputUpdateEmbeddingProfile,
@@ -11299,9 +11328,13 @@ type Query {
   "The models a provider serves, read from its API on each call."
   modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
   "The embedding models a provider serves. Empty for a provider that does not embed."
-  modelProviderEmbeddingModels(credentials: ModelProviderCredentials!): [ListedModel!]!
+  modelProviderEmbeddingModels(
+    credentials: ModelProviderCredentials!
+  ): [ListedModel!]!
   "What every provider of a type supports. A client can read it before a provider of that type exists."
-  modelProviderCapabilities(providerType: ModelProviderType!): ModelProviderCapabilities!
+  modelProviderCapabilities(
+    providerType: ModelProviderType!
+  ): ModelProviderCapabilities!
   modelProfileByProviderAndName(
     providerID: ModelProviderID!
     name: String!
@@ -11547,7 +11580,9 @@ type Query {
     order: Order! = ASC
     query: String
   ): MemoryInteractionProfilesConnection!
-  memoryInteractionProfile(id: MemoryInteractionProfileID!): MemoryInteractionProfile
+  memoryInteractionProfile(
+    id: MemoryInteractionProfileID!
+  ): MemoryInteractionProfile
   memoryInteractionProfileByName(name: String!): MemoryInteractionProfile
 }
 
@@ -13018,10 +13053,57 @@ type TaskDefinition
   inputMessageType: SerializableType!
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableType!
+  "UIs a client can show to complete the task. At most one of each type."
+  uiForms: [TaskUIForm!]!
   "Number of agents currently associated with this task definition."
   agentUsageCount: Int!
   createdAt: Time!
   updatedAt: Time!
+}
+
+"The kind of a task's UI form."
+enum TaskUIFormType {
+  """
+  An A2UI v0.9 surface for each state of the task. The definition is JSON:
+  {"catalog": {...}, "open": {"components": [...]},
+  "completed": {"components": [...]}}. The catalog is optional: if set, it is a
+  full A2UI catalog definition, and its catalogId is the catalog clients render
+  the surface with. It must stand alone, with every $ref pointing into it.
+  Without it, the components come from the A2UI basic catalog. Each component
+  must fit its schema in the catalog as written.
+
+  The open surface shows while the task is open. Its data model starts as the
+  task input, and every event action completes the task with its context as
+  the output, so each action's context must match the task's output schema.
+
+  The completed surface is optional. Once the task is completed, it replaces
+  the open surface, with the task output as its data model. It has no event
+  actions. Without it, the surface is removed once the task is completed, as is
+  a cancelled task's surface.
+
+  Each surface can have "overlays" that set values of its components from the
+  task input when the task starts, so the components stay plain A2UI:
+  {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
+  'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
+  into the component, and each value is a CEL expression that sees the task
+  input as input. It is checked against the input schema when the form is
+  saved, and its type against what the catalog allows at its pointer. An
+  expression whose value is an empty optional, such as input.?subtitle, removes
+  the value at its pointer, so it cannot set a value the catalog requires. When
+  the task starts, the components overlays set are checked against the catalog
+  again, and the task fails with an error to the agent if one does not fit.
+  """
+  A2UI
+}
+
+"A UI a client can show to complete a task."
+type TaskUIForm
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionUIForm"
+  ) {
+  type: TaskUIFormType!
+  "The form's source, in the shape its type defines."
+  definition: String!
 }
 
 type TaskAgentAssociation
@@ -13291,6 +13373,8 @@ input NewTaskDefinition {
   inputMessageType: SerializableTMap!
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableTMap!
+  "UIs a client can show to complete the task. At most one of each type."
+  uiForms: [TaskUIFormInput!]
   """
   When true and a TaskDefinition with this name already exists, overwrite its
   description and schemas and return it instead of failing on the duplicate
@@ -13305,6 +13389,14 @@ input UpdateTaskDefinition {
   description: String
   inputMessageType: SerializableTMap
   outputMessageType: SerializableTMap
+  "Replaces all of the task's UI forms when given."
+  uiForms: [TaskUIFormInput!]
+}
+
+input TaskUIFormInput {
+  type: TaskUIFormType!
+  "The form's source, in the shape its type defines."
+  definition: String!
 }
 
 input UpdateInstalledParticleInput {
@@ -16685,6 +16777,8 @@ func (ec *executionContext) childFields_TaskDefinition(ctx context.Context, fiel
 		return ec.fieldContext_TaskDefinition_inputMessageType(ctx, field)
 	case "outputMessageType":
 		return ec.fieldContext_TaskDefinition_outputMessageType(ctx, field)
+	case "uiForms":
+		return ec.fieldContext_TaskDefinition_uiForms(ctx, field)
 	case "agentUsageCount":
 		return ec.fieldContext_TaskDefinition_agentUsageCount(ctx, field)
 	case "createdAt":
@@ -16715,6 +16809,16 @@ func (ec *executionContext) childFields_TaskDefinitionEdge(ctx context.Context, 
 		return ec.fieldContext_TaskDefinitionEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TaskDefinitionEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_TaskUIForm(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "type":
+		return ec.fieldContext_TaskUIForm_type(ctx, field)
+	case "definition":
+		return ec.fieldContext_TaskUIForm_definition(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TaskUIForm", field.Name)
 }
 
 func (ec *executionContext) childFields_ToolDefinitionPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

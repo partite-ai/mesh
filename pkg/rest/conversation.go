@@ -1,7 +1,6 @@
 package rest
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"strconv"
@@ -19,7 +18,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -656,12 +654,10 @@ func (a *ConversationAPI) handleCompleteRequestTask(r *http.Request) response {
 		return &parameterErrorResponse{"task_id", "invalid task_id"}
 	}
 
-	replyToOutput, err := convo.GetRequestOutput(r.Context(), reqID, replyToOutputID)
+	task, err := openTask(r.Context(), convo, reqID, replyToOutputID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(r.Context(), "task not found", "taskID", taskID)
-			return &notFoundResponse{"Task not found"}
-		}
+		log.LogAttrs(r.Context(), slog.LevelInfo, "task is not open", slog.String("taskID", taskID), slog.Any("error", err))
+		return errorResponse{err}
 	}
 
 	output, err := serializable.ReadJSON(r.Body)
@@ -670,51 +666,14 @@ func (a *ConversationAPI) handleCompleteRequestTask(r *http.Request) response {
 		return &parameterErrorResponse{"requestBody", "invalid output"}
 	}
 
-	dataMap, ok := replyToOutput.Data.(serializable.VMap)
-	if !ok {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "task output is not a data map", slog.String("taskID", taskID))
-		return &parameterErrorResponse{"task_id", "not a task output"}
-	}
-	schemaValue, ok := dataMap.Get("output_schema")
-	if !ok || schemaValue == nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "task output missing output_schema", slog.String("taskID", taskID))
-		return &errorResponse{err: errors.Enhanced(errors.New("task output missing output schema")).WithUserMessage("internal error reading task output schema")}
-	}
-	var buf bytes.Buffer
-	if err := serializable.WriteJSON(&buf, schemaValue); err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error serializing stored output schema", slog.Any("error", err))
-		return &errorResponse{err: errors.Enhanced(err).WithUserMessage("internal error reading task output schema")}
-	}
-	outputType, err := serializable.TypeFromJsonSchema(&buf)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error reconstructing output type", slog.Any("error", err))
-		return &errorResponse{err: errors.Enhanced(err).WithUserMessage("internal error reading task output schema")}
-	}
-	validated, err := outputType.Validate(output)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "task output failed schema validation", slog.Any("error", err))
-		return &parameterErrorResponse{"requestBody", err.Error()}
-	}
-	output = validated
-
-	err = convo.UpdateRequest(r.Context(), reqID, func(ctx context.Context, req conversation.Request) error {
-		return req.AddTaskResponse(ctx, output, conversation.RequestOutputID(replyToOutputID))
-	})
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error storing task output", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error storing task output"),
+	if err := completeTask(r.Context(), mesh, convo, reqID, task, output); err != nil {
+		if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
+			log.LogAttrs(r.Context(), slog.LevelInfo, "task output failed schema validation", slog.Any("error", err))
+			return &parameterErrorResponse{"requestBody", err.Error()}
 		}
-	}
-
-	err = mesh.Resume(r.Context(), convo, replyToOutput.ResumeToken, &externaltool.CallResponse{
-		Output: []any{output},
-	})
-
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error resuming conversation", slog.Any("error", err))
+		log.LogAttrs(r.Context(), slog.LevelError, "error completing task", slog.Any("error", err))
 		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error resuming conversation"),
+			err: errors.Enhanced(err).WithUserMessage("error completing task"),
 		}
 	}
 
@@ -1010,13 +969,36 @@ func (a *ConversationAPI) addRequestToConversation(
 		return &parameterErrorResponse{parameter: "input_message", message: "input message must be a map"}
 	}
 
-	// A message may refer to a file attached with it, by its name, and to a
-	// resource of this conversation, by its handle. A handle is a capability,
-	// so one that names no resource of this conversation is refused.
-	resources, err := convo.Resources(r.Context())
+	mm, invalidRefs, err := resolveInputReferences(r.Context(), convo, mm, attachmentMap)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
 		return &errorResponse{err: err}
+	}
+	if len(invalidRefs) > 0 {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid references in message", slog.Any("invalid_refs", invalidRefs))
+		return &parameterErrorResponse{
+			parameter: "input_message",
+			message:   "message contains invalid references",
+		}
+	}
+
+	requestID, err := mesh.Request(r.Context(), convo, inputName, mm, opts...)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error processing mesh request", slog.Any("error", err))
+		return errorResponse{err}
+	}
+
+	return &jsonResponse{data: map[string]string{"conversation_id": string(convo.ID()), "request_id": string(requestID)}}
+}
+
+// resolveInputReferences resolves the references in an input message. A
+// message may refer to a file attached with it, by its name, and to a resource
+// of this conversation, by its handle. A handle is a capability, so one that
+// names no resource of this conversation is returned as invalid.
+func resolveInputReferences(ctx context.Context, convo conversation.Conversation, mm serializable.VMap, attachmentMap map[string]string) (serializable.VMap, []serializable.VReference, error) {
+	resources, err := convo.Resources(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	handles := make(map[string]bool, len(resources))
 	for _, held := range resources {
@@ -1043,23 +1025,7 @@ func (a *ConversationAPI) addRequestToConversation(
 		},
 	}
 	mm.Encode(&transform)
-	mm = transform.Result.(serializable.VMap)
-
-	if len(invalidRefs) > 0 {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid references in message", slog.Any("invalid_refs", invalidRefs))
-		return &parameterErrorResponse{
-			parameter: "input_message",
-			message:   "message contains invalid references",
-		}
-	}
-
-	requestID, err := mesh.Request(r.Context(), convo, inputName, mm, opts...)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error processing mesh request", slog.Any("error", err))
-		return errorResponse{err}
-	}
-
-	return &jsonResponse{data: map[string]string{"conversation_id": string(convo.ID()), "request_id": string(requestID)}}
+	return transform.Result.(serializable.VMap), invalidRefs, nil
 }
 
 func (a *ConversationAPI) resolveConversation(r *http.Request) (*runtime.Conversation, response) {

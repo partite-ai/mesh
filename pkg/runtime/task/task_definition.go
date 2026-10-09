@@ -14,4 +14,7 @@ type TaskDefinition struct {
 	Description      string
 	InputMessageType messagetype.MessageType
 	OutputType       serializable.Type
+
+	// UIForms are the UIs a client can show to complete the task.
+	UIForms []UIForm
 }

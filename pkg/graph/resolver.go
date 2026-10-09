@@ -74,6 +74,7 @@ type Resolver struct {
 	oauthExchangeStore                              oauth.ExchangeStore
 	oauthCallbackURL                                string
 	taskDefinitionQueries                           configuration.TaskDefinitionQueries
+	taskDefinitionUIFormQueries                     configuration.TaskDefinitionUIFormQueries
 	taskAgentAssociationQueries                     configuration.TaskAgentAssociationQueries
 	skillQueries                                    configuration.SkillQueries
 	skillAgentAssociationQueries                    configuration.SkillAgentAssociationQueries
@@ -198,6 +199,7 @@ func NewResolver(
 		oauthExchangeStore:              oauthExchangeStore,
 		oauthCallbackURL:                oauthCallbackURL,
 		taskDefinitionQueries:           taskDefinitionQueries,
+		taskDefinitionUIFormQueries:     configuration.NewTaskDefinitionUIFormQueries(db),
 		taskAgentAssociationQueries:     taskAgentAssociationQueries,
 		skillQueries:                    configuration.NewSkillQueries(db),
 		skillAgentAssociationQueries:    configuration.NewSkillAgentAssociationQueries(db),

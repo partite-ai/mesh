@@ -33,15 +33,7 @@ type CELBinding[T any] struct {
 }
 
 func NewCELBinding[T any](expr string, schema *serializable.TMap) (Binding[T], error) {
-	tp := newTypeProvider(schema)
-
-	var opts []cel.EnvOption
-	opts = append(opts, cel.CustomTypeProvider(tp))
-	opts = append(opts, cel.CustomTypeAdapter(typeAdapter{}))
-	for _, prop := range schema.Properties {
-		opts = append(opts, cel.Variable(prop.Name, celTypeFromSchemaType(prop.Type, "T_"+prop.Name)))
-	}
-	env, err := cel.NewEnv(opts...)
+	env, err := NewCELEnv(schema)
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +48,24 @@ func NewCELBinding[T any](expr string, schema *serializable.TMap) (Binding[T], e
 	}
 
 	return &CELBinding[T]{prg: prg}, nil
+}
+
+// NewCELEnv returns a CEL environment with a variable for each property of
+// schema, of the property's type. A property with no type is dyn. Values of the
+// variables are serializable values.
+func NewCELEnv(schema *serializable.TMap, opts ...cel.EnvOption) (*cel.Env, error) {
+	provider, err := newTypeProvider(schema)
+	if err != nil {
+		return nil, err
+	}
+	envOpts := []cel.EnvOption{
+		cel.CustomTypeProvider(provider),
+		cel.CustomTypeAdapter(typeAdapter{}),
+	}
+	for _, prop := range schema.Properties {
+		envOpts = append(envOpts, cel.Variable(prop.Name, celTypeFromSchemaType(prop.Type, "T_"+prop.Name)))
+	}
+	return cel.NewEnv(append(envOpts, opts...)...)
 }
 
 func (b *CELBinding[T]) Eval(vars VariableProvider) (T, error) {

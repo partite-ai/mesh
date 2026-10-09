@@ -1482,6 +1482,8 @@ type NewTaskDefinition struct {
 	InputMessageType *serializable.TMap `json:"inputMessageType"`
 	// JSON Schema the user must satisfy when completing the task.
 	OutputMessageType *serializable.TMap `json:"outputMessageType"`
+	// UIs a client can show to complete the task. At most one of each type.
+	UIForms graphql.Omittable[[]*TaskUIFormInput] `json:"uiForms,omitempty"`
 	// When true and a TaskDefinition with this name already exists, overwrite its
 	// description and schemas and return it instead of failing on the duplicate
 	// name. Lets the same configuration be applied to a database that already has
@@ -1797,6 +1799,12 @@ type TaskDefinitionEdge struct {
 	Cursor string                        `json:"cursor"`
 }
 
+type TaskUIFormInput struct {
+	Type TaskUIFormType `json:"type"`
+	// The form's source, in the shape its type defines.
+	Definition string `json:"definition"`
+}
+
 type ToolDefinitionPart struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -2097,6 +2105,8 @@ type UpdateTaskDefinition struct {
 	Description       graphql.Omittable[*string]            `json:"description,omitempty"`
 	InputMessageType  graphql.Omittable[*serializable.TMap] `json:"inputMessageType,omitempty"`
 	OutputMessageType graphql.Omittable[*serializable.TMap] `json:"outputMessageType,omitempty"`
+	// Replaces all of the task's UI forms when given.
+	UIForms graphql.Omittable[[]*TaskUIFormInput] `json:"uiForms,omitempty"`
 }
 
 type UpdateWebhookDestination struct {
@@ -4700,6 +4710,88 @@ func (e *TaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e TaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The kind of a task's UI form.
+type TaskUIFormType string
+
+const (
+	// An A2UI v0.9 surface for each state of the task. The definition is JSON:
+	// {"catalog": {...}, "open": {"components": [...]},
+	// "completed": {"components": [...]}}. The catalog is optional: if set, it is a
+	// full A2UI catalog definition, and its catalogId is the catalog clients render
+	// the surface with. It must stand alone, with every $ref pointing into it.
+	// Without it, the components come from the A2UI basic catalog. Each component
+	// must fit its schema in the catalog as written.
+	//
+	// The open surface shows while the task is open. Its data model starts as the
+	// task input, and every event action completes the task with its context as
+	// the output, so each action's context must match the task's output schema.
+	//
+	// The completed surface is optional. Once the task is completed, it replaces
+	// the open surface, with the task output as its data model. It has no event
+	// actions. Without it, the surface is removed once the task is completed, as is
+	// a cancelled task's surface.
+	//
+	// Each surface can have "overlays" that set values of its components from the
+	// task input when the task starts, so the components stay plain A2UI:
+	// {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
+	// 'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
+	// into the component, and each value is a CEL expression that sees the task
+	// input as input. It is checked against the input schema when the form is
+	// saved, and its type against what the catalog allows at its pointer. An
+	// expression whose value is an empty optional, such as input.?subtitle, removes
+	// the value at its pointer, so it cannot set a value the catalog requires. When
+	// the task starts, the components overlays set are checked against the catalog
+	// again, and the task fails with an error to the agent if one does not fit.
+	TaskUIFormTypeA2ui TaskUIFormType = "A2UI"
+)
+
+var AllTaskUIFormType = []TaskUIFormType{
+	TaskUIFormTypeA2ui,
+}
+
+func (e TaskUIFormType) IsValid() bool {
+	switch e {
+	case TaskUIFormTypeA2ui:
+		return true
+	}
+	return false
+}
+
+func (e TaskUIFormType) String() string {
+	return string(e)
+}
+
+func (e *TaskUIFormType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = TaskUIFormType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid TaskUIFormType", str)
+	}
+	return nil
+}
+
+func (e TaskUIFormType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *TaskUIFormType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e TaskUIFormType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

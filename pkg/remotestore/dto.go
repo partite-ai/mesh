@@ -173,10 +173,18 @@ type MemoryInteractionProfileInfo struct {
 }
 
 type TaskDefinitionInfo struct {
-	Name              string          `json:"name"`
-	Description       string          `json:"description"`
-	InputMessageType  json.RawMessage `json:"input_message_type"`
-	OutputMessageType json.RawMessage `json:"output_message_type"`
+	Name              string            `json:"name"`
+	Description       string            `json:"description"`
+	InputMessageType  json.RawMessage   `json:"input_message_type"`
+	OutputMessageType json.RawMessage   `json:"output_message_type"`
+	UIForms           []*TaskUIFormInfo `json:"ui_forms,omitempty"`
+}
+
+// TaskUIFormInfo is one UI form of a task definition: a UI a client can show to
+// complete the task. Definition is its source, in the shape its type defines.
+type TaskUIFormInfo struct {
+	Type       string `json:"type"`
+	Definition string `json:"definition"`
 }
 
 // SkillInfo is one skill of an agent. It names the skill's files without their

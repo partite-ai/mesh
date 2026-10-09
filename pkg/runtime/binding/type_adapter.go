@@ -8,16 +8,23 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
+// typeProvider provides the object types of a schema, and any other type from
+// its registry, so options such as cel.OptionalTypes can register their types.
 type typeProvider struct {
+	*types.Registry
 	objectTypes map[string]*serializable.TMap
 }
 
 var _ types.Provider = &typeProvider{}
 
-func newTypeProvider(root *serializable.TMap) *typeProvider {
+func newTypeProvider(root *serializable.TMap) (*typeProvider, error) {
+	registry, err := types.NewRegistry()
+	if err != nil {
+		return nil, err
+	}
 	objectTypes := make(map[string]*serializable.TMap)
 	buildObjectTypeMap(root, "T", objectTypes)
-	return &typeProvider{objectTypes: objectTypes}
+	return &typeProvider{Registry: registry, objectTypes: objectTypes}, nil
 }
 
 func buildObjectTypeMap(m serializable.Type, typeName string, objectTypes map[string]*serializable.TMap) {
@@ -31,16 +38,12 @@ func buildObjectTypeMap(m serializable.Type, typeName string, objectTypes map[st
 		buildObjectTypeMap(t.Items, typeName, objectTypes)
 	}
 }
-func (p *typeProvider) EnumValue(enumName string) ref.Val {
-	return types.NewErr("enum %s not found", enumName)
-}
-
 func (p *typeProvider) FindIdent(identName string) (ref.Val, bool) {
 	if _, ok := p.objectTypes[identName]; ok {
 		return types.NewObjectType(identName), true
 	}
 
-	return nil, false
+	return p.Registry.FindIdent(identName)
 }
 
 func (p *typeProvider) FindStructType(structType string) (*types.Type, bool) {
@@ -48,7 +51,7 @@ func (p *typeProvider) FindStructType(structType string) (*types.Type, bool) {
 		return types.NewTypeTypeWithParam(types.NewObjectType(structType)), true
 	}
 
-	return nil, false
+	return p.Registry.FindStructType(structType)
 }
 
 func (p *typeProvider) FindStructFieldNames(structType string) ([]string, bool) {
@@ -56,7 +59,7 @@ func (p *typeProvider) FindStructFieldNames(structType string) ([]string, bool) 
 		return t.Properties.Names(), true
 	}
 
-	return nil, false
+	return p.Registry.FindStructFieldNames(structType)
 }
 
 func (p *typeProvider) FindStructFieldType(structType, fieldName string) (*types.FieldType, bool) {
@@ -82,13 +85,17 @@ func (p *typeProvider) FindStructFieldType(structType, fieldName string) (*types
 				},
 			}, true
 		}
+		return nil, false
 	}
 
-	return nil, false
+	return p.Registry.FindStructFieldType(structType, fieldName)
 }
 
 func (p *typeProvider) NewValue(structType string, fields map[string]ref.Val) ref.Val {
-	return types.NewErr("unsupported")
+	if _, ok := p.objectTypes[structType]; ok {
+		return types.NewErr("unsupported")
+	}
+	return p.Registry.NewValue(structType, fields)
 }
 
 func celTypeFromSchemaType(st serializable.Type, namePrefix string) *types.Type {
@@ -100,13 +107,13 @@ func celTypeFromSchemaType(st serializable.Type, namePrefix string) *types.Type 
 	case *serializable.TNumber[serializable.VInt]:
 		return types.IntType
 	case *serializable.TNumber[serializable.VFloat]:
-		return types.IntType
+		return types.DoubleType
 	case *serializable.TList:
 		return types.NewListType(celTypeFromSchemaType(st.Items, namePrefix))
 	case *serializable.TMap:
 		return types.NewObjectType(namePrefix)
 	default:
-		panic("unsupported type")
+		return types.DynType
 	}
 }
 

@@ -13,23 +13,24 @@ import (
 )
 
 // ToolHandler routes `task://<name>` tool calls to the conversation as task
-// outputs that the user is expected to complete. The output schema of each
-// known task is denormalized onto the task record so the conversation stays
-// self-contained: in-flight tasks are immune to later config edits/deletes,
-// clients receive the schema in the task event, and the completion handler
-// validates the submitted body without a config lookup.
+// outputs that the user is expected to complete. The output schema and the
+// presentations of each known task are denormalized onto the task
+// record so the conversation stays self-contained: in-flight tasks are immune
+// to later config edits/deletes, clients receive the schema and the UI forms in
+// the task event, and the completion handler validates the submitted body
+// without a config lookup.
 type ToolHandler struct {
-	outputTypes map[string]serializable.Type
+	tasks map[string]TaskDefinition
 }
 
-// NewToolHandler constructs a ToolHandler with a name→output-type map built
-// from the union of tasks reachable in the mesh version.
+// NewToolHandler constructs a ToolHandler from the union of tasks reachable
+// in the mesh version.
 func NewToolHandler(tasks []TaskDefinition) ToolHandler {
-	outputTypes := make(map[string]serializable.Type, len(tasks))
+	byName := make(map[string]TaskDefinition, len(tasks))
 	for _, t := range tasks {
-		outputTypes[t.Name] = t.OutputType
+		byName[t.Name] = t
 	}
-	return ToolHandler{outputTypes: outputTypes}
+	return ToolHandler{tasks: byName}
 }
 
 func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
@@ -39,11 +40,23 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 		return err
 	}
 
-	outputType, ok := h.outputTypes[taskType]
+	def, ok := h.tasks[taskType]
 	if !ok {
 		return errors.Enhanced(
 			fmt.Errorf("unknown task type %q in tool URL %q", taskType, req.ToolURL),
 		).WithUserMessage(fmt.Sprintf("unknown task type %q", taskType))
+	}
+
+	presentations, err := Presentations(def.UIForms, req.Input)
+	if inputErr, ok := errors.AsT[*UIFormInputError](err); ok {
+		return errors.Enhanced(
+			fmt.Errorf("task type %q: %w", taskType, err),
+		).WithUserMessage(fmt.Sprintf("the input does not fit the UI form of task type %q: %v", taskType, inputErr))
+	}
+	if err != nil {
+		return errors.Enhanced(
+			fmt.Errorf("task type %q: %w", taskType, err),
+		).WithUserMessage(fmt.Sprintf("task type %q has an invalid UI form", taskType))
 	}
 
 	data := serializable.NewMap(
@@ -57,7 +70,11 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 		},
 		serializable.ObjectProperty{
 			Key:   "output_schema",
-			Value: serializable.JsonSchemaFromType(outputType).AsVMap(),
+			Value: serializable.JsonSchemaFromType(def.OutputType).AsVMap(),
+		},
+		serializable.ObjectProperty{
+			Key:   "presentations",
+			Value: presentations,
 		},
 	)
 

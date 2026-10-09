@@ -49,6 +49,7 @@ type ParticleCredentialSecretID = common.EntityID[ParticleCredentialSecret]
 type RouteID = common.EntityID[Route]
 type TaskDefinitionID = common.EntityID[TaskDefinition]
 type TaskAgentAssociationID = common.EntityID[TaskAgentAssociation]
+type TaskDefinitionUIFormID = common.EntityID[TaskDefinitionUIForm]
 type SkillID = common.EntityID[Skill]
 type SkillAgentAssociationID = common.EntityID[SkillAgentAssociation]
 type SkillFileID = common.EntityID[SkillFile]
@@ -106,6 +107,7 @@ func init() {
 	common.RegisterIDType[ParticleCredentialSecret]("cprs")
 	common.RegisterIDType[TaskDefinition]("ctsk")
 	common.RegisterIDType[TaskAgentAssociation]("ctaa")
+	common.RegisterIDType[TaskDefinitionUIForm]("ctuf")
 	common.RegisterIDType[Skill]("cskl")
 	common.RegisterIDType[SkillAgentAssociation]("cska")
 	common.RegisterIDType[SkillFile]("cskf")
@@ -1198,6 +1200,24 @@ type TaskDefinition struct {
 	OutputMessageType *serializable.TMap
 	CreatedAt         time.Time `modelg:"computed"`
 	UpdatedAt         time.Time `modelg:"computed"`
+}
+
+// TaskDefinitionUIForm is a UI a client can show to complete a task, such as
+// an A2UI surface. Type names the kind of UI, and Definition is its source in
+// the shape that type defines. A task definition has at most one form of each
+// type.
+type TaskDefinitionUIForm struct {
+	ID               TaskDefinitionUIFormID `modelg:"pk,computed"`
+	TaskDefinitionID TaskDefinitionID       `modelg:"immutable"`
+	Type             string                 `modelg:"immutable"`
+	Definition       string                 `modelg:"immutable"`
+	CreatedAt        time.Time              `modelg:"computed"`
+	UpdatedAt        time.Time              `modelg:"computed"`
+}
+
+type taskDefinitionUIFormQueries interface {
+	FindTaskDefinitionUIFormsForTaskDefinition(ctx context.Context, taskDefinitionID TaskDefinitionID) ([]*TaskDefinitionUIForm, error)
+	DeleteTaskDefinitionUIFormsForTaskDefinition(ctx context.Context, taskDefinitionID TaskDefinitionID) error
 }
 
 type taskDefinitionQueries interface {

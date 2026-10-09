@@ -141,3 +141,27 @@ func (m mockList) Items(err *error) iter.Seq2[int, serializable.Value] {
 func (m mockList) Encode(enc serializable.Encoder) {
 	enc.List(m)
 }
+
+func TestCELBindingNumbers(t *testing.T) {
+	schema := &serializable.TMap{Properties: serializable.TProperties{
+		{Name: "price", Type: &serializable.TNumber[serializable.VFloat]{}},
+		{Name: "count", Type: &serializable.TNumber[serializable.VInt]{}},
+	}}
+	vars := mockVariableProvider{"price": serializable.VFloat(1.5), "count": serializable.VInt(2)}
+
+	price, err := NewCELBinding[float64]("price * 2.0", schema)
+	if err != nil {
+		t.Fatalf("float field: %v", err)
+	}
+	if got, err := price.Eval(vars); err != nil || got != 3.0 {
+		t.Errorf("price * 2.0 = %v, %v; want 3", got, err)
+	}
+
+	count, err := NewCELBinding[int64]("count + 1", schema)
+	if err != nil {
+		t.Fatalf("int field: %v", err)
+	}
+	if got, err := count.Eval(vars); err != nil || got != 3 {
+		t.Errorf("count + 1 = %v, %v; want 3", got, err)
+	}
+}

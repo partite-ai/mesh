@@ -3020,7 +3020,7 @@ func (r *mutationResolver) RevokeMcpConnectionTunnelKey(ctx context.Context, mcp
 }
 
 // InvokeMcpConnectionTool is the resolver for the invokeMcpConnectionTool field.
-func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error) {
+func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error) {
 	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
 	if err != nil {
 		return nil, err
@@ -3042,7 +3042,7 @@ func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConne
 }
 
 // InvokeInstalledParticleTool is the resolver for the invokeInstalledParticleTool field.
-func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error) {
+func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error) {
 	argumentsJSON, err := json.Marshal(orEmptyArguments(arguments))
 	if err != nil {
 		return nil, fmt.Errorf("failed to render the arguments: %w", err)
@@ -4285,41 +4285,71 @@ func (r *mutationResolver) BeginParticleOAuthExchange(ctx context.Context, input
 // request's transaction, and a concurrent create of the same name still fails
 // on the unique index rather than duplicating.
 func (r *mutationResolver) CreateTaskDefinition(ctx context.Context, input model.NewTaskDefinition) (*configuration.TaskDefinition, error) {
-	if overwrite := input.OverwriteExisting.Value(); overwrite != nil && *overwrite {
-		existing, err := r.taskDefinitionQueries.GetTaskDefinitionByName(ctx, input.Name)
-		switch {
-		case err == nil:
-			return log.Check(
-				r.taskDefinitionQueries.UpdateTaskDefinition(ctx, existing.ID, &configuration.TaskDefinitionUpdateParams{
+	forms := taskUIFormsFromInput(input.UIForms.Value())
+	if err := checkTaskUIForms(forms, input.InputMessageType, input.OutputMessageType); err != nil {
+		return nil, err
+	}
+	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.TaskDefinition, error) {
+		if overwrite := input.OverwriteExisting.Value(); overwrite != nil && *overwrite {
+			existing, err := r.taskDefinitionQueries.GetTaskDefinitionByName(ctx, input.Name)
+			switch {
+			case err == nil:
+				updated, err := r.taskDefinitionQueries.UpdateTaskDefinition(ctx, existing.ID, &configuration.TaskDefinitionUpdateParams{
 					Description:       optional.Of(input.Description),
 					InputMessageType:  optional.Of(input.InputMessageType),
 					OutputMessageType: optional.Of(input.OutputMessageType),
-				}),
-			).LogError(ctx, "failed to overwrite existing task definition")
-		case !errors.Is(err, sql.ErrNoRows):
-			return log.Check(existing, err).LogError(ctx, "failed to look up task definition by name")
+				})
+				if err != nil {
+					return nil, fmt.Errorf("overwrite existing task definition: %w", err)
+				}
+				return updated, r.replaceTaskUIForms(ctx, updated.ID, forms)
+			case !errors.Is(err, sql.ErrNoRows):
+				return nil, fmt.Errorf("look up task definition by name: %w", err)
+			}
 		}
-	}
-	return log.Check(
-		r.taskDefinitionQueries.CreateTaskDefinition(ctx, &configuration.TaskDefinitionCreateParams{
+		created, err := r.taskDefinitionQueries.CreateTaskDefinition(ctx, &configuration.TaskDefinitionCreateParams{
 			Name:              input.Name,
 			Description:       input.Description,
 			InputMessageType:  input.InputMessageType,
 			OutputMessageType: input.OutputMessageType,
-		}),
-	).LogError(ctx, "failed to create task definition")
+		})
+		if err != nil {
+			return nil, err
+		}
+		return created, r.replaceTaskUIForms(ctx, created.ID, forms)
+	})).LogError(ctx, "failed to create task definition")
 }
 
 // UpdateTaskDefinition is the resolver for the updateTaskDefinition field.
+//
+// The UI forms are checked against the schemas the definition has after the
+// update, so a change to either schema must keep the forms valid.
 func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) (*configuration.TaskDefinition, error) {
-	return log.Check(
-		r.taskDefinitionQueries.UpdateTaskDefinition(ctx, taskDefinitionID, &configuration.TaskDefinitionUpdateParams{
+	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.TaskDefinition, error) {
+		updated, err := r.taskDefinitionQueries.UpdateTaskDefinition(ctx, taskDefinitionID, &configuration.TaskDefinitionUpdateParams{
 			Name:              OptOfOmittable(input.Name),
 			Description:       OptOfOmittable(input.Description),
 			InputMessageType:  OptOfOmittablePtr(input.InputMessageType),
 			OutputMessageType: OptOfOmittablePtr(input.OutputMessageType),
-		}),
-	).LogError(ctx, "failed to update task definition")
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		forms, err := r.taskUIFormsAfterUpdate(ctx, taskDefinitionID, input.UIForms)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkTaskUIForms(forms, updated.InputMessageType, updated.OutputMessageType); err != nil {
+			return nil, err
+		}
+		if input.UIForms.IsSet() {
+			if err := r.replaceTaskUIForms(ctx, taskDefinitionID, forms); err != nil {
+				return nil, err
+			}
+		}
+		return updated, nil
+	})).LogError(ctx, "failed to update task definition")
 }
 
 // DeleteTaskDefinitions is the resolver for the deleteTaskDefinitions field.
@@ -6608,11 +6638,23 @@ func (r *taskAgentAssociationResolver) TaskDefinition(ctx context.Context, obj *
 	).LogError(ctx, "failed to get task definition")
 }
 
+// UIForms is the resolver for the uiForms field.
+func (r *taskDefinitionResolver) UIForms(ctx context.Context, obj *configuration.TaskDefinition) ([]*configuration.TaskDefinitionUIForm, error) {
+	return log.Check(
+		r.taskDefinitionUIFormQueries.FindTaskDefinitionUIFormsForTaskDefinition(ctx, obj.ID),
+	).LogError(ctx, "failed to get task UI forms")
+}
+
 // AgentUsageCount is the resolver for the agentUsageCount field.
 func (r *taskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error) {
 	return log.Check(
 		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
 	).LogError(ctx, "failed to get task definition agent count")
+}
+
+// Type is the resolver for the type field.
+func (r *taskUIFormResolver) Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.TaskUIFormType, error) {
+	return model.TaskUIFormType(strings.ToUpper(obj.Type)), nil
 }
 
 // MeshSnapshot is the resolver for the meshSnapshot field.
@@ -6929,7 +6971,7 @@ func (r *traceModelResolver) Configuration(ctx context.Context, obj *trace.Trace
 }
 
 // Usage is the resolver for the usage field.
-func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (any, error) {
+func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (interface{}, error) {
 	if obj.Usage.IsNil() {
 		return nil, nil
 	}
@@ -7039,7 +7081,7 @@ func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.We
 }
 
 // Config is the resolver for the config field.
-func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error) {
+func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error) {
 	return obj.Config, nil
 }
 
@@ -7206,6 +7248,9 @@ func (r *Resolver) TaskDefinition() generated.TaskDefinitionResolver {
 	return &taskDefinitionResolver{r}
 }
 
+// TaskUIForm returns generated.TaskUIFormResolver implementation.
+func (r *Resolver) TaskUIForm() generated.TaskUIFormResolver { return &taskUIFormResolver{r} }
+
 // Trace returns generated.TraceResolver implementation.
 func (r *Resolver) Trace() generated.TraceResolver { return &traceResolver{r} }
 
@@ -7273,6 +7318,7 @@ type skillAgentAssociationResolver struct{ *Resolver }
 type skillFileResolver struct{ *Resolver }
 type taskAgentAssociationResolver struct{ *Resolver }
 type taskDefinitionResolver struct{ *Resolver }
+type taskUIFormResolver struct{ *Resolver }
 type traceResolver struct{ *Resolver }
 type traceHopResolver struct{ *Resolver }
 type traceMessageResolver struct{ *Resolver }

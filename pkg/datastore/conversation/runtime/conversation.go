@@ -493,6 +493,23 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 	}, nil
 }
 
+// GetByExternalID returns the conversation with a client-supplied external ID.
+func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID string) (*Conversation, error) {
+	c, err := cs.conversationQueries.GetConversationByExternalID(ctx, externalID)
+	if err != nil {
+		return nil, err
+	}
+	return &Conversation{
+		InternalID:                 c.ID,
+		MeshID:                     mesh.ID(c.MeshID),
+		MeshVersionID:              mesh.VersionID(c.MeshVersionID),
+		ConversationTags:           c.Tags,
+		NotificationChannelID:      c.NotificationChannelID,
+		ConversationTracingEnabled: c.TracingEnabled,
+		conversationStore:          cs,
+	}, nil
+}
+
 func (cs *ConversationStore) GetConversationRequests(ctx context.Context, conversationID convdb.ConversationID) ([]*convdb.ConversationRequest, error) {
 	return cs.conversationRequestQueries.FindConversationRequestsByConversationID(ctx, conversationID)
 }

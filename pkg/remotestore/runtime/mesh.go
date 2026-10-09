@@ -327,11 +327,16 @@ func taskDefinitionFromInfo(info *remotestore.TaskDefinitionInfo) (task.TaskDefi
 	if err != nil {
 		return task.TaskDefinition{}, fmt.Errorf("output schema: %w", err)
 	}
+	uiForms := make([]task.UIForm, 0, len(info.UIForms))
+	for _, f := range info.UIForms {
+		uiForms = append(uiForms, task.UIForm{Type: task.UIFormType(f.Type), Definition: f.Definition})
+	}
 	return task.TaskDefinition{
 		Name:             info.Name,
 		Description:      info.Description,
 		InputMessageType: messagetype.MessageTypeFromSerializableType(inputType),
 		OutputType:       outputType,
+		UIForms:          uiForms,
 	}, nil
 }
 
