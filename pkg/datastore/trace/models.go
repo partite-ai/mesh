@@ -71,7 +71,20 @@ type TraceRequestCreateParams struct {
 	ConversationRequestID conversation.RequestID
 }
 
+type TraceRequestLookupParams struct{ RequestIDs modelg.InValues }
+
+// TraceRequestSnapshotRow contains request mappings and retained version metadata.
+type TraceRequestSnapshotRow struct {
+	ConversationRequestID string
+	ConversationID        string
+	TraceRequestID        TraceRequestID
+	MeshID                configuration.MeshID
+	MeshVersionID         configuration.MeshVersionID
+	MeshVersionOrdinal    int
+}
+
 type traceRequestQueries interface {
+	FindTraceRequestsByConversationRequestIDs(ctx context.Context, params *TraceRequestLookupParams) ([]TraceRequestSnapshotRow, error)
 	CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error)
 	FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error)
 	FindByID(ctx context.Context, id TraceRequestID) (*TraceRequest, error)

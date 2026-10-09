@@ -132,12 +132,12 @@ func RegisterCustomFunctions(conn *sqlite.Conn) error {
 }
 
 // jsonArrayContains reports whether every element of contained appears in
-// container, both JSON arrays of strings.
+// container, both JSON arrays. Objects use recursive field containment, as on Postgres.
 //
 // An empty or absent contained set is contained in anything, so a subscription
 // with no criteria matches every message without a separate query.
 func jsonArrayContains(container, contained string) (bool, error) {
-	want, err := jsonStrings(contained, "the contained value")
+	want, err := jsonElements(contained, "the contained value")
 	if err != nil {
 		return false, err
 	}
@@ -145,16 +145,57 @@ func jsonArrayContains(container, contained string) (bool, error) {
 		return true, nil
 	}
 
-	have, err := jsonStrings(container, "the container")
+	have, err := jsonElements(container, "the container")
 	if err != nil {
 		return false, err
 	}
 	for _, w := range want {
-		if !slices.Contains(have, w) {
+		if !slices.ContainsFunc(have, func(h any) bool { return jsonValueContains(h, w) }) {
 			return false, nil
 		}
 	}
 	return true, nil
+}
+
+func jsonElements(raw, what string) ([]any, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var elements []any
+	if err := json.Unmarshal([]byte(raw), &elements); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", what, err)
+	}
+	return elements, nil
+}
+
+func jsonValueContains(have, want any) bool {
+	switch w := want.(type) {
+	case map[string]any:
+		h, ok := have.(map[string]any)
+		if !ok {
+			return false
+		}
+		for key, value := range w {
+			actual, exists := h[key]
+			if !exists || !jsonValueContains(actual, value) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		h, ok := have.([]any)
+		if !ok {
+			return false
+		}
+		for _, value := range w {
+			if !slices.ContainsFunc(h, func(actual any) bool { return jsonValueContains(actual, value) }) {
+				return false
+			}
+		}
+		return true
+	default:
+		return have == want
+	}
 }
 
 // jsonArrayHas reports whether a JSON array of strings holds want.

@@ -35,3 +35,19 @@ FROM
     trace_request
 WHERE 
     id = :id;
+
+-- name: FindTraceRequestsByConversationRequestIDs
+SELECT 
+    r.conversation_request_id, t.conversation_id,
+    r.id AS trace_request_id, 
+    s.mesh_id, 
+    s.mesh_version_id, 
+    s.mesh_version_ordinal
+FROM 
+    trace_request r 
+JOIN 
+    trace t ON t.id = r.trace_id
+JOIN 
+    trace_snapshot s ON s.id = t.snapshot_id
+WHERE 
+    r.conversation_request_id IN (:request_ids!);
