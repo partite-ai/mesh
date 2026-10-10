@@ -2062,12 +2062,24 @@ func (r *mutationResolver) AddMeshLink(ctx context.Context, meshID common.Entity
 		return nil, fmt.Errorf("either ToAgentID or ToAgent must be set")
 	}
 
+	if err := r.checkLinkMesh(ctx, meshID); err != nil {
+		return nil, err
+	}
+	fromVersionID, err := r.linkAgentVersion(ctx, "from", newLink.FromAgentID, OptOfOmittable(newLink.FromAgentVersionID))
+	if err != nil {
+		return nil, err
+	}
+	toVersionID, err := r.linkAgentVersion(ctx, "to", toAgentID, optional.OfPtr(toAgentVersionID))
+	if err != nil {
+		return nil, err
+	}
+
 	l, err := r.linkQueries.CreateLink(ctx, &configuration.LinkCreateParams{
 		MeshID:             meshID,
 		FromAgentID:        newLink.FromAgentID,
-		FromAgentVersionID: OptOfOmittable(newLink.FromAgentVersionID),
+		FromAgentVersionID: optional.Of(fromVersionID),
 		ToAgentID:          toAgentID,
-		ToAgentVersionID:   OptOfOmittable(graphql.OmittableOf(toAgentVersionID)),
+		ToAgentVersionID:   optional.Of(toVersionID),
 		Name:               newLink.Name,
 		Description:        optional.Of(newLink.Description),
 		TransfersControl:   newLink.TransfersControl,
