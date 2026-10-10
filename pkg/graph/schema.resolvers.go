@@ -6682,11 +6682,16 @@ func (r *traceResolver) Requests(ctx context.Context, obj *trace.Trace) ([]*trac
 
 // Resources is the resolver for the resources field.
 func (r *traceResolver) Resources(ctx context.Context, obj *trace.Trace) ([]*conversation.ConversationResource, error) {
+	// A trace from a mesh in cloud configuration mode names a conversation
+	// that stays on that mesh. Its resources are not here.
 	convID, err := common.ParseID[conversation.Conversation](obj.ConversationID)
 	if err != nil {
-		return nil, err
+		return nil, nil
 	}
 	convo, err := r.conversationQueries.GetConversation(ctx, convID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to find conversation by public ID: %w", err)
 	}
@@ -6986,24 +6991,9 @@ func (r *traceRequestResolver) ConversationRequestID(ctx context.Context, obj *t
 
 // Status is the resolver for the status field.
 func (r *traceRequestResolver) Status(ctx context.Context, obj *trace.TraceRequest) (*model.RequestStatus, error) {
-	trace, err := r.traceQueries.FindTraceByID(ctx, obj.TraceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find trace by ID: %w", err)
-	}
-
-	convoID, err := common.ParseID[conversation.Conversation](trace.ConversationID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse conversation ID: %w", err)
-	}
-
-	reqID, err := common.ParseID[conversation.ConversationRequest](string(obj.ConversationRequestID))
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse conversation request ID: %w", err)
-	}
-
-	req, err := r.conversationRequestQueries.GetConversationRequest(ctx, convoID, reqID, conversation.LockModeNone)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find request by conversation request ID: %w", err)
+	req, err := r.conversationRequestOfTrace(ctx, obj)
+	if err != nil || req == nil {
+		return nil, err
 	}
 
 	switch req.Status {
@@ -7023,28 +7013,13 @@ func (r *traceRequestResolver) Status(ctx context.Context, obj *trace.TraceReque
 
 // StatusData is the resolver for the statusData field.
 func (r *traceRequestResolver) StatusData(ctx context.Context, obj *trace.TraceRequest) (serializable.Value, error) {
-	trace, err := r.traceQueries.FindTraceByID(ctx, obj.TraceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find trace by ID: %w", err)
-	}
-
-	convoID, err := common.ParseID[conversation.Conversation](trace.ConversationID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse conversation ID: %w", err)
-	}
-
-	reqID, err := common.ParseID[conversation.ConversationRequest](string(obj.ConversationRequestID))
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse conversation request ID: %w", err)
-	}
-
-	req, err := r.conversationRequestQueries.GetConversationRequest(ctx, convoID, reqID, conversation.LockModeNone)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find request by conversation request ID: %w", err)
+	req, err := r.conversationRequestOfTrace(ctx, obj)
+	if err != nil || req == nil {
+		return nil, err
 	}
 
 	if req.Status == conversation.ConversationRequestStatusCancelled {
-		output, err := r.requestOutputQueries.FindLatestConversationRequestOutput(ctx, convoID, req.ID)
+		output, err := r.requestOutputQueries.FindLatestConversationRequestOutput(ctx, req.ConversationID, req.ID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to find latest conversation request output: %w", err)
 		}
