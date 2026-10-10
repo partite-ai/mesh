@@ -33,24 +33,30 @@ import (
 // keeping pkg/trace ignorant of HTTP or any other wire protocol.
 type Provider interface {
 	// startTrace ensures a trace row exists for the given conversation. It
-	// is idempotent: a second call against the same conversation returns
-	// the existing trace rather than creating a duplicate. Called from the
-	// trace.Start free function at conversation-creation time so the rest
-	// of the codebase can assume the trace is already there.
-	startTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error)
+	// is idempotent: a second call against the same conversation leaves the
+	// existing trace in place rather than creating a duplicate. Called from
+	// the trace.Start free function at conversation-creation time so the
+	// rest of the codebase can assume the trace is already there.
+	startTrace(ctx context.Context, conversationID string, meshVersionID string) error
+	createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error)
+	createRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error)
+	createTraceHop(ctx context.Context, parentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (EncodedTraceHopID, error)
+	createTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error
 
-	// getTrace is a pure lookup; if no trace exists for the conversation
-	// it returns sql.ErrNoRows. Callers that want create-on-miss should
-	// go through startTrace instead.
-	getTrace(ctx context.Context, conversationID string) (*trace.Trace, error)
-	createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error)
-	createRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID string, actionID string) (*trace.TraceHop, error)
-	createTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (*trace.TraceHop, error)
-	createTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error)
-	findHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error)
-	createTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error)
-	createModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error)
+	// findHopByCheckpoint returns sql.ErrNoRows if no hop has the checkpoint.
+	findHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (EncodedTraceHopID, error)
+	createTraceMessage(ctx context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error)
+	createModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error
 }
+
+// EncodedTraceRequestID, EncodedTraceHopID and EncodedTraceMessageID are the
+// encoded forms of stored trace IDs. The runtime only passes them back to the
+// provider that made them, and only the provider that owns the database
+// decodes them. A remote trace store encrypts its IDs with its own key, so the
+// mesh cannot decode them.
+type EncodedTraceRequestID string
+type EncodedTraceHopID string
+type EncodedTraceMessageID string
 
 // dbTraceProvider is the SQL-backed Provider implementation. It owns one
 // query handle per relevant table and (re-)reads everything from the
@@ -130,15 +136,28 @@ func newDBProvider(db *tx.DB) *dbTraceProvider {
 
 var _ Provider = (*dbTraceProvider)(nil)
 
-func (p *dbTraceProvider) createTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
-	return p.hopCheckpointQueries.CreateTraceHopCheckpoint(ctx, hopID, checkpointID)
+func (p *dbTraceProvider) createTraceHopCheckpoint(ctx context.Context, encodedHopID EncodedTraceHopID, checkpointID checkpoint.ID) error {
+	hopID, err := common.ParseID[trace.TraceHop](string(encodedHopID))
+	if err != nil {
+		return err
+	}
+	_, err = p.hopCheckpointQueries.CreateTraceHopCheckpoint(ctx, hopID, checkpointID)
+	return err
 }
 
-func (p *dbTraceProvider) findHopByCheckpoint(ctx context.Context, checkpoint checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
-	return p.hopCheckpointQueries.FindHopByCheckpoint(ctx, checkpoint)
+func (p *dbTraceProvider) findHopByCheckpoint(ctx context.Context, checkpoint checkpoint.ID) (EncodedTraceHopID, error) {
+	hopCheckpoint, err := p.hopCheckpointQueries.FindHopByCheckpoint(ctx, checkpoint)
+	if err != nil {
+		return "", err
+	}
+	return EncodedTraceHopID(hopCheckpoint.HopID.ExternalRepresentation()), nil
 }
 
-func (p *dbTraceProvider) createModelTrace(ctx context.Context, provider configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
+func (p *dbTraceProvider) createModelTrace(ctx context.Context, provider configuration.ModelProviderType, encodedTraceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
+	traceMessageID, err := common.ParseID[trace.TraceMessage](string(encodedTraceMessageID))
+	if err != nil {
+		return err
+	}
 	params := &trace.TraceModelCreateParams{
 		ProviderType:   provider,
 		TraceMessageID: traceMessageID,
@@ -150,23 +169,32 @@ func (p *dbTraceProvider) createModelTrace(ctx context.Context, provider configu
 		Config:         config,
 		Usage:          usage,
 	}
-	return p.modelTraceQueries.CreateTraceModel(ctx, params)
+	_, err = p.modelTraceQueries.CreateTraceModel(ctx, params)
+	return err
 }
 
-func (p *dbTraceProvider) createRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID string, actionID string) (*trace.TraceHop, error) {
+func (p *dbTraceProvider) createRootHop(ctx context.Context, encodedRequestID EncodedTraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error) {
+	requestID, err := common.ParseID[trace.TraceRequest](string(encodedRequestID))
+	if err != nil {
+		return "", err
+	}
 	return p.saveTraceHop(ctx, optional.Nil[trace.TraceHopID](), requestID, linkID, actionID)
 }
 
-func (p *dbTraceProvider) createTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (*trace.TraceHop, error) {
+func (p *dbTraceProvider) createTraceHop(ctx context.Context, encodedParentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (EncodedTraceHopID, error) {
+	parentHopID, err := common.ParseID[trace.TraceHop](string(encodedParentHopID))
+	if err != nil {
+		return "", err
+	}
 	request, err := p.requestQueries.FindByConversationRequestID(ctx, conversationRequestID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	return p.saveTraceHop(ctx, optional.Of(parentHopID), request.ID, linkID, actionID)
 }
 
-func (p *dbTraceProvider) saveTraceHop(ctx context.Context, parentHopID optional.Optional[trace.TraceHopID], requestID trace.TraceRequestID, linkID string, actionID string) (*trace.TraceHop, error) {
+func (p *dbTraceProvider) saveTraceHop(ctx context.Context, parentHopID optional.Optional[trace.TraceHopID], requestID trace.TraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error) {
 
 	params := &trace.TraceHopCreateParams{
 		LinkID:         linkID,
@@ -175,17 +203,21 @@ func (p *dbTraceProvider) saveTraceHop(ctx context.Context, parentHopID optional
 		ActionID:       actionID,
 	}
 
-	return p.hopQueries.CreateTraceHop(ctx, params)
+	hop, err := p.hopQueries.CreateTraceHop(ctx, params)
+	if err != nil {
+		return "", err
+	}
+	return EncodedTraceHopID(hop.ID.ExternalRepresentation()), nil
 }
 
-func (p *dbTraceProvider) createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error) {
+func (p *dbTraceProvider) createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error) {
 	trce, err := p.getTrace(ctx, conversationID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	if trce == nil {
-		return nil, fmt.Errorf("no trace found for conversation %s", conversationID)
+		return "", fmt.Errorf("no trace found for conversation %s", conversationID)
 	}
 
 	params := &trace.TraceRequestCreateParams{
@@ -193,16 +225,20 @@ func (p *dbTraceProvider) createTraceRequest(ctx context.Context, conversationID
 		ConversationRequestID: conversationRequestID,
 	}
 
-	return p.requestQueries.CreateTraceRequest(ctx, params)
+	request, err := p.requestQueries.CreateTraceRequest(ctx, params)
+	if err != nil {
+		return "", err
+	}
+	return EncodedTraceRequestID(request.ID.ExternalRepresentation()), nil
 }
 
 func (p *dbTraceProvider) getTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
 	return p.traceQueries.FindTraceByConversationID(ctx, conversationID)
 }
 
-// startTrace is idempotent: it returns the existing trace for the
-// conversation if one is already there, otherwise it snapshots the mesh
-// version and creates the trace row. trace.Start (the package-level free
+// startTrace is idempotent: it does nothing if the conversation already
+// has a trace, otherwise it snapshots the mesh version and creates the
+// trace row. trace.Start (the package-level free
 // function) calls this once at conversation-creation time, so getTrace
 // can later assume a row exists.
 //
@@ -210,16 +246,16 @@ func (p *dbTraceProvider) getTrace(ctx context.Context, conversationID string) (
 // because pkg/runtime/mesh imports pkg/runtime/agent which imports
 // pkg/trace; the import cycle prevents trace from referencing the typed
 // alias. The caller (trace.Start) converts at the boundary.
-func (p *dbTraceProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error) {
-	if existing, err := p.traceQueries.FindTraceByConversationID(ctx, conversationID); err == nil {
-		return existing, nil
+func (p *dbTraceProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) error {
+	if _, err := p.traceQueries.FindTraceByConversationID(ctx, conversationID); err == nil {
+		return nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		return err
 	}
 
 	snap, err := p.takeMeshSnapshot(ctx, meshVersionID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	params := &trace.TraceCreateParams{
@@ -227,11 +263,17 @@ func (p *dbTraceProvider) startTrace(ctx context.Context, conversationID string,
 		SnapshotID:     *snap,
 	}
 
-	return p.traceQueries.CreateTrace(ctx, params)
+	_, err = p.traceQueries.CreateTrace(ctx, params)
+	return err
 }
 
-func (p *dbTraceProvider) createTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error) {
-	log.Debug(ctx, "Creating trace message", "hopID", hopID, "role", role)
+func (p *dbTraceProvider) createTraceMessage(ctx context.Context, encodedHopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error) {
+	log.Debug(ctx, "Creating trace message", "hopID", encodedHopID, "role", role)
+
+	hopID, err := common.ParseID[trace.TraceHop](string(encodedHopID))
+	if err != nil {
+		return "", err
+	}
 
 	params := &trace.TraceMessageCreateParams{
 		HopID:        hopID,
@@ -241,7 +283,11 @@ func (p *dbTraceProvider) createTraceMessage(ctx context.Context, hopID trace.Tr
 		ErrorMessage: errorMessage,
 	}
 
-	return p.messageQueries.CreateTraceMessage(ctx, params)
+	message, err := p.messageQueries.CreateTraceMessage(ctx, params)
+	if err != nil {
+		return "", err
+	}
+	return EncodedTraceMessageID(message.ID.ExternalRepresentation()), nil
 }
 
 // TakeSnapshot creates a snapshot of the mesh configuration for the given mesh version ID or returns the ID if a snapshot already exists.

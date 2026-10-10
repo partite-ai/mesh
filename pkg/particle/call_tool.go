@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	kvpkg "github.com/partite-ai/particles/kv"
 	kvmem "github.com/partite-ai/particles/kv/memory"
@@ -84,15 +83,14 @@ func (s *Service) CallTool(
 	return out, nil, nil
 }
 
-// resolveWorkspace the install's mount wiring, loads every
-// referenced workspace in one batch, and returns the kv.Store + mount
-// map ready for runtime.NewParticle. The KV side is gated on the
-// manifest: when KV is granted, the install must have a binding and
-// the executor errors if it doesn't; when KV is not granted, the
-// install must NOT have a binding (validation rejects that earlier)
+// resolveWorkspace looks up the install's mount wiring and returns the
+// kv.Store + mount map ready for runtime.NewParticle. The KV side is
+// gated on the manifest: when KV is granted, the install must have a
+// binding and the executor errors if it doesn't; when KV is not granted,
+// the install must NOT have a binding (validation rejects that earlier)
 // and the executor passes an ephemeral in-memory KV that the runtime
-// expects but the wasm guest can't reach (the runtime wires the
-// denied trap based on the manifest).
+// expects but the wasm guest can't reach (the runtime wires the denied
+// trap based on the manifest).
 func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest *prt.Manifest, access workspace.AccessContext) (kvStore kvpkg.Store, mounts map[string]fs.FS, err error) {
 	ipm, err := s.installedParticleMounts.Resolve(ctx, installedID)
 	if err != nil {
@@ -103,31 +101,14 @@ func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest
 	}
 
 	wantKV := manifest != nil && manifest.Capabilities.KVGranted()
-	if wantKV && !ipm.KVWorkspaceID.IsSet() {
+	if wantKV && ipm.KVWorkspace == nil {
 		return nil, nil, fmt.Errorf("install %v: manifest grants KV but the install has no kv workspace binding", installedID)
 	}
 
-	ids := make([]configuration.WorkspaceID, 0, 1+len(ipm.Mounts))
 	if wantKV {
-		ids = append(ids, ipm.KVWorkspaceID.Value())
-	}
-	for _, m := range ipm.Mounts {
-		ids = append(ids, m.WorkspaceID)
-	}
-	loaded, err := s.workspace.LoadMany(ctx, ids)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load workspaces: %w", err)
-	}
-
-	if wantKV {
-		kvID := ipm.KVWorkspaceID.Value()
-		kvDS, ok := loaded[kvID]
-		if !ok {
-			return nil, nil, fmt.Errorf("kv workspace %v not found", kvID)
-		}
-		kvStore, err = kvDS.KV(access)
+		kvStore, err = ipm.KVWorkspace.KV(access)
 		if err != nil {
-			return nil, nil, fmt.Errorf("kv workspace %v: %w", kvID, err)
+			return nil, nil, fmt.Errorf("kv workspace %q: %w", ipm.KVWorkspace.Name, err)
 		}
 	} else {
 		// Manifest doesn't grant KV; the upstream runtime wires the
@@ -143,13 +124,9 @@ func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest
 	}
 	mounts = make(map[string]fs.FS, len(ipm.Mounts))
 	for _, m := range ipm.Mounts {
-		ds, ok := loaded[m.WorkspaceID]
-		if !ok {
-			return nil, nil, fmt.Errorf("mount %q workspace %v not found", m.MountName, m.WorkspaceID)
-		}
-		fsys, err := ds.FS(ctx, access)
+		fsys, err := m.Workspace.FS(ctx, access)
 		if err != nil {
-			return nil, nil, fmt.Errorf("mount %q workspace %v: %w", m.MountName, m.WorkspaceID, err)
+			return nil, nil, fmt.Errorf("mount %q workspace %q: %w", m.MountName, m.Workspace.Name, err)
 		}
 		mounts[m.MountName] = fsys
 	}

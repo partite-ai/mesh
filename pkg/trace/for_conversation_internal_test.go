@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 )
 
@@ -15,9 +14,9 @@ type countingProvider struct {
 	startedTraces int
 }
 
-func (p *countingProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error) {
+func (p *countingProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) error {
 	p.startedTraces++
-	return &trace.Trace{}, nil
+	return nil
 }
 
 type fakeConversation struct {

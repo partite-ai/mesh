@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/workspace"
 	creds "github.com/partite-ai/particles/credentials"
 	kvpkg "github.com/partite-ai/particles/kv"
 	prt "github.com/partite-ai/particles/runtime"
@@ -66,7 +65,6 @@ type Service struct {
 	engine  *wacogo.Engine
 
 	credFactory             CredStoreFactory
-	workspace               *workspace.Registry
 	installedParticleMounts InstalledParticleMountsResolver
 
 	loader Loader
@@ -83,14 +81,9 @@ type ServiceConfig struct {
 	// CredStoreFactory produces per-install creds.Store views. Required.
 	CredStoreFactory CredStoreFactory
 
-	// Workspace opens the KV + FS views for a Workspace row. Required.
-	// The executor uses InstalledParticleMountsResolver to look up the
-	// install's wiring (kv workspace + mount → workspace map) and
-	// resolves each via this registry.
-	Workspace *workspace.Registry
-
 	// InstalledParticleMountsResolver supplies the per-install workspace
-	// wiring (kv + mounts). Required.
+	// wiring (kv workspace + mount → workspace map), with each workspace
+	// ready to open. Required.
 	InstalledParticleMountsResolver InstalledParticleMountsResolver
 
 	// Loader resolves an installed-particle ID to the manifest + bytes
@@ -120,9 +113,6 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 	}
 	if cfg.CredStoreFactory == nil {
 		return nil, fmt.Errorf("particle: NewService: CredStoreFactory is required")
-	}
-	if cfg.Workspace == nil {
-		return nil, fmt.Errorf("particle: NewService: Workspace is required")
 	}
 	if cfg.InstalledParticleMountsResolver == nil {
 		return nil, fmt.Errorf("particle: NewService: InstalledParticleMountsResolver is required")
@@ -158,7 +148,6 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 		kvMgr:                   kvMgr,
 		engine:                  cfg.Engine,
 		credFactory:             cfg.CredStoreFactory,
-		workspace:               cfg.Workspace,
 		installedParticleMounts: cfg.InstalledParticleMountsResolver,
 		loader:                  cfg.Loader,
 		toolCallTimeout:         cfg.ToolCallTimeout,

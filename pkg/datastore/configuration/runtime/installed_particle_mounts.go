@@ -9,27 +9,31 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
 // LocalInstalledParticleMountsResolver is the local-mode implementation
 // of particle.InstalledParticleMountsResolver. It reads the install row
 // (for the optional kv binding) plus the mount table directly from the
-// configuration DB, keyed by installed_particle_id.
+// configuration DB, keyed by installed_particle_id, and loads each
+// workspace from the registry.
 type LocalInstalledParticleMountsResolver struct {
-	installs configuration.InstalledParticleQueries
-	mounts   configuration.InstalledParticleMountQueries
+	installs   configuration.InstalledParticleQueries
+	mounts     configuration.InstalledParticleMountQueries
+	workspaces *workspace.Registry
 }
 
 // NewLocalInstalledParticleMountsResolver constructs the resolver.
 func NewLocalInstalledParticleMountsResolver(
 	installs configuration.InstalledParticleQueries,
 	mounts configuration.InstalledParticleMountQueries,
+	workspaces *workspace.Registry,
 ) *LocalInstalledParticleMountsResolver {
-	return &LocalInstalledParticleMountsResolver{installs: installs, mounts: mounts}
+	return &LocalInstalledParticleMountsResolver{installs: installs, mounts: mounts, workspaces: workspaces}
 }
 
 // Resolve implements particle.InstalledParticleMountsResolver.
-// KVWorkspaceID is left unset when the install row's kv_workspace_id
+// KVWorkspace is left nil when the install row's kv_workspace_id
 // column is NULL — that's a normal state for particles whose manifest
 // doesn't grant the KV capability. The executor consults the manifest
 // to decide whether to require the binding or wire an ephemeral KV.
@@ -49,14 +53,38 @@ func (r *LocalInstalledParticleMountsResolver) Resolve(ctx context.Context, inst
 	if err != nil {
 		return nil, fmt.Errorf("find mounts: %w", err)
 	}
-	out := &particle.InstalledParticleMounts{
-		KVWorkspaceID: install.KvWorkspaceID,
-		Mounts:        make([]particle.Mount, 0, len(mounts)),
+
+	ids := make([]configuration.WorkspaceID, 0, 1+len(mounts))
+	if install.KvWorkspaceID.HasValue() {
+		ids = append(ids, install.KvWorkspaceID.Value())
 	}
 	for _, m := range mounts {
+		ids = append(ids, m.WorkspaceID)
+	}
+	loaded, err := r.workspaces.LoadMany(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("load workspaces: %w", err)
+	}
+
+	out := &particle.InstalledParticleMounts{
+		Mounts: make([]particle.Mount, 0, len(mounts)),
+	}
+	if install.KvWorkspaceID.HasValue() {
+		kvID := install.KvWorkspaceID.Value()
+		kvWorkspace, ok := loaded[kvID]
+		if !ok {
+			return nil, fmt.Errorf("kv workspace %v not found", kvID)
+		}
+		out.KVWorkspace = kvWorkspace
+	}
+	for _, m := range mounts {
+		mountWorkspace, ok := loaded[m.WorkspaceID]
+		if !ok {
+			return nil, fmt.Errorf("mount %q workspace %v not found", m.MountName, m.WorkspaceID)
+		}
 		out.Mounts = append(out.Mounts, particle.Mount{
-			MountName:   m.MountName,
-			WorkspaceID: m.WorkspaceID,
+			MountName: m.MountName,
+			Workspace: mountWorkspace,
 		})
 	}
 	return out, nil

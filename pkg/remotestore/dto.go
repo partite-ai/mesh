@@ -357,20 +357,21 @@ type ParticleAgentAssociationInfo struct {
 
 // InstalledParticleMountInfo is one mount entry in the cloud DTO.
 type InstalledParticleMountInfo struct {
-	MountName   string `json:"mount_name"`
-	WorkspaceID string `json:"workspace_id"`
+	MountName string        `json:"mount_name"`
+	Workspace WorkspaceInfo `json:"workspace"`
 }
 
 // InstalledParticleMountsInfo is the cloud response to GET
 // /installed_particles/{id}/mounts. It carries the resolved kv +
 // mount workspace wiring the executor needs to dispatch any tool
-// call on this install. KVWorkspaceID is empty when the install has
-// no kv binding — a normal state for particles whose manifest doesn't
-// grant the KV capability; omitempty keeps the empty case off the
-// wire.
+// call on this install, with each workspace's configuration, so the
+// mesh needs no further request. KvWorkspace is nil when the install
+// has no kv binding — a normal state for particles whose manifest
+// doesn't grant the KV capability; omitempty keeps the empty case off
+// the wire.
 type InstalledParticleMountsInfo struct {
-	KvWorkspaceID string                       `json:"kv_workspace_id,omitempty"`
-	Mounts        []InstalledParticleMountInfo `json:"mounts,omitempty"`
+	KvWorkspace *WorkspaceInfo               `json:"kv_workspace,omitempty"`
+	Mounts      []InstalledParticleMountInfo `json:"mounts,omitempty"`
 }
 
 // WorkspaceInfo is the cloud response shape for the workspace CRUD
@@ -432,65 +433,28 @@ type ErrorInfo struct {
 	Message string `json:"message"`
 }
 
-// TraceInfo is the wire shape of trace.Trace.
-type TraceInfo struct {
-	ID             string    `json:"id"`
-	ConversationID string    `json:"conversation_id"`
-	SnapshotID     string    `json:"snapshot_id"`
-	CreatedAt      time.Time `json:"created_at"`
-}
+// The trace responses carry only the IDs the mesh passes back. Each ID is
+// the cloud's encoded form, and the mesh never decodes it: the cloud encrypts
+// IDs with its own key.
 
-// TraceRequestInfo is the wire shape of trace.TraceRequest.
+// TraceRequestInfo is the response to POST /trace/requests.
 type TraceRequestInfo struct {
-	ID                    string    `json:"id"`
-	TraceID               string    `json:"trace_id"`
-	ConversationRequestID string    `json:"conversation_request_id"`
-	CreatedAt             time.Time `json:"created_at"`
+	ID string `json:"id"`
 }
 
-// TraceHopInfo is the wire shape of trace.TraceHop. ParentID is empty for
-// the root hop of a request.
+// TraceHopInfo is the response to POST /trace/hops and /trace/hops/root.
 type TraceHopInfo struct {
-	ID             string    `json:"id"`
-	ParentID       string    `json:"parent_id,omitempty"`
-	TraceRequestID string    `json:"trace_request_id"`
-	LinkID         string    `json:"link_id"`
-	ActionID       string    `json:"action_id"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID string `json:"id"`
 }
 
-// TraceHopCheckpointInfo is the wire shape of trace.TraceHopCheckpoint.
+// TraceHopCheckpointInfo is the response to GET /trace/hop_checkpoints.
 type TraceHopCheckpointInfo struct {
-	HopID        string    `json:"hop_id"`
-	CheckpointID string    `json:"checkpoint_id"`
-	CreatedAt    time.Time `json:"created_at"`
+	HopID string `json:"hop_id"`
 }
 
-// TraceMessageInfo is the wire shape of trace.TraceMessage. MessageParts is
-// the serializable.Value re-encoded as JSON; the cloud reads it back to a
-// serializable.Value before storing.
+// TraceMessageInfo is the response to POST /trace/messages.
 type TraceMessageInfo struct {
-	ID           string                    `json:"id"`
-	HopID        string                    `json:"hop_id"`
-	MessageRole  string                    `json:"message_role"`
-	MessageParts json.RawMessage           `json:"message_parts"`
-	IsError      bool                      `json:"is_error"`
-	ErrorMessage optional.Optional[string] `json:"error_message"`
-	CreatedAt    time.Time                 `json:"created_at"`
-}
-
-// TraceModelInfo is the wire shape of trace.TraceModel.
-type TraceModelInfo struct {
-	ID             string                    `json:"id"`
-	TraceMessageID string                    `json:"trace_message_id"`
-	ProviderType   string                    `json:"provider_type"`
-	TimeStart      time.Time                 `json:"time_start"`
-	TimeEnd        time.Time                 `json:"time_end"`
-	TokensIn       optional.Optional[int]    `json:"tokens_in"`
-	TokensOut      optional.Optional[int]    `json:"tokens_out"`
-	ModelName      optional.Optional[string] `json:"model_name"`
-	Config         json.RawMessage           `json:"config,omitempty"`
-	Usage          json.RawMessage           `json:"usage,omitempty"`
+	ID string `json:"id"`
 }
 
 // Request bodies for each POST endpoint.

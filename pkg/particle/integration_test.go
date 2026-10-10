@@ -58,15 +58,14 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 
 	credBackend := confruntime.NewParticleCredentialBackend(credQueries, credSecretQueries)
 	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries)
-	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries)
 	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
+	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
 	engine := wacogo.NewEngine(ctx)
 	defer engine.Close(ctx)
 
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:                          engine,
 		CredStoreFactory:                credBackend,
-		Workspace:                       registry,
 		InstalledParticleMountsResolver: mountsResolver,
 		Loader:                          loader,
 	})

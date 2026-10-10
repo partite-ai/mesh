@@ -312,12 +312,12 @@ func run(ctx context.Context) error {
 		mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(
 			configuration.NewInstalledParticleQueries(txDB),
 			configuration.NewInstalledParticleMountQueries(txDB),
+			workspaceReg,
 		)
 
 		particleService, err = particle.NewService(ctx, particle.ServiceConfig{
 			Engine:                          wacogoEngine,
 			CredStoreFactory:                particleCredBackend,
-			Workspace:                       workspaceReg,
 			InstalledParticleMountsResolver: mountsResolver,
 			Loader:                          particleLoader,
 			ToolCallTimeout:                 conf.ParticleToolCallTimeout,
@@ -414,12 +414,14 @@ func run(ctx context.Context) error {
 
 		particleCredBackend := remoteruntime.NewParticleCredentialBackend(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
 		particleLoader := remoteruntime.NewRemoteParticleLoader(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret, blobCache)
-		mountsResolver := remoteruntime.NewRemoteInstalledParticleMountsResolver(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
+		// Workspace configuration lives in the cloud; the data stays on
+		// this mesh.
+		mountsResolver := remoteruntime.NewRemoteInstalledParticleMountsResolver(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret,
+			filestoreBackend, conversation.NewWorkspaceKVQueries(txDB))
 
 		particleService, err = particle.NewService(ctx, particle.ServiceConfig{
 			Engine:                          wacogoEngine,
 			CredStoreFactory:                particleCredBackend,
-			Workspace:                       workspaceReg,
 			InstalledParticleMountsResolver: mountsResolver,
 			Loader:                          particleLoader,
 			ToolCallTimeout:                 conf.ParticleToolCallTimeout,

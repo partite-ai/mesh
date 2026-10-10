@@ -1,20 +1,20 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	tracesvc "github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/optional"
@@ -24,6 +24,9 @@ import (
 // method emits one request to the cloud's /remotestore/trace/* endpoints.
 // The trace package wraps this in a remoteTraceProvider (via
 // trace.NewRemoteProvider) so the rest of pkg/trace stays HTTP-agnostic.
+//
+// It passes the cloud's IDs through as they came and never decodes them,
+// because the cloud encrypts IDs with its own key.
 type TraceRemoteClient struct {
 	rsc *remoteStoreClient
 }
@@ -40,36 +43,18 @@ var _ tracesvc.TraceRemote = (*TraceRemoteClient)(nil)
 // (typically <cloud>/remotestore/trace/). The cloud-side TraceAPI mounts
 // at that prefix and routes the same shape of paths.
 
-func (p *TraceRemoteClient) StartTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error) {
+func (p *TraceRemoteClient) StartTrace(ctx context.Context, conversationID string, meshVersionID string) error {
 	body := remotestore.StartTraceRequest{
 		ConversationID: conversationID,
 		MeshVersionID:  meshVersionID,
 	}
-	var info remotestore.TraceInfo
-	if err := p.rsc.Post(ctx, requestInfo{
-		Path:   "start",
-		Target: &info,
-	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: start trace: %w", err)
+	if err := p.rsc.Post(ctx, requestInfo{Path: "start"}, body); err != nil {
+		return fmt.Errorf("remote trace: start trace: %w", err)
 	}
-	return decodeTraceInfo(&info)
+	return nil
 }
 
-func (p *TraceRemoteClient) GetTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
-	q := make(url.Values)
-	q.Set("conversation_id", conversationID)
-	var info remotestore.TraceInfo
-	if err := p.rsc.Get(ctx, requestInfo{
-		Path:   "",
-		Query:  q,
-		Target: &info,
-	}); err != nil {
-		return nil, fmt.Errorf("remote trace: get trace: %w", err)
-	}
-	return decodeTraceInfo(&info)
-}
-
-func (p *TraceRemoteClient) CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error) {
+func (p *TraceRemoteClient) CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (tracesvc.EncodedTraceRequestID, error) {
 	body := remotestore.CreateTraceRequestRequest{
 		ConversationID:        conversationID,
 		ConversationRequestID: string(conversationRequestID),
@@ -79,14 +64,14 @@ func (p *TraceRemoteClient) CreateTraceRequest(ctx context.Context, conversation
 		Path:   "requests",
 		Target: &info,
 	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: create request: %w", err)
+		return "", fmt.Errorf("remote trace: create request: %w", err)
 	}
-	return decodeTraceRequestInfo(&info)
+	return tracesvc.EncodedTraceRequestID(info.ID), nil
 }
 
-func (p *TraceRemoteClient) CreateRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (p *TraceRemoteClient) CreateRootHop(ctx context.Context, requestID tracesvc.EncodedTraceRequestID, linkID, actionID string) (tracesvc.EncodedTraceHopID, error) {
 	body := remotestore.CreateRootHopRequest{
-		TraceRequestID: requestID.ExternalRepresentation(),
+		TraceRequestID: string(requestID),
 		LinkID:         linkID,
 		ActionID:       actionID,
 	}
@@ -95,14 +80,14 @@ func (p *TraceRemoteClient) CreateRootHop(ctx context.Context, requestID trace.T
 		Path:   "hops/root",
 		Target: &info,
 	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: create root hop: %w", err)
+		return "", fmt.Errorf("remote trace: create root hop: %w", err)
 	}
-	return decodeTraceHopInfo(&info)
+	return tracesvc.EncodedTraceHopID(info.ID), nil
 }
 
-func (p *TraceRemoteClient) CreateTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (p *TraceRemoteClient) CreateTraceHop(ctx context.Context, parentHopID tracesvc.EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (tracesvc.EncodedTraceHopID, error) {
 	body := remotestore.CreateTraceHopRequest{
-		ParentHopID:           parentHopID.ExternalRepresentation(),
+		ParentHopID:           string(parentHopID),
 		ConversationRequestID: string(conversationRequestID),
 		LinkID:                linkID,
 		ActionID:              actionID,
@@ -112,47 +97,50 @@ func (p *TraceRemoteClient) CreateTraceHop(ctx context.Context, parentHopID trac
 		Path:   "hops",
 		Target: &info,
 	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: create hop: %w", err)
+		return "", fmt.Errorf("remote trace: create hop: %w", err)
 	}
-	return decodeTraceHopInfo(&info)
+	return tracesvc.EncodedTraceHopID(info.ID), nil
 }
 
-func (p *TraceRemoteClient) CreateTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (p *TraceRemoteClient) CreateTraceHopCheckpoint(ctx context.Context, hopID tracesvc.EncodedTraceHopID, checkpointID checkpoint.ID) error {
 	body := remotestore.CreateTraceHopCheckpointRequest{
-		HopID:        hopID.ExternalRepresentation(),
+		HopID:        string(hopID),
 		CheckpointID: string(checkpointID),
 	}
-	var info remotestore.TraceHopCheckpointInfo
-	if err := p.rsc.Post(ctx, requestInfo{
-		Path:   "hop_checkpoints",
-		Target: &info,
-	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: create hop checkpoint: %w", err)
+	if err := p.rsc.Post(ctx, requestInfo{Path: "hop_checkpoints"}, body); err != nil {
+		return fmt.Errorf("remote trace: create hop checkpoint: %w", err)
 	}
-	return decodeTraceHopCheckpointInfo(&info)
+	return nil
 }
 
-func (p *TraceRemoteClient) FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (p *TraceRemoteClient) FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (tracesvc.EncodedTraceHopID, error) {
 	q := make(url.Values)
 	q.Set("checkpoint_id", string(checkpointID))
 	var info remotestore.TraceHopCheckpointInfo
-	if err := p.rsc.Get(ctx, requestInfo{
+	err := p.rsc.Get(ctx, requestInfo{
 		Path:   "hop_checkpoints",
 		Query:  q,
 		Target: &info,
-	}); err != nil {
-		return nil, fmt.Errorf("remote trace: find hop by checkpoint: %w", err)
+	})
+	var status *statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		// No hop has this checkpoint. Return what the database provider
+		// returns, so the caller treats it the same way.
+		return "", sql.ErrNoRows
 	}
-	return decodeTraceHopCheckpointInfo(&info)
+	if err != nil {
+		return "", fmt.Errorf("remote trace: find hop by checkpoint: %w", err)
+	}
+	return tracesvc.EncodedTraceHopID(info.HopID), nil
 }
 
-func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error) {
+func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID tracesvc.EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (tracesvc.EncodedTraceMessageID, error) {
 	partsJSON, err := serializable.AppendJSON(nil, parts)
 	if err != nil {
-		return nil, fmt.Errorf("remote trace: encode message parts: %w", err)
+		return "", fmt.Errorf("remote trace: encode message parts: %w", err)
 	}
 	body := remotestore.CreateTraceMessageRequest{
-		HopID:        hopID.ExternalRepresentation(),
+		HopID:        string(hopID),
 		MessageRole:  string(role),
 		MessageParts: json.RawMessage(partsJSON),
 		IsError:      isError,
@@ -163,14 +151,14 @@ func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID trace.
 		Path:   "messages",
 		Target: &info,
 	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: create message: %w", err)
+		return "", fmt.Errorf("remote trace: create message: %w", err)
 	}
-	return decodeTraceMessageInfo(&info)
+	return tracesvc.EncodedTraceMessageID(info.ID), nil
 }
 
-func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
+func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID tracesvc.EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
 	body := remotestore.CreateModelTraceRequest{
-		TraceMessageID: traceMessageID.ExternalRepresentation(),
+		TraceMessageID: string(traceMessageID),
 		ProviderType:   providerType.Key(),
 		TimeStart:      timeStart,
 		TimeEnd:        timeEnd,
@@ -180,14 +168,10 @@ func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, providerType c
 		Config:         optionalRaw(config),
 		Usage:          optionalRaw(usage),
 	}
-	var info remotestore.TraceModelInfo
-	if err := p.rsc.Post(ctx, requestInfo{
-		Path:   "models",
-		Target: &info,
-	}, body); err != nil {
-		return nil, fmt.Errorf("remote trace: create model trace: %w", err)
+	if err := p.rsc.Post(ctx, requestInfo{Path: "models"}, body); err != nil {
+		return fmt.Errorf("remote trace: create model trace: %w", err)
 	}
-	return decodeTraceModelInfo(&info)
+	return nil
 }
 
 func optionalRaw(o optional.Optional[json.RawMessage]) json.RawMessage {
@@ -195,137 +179,4 @@ func optionalRaw(o optional.Optional[json.RawMessage]) json.RawMessage {
 		return nil
 	}
 	return o.Value()
-}
-
-// --- decoders ---------------------------------------------------------------
-
-func decodeTraceInfo(info *remotestore.TraceInfo) (*trace.Trace, error) {
-	id, err := common.ParseID[trace.Trace](info.ID)
-	if err != nil {
-		return nil, fmt.Errorf("parse trace id: %w", err)
-	}
-	snapID, err := common.ParseID[trace.TraceSnapshot](info.SnapshotID)
-	if err != nil {
-		return nil, fmt.Errorf("parse snapshot id: %w", err)
-	}
-	return &trace.Trace{
-		ID:             id,
-		ConversationID: info.ConversationID,
-		SnapshotID:     snapID,
-		CreatedAt:      info.CreatedAt,
-	}, nil
-}
-
-func decodeTraceRequestInfo(info *remotestore.TraceRequestInfo) (*trace.TraceRequest, error) {
-	id, err := common.ParseID[trace.TraceRequest](info.ID)
-	if err != nil {
-		return nil, fmt.Errorf("parse trace request id: %w", err)
-	}
-	traceID, err := common.ParseID[trace.Trace](info.TraceID)
-	if err != nil {
-		return nil, fmt.Errorf("parse trace id: %w", err)
-	}
-	return &trace.TraceRequest{
-		ID:                    id,
-		TraceID:               traceID,
-		ConversationRequestID: convoruntime.RequestID(info.ConversationRequestID),
-		CreatedAt:             info.CreatedAt,
-	}, nil
-}
-
-func decodeTraceHopInfo(info *remotestore.TraceHopInfo) (*trace.TraceHop, error) {
-	id, err := common.ParseID[trace.TraceHop](info.ID)
-	if err != nil {
-		return nil, fmt.Errorf("parse hop id: %w", err)
-	}
-	requestID, err := common.ParseID[trace.TraceRequest](info.TraceRequestID)
-	if err != nil {
-		return nil, fmt.Errorf("parse trace request id: %w", err)
-	}
-	parent := optional.Nil[trace.TraceHopID]()
-	if info.ParentID != "" {
-		parentID, err := common.ParseID[trace.TraceHop](info.ParentID)
-		if err != nil {
-			return nil, fmt.Errorf("parse parent hop id: %w", err)
-		}
-		parent = optional.Of(parentID)
-	}
-	return &trace.TraceHop{
-		ID:             id,
-		ParentID:       parent,
-		TraceRequestID: requestID,
-		LinkID:         info.LinkID,
-		ActionID:       info.ActionID,
-		CreatedAt:      info.CreatedAt,
-	}, nil
-}
-
-func decodeTraceHopCheckpointInfo(info *remotestore.TraceHopCheckpointInfo) (*trace.TraceHopCheckpoint, error) {
-	hopID, err := common.ParseID[trace.TraceHop](info.HopID)
-	if err != nil {
-		return nil, fmt.Errorf("parse hop id: %w", err)
-	}
-	return &trace.TraceHopCheckpoint{
-		HopID:        hopID,
-		CheckpointID: checkpoint.ID(info.CheckpointID),
-		CreatedAt:    info.CreatedAt,
-	}, nil
-}
-
-func decodeTraceMessageInfo(info *remotestore.TraceMessageInfo) (*trace.TraceMessage, error) {
-	id, err := common.ParseID[trace.TraceMessage](info.ID)
-	if err != nil {
-		return nil, fmt.Errorf("parse message id: %w", err)
-	}
-	hopID, err := common.ParseID[trace.TraceHop](info.HopID)
-	if err != nil {
-		return nil, fmt.Errorf("parse hop id: %w", err)
-	}
-	parts, err := serializable.ReadJSON(bytes.NewReader(info.MessageParts))
-	if err != nil {
-		return nil, fmt.Errorf("decode message parts: %w", err)
-	}
-	return &trace.TraceMessage{
-		ID:           id,
-		HopID:        hopID,
-		MessageRole:  trace.TraceRole(info.MessageRole),
-		MessageParts: parts,
-		IsError:      info.IsError,
-		ErrorMessage: info.ErrorMessage,
-		CreatedAt:    info.CreatedAt,
-	}, nil
-}
-
-func decodeTraceModelInfo(info *remotestore.TraceModelInfo) (*trace.TraceModel, error) {
-	id, err := common.ParseID[trace.TraceModel](info.ID)
-	if err != nil {
-		return nil, fmt.Errorf("parse model trace id: %w", err)
-	}
-	msgID, err := common.ParseID[trace.TraceMessage](info.TraceMessageID)
-	if err != nil {
-		return nil, fmt.Errorf("parse trace message id: %w", err)
-	}
-	var config optional.Optional[json.RawMessage]
-	if len(info.Config) > 0 {
-		config = optional.Of(info.Config)
-	}
-	var usage optional.Optional[json.RawMessage]
-	if len(info.Usage) > 0 {
-		usage = optional.Of(info.Usage)
-	}
-	// The cloud echoes the provider type this mesh sent. An unknown key
-	// keeps the zero value, as before; the create call already succeeded.
-	providerType, _ := model.ParseProviderType(info.ProviderType)
-	return &trace.TraceModel{
-		ID:             id,
-		TraceMessageID: msgID,
-		ProviderType:   providerType,
-		TimeStart:      info.TimeStart,
-		TimeEnd:        info.TimeEnd,
-		TokensIn:       info.TokensIn,
-		TokensOut:      info.TokensOut,
-		ModelName:      info.ModelName,
-		Config:         config,
-		Usage:          usage,
-	}, nil
 }

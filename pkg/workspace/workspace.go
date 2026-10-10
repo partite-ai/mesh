@@ -27,19 +27,42 @@ type AccessContext struct {
 	ConversationID string
 }
 
-// Workspace is one configuration.Mambank row hydrated with the
+// Workspace is one configuration.Workspace row hydrated with the
 // process-wide hooks it needs to serve KV and FS access: a
 // filestore.Backend (injected at Registry construction) and a
 // WorkspaceKVQueries (always the database implementation).
 //
-// Construct via Registry.Load — direct construction would skip the row
-// lookup that defines name/scope and would require manually wiring the
-// injected dependencies.
+// Construct via Registry.Load or NewCloudWorkspace — direct construction
+// would skip the row lookup that defines name/scope and would require
+// manually wiring the injected dependencies.
 type Workspace struct {
 	configuration.Workspace
 
+	// storageKey is what the KV namespace and the on-disk path are keyed
+	// by: the numeric id for a workspace in this database, and the cloud's
+	// encoded id for a workspace configured in the cloud.
+	storageKey string
+
 	fsBackend filestore.Backend
 	kvq       conversation.WorkspaceKVQueries
+}
+
+// EncodedWorkspaceID is the encoded form of a workspace id. In cloud
+// configuration mode it comes from the cloud, which encrypts ids with its
+// own key, so the mesh never decodes it.
+type EncodedWorkspaceID string
+
+// NewCloudWorkspace returns a workspace that is configured in the cloud but
+// keeps its data on this mesh. Its data is keyed by the cloud's encoded id.
+// The embedded row has only Name and Scope set: the mesh cannot decode the
+// cloud's id.
+func NewCloudWorkspace(id EncodedWorkspaceID, name string, scope configuration.WorkspaceScope, fsBackend filestore.Backend, kvq conversation.WorkspaceKVQueries) *Workspace {
+	return &Workspace{
+		Workspace:  configuration.Workspace{Name: name, Scope: scope},
+		storageKey: string(id),
+		fsBackend:  fsBackend,
+		kvq:        kvq,
+	}
 }
 
 // KV returns a kv.Store namespaced for this workspace + access context.
@@ -61,24 +84,24 @@ func (d *Workspace) FS(ctx context.Context, access AccessContext) (fs.FS, error)
 	return d.fsBackend.Open(ctx, filestore.Description{
 		// The on-disk path is keyed by id, not name, so a rename never
 		// has to move files. The filestore's escapePathSegment handles
-		// the segment safely even though a numeric id needs no escaping.
-		Name:           strconv.FormatInt(int64(d.ID), 10),
+		// the segment safely.
+		Name:           d.storageKey,
 		Scope:          d.filestoreScope(),
 		ConversationID: access.ConversationID,
 	})
 }
 
 // namespace returns the KV namespace prefix for this workspace + access.
-// Global: "ws-g/{id}". Conversation: "ws-c/{conv}/{id}".
+// Global: "ws-g/{key}". Conversation: "ws-c/{conv}/{key}".
 func (d *Workspace) namespace(access AccessContext) (string, error) {
 	if err := d.validateAccess(access); err != nil {
 		return "", err
 	}
 	switch d.Scope {
 	case configuration.WorkspaceScopeGlobal:
-		return fmt.Sprintf("ws-g/%d", d.ID), nil
+		return "ws-g/" + d.storageKey, nil
 	case configuration.WorkspaceScopeConversation:
-		return fmt.Sprintf("ws-c/%s/%d", access.ConversationID, d.ID), nil
+		return fmt.Sprintf("ws-c/%s/%s", access.ConversationID, d.storageKey), nil
 	default:
 		return "", fmt.Errorf("workspace: unknown scope %d", d.Scope)
 	}

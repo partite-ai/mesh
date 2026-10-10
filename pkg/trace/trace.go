@@ -67,12 +67,12 @@ type hopIDKeyType struct{}
 
 var hopIDKey hopIDKeyType
 
-func HopIDFromContext(ctx context.Context) (trace.TraceHopID, bool) {
-	hopID, ok := ctx.Value(hopIDKey).(trace.TraceHopID)
+func HopIDFromContext(ctx context.Context) (EncodedTraceHopID, bool) {
+	hopID, ok := ctx.Value(hopIDKey).(EncodedTraceHopID)
 	return hopID, ok
 }
 
-func WithHopID(ctx context.Context, hopID trace.TraceHopID) context.Context {
+func WithHopID(ctx context.Context, hopID EncodedTraceHopID) context.Context {
 	return context.WithValue(ctx, hopIDKey, hopID)
 }
 
@@ -87,7 +87,7 @@ func Start(ctx context.Context, conversationID string, meshVersionID string) {
 		return
 	}
 
-	if _, err := provider.startTrace(ctx, conversationID, meshVersionID); err != nil {
+	if err := provider.startTrace(ctx, conversationID, meshVersionID); err != nil {
 		log.Error(ctx, "failed to start trace", "error", err)
 		return
 	}
@@ -102,7 +102,7 @@ func AddRequest(ctx context.Context, conversationID string, requestID conversati
 		return
 	}
 
-	traceRequest, err := provider.createTraceRequest(ctx, conversationID, requestID)
+	traceRequestID, err := provider.createTraceRequest(ctx, conversationID, requestID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			log.Debug(ctx, fmt.Sprintf("trace disabled %s %s", conversationID, requestID))
@@ -112,13 +112,13 @@ func AddRequest(ctx context.Context, conversationID string, requestID conversati
 		return
 	}
 
-	hop, err := provider.createRootHop(ctx, traceRequest.ID, "start", "request")
+	hopID, err := provider.createRootHop(ctx, traceRequestID, "start", "request")
 	if err != nil {
 		log.Error(ctx, "failed to create root trace hop", "error", err)
 		return
 	}
 
-	_, err = provider.createTraceHopCheckpoint(ctx, hop.ID, checkpointID)
+	err = provider.createTraceHopCheckpoint(ctx, hopID, checkpointID)
 	if err != nil {
 		log.Error(ctx, "addRequest: failed to create trace hop checkpoint", "error", err)
 		return
@@ -131,7 +131,7 @@ func AddRequest(ctx context.Context, conversationID string, requestID conversati
 		},
 	)
 
-	_, err = provider.createTraceMessage(ctx, hop.ID, trace.UserRole, parts, false, optional.Nil[string]())
+	_, err = provider.createTraceMessage(ctx, hopID, trace.UserRole, parts, false, optional.Nil[string]())
 	if err != nil {
 		log.Error(ctx, "failed to create trace message", "error", err)
 		return
@@ -150,7 +150,7 @@ func AddCheckpoint(ctx context.Context, checkpointID checkpoint.ID) {
 		return
 	}
 
-	_, err := provider.createTraceHopCheckpoint(ctx, hopID, checkpointID)
+	err := provider.createTraceHopCheckpoint(ctx, hopID, checkpointID)
 	if err != nil {
 		log.Error(ctx, "AddCheckpoint: failed to create trace hop checkpoint", "error", err)
 		return
@@ -164,7 +164,7 @@ func SetCheckpoint(ctx context.Context, checkpoint checkpoint.ID) context.Contex
 		return ctx
 	}
 
-	hopCheckpoint, err := provider.findHopByCheckpoint(ctx, checkpoint)
+	hopID, err := provider.findHopByCheckpoint(ctx, checkpoint)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ctx
@@ -173,12 +173,7 @@ func SetCheckpoint(ctx context.Context, checkpoint checkpoint.ID) context.Contex
 		return ctx
 	}
 
-	if hopCheckpoint == nil {
-		log.Error(ctx, "hop not found for checkpoint", "checkpointID", checkpoint)
-		return ctx
-	}
-
-	return WithHopID(ctx, hopCheckpoint.HopID)
+	return WithHopID(ctx, hopID)
 }
 
 func AddHop(ctx context.Context, parentCheckpointID checkpoint.ID, conversationRequestID conversation.RequestID, linkID string, actionID string) context.Context {
@@ -188,7 +183,7 @@ func AddHop(ctx context.Context, parentCheckpointID checkpoint.ID, conversationR
 		return ctx
 	}
 
-	hopCheckpoint, err := provider.findHopByCheckpoint(ctx, parentCheckpointID)
+	parentHopID, err := provider.findHopByCheckpoint(ctx, parentCheckpointID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ctx
@@ -196,18 +191,14 @@ func AddHop(ctx context.Context, parentCheckpointID checkpoint.ID, conversationR
 		log.Error(ctx, "failed to find hop for checkpoint", "error", err)
 		return ctx
 	}
-	if hopCheckpoint == nil {
-		log.Error(ctx, "hop not found", "checkpointID", parentCheckpointID)
-		return ctx
-	}
 
-	hop, err := provider.createTraceHop(ctx, hopCheckpoint.HopID, conversationRequestID, linkID, actionID)
+	hopID, err := provider.createTraceHop(ctx, parentHopID, conversationRequestID, linkID, actionID)
 	if err != nil {
 		log.Error(ctx, "failed to create trace hop", "error", err)
 		return ctx
 	}
 
-	return WithHopID(ctx, hop.ID)
+	return WithHopID(ctx, hopID)
 }
 
 func AddUserMessage(ctx context.Context, parts []model.MessagePart) {
@@ -291,7 +282,7 @@ func addAgentMessage(ctx context.Context, parts []model.ModelResponsePart, isErr
 		part.EncodeMessagePart(enc)
 	}
 
-	traceMessage, err := addTraceMessage(ctx, trace.AgentRole, enc.value(), isError, agentError)
+	traceMessageID, err := addTraceMessage(ctx, trace.AgentRole, enc.value(), isError, agentError)
 	if err != nil {
 		if errors.Is(err, ErrNoTraceHop) {
 			log.Debug(ctx, "trace disabled")
@@ -340,7 +331,7 @@ func addAgentMessage(ctx context.Context, parts []model.ModelResponsePart, isErr
 		return
 	}
 
-	_, err = provider.createModelTrace(ctx, modelTrace.providerType, traceMessage.ID, modelTrace.timeStart, modelTrace.timeEnd, tokensIn, tokensOut, modelName, config, usageRaw)
+	err = provider.createModelTrace(ctx, modelTrace.providerType, traceMessageID, modelTrace.timeStart, modelTrace.timeEnd, tokensIn, tokensOut, modelName, config, usageRaw)
 	if err != nil {
 		log.Error(ctx, "failed to create model trace", "error", err)
 		return
@@ -365,15 +356,15 @@ func AddOutputMessage(ctx context.Context, message serializable.Value) {
 	}
 }
 
-func addTraceMessage(ctx context.Context, role trace.TraceRole, parts serializable.Value, isError bool, messageError error) (*trace.TraceMessage, error) {
+func addTraceMessage(ctx context.Context, role trace.TraceRole, parts serializable.Value, isError bool, messageError error) (EncodedTraceMessageID, error) {
 	provider, ok := providerFromContext(ctx)
 	if !ok {
-		return nil, errors.New("trace provider not found")
+		return "", errors.New("trace provider not found")
 	}
 
 	hopID, ok := HopIDFromContext(ctx)
 	if !ok {
-		return nil, ErrNoTraceHop
+		return "", ErrNoTraceHop
 	}
 
 	var errMsg optional.Optional[string]

@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
@@ -148,12 +147,8 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 		}
 
 		if m.memoryService != nil && len(agentVersionInfo.MemoryProfiles) > 0 {
-			meshID, err := common.ParseID[configuration.Mesh](meshVersionInfo.MeshID)
-			if err != nil {
-				return nil, fmt.Errorf("invalid mesh id %q: %w", meshVersionInfo.MeshID, err)
-			}
 			contextProvider = append(contextProvider, m.memoryService.AgentContextProvider(
-				meshID.ExternalRepresentation(),
+				meshVersionInfo.MeshID,
 				memoryProfilesOf(agentVersionInfo.MemoryProfiles)))
 		}
 

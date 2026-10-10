@@ -211,3 +211,70 @@ func setup(t *testing.T) (*tx.DB, filestore.Backend) {
 
 	return txDB, fsBackend
 }
+
+// TestCloudWorkspaceDataIsKeyedByEncodedID writes the same key to a local
+// workspace and to a cloud workspace in one database. Each sees only its own
+// value.
+func TestCloudWorkspaceDataIsKeyedByEncodedID(t *testing.T) {
+	ctx := context.Background()
+	txDB, fsBackend := setup(t)
+	kvq := conversation.NewWorkspaceKVQueries(txDB)
+	reg := workspace.NewRegistry(configuration.NewWorkspaceQueries(txDB), kvq, fsBackend)
+
+	var local *workspace.Workspace
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		row, err := configuration.NewWorkspaceQueries(txDB).CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{
+			Name:  "local",
+			Scope: configuration.WorkspaceScopeGlobal,
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		local, err = reg.Load(ctx, row.ID)
+		return struct{}{}, err
+	}); err != nil {
+		t.Fatalf("seed and load: %v", err)
+	}
+
+	cloud := workspace.NewCloudWorkspace("wsp_fromcloud", "cloud", configuration.WorkspaceScopeGlobal, fsBackend, kvq)
+
+	for _, w := range []struct {
+		wsp   *workspace.Workspace
+		value string
+	}{{local, "local value"}, {cloud, "cloud value"}} {
+		kv, err := w.wsp.KV(workspace.AccessContext{})
+		if err != nil {
+			t.Fatalf("KV: %v", err)
+		}
+		if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, kv.Set(ctx, "k", w.value)
+		}); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
+	}
+
+	for _, w := range []struct {
+		wsp  *workspace.Workspace
+		want string
+	}{{local, "local value"}, {cloud, "cloud value"}} {
+		kv, err := w.wsp.KV(workspace.AccessContext{})
+		if err != nil {
+			t.Fatalf("KV: %v", err)
+		}
+		var got string
+		if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+			var err error
+			got, _, err = kv.Get(ctx, "k")
+			return struct{}{}, err
+		}); err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if got != w.want {
+			t.Fatalf("%s workspace: got %q, want %q", w.wsp.Name, got, w.want)
+		}
+	}
+
+	if _, err := cloud.FS(ctx, workspace.AccessContext{}); err != nil {
+		t.Fatalf("cloud FS: %v", err)
+	}
+}

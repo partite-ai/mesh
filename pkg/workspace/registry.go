@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -88,8 +89,9 @@ func (r *Registry) LoadMany(ctx context.Context, ids []configuration.WorkspaceID
 
 func (r *Registry) wrap(row *configuration.Workspace) *Workspace {
 	return &Workspace{
-		Workspace: *row,
-		fsBackend: r.fsBackend,
-		kvq:       r.kvq,
+		Workspace:  *row,
+		storageKey: strconv.FormatInt(int64(row.ID), 10),
+		fsBackend:  r.fsBackend,
+		kvq:        r.kvq,
 	}
 }

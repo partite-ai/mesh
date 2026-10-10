@@ -5,7 +5,7 @@ import (
 	"io/fs"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/optional"
+	"github.com/partite-ai/mesh/pkg/workspace"
 	prt "github.com/partite-ai/particles/runtime"
 )
 
@@ -56,24 +56,25 @@ type Association struct {
 // Mount maps one manifest mount name to the workspace whose fs.FS is
 // exposed under that mount.
 type Mount struct {
-	MountName   string
-	WorkspaceID configuration.WorkspaceID
+	MountName string
+	Workspace *workspace.Workspace
 }
 
 // InstalledParticleMounts is the per-install workspace wiring the
 // executor needs to build the kv.Store + mount map for one tool
-// dispatch. KVWorkspaceID is unset when the install has no KV binding
+// dispatch. KVWorkspace is nil when the install has no KV binding
 // — a normal state for particles whose manifest doesn't grant the KV
 // capability. The executor consults the loaded manifest to decide
 // whether to require the binding or wire an ephemeral in-memory KV.
 type InstalledParticleMounts struct {
-	KVWorkspaceID optional.Optional[configuration.WorkspaceID]
-	Mounts        []Mount
+	KVWorkspace *workspace.Workspace
+	Mounts      []Mount
 }
 
 // InstalledParticleMountsResolver looks up the workspace wiring for
 // an installed particle. Local mode reads the configuration DB; cloud
-// mode hits the remotestore endpoints.
+// mode reads the configuration from the remotestore endpoints and keeps
+// the workspaces' data on the mesh.
 type InstalledParticleMountsResolver interface {
 	Resolve(ctx context.Context, installedID ID) (*InstalledParticleMounts, error)
 }

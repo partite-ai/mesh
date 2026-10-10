@@ -84,6 +84,15 @@ func ParseID[T any](externalRepr string) (EntityID[T], error) {
 	var block [16]byte
 	idCipher.Decrypt(block[:], encrypted[2:])
 
+	// ExternalRepresentation leaves the last 8 bytes of the block zero. Any
+	// other value means the id was encrypted with a different key, or was
+	// changed.
+	if binary.BigEndian.Uint64(block[8:]) != 0 {
+		return 0, errors.Enhanced(
+			fmt.Errorf("invalid id: wrong key or corrupted"),
+		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	}
+
 	return (EntityID[T])(binary.BigEndian.Uint64(block[:])), nil
 }
 

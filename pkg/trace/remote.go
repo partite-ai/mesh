@@ -35,15 +35,14 @@ import (
 // runtime contract never leaks out of pkg/trace, while transport authors
 // have a clean, stable interface to target.
 type TraceRemote interface {
-	StartTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error)
-	GetTrace(ctx context.Context, conversationID string) (*trace.Trace, error)
-	CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error)
-	CreateRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID string, actionID string) (*trace.TraceHop, error)
-	CreateTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (*trace.TraceHop, error)
-	CreateTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error)
-	FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error)
-	CreateTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error)
-	CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error)
+	StartTrace(ctx context.Context, conversationID string, meshVersionID string) error
+	CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error)
+	CreateRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error)
+	CreateTraceHop(ctx context.Context, parentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (EncodedTraceHopID, error)
+	CreateTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error
+	FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (EncodedTraceHopID, error)
+	CreateTraceMessage(ctx context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error)
+	CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error
 }
 
 // NewRemoteProvider returns a Provider whose method bodies delegate to a
@@ -62,39 +61,35 @@ type remoteTraceProvider struct {
 
 var _ Provider = (*remoteTraceProvider)(nil)
 
-func (p *remoteTraceProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error) {
+func (p *remoteTraceProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) error {
 	return p.remote.StartTrace(ctx, conversationID, meshVersionID)
 }
 
-func (p *remoteTraceProvider) getTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
-	return p.remote.GetTrace(ctx, conversationID)
-}
-
-func (p *remoteTraceProvider) createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error) {
+func (p *remoteTraceProvider) createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error) {
 	return p.remote.CreateTraceRequest(ctx, conversationID, conversationRequestID)
 }
 
-func (p *remoteTraceProvider) createRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (p *remoteTraceProvider) createRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID, actionID string) (EncodedTraceHopID, error) {
 	return p.remote.CreateRootHop(ctx, requestID, linkID, actionID)
 }
 
-func (p *remoteTraceProvider) createTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (p *remoteTraceProvider) createTraceHop(ctx context.Context, parentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (EncodedTraceHopID, error) {
 	return p.remote.CreateTraceHop(ctx, parentHopID, conversationRequestID, linkID, actionID)
 }
 
-func (p *remoteTraceProvider) createTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (p *remoteTraceProvider) createTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error {
 	return p.remote.CreateTraceHopCheckpoint(ctx, hopID, checkpointID)
 }
 
-func (p *remoteTraceProvider) findHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (p *remoteTraceProvider) findHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (EncodedTraceHopID, error) {
 	return p.remote.FindHopByCheckpoint(ctx, checkpointID)
 }
 
-func (p *remoteTraceProvider) createTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error) {
+func (p *remoteTraceProvider) createTraceMessage(ctx context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error) {
 	return p.remote.CreateTraceMessage(ctx, hopID, role, parts, isError, errorMessage)
 }
 
-func (p *remoteTraceProvider) createModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
+func (p *remoteTraceProvider) createModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
 	return p.remote.CreateModelTrace(ctx, providerType, traceMessageID, timeStart, timeEnd, tokensIn, tokensOut, modelName, config, usage)
 }
 
@@ -113,38 +108,34 @@ type dbTraceRemote struct {
 
 var _ TraceRemote = (*dbTraceRemote)(nil)
 
-func (r *dbTraceRemote) StartTrace(ctx context.Context, conversationID string, meshVersionID string) (*trace.Trace, error) {
+func (r *dbTraceRemote) StartTrace(ctx context.Context, conversationID string, meshVersionID string) error {
 	return r.p.startTrace(ctx, conversationID, meshVersionID)
 }
 
-func (r *dbTraceRemote) GetTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
-	return r.p.getTrace(ctx, conversationID)
-}
-
-func (r *dbTraceRemote) CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (*trace.TraceRequest, error) {
+func (r *dbTraceRemote) CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error) {
 	return r.p.createTraceRequest(ctx, conversationID, conversationRequestID)
 }
 
-func (r *dbTraceRemote) CreateRootHop(ctx context.Context, requestID trace.TraceRequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (r *dbTraceRemote) CreateRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID, actionID string) (EncodedTraceHopID, error) {
 	return r.p.createRootHop(ctx, requestID, linkID, actionID)
 }
 
-func (r *dbTraceRemote) CreateTraceHop(ctx context.Context, parentHopID trace.TraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (*trace.TraceHop, error) {
+func (r *dbTraceRemote) CreateTraceHop(ctx context.Context, parentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID, actionID string) (EncodedTraceHopID, error) {
 	return r.p.createTraceHop(ctx, parentHopID, conversationRequestID, linkID, actionID)
 }
 
-func (r *dbTraceRemote) CreateTraceHopCheckpoint(ctx context.Context, hopID trace.TraceHopID, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (r *dbTraceRemote) CreateTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error {
 	return r.p.createTraceHopCheckpoint(ctx, hopID, checkpointID)
 }
 
-func (r *dbTraceRemote) FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (*trace.TraceHopCheckpoint, error) {
+func (r *dbTraceRemote) FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (EncodedTraceHopID, error) {
 	return r.p.findHopByCheckpoint(ctx, checkpointID)
 }
 
-func (r *dbTraceRemote) CreateTraceMessage(ctx context.Context, hopID trace.TraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (*trace.TraceMessage, error) {
+func (r *dbTraceRemote) CreateTraceMessage(ctx context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error) {
 	return r.p.createTraceMessage(ctx, hopID, role, parts, isError, errorMessage)
 }
 
-func (r *dbTraceRemote) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID trace.TraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) (*trace.TraceModel, error) {
+func (r *dbTraceRemote) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
 	return r.p.createModelTrace(ctx, providerType, traceMessageID, timeStart, timeEnd, tokensIn, tokensOut, modelName, config, usage)
 }
