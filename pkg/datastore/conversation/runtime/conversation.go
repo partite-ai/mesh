@@ -9,6 +9,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
+	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -16,6 +17,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/optional"
 )
 
@@ -708,6 +710,7 @@ func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationI
 		if err := cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusCancelled); err != nil {
 			return nil, err
 		}
+		trace.EndRequest(ctx, conversation.RequestID(requestID.ExternalRepresentation()), tracedb.TraceRequestStatusCancelled, data)
 	case conversation.RequestOutputTypeResponse:
 		_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeForUpdate)
 		if err != nil {
@@ -716,6 +719,7 @@ func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationI
 		if err := cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestComplete); err != nil {
 			return nil, err
 		}
+		trace.EndRequest(ctx, conversation.RequestID(requestID.ExternalRepresentation()), tracedb.TraceRequestStatusComplete, nil)
 	default:
 		// No status change
 	}

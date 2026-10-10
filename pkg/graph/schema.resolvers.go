@@ -6992,8 +6992,11 @@ func (r *traceRequestResolver) ConversationRequestID(ctx context.Context, obj *t
 // Status is the resolver for the status field.
 func (r *traceRequestResolver) Status(ctx context.Context, obj *trace.TraceRequest) (*model.RequestStatus, error) {
 	req, err := r.conversationRequestOfTrace(ctx, obj)
-	if err != nil || req == nil {
+	if err != nil {
 		return nil, err
+	}
+	if req == nil {
+		return reportedTraceRequestStatus(obj), nil
 	}
 
 	switch req.Status {
@@ -7014,8 +7017,14 @@ func (r *traceRequestResolver) Status(ctx context.Context, obj *trace.TraceReque
 // StatusData is the resolver for the statusData field.
 func (r *traceRequestResolver) StatusData(ctx context.Context, obj *trace.TraceRequest) (serializable.Value, error) {
 	req, err := r.conversationRequestOfTrace(ctx, obj)
-	if err != nil || req == nil {
+	if err != nil {
 		return nil, err
+	}
+	if req == nil {
+		if obj.Status.HasValue() && obj.Status.Value() == trace.TraceRequestStatusCancelled {
+			return obj.StatusData, nil
+		}
+		return nil, nil
 	}
 
 	if req.Status == conversation.ConversationRequestStatusCancelled {

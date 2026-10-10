@@ -39,6 +39,10 @@ type Provider interface {
 	// rest of the codebase can assume the trace is already there.
 	startTrace(ctx context.Context, conversationID string, meshVersionID string) error
 	createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error)
+
+	// setRequestStatus records how the request ended on its trace request.
+	// It does nothing if the request has no trace.
+	setRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error
 	createRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error)
 	createTraceHop(ctx context.Context, parentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (EncodedTraceHopID, error)
 	createTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error
@@ -230,6 +234,10 @@ func (p *dbTraceProvider) createTraceRequest(ctx context.Context, conversationID
 		return "", err
 	}
 	return EncodedTraceRequestID(request.ID.ExternalRepresentation()), nil
+}
+
+func (p *dbTraceProvider) setRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error {
+	return p.requestQueries.SetTraceRequestStatus(ctx, conversationRequestID, optional.Of(status), statusData)
 }
 
 func (p *dbTraceProvider) getTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {

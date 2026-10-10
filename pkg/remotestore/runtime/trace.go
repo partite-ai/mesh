@@ -69,6 +69,24 @@ func (p *TraceRemoteClient) CreateTraceRequest(ctx context.Context, conversation
 	return tracesvc.EncodedTraceRequestID(info.ID), nil
 }
 
+func (p *TraceRemoteClient) SetRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error {
+	body := remotestore.SetTraceRequestStatusRequest{
+		ConversationRequestID: string(conversationRequestID),
+		Status:                string(status),
+	}
+	if statusData != nil {
+		statusDataJSON, err := serializable.AppendJSON(nil, statusData)
+		if err != nil {
+			return fmt.Errorf("remote trace: encode status data: %w", err)
+		}
+		body.StatusData = json.RawMessage(statusDataJSON)
+	}
+	if err := p.rsc.Post(ctx, requestInfo{Path: "requests/status"}, body); err != nil {
+		return fmt.Errorf("remote trace: set request status: %w", err)
+	}
+	return nil
+}
+
 func (p *TraceRemoteClient) CreateRootHop(ctx context.Context, requestID tracesvc.EncodedTraceRequestID, linkID, actionID string) (tracesvc.EncodedTraceHopID, error) {
 	body := remotestore.CreateRootHopRequest{
 		TraceRequestID: string(requestID),

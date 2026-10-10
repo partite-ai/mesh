@@ -138,6 +138,20 @@ func AddRequest(ctx context.Context, conversationID string, requestID conversati
 	}
 }
 
+// EndRequest records how a request ended on its trace, so a trace stored apart
+// from its conversation can still show it. statusData is the final output of a
+// cancelled request.
+func EndRequest(ctx context.Context, requestID conversation.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) {
+	provider, ok := providerFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	if err := provider.setRequestStatus(ctx, requestID, status, statusData); err != nil {
+		log.Error(ctx, "failed to record trace request status", "error", err)
+	}
+}
+
 func AddCheckpoint(ctx context.Context, checkpointID checkpoint.ID) {
 	provider, ok := providerFromContext(ctx)
 

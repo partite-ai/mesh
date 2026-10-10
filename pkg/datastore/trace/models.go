@@ -63,7 +63,23 @@ type TraceRequest struct {
 	Ordinal               int                    `modelg:"immutable"`
 	ConversationRequestID conversation.RequestID `modelg:"immutable"`
 	CreatedAt             time.Time              `modelg:"computed"`
+
+	// Status is how the request ended, as the mesh reported it. It is active
+	// until then, and unset for a trace recorded before status was kept.
+	Status optional.Optional[TraceRequestStatus]
+
+	// StatusData is the final output of a cancelled request.
+	StatusData serializable.Value
 }
+
+// TraceRequestStatus is the state of the request a trace records.
+type TraceRequestStatus string
+
+const (
+	TraceRequestStatusActive    TraceRequestStatus = "active"
+	TraceRequestStatusComplete  TraceRequestStatus = "complete"
+	TraceRequestStatusCancelled TraceRequestStatus = "cancelled"
+)
 
 // TraceRequestCreateParams defines parameters for creating a new trace request
 type TraceRequestCreateParams struct {
@@ -89,6 +105,7 @@ type traceRequestQueries interface {
 	FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error)
 	FindByID(ctx context.Context, id TraceRequestID) (*TraceRequest, error)
 	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceRequest, error)
+	SetTraceRequestStatus(ctx context.Context, conversationRequestID conversation.RequestID, status optional.Optional[TraceRequestStatus], statusData serializable.Value) error
 }
 
 // TraceHop represents a step in the processing of a request

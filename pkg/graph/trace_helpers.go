@@ -145,3 +145,24 @@ func (r *Resolver) conversationRequestOfTrace(ctx context.Context, obj *trace.Tr
 	}
 	return req, nil
 }
+
+// reportedTraceRequestStatus is the status the mesh reported for a trace
+// request whose conversation is not in this database. It is nil for a trace
+// recorded before status was kept.
+func reportedTraceRequestStatus(obj *trace.TraceRequest) *model.RequestStatus {
+	if !obj.Status.HasValue() {
+		return nil
+	}
+	var rv model.RequestStatus
+	switch obj.Status.Value() {
+	case trace.TraceRequestStatusActive:
+		rv = model.RequestStatusActive
+	case trace.TraceRequestStatusComplete:
+		rv = model.RequestStatusComplete
+	case trace.TraceRequestStatusCancelled:
+		rv = model.RequestStatusCancelled
+	default:
+		return nil
+	}
+	return &rv
+}

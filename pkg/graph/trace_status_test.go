@@ -10,17 +10,21 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/graph/model"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
 	_ "modernc.org/sqlite"
 	"zombiezen.com/go/sqlite/sqlitex"
 )
 
 // TestTraceOfAConversationThatIsNotHere reads a trace whose conversation is
 // not in this database, as for a trace sent by a mesh in cloud configuration
-// mode. Its status, status data and resources read back empty, not as an
-// error. That holds whether its ids decode here or not.
+// mode. Its status and status data are the ones the mesh reported, and its
+// resources read back empty, not as an error. That holds whether its ids
+// decode here or not.
 func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 	for _, ids := range []struct {
 		name                  string
@@ -73,12 +77,27 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 				}
 
 				status, err := r.TraceRequest().Status(ctx, req)
-				if err != nil || status != nil {
-					t.Errorf("Status = %v, %v; want nil, nil", status, err)
+				if err != nil || status == nil || *status != model.RequestStatusActive {
+					t.Errorf("Status before the request ends = %v, %v; want active", status, err)
+				}
+
+				err = trace.NewTraceRequestQueries(txDB).SetTraceRequestStatus(ctx, req.ConversationRequestID,
+					optional.Of(trace.TraceRequestStatusCancelled), serializable.VString("stopped"))
+				if err != nil {
+					return struct{}{}, err
+				}
+				req, err = trace.NewTraceRequestQueries(txDB).FindByID(ctx, req.ID)
+				if err != nil {
+					return struct{}{}, err
+				}
+
+				status, err = r.TraceRequest().Status(ctx, req)
+				if err != nil || status == nil || *status != model.RequestStatusCancelled {
+					t.Errorf("Status after cancel = %v, %v; want cancelled", status, err)
 				}
 				statusData, err := r.TraceRequest().StatusData(ctx, req)
-				if err != nil || statusData != nil {
-					t.Errorf("StatusData = %v, %v; want nil, nil", statusData, err)
+				if err != nil || statusData != serializable.VString("stopped") {
+					t.Errorf("StatusData after cancel = %v, %v; want the cancel output", statusData, err)
 				}
 				resources, err := r.Trace().Resources(ctx, tr)
 				if err != nil || len(resources) != 0 {

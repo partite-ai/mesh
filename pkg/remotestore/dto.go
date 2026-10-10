@@ -471,6 +471,14 @@ type CreateTraceRequestRequest struct {
 	ConversationRequestID string `json:"conversation_request_id"`
 }
 
+// SetTraceRequestStatusRequest is the body for POST /trace/requests/status.
+// StatusData is the final output of a cancelled request, as JSON.
+type SetTraceRequestStatusRequest struct {
+	ConversationRequestID string          `json:"conversation_request_id"`
+	Status                string          `json:"status"`
+	StatusData            json.RawMessage `json:"status_data,omitempty"`
+}
+
 // CreateRootHopRequest is the body for POST /trace/hops/root.
 type CreateRootHopRequest struct {
 	TraceRequestID string `json:"trace_request_id"`

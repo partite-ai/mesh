@@ -4,11 +4,14 @@ package trace
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
 	"strings"
 )
 
@@ -51,7 +54,8 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 	sqlText__ += "INSERT INTO trace_request ( "
 	sqlText__ += "trace_id, "
 	sqlText__ += "conversation_request_id, "
-	sqlText__ += "created_at "
+	sqlText__ += "created_at, "
+	sqlText__ += "status "
 	sqlText__ += ") "
 	sqlText__ += "VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(params.TraceID))
@@ -60,7 +64,8 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 	sqlText__ += vars__.CreatePlaceholder("conversation_request_id", params.ConversationRequestID)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += "NOW() "
+	sqlText__ += "NOW(), "
+	sqlText__ += "'active' "
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceRequest
@@ -78,6 +83,12 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 	cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
+
+	cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
 
 	var targets__ []any
 
@@ -111,6 +122,12 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
+
+				case "status":
+					targets__[i__] = cvt__5
+
+				case "status_data":
+					targets__[i__] = cvt__6
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
@@ -175,6 +192,12 @@ func (q *generatedTraceRequestQueries) FindByConversationRequestID(ctx context.C
 		return basicScanner{dest: dst__}
 	})
 
+	cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -207,6 +230,12 @@ func (q *generatedTraceRequestQueries) FindByConversationRequestID(ctx context.C
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
+
+				case "status":
+					targets__[i__] = cvt__5
+
+				case "status_data":
+					targets__[i__] = cvt__6
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
@@ -271,6 +300,12 @@ func (q *generatedTraceRequestQueries) FindByID(ctx context.Context, id TraceReq
 		return basicScanner{dest: dst__}
 	})
 
+	cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -303,6 +338,12 @@ func (q *generatedTraceRequestQueries) FindByID(ctx context.Context, id TraceReq
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
+
+				case "status":
+					targets__[i__] = cvt__5
+
+				case "status_data":
+					targets__[i__] = cvt__6
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
@@ -384,6 +425,12 @@ func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceI
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -401,6 +448,12 @@ func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceI
 
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
+
+			case "status":
+				targets__[i__] = cvt__5
+
+			case "status_data":
+				targets__[i__] = cvt__6
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {
@@ -535,5 +588,39 @@ func (q *generatedTraceRequestQueries) FindTraceRequestsByConversationRequestIDs
 	}
 
 	return allRows__, nil
+
+}
+
+func (q *generatedTraceRequestQueries) SetTraceRequestStatus(ctx context.Context, conversationRequestID conversation.RequestID, status optional.Optional[TraceRequestStatus], statusData serializable.Value) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE trace_request "
+	sqlText__ += "SET status = "
+	sqlText__ += vars__.CreatePlaceholder("status", converters.OptionalValuer(status, func(src__ TraceRequestStatus) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", status_data = "
+	sqlText__ += vars__.CreatePlaceholder("status_data", converters.SerializableValueValuer(statusData))
+	sqlText__ += " "
+	sqlText__ += "WHERE conversation_request_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_request_id", conversationRequestID)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
 
 }

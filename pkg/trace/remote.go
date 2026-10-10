@@ -37,6 +37,7 @@ import (
 type TraceRemote interface {
 	StartTrace(ctx context.Context, conversationID string, meshVersionID string) error
 	CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error)
+	SetRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error
 	CreateRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error)
 	CreateTraceHop(ctx context.Context, parentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (EncodedTraceHopID, error)
 	CreateTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error
@@ -67,6 +68,10 @@ func (p *remoteTraceProvider) startTrace(ctx context.Context, conversationID str
 
 func (p *remoteTraceProvider) createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error) {
 	return p.remote.CreateTraceRequest(ctx, conversationID, conversationRequestID)
+}
+
+func (p *remoteTraceProvider) setRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error {
+	return p.remote.SetRequestStatus(ctx, conversationRequestID, status, statusData)
 }
 
 func (p *remoteTraceProvider) createRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID, actionID string) (EncodedTraceHopID, error) {
@@ -114,6 +119,10 @@ func (r *dbTraceRemote) StartTrace(ctx context.Context, conversationID string, m
 
 func (r *dbTraceRemote) CreateTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error) {
 	return r.p.createTraceRequest(ctx, conversationID, conversationRequestID)
+}
+
+func (r *dbTraceRemote) SetRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error {
+	return r.p.setRequestStatus(ctx, conversationRequestID, status, statusData)
 }
 
 func (r *dbTraceRemote) CreateRootHop(ctx context.Context, requestID EncodedTraceRequestID, linkID, actionID string) (EncodedTraceHopID, error) {

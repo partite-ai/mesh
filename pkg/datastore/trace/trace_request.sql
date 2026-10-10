@@ -2,13 +2,20 @@
 INSERT INTO trace_request (
     trace_id,
     conversation_request_id,
-    created_at
+    created_at,
+    status
 )
 VALUES (
     :trace_id,
     :conversation_request_id,
-    NOW()
+    NOW(),
+    'active'
 ) RETURNING *;
+
+-- name: SetTraceRequestStatus
+UPDATE trace_request
+SET status = :status, status_data = :status_data
+WHERE conversation_request_id = :conversation_request_id;
 
 -- name: FindByConversationRequestID
 SELECT 
