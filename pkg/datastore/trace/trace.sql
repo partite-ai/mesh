@@ -12,6 +12,26 @@ WHERE --<when :query.IsSet
   id IN (
     SELECT rowid FROM trace_search(partite_search_query(:query))
   )
+AND --+when :mesh_id.IsSet
+  trace.snapshot_id IN (
+    SELECT id FROM trace_snapshot WHERE mesh_id = :mesh_id
+  )
+AND --+when :mesh_version_id.IsSet
+  trace.snapshot_id IN (
+    SELECT id FROM trace_snapshot WHERE mesh_version_id = :mesh_version_id
+  )
+AND --+when :created_after.IsSet
+  trace.created_at >= :created_after
+AND --+when :created_before.IsSet
+  trace.created_at <= :created_before
+AND --+when :conversation_request_ids.IsSet
+  trace.id IN (
+    SELECT trace_id FROM trace_request WHERE conversation_request_id IN (:conversation_request_ids!)
+  )
+AND --+when :excluded_conversation_request_ids.IsSet
+  trace.id IN (
+    SELECT trace_id FROM trace_request WHERE conversation_request_id NOT IN (:excluded_conversation_request_ids!)
+  )
 --endwhen
 ;
 
@@ -30,7 +50,27 @@ WHERE --<when :cursor.IsSet
 AND --+when :query.IsSet
   trace.id IN (
     SELECT rowid FROM trace_search(partite_search_query(:query))
-  )    
+  )
+AND --+when :mesh_id.IsSet
+  trace.snapshot_id IN (
+    SELECT id FROM trace_snapshot WHERE mesh_id = :mesh_id
+  )
+AND --+when :mesh_version_id.IsSet
+  trace.snapshot_id IN (
+    SELECT id FROM trace_snapshot WHERE mesh_version_id = :mesh_version_id
+  )
+AND --+when :created_after.IsSet
+  trace.created_at >= :created_after
+AND --+when :created_before.IsSet
+  trace.created_at <= :created_before
+AND --+when :conversation_request_ids.IsSet
+  trace.id IN (
+    SELECT trace_id FROM trace_request WHERE conversation_request_id IN (:conversation_request_ids!)
+  )
+AND --+when :excluded_conversation_request_ids.IsSet
+  trace.id IN (
+    SELECT trace_id FROM trace_request WHERE conversation_request_id NOT IN (:excluded_conversation_request_ids!)
+  )
 --endwhen
 ORDER BY
     :order_by! :order!

@@ -76,7 +76,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -1061,8 +1061,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -1313,7 +1313,7 @@ type ComplexityRoot struct {
 		TaskDefinitions                   func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
 		TestMcpConnection                 func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) int
 		Trace                             func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
-		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string) int
+		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) int
 		WebhookDestination                func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
 		WebhookDestinations               func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
 		Workspace                         func(childComplexity int, id common.EntityID[configuration.Workspace]) int
@@ -6362,7 +6362,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -6374,7 +6374,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -8086,7 +8086,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.Traces(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.TraceOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+		return e.ComplexityRoot.Query.Traces(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.TraceOrderBy), args["order"].(model.Order), args["query"].(*string), args["filter"].(*model.TraceFilter)), true
 
 	case "Query.webhookDestination":
 		if e.ComplexityRoot.Query.WebhookDestination == nil {
@@ -9496,6 +9496,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputSkillSource,
 		ec.unmarshalInputSkillSourceFile,
 		ec.unmarshalInputTaskUIFormInput,
+		ec.unmarshalInputTraceFilter,
 		ec.unmarshalInputUnsavedModelProviderCredentials,
 		ec.unmarshalInputUpdateAgent,
 		ec.unmarshalInputUpdateEmbeddingProfile,
@@ -9850,6 +9851,23 @@ enum ModelSetOrderBy {
 
 enum TraceOrderBy {
   CREATED_AT
+}
+
+"Narrows traces to those that ran on a mesh, or a version of one, in a window of time. Every field given must match."
+input TraceFilter {
+  "The mesh the trace ran on, whichever version of it, as recorded when it ran: meshSnapshot.id, not meshSnapshot.meshID. Traces of a mesh that has since been deleted still match."
+  meshID: MeshID
+  "The mesh version the trace ran on: meshSnapshot.versionID."
+  meshVersionID: MeshVersionID
+  "Traces created at or after this time."
+  createdAfter: Time
+  "Traces created at or before this time."
+  createdBefore: Time
+  """
+  Traces with a request in this status: ACTIVE for requests still running or
+  waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones.
+  """
+  status: RequestStatus
 }
 
 enum InstalledParticleOrderBy {
@@ -11355,6 +11373,7 @@ type Query {
     order_by: TraceOrderBy! = CREATED_AT
     order: Order! = DESC
     query: String
+    filter: TraceFilter
   ): TraceConnection!
   trace(id: TraceID, conversationID: String): Trace!
 

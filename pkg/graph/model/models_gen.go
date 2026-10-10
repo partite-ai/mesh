@@ -1834,6 +1834,21 @@ type TraceEdge struct {
 	Cursor string       `json:"cursor"`
 }
 
+// Narrows traces to those that ran on a mesh, or a version of one, in a window of time. Every field given must match.
+type TraceFilter struct {
+	// The mesh the trace ran on, whichever version of it, as recorded when it ran: meshSnapshot.id, not meshSnapshot.meshID. Traces of a mesh that has since been deleted still match.
+	MeshID graphql.Omittable[*common.EntityID[configuration.Mesh]] `json:"meshID,omitempty"`
+	// The mesh version the trace ran on: meshSnapshot.versionID.
+	MeshVersionID graphql.Omittable[*common.EntityID[configuration.MeshVersion]] `json:"meshVersionID,omitempty"`
+	// Traces created at or after this time.
+	CreatedAfter graphql.Omittable[*time.Time] `json:"createdAfter,omitempty"`
+	// Traces created at or before this time.
+	CreatedBefore graphql.Omittable[*time.Time] `json:"createdBefore,omitempty"`
+	// Traces with a request in this status: ACTIVE for requests still running or
+	// waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones.
+	Status graphql.Omittable[*RequestStatus] `json:"status,omitempty"`
+}
+
 type TraceMessageParts struct {
 	ConversationRequest    any                            `json:"conversationRequest,omitempty"`
 	ConversationResponse   any                            `json:"conversationResponse,omitempty"`

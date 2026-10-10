@@ -13,6 +13,9 @@ SELECT * FROM conversation_request WHERE conversation_id = :conversation_id AND 
 -- name: SetRequestStatus
 UPDATE conversation_request SET status = :status WHERE id = :request_id;
 
+-- name: FindRequestIDsByStatus
+SELECT id FROM conversation_request WHERE status = :status;
+
 -- name: FindConversationRequestsByConversationID
 SELECT * FROM conversation_request WHERE conversation_id = :conversation_id ORDER BY id ASC;
 

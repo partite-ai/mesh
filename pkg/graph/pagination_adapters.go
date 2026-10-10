@@ -3,11 +3,13 @@ package graph
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -603,14 +605,20 @@ func (a *skillPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration
 }
 
 type tracePaginatedQueryAdapter struct {
-	q       trace.TraceQueries
-	orderBy model.TraceOrderBy
-	order   model.Order
-	query   optional.Optional[string]
+	q                  trace.TraceQueries
+	orderBy            model.TraceOrderBy
+	order              model.Order
+	query              optional.Optional[string]
+	meshID             optional.Optional[configuration.MeshID]
+	meshVersionID      optional.Optional[configuration.MeshVersionID]
+	createdAfter       optional.Optional[time.Time]
+	createdBefore      optional.Optional[time.Time]
+	requestIDs         optional.Optional[modelg.InValues]
+	excludedRequestIDs optional.Optional[modelg.InValues]
 }
 
 func (c *tracePaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
-	return c.q.FindAllTracesCount(ctx, c.query)
+	return c.q.FindAllTracesCount(ctx, c.query, c.meshID, c.meshVersionID, c.createdAfter, c.createdBefore, c.requestIDs, c.excludedRequestIDs)
 }
 
 func (c *tracePaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[trace.Trace, string], error) {
@@ -629,7 +637,7 @@ func (c *tracePaginatedQueryAdapter) List(ctx context.Context, pp *common.PagePa
 
 	op.OrderBy = optional.Of(trace.SortColumnCreatedAt)
 
-	return c.q.FindAllTraces(ctx, op)
+	return c.q.FindAllTraces(ctx, op, c.meshID, c.meshVersionID, c.createdAfter, c.createdBefore, c.requestIDs, c.excludedRequestIDs)
 }
 
 func (c *tracePaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
