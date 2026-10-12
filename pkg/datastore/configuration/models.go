@@ -32,6 +32,7 @@ type McpConnectionTunnelKeyID = common.EntityID[McpConnectionTunnelKey]
 type ApiKeyID = common.EntityID[ApiKey]
 type WebhookDestinationID = common.EntityID[WebhookDestination]
 type WebhookHandlerID = common.EntityID[WebhookHandler]
+type WebhookHandlerArtifactID = common.EntityID[WebhookHandlerArtifact]
 type ModelProviderID = common.EntityID[ModelProvider]
 type ModelProfileID = common.EntityID[ModelProfile]
 type EmbeddingProfileID = common.EntityID[EmbeddingProfile]
@@ -91,6 +92,7 @@ func init() {
 	common.RegisterIDType[McpConnectionTunnelKey]("ptk")
 	common.RegisterIDType[ApiKey]("ckey")
 	common.RegisterIDType[WebhookDestination]("chkd")
+	common.RegisterIDType[WebhookHandlerArtifact]("cwha")
 	common.RegisterIDType[ModelProvider]("cmpo")
 	common.RegisterIDType[ModelProfile]("cmpr")
 	common.RegisterIDType[EmbeddingProfile]("cemp")
@@ -694,10 +696,10 @@ type WebhookHandler struct {
 	ID                   WebhookHandlerID `modelg:"pk,computed"`
 	WebhookDestinationID WebhookDestinationID
 	Type                 WebhookHandlerType
+	ArtifactID           WebhookHandlerArtifactID
 	Config               map[string]string `modelg:"converter:json"`
-	Code                 []byte
-	CreatedAt            time.Time `modelg:"computed"`
-	UpdatedAt            time.Time `modelg:"computed"`
+	CreatedAt            time.Time         `modelg:"computed"`
+	UpdatedAt            time.Time         `modelg:"computed"`
 }
 
 type webhookHandlerQueries interface {
@@ -710,8 +712,27 @@ type webhookHandlerQueries interface {
 type WebhookHandlerType string
 
 const (
-	WebhookHandlerTypeExtism WebhookHandlerType = "application/vnd.partiteai.extism"
+	WebhookHandlerTypeJavaScript    WebhookHandlerType = "javascript"
+	WebhookHandlerTypeWasmComponent WebhookHandlerType = "wasm-component"
 )
+
+// WebhookHandlerArtifact is the code of a webhook handler: a script for the
+// javascript type, or a wasm component. It is deleted when its handler is
+// removed or replaced, or its destination is deleted. ArtifactSize is the
+// length of ArtifactBytes in bytes.
+type WebhookHandlerArtifact struct {
+	ID             WebhookHandlerArtifactID `modelg:"pk,computed"`
+	ArtifactBytes  []byte                   `modelg:"immutable"`
+	ArtifactSHA256 string                   `modelg:"immutable" db:"artifact_sha256"`
+	ArtifactSize   int64                    `modelg:"computed"`
+	CreatedAt      time.Time                `modelg:"computed"`
+}
+
+type webhookHandlerArtifactQueries interface {
+	GetWebhookHandlerArtifact(ctx context.Context, id WebhookHandlerArtifactID) (*WebhookHandlerArtifact, error)
+	GetWebhookHandlerArtifactWithoutBytes(ctx context.Context, id WebhookHandlerArtifactID) (*WebhookHandlerArtifact, error)
+	DeleteWebhookHandlerArtifact(ctx context.Context, id WebhookHandlerArtifactID) error
+}
 
 type ModelProvider struct {
 	ID             ModelProviderID `modelg:"pk,computed"`

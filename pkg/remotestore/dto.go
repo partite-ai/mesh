@@ -426,7 +426,10 @@ type WebhookInfo struct {
 	InputName        string                    `json:"input_name"`
 	HandlerType      string                    `json:"handler_type"`
 	HandlerConfig    map[string]string         `json:"handler_config"`
-	HandlerCode      []byte                    `json:"handler_code"`
+	// HandlerArtifactID names the handler code, fetched from
+	// /webhook_handler_artifacts/{id}/bytes. Empty when there is no handler.
+	HandlerArtifactID     string `json:"handler_artifact_id"`
+	HandlerArtifactSHA256 string `json:"handler_artifact_sha256"`
 }
 
 type ErrorInfo struct {

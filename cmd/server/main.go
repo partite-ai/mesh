@@ -41,6 +41,7 @@ import (
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
+	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
 	"github.com/partite-ai/modelg"
@@ -67,8 +68,21 @@ type config struct {
 	ParticleBlobCacheDir     string        `env:"PARTICLE_BLOB_CACHE_DIR" default:""`
 	ParticleMemoryLimitMB    int           `env:"PARTICLE_MEMORY_LIMIT_MB" default:"16"`
 	ParticleToolCallTimeout  time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
-	McpQueueDBPoolSize       int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
-	RequireAuth              bool          `env:"REQUIRE_AUTH" default:"false"`
+	// WebhookHandlerCallTimeout bounds one webhook handler call, including
+	// loading its script.
+	WebhookHandlerCallTimeout time.Duration `env:"WEBHOOK_HANDLER_CALL_TIMEOUT" default:"10s"`
+	// WebhookHandlerMemoryLimitMB caps the memory of an uploaded
+	// wasm-component handler. JavaScript handlers get the fixed heap their
+	// runtime is built with.
+	WebhookHandlerMemoryLimitMB int `env:"WEBHOOK_HANDLER_MEMORY_LIMIT_MB" default:"64"`
+	// WebhookHandlerIdleInstances is how many JavaScript handler instances
+	// are kept warm for reuse.
+	WebhookHandlerIdleInstances int `env:"WEBHOOK_HANDLER_IDLE_INSTANCES" default:"4"`
+	// WebhookHandlerIdleTimeout is how long an unused JavaScript handler
+	// instance is kept.
+	WebhookHandlerIdleTimeout time.Duration `env:"WEBHOOK_HANDLER_IDLE_TIMEOUT" default:"1m"`
+	McpQueueDBPoolSize        int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
+	RequireAuth               bool          `env:"REQUIRE_AUTH" default:"false"`
 	// McpTransportIdleTimeout is how long an open transport to an MCP server is
 	// kept between uses. The environment variable keeps its old name so a
 	// deployment setting it does not silently fall back to the default.
@@ -292,6 +306,17 @@ func run(ctx context.Context) error {
 	wacogoEngine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(prtruntime.NewWasmConfig(wasmOpts)))
 	defer wacogoEngine.Close(ctx)
 
+	webhookRuntime, err := webhook.NewRuntime(ctx, webhook.RuntimeOptions{
+		CallTimeout:               conf.WebhookHandlerCallTimeout,
+		MemoryLimitMB:             conf.WebhookHandlerMemoryLimitMB,
+		IdleScriptInstances:       conf.WebhookHandlerIdleInstances,
+		IdleScriptInstanceTimeout: conf.WebhookHandlerIdleTimeout,
+	})
+	if err != nil {
+		return fmt.Errorf("webhook runtime: %w", err)
+	}
+	defer webhookRuntime.Close(ctx)
+
 	workspaceReg := workspace.NewRegistry(
 		configuration.NewWorkspaceQueries(txDB),
 		conversation.NewWorkspaceKVQueries(txDB),
@@ -340,10 +365,9 @@ func run(ctx context.Context) error {
 		go cleanupWorker.Run(ctx)
 
 		// Sweep orphan particle artifacts every 5 minutes. Artifacts older
-		// than 1 hour with no install referencing them are deleted. The
-		// 1-hour grace prevents race-deleting an artifact that's mid-upload
-		// but not yet attached. Cloud mode does this sweep on the control
-		// plane, not here.
+		// than 1 hour that nothing references are deleted. The 1-hour grace
+		// prevents race-deleting an artifact that's mid-upload but not yet
+		// attached. Cloud mode does this sweep on the control plane, not here.
 		go func() {
 			artifacts := configuration.NewParticleArtifactQueries(txDB)
 			ticker := time.NewTicker(5 * time.Minute)
@@ -383,7 +407,7 @@ func run(ctx context.Context) error {
 			}
 		}()
 
-		configProvider, err = newLocalConfigProvider(ctx, txDB, particleService,
+		configProvider, err = newLocalConfigProvider(ctx, txDB, particleService, webhookRuntime,
 			workspaceReg, conf.DownloadLinkTTL, memorySettings)
 		if err != nil {
 			return err
@@ -432,7 +456,7 @@ func run(ctx context.Context) error {
 
 		configProvider, err = newRemoteConfigProvider(ctx, txDB, baseURL,
 			conf.CloudApiKeyId, conf.CloudApiSecret,
-			particleService, particleLoader, memorySettings)
+			particleService, particleLoader, webhookRuntime, blobCache, memorySettings)
 		if err != nil {
 			return err
 		}

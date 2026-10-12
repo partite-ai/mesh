@@ -1,0 +1,100 @@
+package partite:webhook@0.1.0;
+
+interface types {
+  enum hmac-algorithm {
+    sha1,
+    sha256,
+    sha512,
+  }
+
+  enum signature-algorithm {
+    ed25519,
+    ecdsa-p256-sha256,
+    rsa-pkcs1-sha256,
+    rsa-pss-sha256,
+  }
+
+  // One piece of the bytes a sender signed. body stands for the request
+  // body as it is when the check runs.
+  variant signed-segment {
+    bytes(list<u8>),
+    body,
+  }
+
+  resource request {
+    method: func() -> string;
+    // The full URL as the sender saw it.
+    url: func() -> string;
+    // The first value of the named header.
+    header: func(name: string) -> option<string>;
+    headers: func() -> list<tuple<string, string>>;
+
+    body: func() -> list<u8>;
+    set-body: func(body: list<u8>);
+
+    // Computes the HMAC of the concatenated segments and compares it to
+    // expected in constant time.
+    verify-hmac: func(algorithm: hmac-algorithm, key: list<u8>, signed-data: list<signed-segment>, expected: list<u8>) -> bool;
+
+    // Checks a public-key signature over the concatenated segments.
+    // public-key is an SPKI key as DER or PEM, a PKCS #1 RSA key, or the raw
+    // 32 bytes of an ed25519 key. An ecdsa signature is ASN.1 DER or the raw
+    // 64 bytes of r and s.
+    verify-signature: func(algorithm: signature-algorithm, public-key: list<u8>, signed-data: list<signed-segment>, signature: list<u8>) -> bool;
+  }
+
+  resource config {
+    get: func(key: string) -> option<string>;
+  }
+
+  enum log-stream {
+    stdout,
+    stderr,
+  }
+
+  // Writes to the handler's output log. Unlike the WASI streams, it opens
+  // no handle, so a runtime whose instances are reused can log without
+  // holding one between calls.
+  log: func(destination: log-stream, message: string);
+}
+
+interface handler {
+  use types.{request, config};
+
+  // Defined here rather than in types: wacogo cannot instantiate a
+  // component whose export uses a record from an imported interface.
+  record rejection {
+    status: u16,
+    message: string,
+  }
+
+  variant handle-error {
+    // The handler refused the request. The sender gets the status and
+    // message.
+    rejected(rejection),
+    // The handler failed. The sender gets a 500, and the message goes to
+    // the log.
+    failed(string),
+  }
+
+  // Takes ownership of req and config. The host keeps its own reference and
+  // reads the body after handle returns.
+  handle: func(req: request, config: config) -> result<_, handle-error>;
+}
+
+interface script {
+  // Compiles the handler script. Must be called once before handler.handle.
+  load-script: func(source: string) -> result<_, string>;
+}
+
+world webhook-handler {
+  import types;
+  export handler;
+}
+
+// wacogo does not support include, so this world is written out in full.
+world script-webhook-handler {
+  import types;
+  export handler;
+  export script;
+}

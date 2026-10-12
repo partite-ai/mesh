@@ -29,6 +29,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/download"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -74,6 +75,7 @@ type localConfigProvider struct {
 	db                 *tx.DB
 	oauthExchangeStore *oauth.MemExchangeStore
 	particleService    *particle.Service
+	webhookRuntime     *webhook.Runtime
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
 	memoryService      *memory.Service
@@ -83,6 +85,7 @@ func newLocalConfigProvider(
 	ctx context.Context,
 	db *tx.DB,
 	particleService *particle.Service,
+	webhookRuntime *webhook.Runtime,
 	workspaceRegistry *workspace.Registry,
 	downloadLinkTTL time.Duration,
 	memorySettings memorySettings,
@@ -94,6 +97,7 @@ func newLocalConfigProvider(
 	return &localConfigProvider{
 		db:                db,
 		particleService:   particleService,
+		webhookRuntime:    webhookRuntime,
 		workspaceRegistry: workspaceRegistry,
 		downloadLinkTTL:   downloadLinkTTL,
 		memoryService:     held,
@@ -150,6 +154,8 @@ func (p *localConfigProvider) WebhookDestinationResolver() rest.WebhookDestinati
 		db:                 p.db,
 		destinationQueries: webhookDestinationQueries,
 		handlerQueries:     webhookHandlerQueries,
+		artifactQueries:    configuration.NewWebhookHandlerArtifactQueries(p.db),
+		webhookRuntime:     p.webhookRuntime,
 	}
 	return webhookResolver
 }
@@ -177,6 +183,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		mcpGateway,
 		nil,
 		p.particleService,
+		p.webhookRuntime,
 		p.workspaceRegistry,
 		download.NewIssuer(downloadGrants, p.downloadLinkTTL),
 		p.memoryService,

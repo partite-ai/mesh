@@ -13,6 +13,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/download"
 )
@@ -35,6 +36,7 @@ type Resolver struct {
 	apiKeyQueries                        configuration.ApiKeyQueries
 	webhookDestinationQueries            configuration.WebhookDestinationQueries
 	webhookHandlerQueries                configuration.WebhookHandlerQueries
+	webhookHandlerArtifactQueries        configuration.WebhookHandlerArtifactQueries
 	modelProviderQueries                 configuration.ModelProviderQueries
 	modelProfileQueries                  configuration.ModelProfileQueries
 	embeddingProfileQueries              configuration.EmbeddingProfileQueries
@@ -71,6 +73,7 @@ type Resolver struct {
 	installedParticleMountQueries                   configuration.InstalledParticleMountQueries
 	workspacePendingDeleteQueries                   configuration.WorkspacePendingDeleteQueries
 	particleService                                 *particle.Service
+	webhookRuntime                                  *webhook.Runtime
 	oauthExchangeStore                              oauth.ExchangeStore
 	oauthCallbackURL                                string
 	taskDefinitionQueries                           configuration.TaskDefinitionQueries
@@ -93,6 +96,7 @@ func NewResolver(
 	gateway *mcp.Gateway,
 	mcpRoundTripper http.RoundTripper,
 	particleService *particle.Service,
+	webhookRuntime *webhook.Runtime,
 	workspaceRegistry *workspace.Registry,
 	workspaceDownloads *download.Issuer,
 	memoryService *memory.Service,
@@ -111,6 +115,7 @@ func NewResolver(
 	apiKeyQueries := configuration.NewApiKeyQueries(db)
 	webhookDestinationQueries := configuration.NewWebhookDestinationQueries(db)
 	webhookHandlerQueries := configuration.NewWebhookHandlerQueries(db)
+	webhookHandlerArtifactQueries := configuration.NewWebhookHandlerArtifactQueries(db)
 	modelProviderQueries := configuration.NewModelProviderQueries(db)
 	modelProfileQueries := configuration.NewModelProfileQueries(db)
 	embeddingProfileQueries := configuration.NewEmbeddingProfileQueries(db)
@@ -188,6 +193,7 @@ func NewResolver(
 		mcpRoundTripper:                 mcpRoundTripper,
 		routeQueries:                    routeQueries,
 		installedParticleQueries:        installedParticleQueries,
+		webhookHandlerArtifactQueries:   webhookHandlerArtifactQueries,
 		particleArtifactQueries:         particleArtifactQueries,
 		particleCredentialQueries:       particleCredentialQueries,
 		particleCredentialSecretQueries: particleCredentialSecretQueries,
@@ -196,6 +202,7 @@ func NewResolver(
 		installedParticleMountQueries:   installedParticleMountQueries,
 		workspacePendingDeleteQueries:   workspacePendingDeleteQueries,
 		particleService:                 particleService,
+		webhookRuntime:                  webhookRuntime,
 		oauthExchangeStore:              oauthExchangeStore,
 		oauthCallbackURL:                oauthCallbackURL,
 		taskDefinitionQueries:           taskDefinitionQueries,

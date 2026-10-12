@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/webhook"
 )
 
 type remoteConfigProvider struct {
@@ -31,6 +32,11 @@ type remoteConfigProvider struct {
 	particleService *particle.Service
 	particleLoader  particle.Loader
 	memoryService   *memory.Service
+
+	// webhookRuntime runs webhook handlers. Their code is fetched through
+	// blobCache, which may be nil.
+	webhookRuntime *webhook.Runtime
+	blobCache      remoteruntime.BlobCache
 }
 
 func newRemoteConfigProvider(
@@ -40,6 +46,8 @@ func newRemoteConfigProvider(
 	apiKeyID, apiKeySecret string,
 	particleService *particle.Service,
 	particleLoader particle.Loader,
+	webhookRuntime *webhook.Runtime,
+	blobCache remoteruntime.BlobCache,
 	memorySettings memorySettings,
 ) (*remoteConfigProvider, error) {
 	held, err := memorySettings.openMemory(ctx,
@@ -55,6 +63,8 @@ func newRemoteConfigProvider(
 		particleService: particleService,
 		particleLoader:  particleLoader,
 		memoryService:   held,
+		webhookRuntime:  webhookRuntime,
+		blobCache:       blobCache,
 	}, nil
 }
 
@@ -115,6 +125,8 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
+		p.blobCache,
+		p.webhookRuntime,
 	)
 }
 

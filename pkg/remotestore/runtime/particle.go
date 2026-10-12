@@ -107,43 +107,8 @@ func (l *RemoteParticleLoader) artifactInfo(ctx context.Context, id string) (*re
 	return &info, nil
 }
 
-// fetchBytes resolves artifact bytes. When a cache is configured and the
-// info carries a content hash, it tries the cache first; on miss it fetches
-// from /bytes, verifies the hash, and writes back. Without a cache or a
-// hash, falls through to a plain fetch (no verification).
 func (l *RemoteParticleLoader) fetchBytes(ctx context.Context, id string, sha256Hex string) ([]byte, error) {
-	if l.cache != nil && sha256Hex != "" {
-		if data, ok, err := l.cache.Get(ctx, sha256Hex); err != nil {
-			return nil, fmt.Errorf("blob cache lookup: %w", err)
-		} else if ok {
-			return data, nil
-		}
-	}
-
-	data, err := l.rsc.GetRaw(ctx, requestInfo{
-		Path: fmt.Sprintf("/particle_artifacts/%s/bytes", url.PathEscape(id)),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("fetch artifact bytes: %w", err)
-	}
-
-	if sha256Hex != "" {
-		got := hashHex(data)
-		if got != sha256Hex {
-			return nil, fmt.Errorf("artifact %s: byte hash mismatch (claimed %s, got %s)", id, sha256Hex, got)
-		}
-		if l.cache != nil {
-			if err := l.cache.Put(ctx, sha256Hex, data); err != nil {
-				// A failed write shouldn't fail the dispatch — the
-				// caller already has the verified bytes in hand. Surface
-				// it as a non-fatal note via the returned data; logging
-				// happens in cmd/server where slog is plumbed in.
-				return data, nil
-			}
-		}
-	}
-
-	return data, nil
+	return fetchArtifactBytes(ctx, l.rsc, l.cache, fmt.Sprintf("/particle_artifacts/%s/bytes", url.PathEscape(id)), sha256Hex)
 }
 
 func parseManifest(raw []byte) (*prt.Manifest, error) {

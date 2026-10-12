@@ -8,15 +8,15 @@ import (
 type WebhookHandlerCreateParams struct {
 	WebhookDestinationID WebhookDestinationID
 	Type                 WebhookHandlerType
+	ArtifactID           WebhookHandlerArtifactID
 	Config               map[string]string `modelg:"converter:json"`
-	Code                 []byte
 }
 
 type WebhookHandlerUpdateParams struct {
 	WebhookDestinationID optional.Optional[WebhookDestinationID]
 	Type                 optional.Optional[WebhookHandlerType]
+	ArtifactID           optional.Optional[WebhookHandlerArtifactID]
 	Config               optional.Optional[map[string]string] `modelg:"converter:json"`
-	Code                 optional.Optional[[]byte]
 }
 
 func init() {
@@ -25,7 +25,7 @@ func init() {
 		"Webhook Handler",
 		"",
 
-		"code", "Code",
+		"artifact_id", "Artifact Id",
 
 		"config", "Config",
 

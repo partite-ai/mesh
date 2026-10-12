@@ -45,7 +45,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
-	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mnemonic"
 	"github.com/partite-ai/mnemonic/page"
 	"github.com/partite-ai/modelg"
@@ -3324,49 +3323,7 @@ func (r *mutationResolver) CreateWebhookDestination(ctx context.Context, input m
 	}
 
 	if input.Handler.IsSet() && input.Handler.Value() != nil {
-		handler := input.Handler.Value()
-
-		switch handler.Type {
-		case string(configuration.WebhookHandlerTypeExtism):
-			//OK
-		default:
-			return nil, fmt.Errorf("unsupported webhook handler type: %s", handler.Type)
-		}
-
-		var config map[string]string
-		if handler.Config.IsSet() && handler.Config.Value() != nil {
-			if inConfig, ok := handler.Config.Value().(map[string]any); ok {
-				config = make(map[string]string, len(inConfig))
-				for k, v := range inConfig {
-					if strVal, ok := v.(string); ok {
-						config[k] = strVal
-					} else {
-						return nil, fmt.Errorf("webhook handler config values must be strings")
-					}
-				}
-			} else {
-				return nil, fmt.Errorf("webhook handler config must be a map of string to string")
-			}
-		}
-
-		if handler.Code.Size > webhook.WebhookHandlerMaxCodeSizeBytes {
-			return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", webhook.WebhookHandlerMaxCodeSizeBytes)
-		}
-
-		codeBytes, err := io.ReadAll(handler.Code.File)
-		if err != nil {
-			log.Error(ctx, "failed to read webhook handler code", "error", err)
-			return nil, fmt.Errorf("failed to read webhook handler code: %w", err)
-		}
-		err = r.webhookHandlerQueries.CreateWebhookHandler(ctx, &configuration.WebhookHandlerCreateParams{
-			WebhookDestinationID: dest.ID,
-			Type:                 configuration.WebhookHandlerType(handler.Type),
-			Config:               config,
-			Code:                 codeBytes,
-		})
-
-		if err != nil {
-			log.Error(ctx, "failed to create webhook handler", "error", err)
+		if err := r.createWebhookHandler(ctx, dest.ID, input.Handler.Value()); err != nil {
 			return nil, err
 		}
 	}
@@ -3390,109 +3347,8 @@ func (r *mutationResolver) UpdateWebhookDestination(ctx context.Context, id comm
 	}
 
 	if input.Handler.IsSet() {
-		oldHandler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, dest.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			log.Error(ctx, "failed to get existing webhook handler", "webhookDestinationID", dest.ID, "error", err)
+		if err := r.updateWebhookHandler(ctx, dest.ID, input.Handler.Value()); err != nil {
 			return nil, err
-		}
-		if input.Handler.Value() == nil {
-			if oldHandler != nil {
-				// Delete existing handler
-				err = r.webhookHandlerQueries.DeleteWebhookHandlerByDestinationID(ctx, dest.ID)
-				if err != nil {
-					log.Error(ctx, "failed to delete webhook handler", "webhookDestinationID", dest.ID, "error", err)
-					return nil, err
-				}
-			}
-		} else {
-			handler := input.Handler.Value()
-
-			var handlerType optional.Optional[configuration.WebhookHandlerType]
-			if handler.Type.IsSet() {
-				if handler.Type.Value() == nil {
-					handlerType = optional.Nil[configuration.WebhookHandlerType]()
-				} else {
-					switch *handler.Type.Value() {
-					case string(configuration.WebhookHandlerTypeExtism):
-						wt := configuration.WebhookHandlerTypeExtism
-						handlerType = optional.Of(wt)
-					default:
-						return nil, fmt.Errorf("unsupported webhook handler type: %s", *handler.Type.Value())
-					}
-				}
-			}
-
-			var codeBytes optional.Optional[[]byte]
-			if handler.Code.IsSet() {
-				if handler.Code.Value() == nil {
-					codeBytes = optional.Nil[[]byte]()
-				} else {
-					if handler.Code.Value().Size > webhook.WebhookHandlerMaxCodeSizeBytes {
-						return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", webhook.WebhookHandlerMaxCodeSizeBytes)
-					}
-
-					cb, err := io.ReadAll(handler.Code.Value().File)
-					if err != nil {
-						log.Error(ctx, "failed to read webhook handler code", "error", err)
-						return nil, fmt.Errorf("failed to read webhook handler code: %w", err)
-					}
-					codeBytes = optional.Of(cb)
-				}
-			}
-
-			var config optional.Optional[map[string]string]
-			if handler.Config.IsSet() {
-				if handler.Config.Value() != nil {
-					if inConfig, ok := handler.Config.Value().(map[string]any); ok {
-						cfg := make(map[string]string, len(inConfig))
-						for k, v := range inConfig {
-							if strVal, ok := v.(string); ok {
-								cfg[k] = strVal
-							} else {
-								return nil, fmt.Errorf("webhook handler config values must be strings")
-							}
-						}
-						config = optional.Of(cfg)
-					} else {
-						return nil, fmt.Errorf("webhook handler config must be a map of string to string")
-					}
-				} else {
-					// Explicitly setting config to null clears it
-					config = optional.Of(map[string]string{})
-				}
-			}
-
-			if oldHandler == nil {
-				if !handlerType.HasValue() {
-					return nil, fmt.Errorf("webhook handler type is required when creating a new handler")
-				}
-				if !codeBytes.HasValue() {
-					return nil, fmt.Errorf("webhook handler code is required when creating a new handler")
-				}
-				err = r.webhookHandlerQueries.CreateWebhookHandler(ctx, &configuration.WebhookHandlerCreateParams{
-					WebhookDestinationID: dest.ID,
-					Type:                 handlerType.Value(),
-					Config:               config.Value(),
-					Code:                 codeBytes.Value(),
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to create webhook handler", "webhookDestinationID", dest.ID, "error", err)
-					return nil, err
-				}
-			} else {
-
-				err = r.webhookHandlerQueries.UpdateWebhookHandlerByDestinationID(ctx, dest.ID, &configuration.WebhookHandlerUpdateParams{
-					Config: config,
-					Code:   codeBytes,
-					Type:   handlerType,
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to update webhook handler", "webhookDestinationID", dest.ID, "error", err)
-					return nil, err
-				}
-			}
 		}
 	}
 
@@ -3503,7 +3359,7 @@ func (r *mutationResolver) UpdateWebhookDestination(ctx context.Context, id comm
 func (r *mutationResolver) DeleteWebhookDestinations(ctx context.Context, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) (*model.DeleteResults, error) {
 	results := make([]string, len(webhookDestinationIDs))
 	for i, webhookDestinationID := range webhookDestinationIDs {
-		err := r.webhookDestinationQueries.DeleteWebhookDestination(ctx, webhookDestinationID)
+		err := r.deleteWebhookDestination(ctx, webhookDestinationID)
 		if err != nil {
 			log.Error(ctx, "failed to delete webhook destination", "webhookDestinationID", webhookDestinationID, "error", err)
 			return nil, err
@@ -7102,13 +6958,40 @@ func (r *webhookDestinationResolver) Handler(ctx context.Context, obj *configura
 }
 
 // Type is the resolver for the type field.
-func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.WebhookHandler) (string, error) {
-	panic(fmt.Errorf("not implemented: Type - type"))
+func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error) {
+	return webhookHandlerTypeToGraphQL(obj.Type)
 }
 
 // Config is the resolver for the config field.
 func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error) {
 	return obj.Config, nil
+}
+
+// Code is the resolver for the code field.
+func (r *webhookHandlerResolver) Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error) {
+	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifactWithoutBytes(ctx, obj.ArtifactID)
+	if err != nil {
+		return log.Check[*model.WebhookHandlerCode](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerID", obj.ID)
+	}
+	return &model.WebhookHandlerCode{
+		ArtifactID:  obj.ArtifactID,
+		HandlerType: obj.Type,
+		Size:        int(artifact.ArtifactSize),
+		SHA256:      artifact.ArtifactSHA256,
+	}, nil
+}
+
+// Script is the resolver for the script field.
+func (r *webhookHandlerCodeResolver) Script(ctx context.Context, obj *model.WebhookHandlerCode) (*string, error) {
+	if obj.HandlerType != configuration.WebhookHandlerTypeJavaScript {
+		return nil, nil
+	}
+	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifact(ctx, obj.ArtifactID)
+	if err != nil {
+		return log.Check[*string](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerArtifactID", obj.ArtifactID)
+	}
+	script := string(artifact.ArtifactBytes)
+	return &script, nil
 }
 
 // Scope is the resolver for the scope field.
@@ -7302,6 +7185,11 @@ func (r *Resolver) WebhookHandler() generated.WebhookHandlerResolver {
 	return &webhookHandlerResolver{r}
 }
 
+// WebhookHandlerCode returns generated.WebhookHandlerCodeResolver implementation.
+func (r *Resolver) WebhookHandlerCode() generated.WebhookHandlerCodeResolver {
+	return &webhookHandlerCodeResolver{r}
+}
+
 // Workspace returns generated.WorkspaceResolver implementation.
 func (r *Resolver) Workspace() generated.WorkspaceResolver { return &workspaceResolver{r} }
 
@@ -7352,4 +7240,5 @@ type traceModelResolver struct{ *Resolver }
 type traceRequestResolver struct{ *Resolver }
 type webhookDestinationResolver struct{ *Resolver }
 type webhookHandlerResolver struct{ *Resolver }
+type webhookHandlerCodeResolver struct{ *Resolver }
 type workspaceResolver struct{ *Resolver }

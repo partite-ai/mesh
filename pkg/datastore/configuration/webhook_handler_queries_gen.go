@@ -51,8 +51,8 @@ func (q *generatedWebhookHandlerQueries) CreateWebhookHandler(ctx context.Contex
 	sqlText__ += "INSERT INTO webhook_handler ( "
 	sqlText__ += "webhook_destination_id, "
 	sqlText__ += "type, "
+	sqlText__ += "artifact_id, "
 	sqlText__ += "config, "
-	sqlText__ += "code, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
@@ -62,10 +62,10 @@ func (q *generatedWebhookHandlerQueries) CreateWebhookHandler(ctx context.Contex
 	sqlText__ += vars__.CreatePlaceholder("type", params.Type)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("config", converters.JSONValuer(params.Config))
+	sqlText__ += vars__.CreatePlaceholder("artifact_id", converters.EntityIDValuer(params.ArtifactID))
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("code", params.Code)
+	sqlText__ += vars__.CreatePlaceholder("config", converters.JSONValuer(params.Config))
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "NOW(), "
@@ -141,7 +141,11 @@ func (q *generatedWebhookHandlerQueries) FindWebhookHandlerByDestinationID(ctx c
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.JSONScanner(&result__.Config)
+	cvt__3 := converters.EntityIDScanner(&result__.ArtifactID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__4 := converters.JSONScanner(&result__.Config)
 
 	var targets__ []any
 
@@ -170,11 +174,11 @@ func (q *generatedWebhookHandlerQueries) FindWebhookHandlerByDestinationID(ctx c
 				case "type":
 					targets__[i__] = &result__.Type
 
-				case "config":
+				case "artifact_id":
 					targets__[i__] = cvt__3
 
-				case "code":
-					targets__[i__] = &result__.Code
+				case "config":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -233,10 +237,10 @@ func (q *generatedWebhookHandlerQueries) UpdateWebhookHandlerByDestinationID(ctx
 		sqlText__ += vars__.CreatePlaceholder("config", converters.JSONValuer(params.Config))
 		sqlText__ += " "
 	}
-	if params.Code.IsSet() {
-		sqlText__ += ", code = "
-		sqlText__ += vars__.CreatePlaceholder("code", converters.OptionalValuer(params.Code, func(src__ []byte) driver.Valuer {
-			return basicValuer{src: src__}
+	if params.ArtifactID.IsSet() {
+		sqlText__ += ", artifact_id = "
+		sqlText__ += vars__.CreatePlaceholder("artifact_id", converters.OptionalValuer(params.ArtifactID, func(src__ WebhookHandlerArtifactID) driver.Valuer {
+			return converters.EntityIDValuer(src__)
 		}))
 		sqlText__ += " "
 	}
