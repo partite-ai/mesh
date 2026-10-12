@@ -139,6 +139,7 @@ func (c *OAuthClient) InitiateOAuth2Authorization(ctx context.Context, targetURL
 		Issuer:                urls.Issuer,
 		IssParameterSupported: urls.IssParameterSupported,
 		Resource:              urls.Resource,
+		RedirectURL:           clientInfo.RedirectURL,
 
 		TokenEndpointAuthMethod: urls.TokenEndpointAuthMethod,
 	}
