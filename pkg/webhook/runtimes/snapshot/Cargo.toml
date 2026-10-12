@@ -6,6 +6,6 @@ publish = false
 
 [dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
-wasmtime = { version = "=46.0.1", features = ["async", "component-model"] }
+wasmtime = { version = "=46.0.2", features = ["async", "component-model"] }
 wasmtime-wasi = { version = "=46.0.1", default-features = false, features = ["p2"] }
 wasmtime-wizer = { version = "=46.0.1", features = ["component-model", "wasmtime"] }
