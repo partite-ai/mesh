@@ -44,7 +44,7 @@ const validityTTL = 5 * time.Second
 func NewMcpTunnelKeyStore(serverURL *url.URL, apiKeyID, apiKeySecret string) *McpTunnelKeyStore {
 	return &McpTunnelKeyStore{
 		rsc: &remoteStoreClient{
-			baseURL:      serverURL.JoinPath("/remotestore/configuration"),
+			baseURL:      serverURL,
 			apiKeyID:     apiKeyID,
 			apiKeySecret: apiKeySecret,
 		},
