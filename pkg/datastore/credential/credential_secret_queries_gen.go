@@ -1,5 +1,5 @@
 // Generated source. DO NOT EDIT
-package configuration
+package credential
 
 import (
 	"context"
@@ -17,25 +17,25 @@ var _ = fmt.Errorf
 var _ = errors.Join
 var _ = sql.Drivers
 
-type ParticleCredentialSecretQueries struct {
-	*generatedParticleCredentialSecretQueries
+type CredentialSecretQueries struct {
+	*generatedCredentialSecretQueries
 }
 
-func NewParticleCredentialSecretQueries(db modelg.DB) ParticleCredentialSecretQueries {
-	return ParticleCredentialSecretQueries{&generatedParticleCredentialSecretQueries{db}}
+func NewCredentialSecretQueries(db modelg.DB) CredentialSecretQueries {
+	return CredentialSecretQueries{&generatedCredentialSecretQueries{db}}
 }
 
-type generatedParticleCredentialSecretQueries struct {
+type generatedCredentialSecretQueries struct {
 	db modelg.DB
 }
 
-func (q *generatedParticleCredentialSecretQueries) getDb() modelg.DB {
+func (q *generatedCredentialSecretQueries) getDb() modelg.DB {
 	return q.db
 }
 
-var _ particleCredentialSecretQueries = (*generatedParticleCredentialSecretQueries)(nil)
+var _ credentialSecretQueries = (*generatedCredentialSecretQueries)(nil)
 
-func (q *generatedParticleCredentialSecretQueries) DeleteAllParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) error {
+func (q *generatedCredentialSecretQueries) DeleteCredentialSecret(ctx context.Context, credentialID CredentialID, role string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -47,41 +47,9 @@ func (q *generatedParticleCredentialSecretQueries) DeleteAllParticleCredentialSe
 	}
 	_ = collectErr__
 
-	sqlText__ += "DELETE FROM particle_credential_secret "
-	sqlText__ += "WHERE installed_particle_id = "
-	sqlText__ += vars__.CreatePlaceholder("installed_particle_id", converters.EntityIDValuer(installedParticleID))
-	sqlText__ += " "
-	sqlText__ += "AND name = "
-	sqlText__ += vars__.CreatePlaceholder("name", name)
-	sqlText__ += " "
-	sqlText__ += "; "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
-func (q *generatedParticleCredentialSecretQueries) DeleteParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name string, role string) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "DELETE FROM particle_credential_secret "
-	sqlText__ += "WHERE installed_particle_id = "
-	sqlText__ += vars__.CreatePlaceholder("installed_particle_id", converters.EntityIDValuer(installedParticleID))
-	sqlText__ += " "
-	sqlText__ += "AND name = "
-	sqlText__ += vars__.CreatePlaceholder("name", name)
+	sqlText__ += "DELETE FROM credential_secret "
+	sqlText__ += "WHERE credential_id = "
+	sqlText__ += vars__.CreatePlaceholder("credential_id", converters.EntityIDValuer(credentialID))
 	sqlText__ += " "
 	sqlText__ += "AND role = "
 	sqlText__ += vars__.CreatePlaceholder("role", role)
@@ -96,7 +64,7 @@ func (q *generatedParticleCredentialSecretQueries) DeleteParticleCredentialSecre
 
 }
 
-func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) ([]*ParticleCredentialSecret, error) {
+func (q *generatedCredentialSecretQueries) DeleteCredentialSecrets(ctx context.Context, credentialID CredentialID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -108,13 +76,36 @@ func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT id, installed_particle_id, name, role, value, created_at, updated_at "
-	sqlText__ += "FROM particle_credential_secret "
-	sqlText__ += "WHERE installed_particle_id = "
-	sqlText__ += vars__.CreatePlaceholder("installed_particle_id", converters.EntityIDValuer(installedParticleID))
+	sqlText__ += "DELETE FROM credential_secret "
+	sqlText__ += "WHERE credential_id = "
+	sqlText__ += vars__.CreatePlaceholder("credential_id", converters.EntityIDValuer(credentialID))
 	sqlText__ += " "
-	sqlText__ += "AND name = "
-	sqlText__ += vars__.CreatePlaceholder("name", name)
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedCredentialSecretQueries) FindCredentialSecrets(ctx context.Context, credentialID CredentialID) ([]*CredentialSecret, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT credential_id, role, value "
+	sqlText__ += "FROM credential_secret "
+	sqlText__ += "WHERE credential_id = "
+	sqlText__ += vars__.CreatePlaceholder("credential_id", converters.EntityIDValuer(credentialID))
 	sqlText__ += " "
 	sqlText__ += "ORDER BY role; "
 
@@ -122,7 +113,7 @@ func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets
 		return nil, buildErr
 	}
 
-	var allRows__ []*ParticleCredentialSecret
+	var allRows__ []*CredentialSecret
 
 	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -140,39 +131,23 @@ func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets
 			targets__ = make([]any, len(cols__))
 		}
 
-		var result__ ParticleCredentialSecret
+		var result__ CredentialSecret
 
-		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
-			return basicScanner{dest: dst__}
-		})
-
-		cvt__1 := converters.EntityIDScanner(&result__.InstalledParticleID, func(dst__ *int64) sql.Scanner {
+		cvt__0 := converters.EntityIDScanner(&result__.CredentialID, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
-			case "id":
+			case "credential_id":
 				targets__[i__] = cvt__0
-
-			case "installed_particle_id":
-				targets__[i__] = cvt__1
-
-			case "name":
-				targets__[i__] = &result__.Name
 
 			case "role":
 				targets__[i__] = &result__.Role
 
 			case "value":
 				targets__[i__] = &result__.Value
-
-			case "created_at":
-				targets__[i__] = &result__.CreatedAt
-
-			case "updated_at":
-				targets__[i__] = &result__.UpdatedAt
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {
@@ -199,7 +174,7 @@ func (q *generatedParticleCredentialSecretQueries) FindParticleCredentialSecrets
 
 }
 
-func (q *generatedParticleCredentialSecretQueries) GetParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name string, role string) ([]byte, error) {
+func (q *generatedCredentialSecretQueries) GetCredentialSecret(ctx context.Context, credentialID CredentialID, role string) ([]byte, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -212,12 +187,9 @@ func (q *generatedParticleCredentialSecretQueries) GetParticleCredentialSecret(c
 	_ = collectErr__
 
 	sqlText__ += "SELECT value "
-	sqlText__ += "FROM particle_credential_secret "
-	sqlText__ += "WHERE installed_particle_id = "
-	sqlText__ += vars__.CreatePlaceholder("installed_particle_id", converters.EntityIDValuer(installedParticleID))
-	sqlText__ += " "
-	sqlText__ += "AND name = "
-	sqlText__ += vars__.CreatePlaceholder("name", name)
+	sqlText__ += "FROM credential_secret "
+	sqlText__ += "WHERE credential_id = "
+	sqlText__ += vars__.CreatePlaceholder("credential_id", converters.EntityIDValuer(credentialID))
 	sqlText__ += " "
 	sqlText__ += "AND role = "
 	sqlText__ += vars__.CreatePlaceholder("role", role)
@@ -258,7 +230,7 @@ func (q *generatedParticleCredentialSecretQueries) GetParticleCredentialSecret(c
 
 }
 
-func (q *generatedParticleCredentialSecretQueries) UpsertParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name string, role string, value []byte) error {
+func (q *generatedCredentialSecretQueries) UpsertCredentialSecret(ctx context.Context, credentialID CredentialID, role string, value []byte) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -270,18 +242,12 @@ func (q *generatedParticleCredentialSecretQueries) UpsertParticleCredentialSecre
 	}
 	_ = collectErr__
 
-	sqlText__ += "INSERT INTO particle_credential_secret ( "
-	sqlText__ += "installed_particle_id, "
-	sqlText__ += "name, "
+	sqlText__ += "INSERT INTO credential_secret ( "
+	sqlText__ += "credential_id, "
 	sqlText__ += "role, "
-	sqlText__ += "value, "
-	sqlText__ += "created_at, "
-	sqlText__ += "updated_at "
+	sqlText__ += "value "
 	sqlText__ += ") VALUES ( "
-	sqlText__ += vars__.CreatePlaceholder("installed_particle_id", converters.EntityIDValuer(installedParticleID))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("name", name)
+	sqlText__ += vars__.CreatePlaceholder("credential_id", converters.EntityIDValuer(credentialID))
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("role", role)
@@ -289,15 +255,11 @@ func (q *generatedParticleCredentialSecretQueries) UpsertParticleCredentialSecre
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("value", value)
 	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += "NOW(), "
-	sqlText__ += "NOW() "
-	sqlText__ += ") ON CONFLICT (installed_particle_id, name, role) DO UPDATE SET "
+	sqlText__ += ") ON CONFLICT (credential_id, role) DO UPDATE SET "
 	sqlText__ += "value = "
 	sqlText__ += vars__.CreatePlaceholder("value", value)
 	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += "updated_at = NOW(); "
+	sqlText__ += "; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return buildErr

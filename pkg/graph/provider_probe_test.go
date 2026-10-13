@@ -91,7 +91,7 @@ func TestBadCredentialsInputIsAGraphQLError(t *testing.T) {
 
 func TestAProbeThroughASavedProviderReadsItsStoredKey(t *testing.T) {
 	r, txDB, _ := providerResolver(t)
-	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"saved"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"saved"}`)
 	got, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*model.ProfileProbeResult, error) {
 		return (&mutationResolver{r}).ProbeModelProfile(ctx, savedCredentials(stored.ID), claude(16))
 	})

@@ -15,8 +15,15 @@ import (
 )
 
 type ConversationMeshProvider interface {
+	// GetConversationMesh returns a conversation and the mesh version it runs.
+	// It reports an error wrapping ErrConversationGone when either no longer
+	// exists.
 	GetConversationMesh(ctx context.Context, conversationID string) (conversation.Conversation, *mesh.Mesh, error)
 }
+
+// ErrConversationGone is a conversation, or the mesh version it runs, that no
+// longer exists.
+var ErrConversationGone = errors.New("the conversation or its mesh version no longer exists")
 
 type AsyncDeliveryHandler struct {
 	db           *tx.DB
@@ -68,7 +75,7 @@ func (h *AsyncDeliveryHandler) poll() {
 			return
 		}
 		if err != nil {
-			// The reply was not claimed, and is tried again after a delay.
+			// The queue could not be read or written: nothing was claimed.
 			delay = min(max(2*delay, time.Second), time.Minute)
 			log.Error(ctx, "failed to deliver async response", "error", err, "retryIn", delay)
 			select {
@@ -82,56 +89,103 @@ func (h *AsyncDeliveryHandler) poll() {
 		if delivered {
 			continue
 		}
-		if err := w.Wait(ctx); err != nil {
+		if err := h.waitForReply(ctx, w); err != nil {
 			return
 		}
 	}
 }
 
+// waitForReply waits for a new reply, or for the earliest put-off one to be
+// due. It returns an error only when ctx ends.
+func (h *AsyncDeliveryHandler) waitForReply(ctx context.Context, w ResponseWatcher) error {
+	var next time.Time
+	var putOff bool
+	_, err := tx.DoTx(ctx, h.queueDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (struct{}, error) {
+		var err error
+		next, putOff, err = h.queueStore.NextAsyncResponseRetry(ctx)
+		return struct{}{}, err
+	})
+	if err != nil {
+		log.Error(ctx, "failed to read when the next async response is due", "error", err)
+		next, putOff = time.Now().Add(time.Minute), true
+	}
+	waitCtx := ctx
+	if putOff {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithDeadline(ctx, next)
+		defer cancel()
+	}
+	_ = w.Wait(waitCtx)
+	return ctx.Err()
+}
+
 // errUndeliverable is a reply that names no run it could resume.
 var errUndeliverable = errors.New("undeliverable")
 
-// deliverOne claims one reply and resumes the run waiting for it. The resume
-// commits before the claim, so a resume that fails leaves the reply to be
-// claimed again; a claim that fails after the resume committed is delivered
-// again and resumes nothing. In one database the two are one transaction.
-// The run's database is locked before the queue's, as everywhere both are
-// written. It reports false when there was no reply to claim.
+// deliverOne claims the oldest reply that is due and resumes the run waiting
+// for it. A reply whose resume fails is put off, so the replies behind it go
+// on. It reports false when no reply was due.
 func (h *AsyncDeliveryHandler) deliverOne(ctx context.Context) (bool, error) {
+	reply, err := h.resumeOne(ctx)
+	if reply == nil || err == nil {
+		return reply != nil, err
+	}
+	retryIn := replyRetryDelay(reply.Attempts)
+	log.Error(ctx, "failed to resume a run with an async response", "error", err, "attempts", reply.Attempts+1, "retryIn", retryIn)
+	_, err = tx.DoTx(ctx, h.queueDB, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, h.queueStore.RetryAsyncResponse(ctx, reply.ID, time.Now().Add(retryIn))
+	})
+	return true, err
+}
+
+// replyRetryDelay is how long a reply that has failed to resume attempts times
+// before waits to be tried again.
+func replyRetryDelay(attempts int) time.Duration {
+	return time.Second << min(attempts, 6) // 1s, doubling, capped at 64s
+}
+
+// resumeOne claims the oldest reply that is due and resumes the run waiting
+// for it. The resume commits before the claim, so a resume that fails leaves
+// the reply to be claimed again; a claim that fails after the resume committed
+// is delivered again and resumes nothing. In one database the two are one
+// transaction. The run's database is locked before the queue's, as everywhere
+// both are written. It returns nil when no reply was due, and the reply with
+// the error when resuming it failed.
+func (h *AsyncDeliveryHandler) resumeOne(ctx context.Context) (*AsyncResponse, error) {
 	ctx, commit, done, err := h.db.TransactionCtx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("failed to start transaction: %w", err)
+		return nil, fmt.Errorf("failed to start transaction: %w", err)
 	}
 	defer done()
 	ctx, commitClaim, doneClaim, err := h.queueDB.TransactionCtx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("failed to start transaction: %w", err)
+		return nil, fmt.Errorf("failed to start transaction: %w", err)
 	}
 	defer doneClaim()
 
-	resp, corr, ok, err := h.queueStore.ClaimAsyncResponse(ctx)
+	reply, ok, err := h.queueStore.ClaimAsyncResponse(ctx, time.Now())
 	if err != nil || !ok {
-		return false, err
+		return nil, err
 	}
-	err = h.deliver(ctx, resp, corr)
+	err = h.deliver(ctx, reply.Response, reply.CorrelationKey)
 	switch {
 	case errors.Is(err, checkpoint.ErrNotDue):
 		// The call already has a result, or its request ended: the reply is
 		// consumed and resumes nothing.
 		log.Info(ctx, "async response arrived for a call that is no longer waiting")
 		err = nil
-	case errors.Is(err, errUndeliverable):
-		// Trying again cannot help, and would hold up the replies behind it.
+	case errors.Is(err, errUndeliverable), errors.Is(err, ErrConversationGone):
+		// Trying again cannot help.
 		log.Error(ctx, "dropping an async response that cannot be delivered", "error", err)
 		err = nil
 	}
 	if err != nil {
-		return true, err
+		return reply, err
 	}
 	if err := commit(); err != nil {
-		return true, err
+		return reply, err
 	}
-	return true, commitClaim()
+	return reply, commitClaim()
 }
 
 func (h *AsyncDeliveryHandler) deliver(ctx context.Context, resp *QueueRequest, corr serializable.Value) error {

@@ -3,6 +3,7 @@ package graph
 import (
 	"net/http"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -66,8 +67,7 @@ type Resolver struct {
 	oauthClient                                     *mcp.OAuthClient
 	installedParticleQueries                        configuration.InstalledParticleQueries
 	particleArtifactQueries                         configuration.ParticleArtifactQueries
-	particleCredentialQueries                       configuration.ParticleCredentialQueries
-	particleCredentialSecretQueries                 configuration.ParticleCredentialSecretQueries
+	credentials                                     credential.Service
 	particleAgentAssociationQueries                 configuration.ParticleAgentAssociationQueries
 	workspaceQueries                                configuration.WorkspaceQueries
 	installedParticleMountQueries                   configuration.InstalledParticleMountQueries
@@ -89,6 +89,7 @@ type Resolver struct {
 
 func NewResolver(
 	db *tx.DB,
+	credentials credential.Service,
 	mcpConnectionStore mcp.ConnectionStore,
 	oauthClient *mcp.OAuthClient,
 	oauthExchangeStore oauth.ExchangeStore,
@@ -139,8 +140,6 @@ func NewResolver(
 
 	installedParticleQueries := configuration.NewInstalledParticleQueries(db)
 	particleArtifactQueries := configuration.NewParticleArtifactQueries(db)
-	particleCredentialQueries := configuration.NewParticleCredentialQueries(db)
-	particleCredentialSecretQueries := configuration.NewParticleCredentialSecretQueries(db)
 	particleAgentAssociationQueries := configuration.NewParticleAgentAssociationQueries(db)
 	workspaceQueries := configuration.NewWorkspaceQueries(db)
 	installedParticleMountQueries := configuration.NewInstalledParticleMountQueries(db)
@@ -195,8 +194,7 @@ func NewResolver(
 		installedParticleQueries:        installedParticleQueries,
 		webhookHandlerArtifactQueries:   webhookHandlerArtifactQueries,
 		particleArtifactQueries:         particleArtifactQueries,
-		particleCredentialQueries:       particleCredentialQueries,
-		particleCredentialSecretQueries: particleCredentialSecretQueries,
+		credentials:                     credentials,
 		particleAgentAssociationQueries: particleAgentAssociationQueries,
 		workspaceQueries:                workspaceQueries,
 		installedParticleMountQueries:   installedParticleMountQueries,

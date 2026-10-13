@@ -22,12 +22,16 @@ type McpQueueRequestCreateParams struct {
 	Response               *mcp.QueueRequest         `modelg:"converter:json"`
 	ReceiptHandle          optional.Optional[string]
 	RedeliverAt            optional.Optional[time.Time]
+	ReplyAttempts          int
+	ReplyRetryAt           optional.Optional[time.Time]
 }
 
 type McpQueueRequestUpdateParams struct {
 	Response      optional.Optional[*mcp.QueueRequest] `modelg:"converter:json"`
 	ReceiptHandle optional.Optional[string]
 	RedeliverAt   optional.Optional[time.Time]
+	ReplyAttempts optional.Optional[int]
+	ReplyRetryAt  optional.Optional[time.Time]
 }
 
 func init() {
@@ -47,6 +51,10 @@ func init() {
 		"receipt_handle", "Receipt Handle",
 
 		"redeliver_at", "Redeliver At",
+
+		"reply_attempts", "Reply Attempts",
+
+		"reply_retry_at", "Reply Retry At",
 
 		"request_id", "Request Id",
 

@@ -44,22 +44,19 @@ func OnRequestComplete(ctx context.Context, result serializable.Value) error {
 	return nil
 }
 
+// OnRequestFailed tells the hooks a request failed with err. It returns the
+// first error a hook reports.
 func OnRequestFailed(ctx context.Context, err error) error {
-	suppressError := false
 	if hs, ok := getHooksState(ctx); ok {
 		for _, hook := range hs.hooks {
 			if hook, ok := hook.(RequestFailedHook); ok {
-				suppressError = true
 				if err := hook.OnRequestFailed(ctx, hs.convo, hs.requestID, err); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	if suppressError {
-		return nil
-	}
-	return err
+	return nil
 }
 
 func getHooksState(ctx context.Context) (*hooksState, bool) {

@@ -26,8 +26,8 @@ const URLScheme = "particle"
 // resolves the active version for the installed particle, looks up the
 // install's workspace bindings, constructs a fresh *runtime.Particle,
 // and invokes the tool. A tool runs with no transaction open, and each
-// operation on the particle's KV and credentials runs in its own transaction
-// on db.
+// operation on the particle's KV runs in its own transaction on db. The
+// credential service opens its own.
 type ToolExecutor struct {
 	svc *Service
 	db  *tx.DB
@@ -69,8 +69,7 @@ func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool
 		return nil, err
 	}
 	return externaltool.NoCommitToolRequest(func(ctx context.Context) (*externaltool.CallResponse, error) {
-		out, failure, err := call.run(ctx,
-			&credentialsInOwnTransactions{db: e.db, store: call.credentials()},
+		out, failure, err := call.run(ctx, call.credentials(),
 			&kvInOwnTransactions{db: e.db, store: call.kv()})
 		if err != nil {
 			return nil, err

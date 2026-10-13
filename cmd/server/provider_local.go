@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -17,14 +18,18 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/filestore"
 	fsdownload "github.com/partite-ai/mesh/pkg/filestore/download"
 	"github.com/partite-ai/mesh/pkg/graph"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/oauth"
@@ -34,7 +39,9 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
 	"github.com/partite-ai/mesh/pkg/workspace/download"
+	"github.com/partite-ai/wacogo"
 )
 
 type localMcpQueueProvider struct {
@@ -74,6 +81,8 @@ func (p *localMcpQueueProvider) RegisterMcpQueueAPIs(mux *http.ServeMux, scopeCh
 
 type localConfigProvider struct {
 	db                 *tx.DB
+	credentials        credential.Service
+	closeCredentials   func()
 	oauthExchangeStore *oauth.MemExchangeStore
 	particleService    *particle.Service
 	webhookRuntime     *webhook.Runtime
@@ -82,21 +91,74 @@ type localConfigProvider struct {
 	memoryService      *memory.Service
 }
 
+// newLocalConfigProvider returns the provider of a mesh configured locally.
+// It migrates the configuration database at dbURL and the credential database
+// at credentialsDBURL.
 func newLocalConfigProvider(
 	ctx context.Context,
+	dbURL string,
 	db *tx.DB,
-	particleService *particle.Service,
+	credentialsDBURL string,
+	credentialKeyProvider string,
+	engine *wacogo.Engine,
+	particleToolCallTimeout time.Duration,
 	webhookRuntime *webhook.Runtime,
 	workspaceRegistry *workspace.Registry,
+	filestoreBackend filestore.Backend,
 	downloadLinkTTL time.Duration,
 	memorySettings memorySettings,
-) (*localConfigProvider, error) {
-	held, err := memorySettings.openMemory(ctx, confruntime.NewMemoryConfiguration(db))
+) (_ *localConfigProvider, err error) {
+	sealer, err := credentialSealer(credentialKeyProvider)
 	if err != nil {
 		return nil, err
 	}
+	if err := migrateLocalDatabases(dbURL, credentialsDBURL, sealer); err != nil {
+		return nil, err
+	}
+	credentials, closeCredentials, err := openCredentials(credentialsDBURL, sealer)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			closeCredentials()
+		}
+	}()
+
+	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
+		Engine:      engine,
+		Credentials: credentials,
+		InstalledParticleMountsResolver: confruntime.NewLocalInstalledParticleMountsResolver(
+			configuration.NewInstalledParticleQueries(db),
+			configuration.NewInstalledParticleMountQueries(db),
+			workspaceRegistry,
+		),
+		Loader: confruntime.NewLocalParticleLoader(
+			configuration.NewInstalledParticleQueries(db),
+			configuration.NewParticleArtifactQueries(db),
+		),
+		ToolCallTimeout: particleToolCallTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("particle service: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			particleService.Close(ctx)
+		}
+	}()
+
+	held, err := memorySettings.openMemory(ctx, confruntime.NewMemoryConfiguration(db, credentials))
+	if err != nil {
+		return nil, err
+	}
+
+	runLocalSweeps(ctx, db, filestoreBackend)
+
 	return &localConfigProvider{
 		db:                db,
+		credentials:       credentials,
+		closeCredentials:  closeCredentials,
 		particleService:   particleService,
 		webhookRuntime:    webhookRuntime,
 		workspaceRegistry: workspaceRegistry,
@@ -105,13 +167,73 @@ func newLocalConfigProvider(
 	}, nil
 }
 
+// runLocalSweeps starts the background work a locally configured mesh does
+// for itself; in cloud mode the control plane does it.
+func runLocalSweeps(ctx context.Context, db *tx.DB, filestoreBackend filestore.Backend) {
+	// Background drain for deleted workspaces. Deletion enqueues a
+	// row in workspace_pending_delete and removes the metadata row;
+	// the worker purges the KV namespace + fs subtree on its own
+	// cadence so file IO stays off the delete hotpath.
+	cleanupWorker := cleanup.NewWorker(
+		db,
+		configuration.NewWorkspacePendingDeleteQueries(db),
+		conversation.NewWorkspaceKVQueries(db),
+		filestoreBackend,
+		cleanup.Config{},
+	)
+	go cleanupWorker.Run(ctx)
+
+	// Sweep orphan particle artifacts every 5 minutes. Artifacts older
+	// than 1 hour that nothing references are deleted. The 1-hour grace
+	// prevents race-deleting an artifact that's mid-upload but not yet
+	// attached. Cloud mode does this sweep on the control plane, not here.
+	go func() {
+		artifacts := configuration.NewParticleArtifactQueries(db)
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cutoff := time.Now().Add(-1 * time.Hour)
+				_, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) (struct{}, error) {
+					return struct{}{}, artifacts.DeleteOrphanParticleArtifactsOlderThan(ctx, cutoff)
+				})
+				if err != nil {
+					log.Error(ctx, "particle artifact GC sweep failed", "error", err)
+				}
+			}
+		}
+	}()
+
+	// Discard tunnel keys nothing claimed. A key is minted the moment an
+	// operator asks for one, so its secret can be shown then; if the page is
+	// abandoned the key is never attached to a subscription and this removes it.
+	go func() {
+		tunnelStore := confruntime.NewMcpTunnelStore(db)
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := tunnelStore.DiscardUnattachedTunnelKeys(ctx); err != nil {
+					log.Error(ctx, "unattached tunnel key sweep failed", "error", err)
+				}
+			}
+		}
+	}()
+}
+
 func (p *localConfigProvider) MemoryService() *memory.Service {
 	return p.memoryService
 }
 
 func (p *localConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, relaySessionStore mcp.RelaySessionStore) mcp.ConnectionStore {
 	return confruntime.NewMcpConnectionStore(
-		p.db, mcpRequestStore,
+		p.db, p.credentials, mcpRequestStore,
 		relaySessionStore,
 		nil,
 	)
@@ -131,6 +253,7 @@ const oauthCallbackPath = "/oauth/callback"
 func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider {
 	return confruntime.NewMeshProvider(
 		p.db,
+		p.credentials,
 		mcpGateway,
 		checkpointer,
 		dispatcher,
@@ -179,6 +302,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	resolver := graph.NewResolver(
 		p.db,
+		p.credentials,
 		mcpConnectionStore,
 		oauthClient,
 		oauthExchangeStore,
@@ -269,4 +393,6 @@ func (p *localConfigProvider) Close() {
 		p.oauthExchangeStore.Close()
 	}
 	p.memoryService.Close()
+	p.particleService.Close(context.Background())
+	p.closeCredentials()
 }

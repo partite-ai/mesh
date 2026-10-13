@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -48,17 +50,21 @@ func (noTools) PrepareAgentContext(context.Context, conversation.Conversation, c
 }
 
 // meshProvider finds the one conversation of a test. It fails while failing
-// is set.
+// is set. Loading another conversation reports its error in others.
 type meshProvider struct {
 	mu      sync.Mutex
 	convo   *convruntime.Conversation
 	mesh    *mesh.Mesh
 	failing bool
+	others  map[string]error
 }
 
-func (p *meshProvider) GetConversationMesh(context.Context, string) (conversation.Conversation, *mesh.Mesh, error) {
+func (p *meshProvider) GetConversationMesh(_ context.Context, conversationID string) (conversation.Conversation, *mesh.Mesh, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err, ok := p.others[conversationID]; ok {
+		return nil, nil, err
+	}
 	if p.failing {
 		return nil, nil, errors.New("the mesh could not be loaded")
 	}
@@ -192,18 +198,38 @@ func newDeliveryTest(t *testing.T, queueFirst ...func(ctx context.Context, d *de
 	return d
 }
 
+// queueCallFor queues a call ahead of the test's own, for a conversation that
+// loading reports err for.
+func queueCallFor(conversationID string, err error) func(ctx context.Context, d *deliveryTest) error {
+	return func(ctx context.Context, d *deliveryTest) error {
+		d.provider.others = map[string]error{conversationID: err}
+		return d.queue.CreateRequest(ctx, "conn-1", "rpc-0", serializable.NewMap(
+			serializable.ObjectProperty{Key: "conversation_id", Value: serializable.VString(conversationID)},
+			serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString("conn-1")},
+			serializable.ObjectProperty{Key: "token", Value: checkpoint.ToolCallToken(d.cp, "call-0").Value()},
+		), &mcp.QueueRequest{
+			ConversationID: conversationID,
+			Message:        json.RawMessage(`{"jsonrpc":"2.0","id":"rpc-0","method":"tools/call","params":{"name":"slow"}}`),
+		})
+	}
+}
+
 // reply answers the oldest queued call as a relay does. The answer is an error
 // the server returned, which the agent sees as a failed call.
 func (d *deliveryTest) reply() {
+	d.t.Helper()
+	d.replyWith(`{"jsonrpc":"2.0","id":"rpc-1","error":{"code":-32000,"message":"the tool broke"}}`)
+}
+
+// replyWith answers the oldest queued call with message.
+func (d *deliveryTest) replyWith(message string) {
 	d.t.Helper()
 	ctx := d.t.Context()
 	delivered, err := d.queue.TakeOutboundRequest(ctx, "conn-1", nil, nil, nil, optional.Of(time.Minute))
 	if err != nil || delivered == nil {
 		d.t.Fatalf("take the queued call: %v, %v", delivered, err)
 	}
-	err = d.queue.CompleteRequest(ctx, delivered.Receipt, &mcp.QueueRequest{
-		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"rpc-1","error":{"code":-32000,"message":"the tool broke"}}`),
-	})
+	err = d.queue.CompleteRequest(ctx, delivered.Receipt, &mcp.QueueRequest{Message: json.RawMessage(message)})
 	if err != nil {
 		d.t.Fatalf("complete the queued call: %v", err)
 	}
@@ -220,8 +246,8 @@ func (d *deliveryTest) state() *checkpoint.State {
 	return st
 }
 
-// replyWaiting reports whether a reply is waiting to be delivered. It claims
-// nothing.
+// replyWaiting reports whether a reply is waiting to be delivered, now or
+// later. It claims nothing.
 func (d *deliveryTest) replyWaiting() bool {
 	d.t.Helper()
 	ctx, _, done, err := d.queueDB.TransactionCtx(d.t.Context(), nil)
@@ -229,7 +255,7 @@ func (d *deliveryTest) replyWaiting() bool {
 		d.t.Fatalf("transaction: %v", err)
 	}
 	defer done()
-	_, _, ok, err := d.queue.ClaimAsyncResponse(ctx)
+	_, ok, err := d.queue.ClaimAsyncResponse(ctx, time.Now().Add(24*time.Hour))
 	if err != nil {
 		d.t.Fatalf("claim: %v", err)
 	}
@@ -353,6 +379,93 @@ func TestAnUndeliverableReplyDoesNotHoldUpTheOthers(t *testing.T) {
 		}
 		if d.replyWaiting() {
 			t.Error("a reply is still waiting")
+		}
+	})
+}
+
+// A reply that keeps failing to resume is put off with growing delays, and the
+// replies behind it are delivered meanwhile.
+func TestAReplyThatKeepsFailingDoesNotHoldUpTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryTest(t, queueCallFor("conv-broken", errors.New("the mesh could not be loaded")))
+		d.reply()
+		d.reply()
+
+		d.startDelivery()
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if _, ok := d.state().Results["call-1"]; !ok {
+			t.Fatal("the reply behind the failing one was held up")
+		}
+
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if !d.replyWaiting() {
+			t.Fatal("the failing reply was dropped")
+		}
+		// Tried at 0s, 1s, 3s and 7s.
+		if attempts := d.replyAttempts(); attempts != 4 {
+			t.Errorf("the failing reply was tried %d times in 10s, want 4", attempts)
+		}
+	})
+}
+
+// replyAttempts is how many times the waiting reply failed to resume.
+func (d *deliveryTest) replyAttempts() int {
+	d.t.Helper()
+	attempts, err := tx.DoTx(d.t.Context(), d.queueDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (int, error) {
+		for row, err := range d.queueDB.Query(ctx, "SELECT reply_attempts FROM mcp_queue_request WHERE status = 3") {
+			if err != nil {
+				return 0, err
+			}
+			var attempts int
+			return attempts, row.Scan(&attempts)
+		}
+		return 0, errors.New("no reply is waiting")
+	})
+	if err != nil {
+		d.t.Fatalf("read the attempts: %v", err)
+	}
+	return attempts
+}
+
+// A reply for a conversation that no longer exists is dropped.
+func TestAReplyForAConversationThatIsGoneIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryTest(t, queueCallFor("conv-gone", fmt.Errorf("failed to get conversation: %w", mcp.ErrConversationGone)))
+		d.reply()
+		d.reply()
+
+		d.startDelivery()
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if _, ok := d.state().Results["call-1"]; !ok {
+			t.Fatal("the deliverable reply was held up")
+		}
+		if d.replyWaiting() {
+			t.Error("the reply for the conversation that is gone was kept")
+		}
+	})
+}
+
+// A reply that cannot be read fails the call it answers, so the run goes on.
+func TestAnUnreadableReplyFailsTheCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryTest(t)
+		d.startDelivery()
+		d.replyWith(`{"jsonrpc":"2.0","id":"rpc-1","result":{"content":"not a list"}}`)
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+
+		result, ok := d.state().Results["call-1"]
+		if !ok || !result.IsError {
+			t.Fatalf("result of the call: %+v", result)
+		}
+		if len(result.Results) == 0 || !strings.Contains(fmt.Sprint(result.Results[0]), "could not be read") {
+			t.Errorf("the failed call says %v, want that the reply could not be read", result.Results)
+		}
+		if d.replyWaiting() {
+			t.Error("the unreadable reply is still waiting")
 		}
 	})
 }

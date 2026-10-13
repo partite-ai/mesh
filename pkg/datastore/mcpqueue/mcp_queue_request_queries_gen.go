@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
 	"strings"
 	"time"
 )
@@ -321,6 +322,10 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 		return basicScanner{dest: dst__}
 	})
 
+	cvt__15 := converters.OptionalScanner(&result__.ReplyRetryAt, func(dst__ *time.Time) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -381,6 +386,12 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 				case "redeliver_at":
 					targets__[i__] = cvt__13
 
+				case "reply_attempts":
+					targets__[i__] = &result__.ReplyAttempts
+
+				case "reply_retry_at":
+					targets__[i__] = cvt__15
+
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
@@ -412,7 +423,7 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 
 }
 
-func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Context) (*GetQueueResponseResult, error) {
+func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Context, now time.Time) (*ClaimedAsyncResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -428,16 +439,22 @@ func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Conte
 	sqlText__ += "SELECT id FROM mcp_queue_request "
 	sqlText__ += "WHERE status = 3 "
 	sqlText__ += "AND response_correlation_key IS NOT NULL "
+	sqlText__ += "AND (reply_retry_at IS NULL OR reply_retry_at <= "
+	sqlText__ += vars__.CreatePlaceholder("now", now)
+	sqlText__ += " "
+	sqlText__ += ") "
 	sqlText__ += "ORDER BY id ASC "
 	sqlText__ += "LIMIT 1 "
 	sqlText__ += ") "
 	sqlText__ += "UPDATE mcp_queue_request "
 	sqlText__ += "SET status = 2 "
 	sqlText__ += "WHERE id = (SELECT id FROM selected_request) "
-	sqlText__ += "RETURNING mcp_queue_request.response, "
-	sqlText__ += "mcp_queue_request.response_correlation_key; "
+	sqlText__ += "RETURNING mcp_queue_request.id, "
+	sqlText__ += "mcp_queue_request.response, "
+	sqlText__ += "mcp_queue_request.response_correlation_key, "
+	sqlText__ += "mcp_queue_request.reply_attempts; "
 
-	var result__ GetQueueResponseResult
+	var result__ ClaimedAsyncResponse
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return &result__, buildErr
@@ -445,9 +462,13 @@ func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Conte
 
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
-	cvt__0 := converters.JSONScanner(&result__.Response)
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
 
-	cvt__1 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
+	cvt__1 := converters.JSONScanner(&result__.Response)
+
+	cvt__2 := converters.SerializableValueScanner(&result__.ResponseCorrelationKey)
 
 	var targets__ []any
 
@@ -467,11 +488,17 @@ func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Conte
 			for i__, colName__ := range cols__ {
 				switch colName__ {
 
-				case "response":
+				case "id":
 					targets__[i__] = cvt__0
 
-				case "response_correlation_key":
+				case "response":
 					targets__[i__] = cvt__1
+
+				case "response_correlation_key":
+					targets__[i__] = cvt__2
+
+				case "reply_attempts":
+					targets__[i__] = &result__.ReplyAttempts
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
@@ -953,6 +980,10 @@ func (q *generatedMcpQueueRequestQueries) LocateMcpQueueRequest(ctx context.Cont
 		return basicScanner{dest: dst__}
 	})
 
+	cvt__15 := converters.OptionalScanner(&result__.ReplyRetryAt, func(dst__ *time.Time) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -1013,6 +1044,12 @@ func (q *generatedMcpQueueRequestQueries) LocateMcpQueueRequest(ctx context.Cont
 				case "redeliver_at":
 					targets__[i__] = cvt__13
 
+				case "reply_attempts":
+					targets__[i__] = &result__.ReplyAttempts
+
+				case "reply_retry_at":
+					targets__[i__] = cvt__15
+
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
@@ -1041,6 +1078,62 @@ func (q *generatedMcpQueueRequestQueries) LocateMcpQueueRequest(ctx context.Cont
 	}
 
 	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedMcpQueueRequestQueries) NextAsyncResponseRetry(ctx context.Context) (optional.Optional[time.Time], error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT MIN(reply_retry_at) "
+	sqlText__ += "FROM mcp_queue_request "
+	sqlText__ += "WHERE status = 3 "
+	sqlText__ += "AND response_correlation_key IS NOT NULL "
+	sqlText__ += "AND reply_retry_at IS NOT NULL; "
+
+	var result__ optional.Optional[time.Time]
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__ := converters.OptionalScanner(&result__, func(dst__ *time.Time) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				cvt__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
 
 }
 
@@ -1101,5 +1194,35 @@ func (q *generatedMcpQueueRequestQueries) ReleaseMcpQueueRequest(ctx context.Con
 	}
 
 	return result__, sql.ErrNoRows
+
+}
+
+func (q *generatedMcpQueueRequestQueries) RetryAsyncResponse(ctx context.Context, id McpQueueRequestID, retryAt time.Time) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE mcp_queue_request "
+	sqlText__ += "SET reply_attempts = reply_attempts + 1, "
+	sqlText__ += "reply_retry_at = "
+	sqlText__ += vars__.CreatePlaceholder("retry_at", retryAt)
+	sqlText__ += " "
+	sqlText__ += "WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "AND status = 3; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
 
 }

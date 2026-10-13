@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/credential"
+
 	_ "modernc.org/sqlite"
 	"zombiezen.com/go/sqlite/sqlitex"
 
@@ -52,13 +54,10 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 
 	artifactQueries := configuration.NewParticleArtifactQueries(txDB)
 	installQueries := configuration.NewInstalledParticleQueries(txDB)
-	credQueries := configuration.NewParticleCredentialQueries(txDB)
-	credSecretQueries := configuration.NewParticleCredentialSecretQueries(txDB)
 	dsQueries := configuration.NewWorkspaceQueries(txDB)
 	mountQueries := configuration.NewInstalledParticleMountQueries(txDB)
 	kvQueries := conversation.NewWorkspaceKVQueries(txDB)
 
-	credBackend := confruntime.NewParticleCredentialBackend(credQueries, credSecretQueries)
 	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries)
 	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
 	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
@@ -67,7 +66,7 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:                          engine,
-		CredStoreFactory:                credBackend,
+		Credentials:                     credential.NewStoreService(credential.NewMemoryStore(), nil),
 		InstalledParticleMountsResolver: mountsResolver,
 		Loader:                          loader,
 	})
@@ -185,7 +184,7 @@ func setupInMemoryDB(t *testing.T) *tx.DB {
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
 	}
-	if err := confmigrations.Migrate(migrator, "sqlite"); err != nil {
+	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("conf migrate: %v", err)
 	}
 	if err := convmigrations.Migrate(migrator, "sqlite"); err != nil {

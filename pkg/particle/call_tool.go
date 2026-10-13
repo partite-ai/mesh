@@ -90,10 +90,9 @@ func (s *Service) prepareCall(
 	}, nil
 }
 
-// credentials is the store of the particle's credentials. Its operations run
-// in the caller's transaction.
+// credentials is the store of the particle's credentials.
 func (c *preparedCall) credentials() creds.Store {
-	return c.service.credFactory.Scoped(c.installedID)
+	return NewCredentialStore(c.service.credentials, c.installedID)
 }
 
 // kv is the particle's KV store. Its operations run in the caller's

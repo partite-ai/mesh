@@ -93,8 +93,16 @@ func (s *fakeQueueStore) SendSynchronousRequest(ctx context.Context, connectionI
 		fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":%s}`, requestID, s.reply))}, nil
 }
 
-func (s *fakeQueueStore) ClaimAsyncResponse(context.Context) (*QueueRequest, serializable.Value, bool, error) {
-	return nil, nil, false, fmt.Errorf("not used by these tests")
+func (s *fakeQueueStore) ClaimAsyncResponse(context.Context, time.Time) (*AsyncResponse, bool, error) {
+	return nil, false, fmt.Errorf("not used by these tests")
+}
+
+func (s *fakeQueueStore) RetryAsyncResponse(context.Context, string, time.Time) error {
+	return fmt.Errorf("not used by these tests")
+}
+
+func (s *fakeQueueStore) NextAsyncResponseRetry(context.Context) (time.Time, bool, error) {
+	return time.Time{}, false, fmt.Errorf("not used by these tests")
 }
 
 func (s *fakeQueueStore) WatchAsyncResponses() ResponseWatcher {

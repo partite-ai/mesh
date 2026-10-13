@@ -30,7 +30,7 @@ func migratedTestDB(t *testing.T) *tx.DB {
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
 	}
-	if err := confmigrations.Migrate(migrator, "sqlite"); err != nil {
+	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	migrator.Close()

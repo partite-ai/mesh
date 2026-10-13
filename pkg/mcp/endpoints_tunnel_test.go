@@ -836,8 +836,16 @@ func (a queueStoreAdapter) SendSynchronousRequest(ctx context.Context, _, _ stri
 	return nil, ctx.Err()
 }
 
-func (a queueStoreAdapter) ClaimAsyncResponse(context.Context) (*QueueRequest, serializable.Value, bool, error) {
-	return nil, nil, false, nil
+func (a queueStoreAdapter) ClaimAsyncResponse(context.Context, time.Time) (*AsyncResponse, bool, error) {
+	return nil, false, nil
+}
+
+func (a queueStoreAdapter) RetryAsyncResponse(context.Context, string, time.Time) error {
+	return nil
+}
+
+func (a queueStoreAdapter) NextAsyncResponseRetry(context.Context) (time.Time, bool, error) {
+	return time.Time{}, false, nil
 }
 
 func (a queueStoreAdapter) WatchAsyncResponses() ResponseWatcher {

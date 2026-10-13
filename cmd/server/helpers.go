@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -64,16 +65,22 @@ type conversationMeshProvider struct {
 
 func (p *conversationMeshProvider) GetConversationMesh(ctx context.Context, conversationID string) (conversation.Conversation, *mesh.Mesh, error) {
 	conv, err := p.convStore.Get(ctx, conversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, fmt.Errorf("%w: conversation %s", mcp.ErrConversationGone, conversationID)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get conversation: %w", err)
 	}
 
-	mesh, err := p.meshProvider.GetMeshVersion(ctx, conv.MeshVersionID)
+	meshVersion, err := p.meshProvider.GetMeshVersion(ctx, conv.MeshVersionID)
+	if errors.Is(err, mesh.ErrVersionNotFound) {
+		return nil, nil, fmt.Errorf("%w: %w", mcp.ErrConversationGone, err)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get mesh: %w", err)
 	}
 
-	return conv, mesh, nil
+	return conv, meshVersion, nil
 }
 
 type apiKeyResolver struct {

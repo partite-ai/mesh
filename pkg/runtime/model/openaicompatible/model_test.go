@@ -1,0 +1,35 @@
+package openaicompatible
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+)
+
+// A reply with no answer, or one that is not JSON, fails with an error the
+// runtime retries.
+func TestABrokenReplyIsTransient(t *testing.T) {
+	for name, body := range map[string]string{
+		"no choices":         `{"id":"x","object":"chat.completion","model":"m","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":0,"total_tokens":1}}`,
+		"not json":           `{"id": "broken", "choices": [`,
+		"bad tool arguments": `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{nope"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(body))
+			}))
+			defer srv.Close()
+			m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+			_, err := m.HandleRequest(context.Background(), model.NewRequest())
+			var merr model.ModelError
+			if !errors.As(err, &merr) || !merr.IsTransient() {
+				t.Fatalf("err = %v, want a transient model error", err)
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 )
@@ -32,7 +33,7 @@ func TestStoresReadsEveryStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stores, err := NewMemoryConfiguration(db).Stores(ctx)
+	stores, err := NewMemoryConfiguration(db, credential.NewStoreService(credential.NewMemoryStore(), nil)).Stores(ctx)
 	if err != nil {
 		t.Fatalf("Stores() = %v", err)
 	}
@@ -49,7 +50,7 @@ func TestStoresReadsEveryStore(t *testing.T) {
 }
 
 func TestStoresReadsNoneWhenThereAreNone(t *testing.T) {
-	stores, err := NewMemoryConfiguration(migratedTestDB(t)).Stores(context.Background())
+	stores, err := NewMemoryConfiguration(migratedTestDB(t), credential.NewStoreService(credential.NewMemoryStore(), nil)).Stores(context.Background())
 	if err != nil || len(stores) != 0 {
 		t.Errorf("Stores() = %v, %v; want none", stores, err)
 	}

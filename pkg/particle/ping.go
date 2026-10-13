@@ -33,7 +33,7 @@ func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *p
 		return nil, nil, fmt.Errorf("particle ping: installed particle not found")
 	}
 
-	credStore := s.credFactory.Scoped(installedID)
+	credStore := NewCredentialStore(s.credentials, installedID)
 	kvStore := kvmem.New().Scoped("ping")
 
 	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, nil, prt.WithLog(forwardParticleLog))

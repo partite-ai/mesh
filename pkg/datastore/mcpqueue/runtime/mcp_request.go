@@ -310,15 +310,36 @@ func (s *McpRequestStore) awaitResponse(ctx context.Context, connectionID, reque
 	})
 }
 
-func (s *McpRequestStore) ClaimAsyncResponse(ctx context.Context) (*mcp.QueueRequest, serializable.Value, bool, error) {
-	result, err := s.mcpQueueRequestQueries.DeliverAsyncResponse(ctx)
+func (s *McpRequestStore) ClaimAsyncResponse(ctx context.Context, now time.Time) (*mcp.AsyncResponse, bool, error) {
+	result, err := s.mcpQueueRequestQueries.DeliverAsyncResponse(ctx, now)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, nil, false, err
+		return nil, false, err
 	}
-	return result.Response, result.ResponseCorrelationKey, true, nil
+	return &mcp.AsyncResponse{
+		ID:             result.ID.ExternalRepresentation(),
+		Response:       result.Response,
+		CorrelationKey: result.ResponseCorrelationKey,
+		Attempts:       result.ReplyAttempts,
+	}, true, nil
+}
+
+func (s *McpRequestStore) RetryAsyncResponse(ctx context.Context, id string, retryAt time.Time) error {
+	requestID, err := common.ParseID[mcpqdb.McpQueueRequest](id)
+	if err != nil {
+		return err
+	}
+	return s.mcpQueueRequestQueries.RetryAsyncResponse(ctx, requestID, retryAt)
+}
+
+func (s *McpRequestStore) NextAsyncResponseRetry(ctx context.Context) (time.Time, bool, error) {
+	next, err := s.mcpQueueRequestQueries.NextAsyncResponseRetry(ctx)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return next.Value(), next.HasValue(), nil
 }
 
 func (s *McpRequestStore) WatchAsyncResponses() mcp.ResponseWatcher {

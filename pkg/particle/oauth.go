@@ -109,9 +109,8 @@ type ClientCredentialsRequest struct {
 }
 
 // FetchClientCredentialsToken performs the grant immediately and returns the
-// resulting token. The caller writes the token to its credential store as
-// SecretRoleAccessToken; the runtime's HTTPRefresher re-runs this grant on
-// each token expiration.
+// resulting token, which shows the client's credentials work. The credential
+// service mints a new token when this one expires.
 func FetchClientCredentialsToken(ctx context.Context, req ClientCredentialsRequest) (*oauth2.Token, error) {
 	if req.TokenURL == "" {
 		return nil, fmt.Errorf("particle oauth: TokenURL is required")

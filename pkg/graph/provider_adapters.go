@@ -28,7 +28,9 @@ type providerAdapter interface {
 	// input.
 	// It returns an error when the member is absent.
 	providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error)
-	providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error)
+	// providerConfigToGraphQL describes a stored config. Its secrets are stored
+	// apart; secretSet says which of them are set.
+	providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error)
 }
 
 var providerAdapters = []providerAdapter{
@@ -118,12 +120,11 @@ func (a anthropicAdapter) providerConfigFromInput(in *model.ModelProviderConfigI
 	return encodeProviderConfig(&anthropic.ModelProviderConfig{ApiKey: in.Anthropic.Value().APIKey})
 }
 
-func (anthropicAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error) {
-	conf, err := decodeProviderConfig[anthropic.ModelProviderConfig](raw, "anthropic")
-	if err != nil {
+func (anthropicAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+	if _, err := decodeProviderConfig[anthropic.ModelProviderConfig](raw, "anthropic"); err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigAnthropic{APIKeySet: conf.ApiKey != ""}, nil
+	return &model.ModelProviderConfigAnthropic{APIKeySet: secretSet("apiKey")}, nil
 }
 
 type openAIAdapter struct{}
@@ -142,12 +143,11 @@ func (a openAIAdapter) providerConfigFromInput(in *model.ModelProviderConfigInpu
 	return encodeProviderConfig(&openai.ModelProviderConfig{ApiKey: in.OpenAi.Value().APIKey})
 }
 
-func (openAIAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error) {
-	conf, err := decodeProviderConfig[openai.ModelProviderConfig](raw, "openai")
-	if err != nil {
+func (openAIAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+	if _, err := decodeProviderConfig[openai.ModelProviderConfig](raw, "openai"); err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigOpenAi{APIKeySet: conf.ApiKey != ""}, nil
+	return &model.ModelProviderConfigOpenAi{APIKeySet: secretSet("apiKey")}, nil
 }
 
 type googleAdapter struct{}
@@ -182,20 +182,20 @@ func (a googleAdapter) providerConfigFromInput(in *model.ModelProviderConfigInpu
 	return encodeProviderConfig(conf)
 }
 
-func (googleAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error) {
+func (googleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[google.ModelProviderConfig](raw, "google")
 	if err != nil {
 		return nil, err
 	}
 	out := &model.ModelProviderConfigGoogleGenAi{}
 	if conf.Gemini != nil {
-		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: conf.Gemini.ApiKey != ""}
+		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: secretSet("gemini.apiKey")}
 	}
 	if conf.Vertex != nil {
 		out.Vertex = &model.ModelProviderConfigGoogleGenAIVertex{
 			ProjectID:            conf.Vertex.ProjectID,
 			Location:             conf.Vertex.Location,
-			ServiceAccountKeySet: conf.Vertex.ServiceAccountKey != "",
+			ServiceAccountKeySet: secretSet("vertex.serviceAccountKey"),
 		}
 	}
 	return out, nil
@@ -225,14 +225,14 @@ func (a openAICompatibleAdapter) providerConfigFromInput(in *model.ModelProvider
 	})
 }
 
-func (openAICompatibleAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error) {
+func (openAICompatibleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[openaicompatible.ModelProviderConfig](raw, "openai compatible")
 	if err != nil {
 		return nil, err
 	}
 	return &model.ModelProviderConfigOpenAICompatible{
 		URL:         conf.URL,
-		APITokenSet: conf.ApiToken.HasValue() && conf.ApiToken.Value() != "",
+		APITokenSet: secretSet("apiToken"),
 	}, nil
 }
 
@@ -259,12 +259,12 @@ func (a fireworksAdapter) providerConfigFromInput(in *model.ModelProviderConfigI
 	return encodeProviderConfig(conf)
 }
 
-func (fireworksAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error) {
+func (fireworksAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[fireworks.ModelProviderConfig](raw, "fireworks")
 	if err != nil {
 		return nil, err
 	}
-	out := &model.ModelProviderConfigFireworks{APIKeySet: conf.ApiKey != ""}
+	out := &model.ModelProviderConfigFireworks{APIKeySet: secretSet("apiKey")}
 	if conf.AccountID != "" {
 		out.AccountID = &conf.AccountID
 	}
@@ -287,10 +287,9 @@ func (a cerebrasAdapter) providerConfigFromInput(in *model.ModelProviderConfigIn
 	return encodeProviderConfig(&cerebras.ModelProviderConfig{ApiKey: in.Cerebras.Value().APIKey})
 }
 
-func (cerebrasAdapter) providerConfigToGraphQL(raw json.RawMessage) (model.ModelProviderConfig, error) {
-	conf, err := decodeProviderConfig[cerebras.ModelProviderConfig](raw, "cerebras")
-	if err != nil {
+func (cerebrasAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+	if _, err := decodeProviderConfig[cerebras.ModelProviderConfig](raw, "cerebras"); err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigCerebras{APIKeySet: conf.ApiKey != ""}, nil
+	return &model.ModelProviderConfigCerebras{APIKeySet: secretSet("apiKey")}, nil
 }

@@ -37,7 +37,8 @@ func resumeTokenFor(conversationID, connectionID string, token serializable.Valu
 // the request was a tool call or a resource read.
 //
 // An error the server answered with is a failed call or read, so it becomes an
-// error response the agent sees, not a failure to deliver.
+// error response the agent sees, not a failure to deliver. So does a reply that
+// cannot be read: reading it again would fail the same way.
 func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueRequest, correlationKey serializable.Value) (*externaltool.CallResponse, error) {
 	connectionID, ok := serializable.GetMapValue[string](correlationKey, "connection_id")
 	if !ok {
@@ -48,7 +49,7 @@ func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueReq
 	if err != nil {
 		var wire *sdkjsonrpc.Error
 		if !errors.As(err, &wire) {
-			return nil, err
+			return unreadableReply(err), nil
 		}
 		return &externaltool.CallResponse{
 			Output:  []any{serializable.VString(fmt.Sprintf("JSONRPC error [%v]: %s", wire.Code, wire.Message))},
@@ -60,7 +61,7 @@ func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueReq
 	if !isRead {
 		var result sdk.CallToolResult
 		if err := json.Unmarshal(response.Result, &result); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal tool result: %w", err)
+			return unreadableReply(fmt.Errorf("the tool result: %w", err)), nil
 		}
 		return g.CreateToolCallResponse(ctx, connectionID, &result)
 	}
@@ -70,11 +71,19 @@ func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueReq
 	limit, _ := serializable.GetMapValue[int](read, "limit")
 	var result sdk.ReadResourceResult
 	if err := json.Unmarshal(response.Result, &result); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal resource read result: %w", err)
+		return unreadableReply(fmt.Errorf("the resource read result: %w", err)), nil
 	}
 	output, err := g.readOutput(ctx, handle, &result, offset, limit)
 	if err != nil {
 		return nil, err
 	}
 	return &externaltool.CallResponse{Output: output}, nil
+}
+
+// unreadableReply is the response to a call whose reply cannot be read.
+func unreadableReply(err error) *externaltool.CallResponse {
+	return &externaltool.CallResponse{
+		Output:  []any{serializable.VString(fmt.Sprintf("The MCP server's reply could not be read: %v", err))},
+		IsError: true,
+	}
 }

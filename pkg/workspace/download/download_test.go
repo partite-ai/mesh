@@ -256,7 +256,7 @@ func newHarness(t *testing.T, backend filestore.Backend) *harness {
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
 	}
-	if err := confmigrations.Migrate(migrator, "sqlite"); err != nil {
+	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("conf migrate: %v", err)
 	}
 	if err := convmigrations.Migrate(migrator, "sqlite"); err != nil {

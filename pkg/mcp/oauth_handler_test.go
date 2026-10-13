@@ -5,182 +5,133 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/oauth2"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/errors"
-	"github.com/partite-ai/mesh/pkg/oauth"
 )
 
-type fakeClientInfoStore struct {
-	info *oauth.ClientInfo
+var oauthKey = credential.Key{
+	Owner: credential.Owner{Kind: ConnectionCredentialOwnerKind, ID: "mcpc_1"},
+	Name:  "oauth",
 }
 
-func (s *fakeClientInfoStore) GetOAuthClientInfo(context.Context) (*oauth.ClientInfo, error) {
-	return s.info, nil
+// tokenEndpoint serves renewed and client credentials tokens, and counts the
+// requests.
+type tokenEndpoint struct {
+	*httptest.Server
+	requests atomic.Int32
+	refuse   atomic.Bool
 }
 
-type fakeTokenStore struct {
-	mu     sync.Mutex
-	token  *oauth2.Token
-	writes int
-}
-
-func (s *fakeTokenStore) GetOAuthToken(context.Context) (*oauth2.Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.token, nil
-}
-
-func (s *fakeTokenStore) StoreOAuthToken(_ context.Context, token *oauth2.Token) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.token = token
-	s.writes++
-	return nil
-}
-
-func (s *fakeTokenStore) snapshot() (*oauth2.Token, int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.token, s.writes
-}
-
-// newTokenEndpoint serves refreshed and client-credentials tokens.
-func newTokenEndpoint(t *testing.T) *httptest.Server {
+func newTokenEndpoint(t *testing.T) *tokenEndpoint {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	e := &tokenEndpoint{}
+	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		if e.refuse.Load() {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"access_token":"fresh-token","token_type":"Bearer","refresh_token":"next-refresh","expires_in":3600}`))
 	}))
-	t.Cleanup(server.Close)
-	return server
+	t.Cleanup(e.Close)
+	return e
 }
 
-// An expired access token is refreshed and the result written back so other
-// processes reuse it rather than each refreshing separately.
-func TestStoredTokenHandlerRefreshesAndPersists(t *testing.T) {
+// newHandler stores an authorization code credential whose token expires at
+// expiry, and returns a handler over it.
+func newHandler(t *testing.T, endpoint *tokenEndpoint, expiry time.Time) *storedTokenHandler {
+	t.Helper()
+	service := credential.NewStoreService(credential.NewMemoryStore(), endpoint.Client())
+	err := service.Put(context.Background(), oauthKey, &credential.Credential{
+		Method: "oauth_authorization_code",
+		OAuth: &credential.OAuth{
+			Grant:    credential.GrantTypeAuthorizationCode,
+			TokenURL: endpoint.URL,
+			ClientID: "c",
+		},
+		Token: &oauth2.Token{AccessToken: "stored-token", RefreshToken: "a-refresh-token", Expiry: expiry},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newStoredTokenHandler(NewCredentialTokens(service, oauthKey))
+}
+
+func handedToken(t *testing.T, handler *storedTokenHandler) string {
+	t.Helper()
+	source, err := handler.TokenSource(context.Background())
+	if err != nil {
+		t.Fatalf("TokenSource: %v", err)
+	}
+	token, err := source.Token()
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	return token.AccessToken
+}
+
+// An expired access token is renewed once, and the renewed one is handed out
+// to the requests that follow.
+func TestStoredTokenHandlerRenewsAnExpiredToken(t *testing.T) {
 	endpoint := newTokenEndpoint(t)
-
-	tokens := &fakeTokenStore{token: &oauth2.Token{
-		AccessToken:  "stale-token",
-		RefreshToken: "a-refresh-token",
-		Expiry:       time.Now().Add(-time.Hour),
-	}}
-	handler := newStoredTokenHandler(
-		AuthFlowOAuthAuthorizationCode,
-		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: endpoint.URL}},
-		tokens,
-	)
-
-	source, err := handler.TokenSource(context.Background())
-	if err != nil {
-		t.Fatalf("TokenSource: %v", err)
+	handler := newHandler(t, endpoint, time.Now().Add(-time.Hour))
+	for range 3 {
+		if got := handedToken(t, handler); got != "fresh-token" {
+			t.Errorf("handed %q, want the renewed token", got)
+		}
 	}
-	token, err := source.Token()
-	if err != nil {
-		t.Fatalf("Token: %v", err)
-	}
-	if token.AccessToken != "fresh-token" {
-		t.Errorf("access token = %q, want the refreshed one", token.AccessToken)
-	}
-
-	stored, writes := tokens.snapshot()
-	if writes != 1 {
-		t.Errorf("token store writes = %d, want 1", writes)
-	}
-	if stored.AccessToken != "fresh-token" {
-		t.Errorf("stored access token = %q", stored.AccessToken)
-	}
-
-	// A second read of a still-valid token must not write again.
-	if _, err := source.Token(); err != nil {
-		t.Fatalf("second Token: %v", err)
-	}
-	if _, writes = tokens.snapshot(); writes != 1 {
-		t.Errorf("token store writes = %d after a cached read, want 1", writes)
+	if n := endpoint.requests.Load(); n != 1 {
+		t.Errorf("the token endpoint was called %d times, want 1", n)
 	}
 }
 
-// A still-valid token is used as is, with no refresh call and no write.
-func TestStoredTokenHandlerUsesValidTokenUnchanged(t *testing.T) {
-	tokens := &fakeTokenStore{token: &oauth2.Token{
-		AccessToken: "good-token",
-		Expiry:      time.Now().Add(time.Hour),
-	}}
-	handler := newStoredTokenHandler(
-		AuthFlowOAuthAuthorizationCode,
-		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: "http://unused.invalid/token"}},
-		tokens,
-	)
-
-	source, err := handler.TokenSource(context.Background())
-	if err != nil {
-		t.Fatalf("TokenSource: %v", err)
-	}
-	token, err := source.Token()
-	if err != nil {
-		t.Fatalf("Token: %v", err)
-	}
-	if token.AccessToken != "good-token" {
-		t.Errorf("access token = %q, want the stored one", token.AccessToken)
-	}
-	if _, writes := tokens.snapshot(); writes != 0 {
-		t.Errorf("token store writes = %d, want 0", writes)
-	}
-}
-
-func TestClientCredentialsHandlerFetchesToken(t *testing.T) {
+// A still-valid token is used as is.
+func TestStoredTokenHandlerUsesAValidToken(t *testing.T) {
 	endpoint := newTokenEndpoint(t)
-
-	handler := newStoredTokenHandler(
-		AuthFlowOAuthClientCredentials,
-		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", ClientSecret: "s", TokenURL: endpoint.URL}},
-		&fakeTokenStore{},
-	)
-
-	source, err := handler.TokenSource(context.Background())
-	if err != nil {
-		t.Fatalf("TokenSource: %v", err)
+	handler := newHandler(t, endpoint, time.Now().Add(time.Hour))
+	if got := handedToken(t, handler); got != "stored-token" {
+		t.Errorf("handed %q, want the stored one", got)
 	}
-	token, err := source.Token()
-	if err != nil {
-		t.Fatalf("Token: %v", err)
-	}
-	if token.AccessToken != "fresh-token" {
-		t.Errorf("access token = %q", token.AccessToken)
+	if n := endpoint.requests.Load(); n != 0 {
+		t.Errorf("the token endpoint was called %d times", n)
 	}
 }
 
 // An unauthorized connection has to say so in terms a user can act on.
 func TestStoredTokenHandlerReportsMissingAuthorization(t *testing.T) {
+	endpoint := newTokenEndpoint(t)
 	cases := []struct {
 		name        string
-		clientInfo  *oauth.ClientInfo
-		token       *oauth2.Token
+		handler     func() *storedTokenHandler
 		wantMessage string
 	}{
-		{name: "no client", clientInfo: nil, wantMessage: "no stored OAuth client"},
 		{
-			name:        "no token",
-			clientInfo:  &oauth.ClientInfo{ClientID: "c", TokenURL: "http://unused.invalid/token"},
-			token:       nil,
+			name: "nothing stored",
+			handler: func() *storedTokenHandler {
+				return newStoredTokenHandler(NewCredentialTokens(credential.NewStoreService(credential.NewMemoryStore(), nil), oauthKey))
+			},
 			wantMessage: "has not been authorized",
 		},
+		{
+			name: "grant refused",
+			handler: func() *storedTokenHandler {
+				endpoint.refuse.Store(true)
+				return newHandler(t, endpoint, time.Now().Add(-time.Hour))
+			},
+			wantMessage: "Reconnect",
+		},
 	}
-
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			handler := newStoredTokenHandler(
-				AuthFlowOAuthAuthorizationCode,
-				&fakeClientInfoStore{info: tc.clientInfo},
-				&fakeTokenStore{token: tc.token},
-			)
-
-			_, err := handler.TokenSource(context.Background())
+			_, err := tc.handler().TokenSource(context.Background())
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -195,96 +146,33 @@ func TestStoredTokenHandlerReportsMissingAuthorization(t *testing.T) {
 	}
 }
 
-// Authorize is the escalation path. With nothing tried yet there is nothing to
+// Authorize is the escalation path. With nothing sent yet there is nothing to
 // retry, so it must fail rather than loop.
 func TestAuthorizeWithoutATokenFails(t *testing.T) {
-	handler := newStoredTokenHandler(
-		AuthFlowOAuthAuthorizationCode,
-		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: "http://unused.invalid/token"}},
-		&fakeTokenStore{token: &oauth2.Token{AccessToken: "t", Expiry: time.Now().Add(time.Hour)}},
-	)
-
+	handler := newHandler(t, newTokenEndpoint(t), time.Now().Add(time.Hour))
 	resp := &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}
 	if err := handler.Authorize(context.Background(), nil, resp); err == nil {
-		t.Fatal("expected Authorize to fail when no token source had been built")
+		t.Fatal("expected Authorize to fail when no token had been sent")
 	}
 }
 
-// A rejection refreshes even though the token has not expired, and writes the result.
-// The server's answer is what decides a token is spent, not its stated expiry.
-func TestAuthorizeRefreshesAnUnexpiredToken(t *testing.T) {
+// A rejection renews even though the token has not expired: the server's
+// answer is what decides a token is spent, not its stated expiry.
+func TestAuthorizeRenewsAnUnexpiredToken(t *testing.T) {
 	endpoint := newTokenEndpoint(t)
-
-	tokens := &fakeTokenStore{token: &oauth2.Token{
-		AccessToken:  "accepted-until-it-was-not",
-		RefreshToken: "a-refresh-token",
-		Expiry:       time.Now().Add(time.Hour),
-	}}
-	handler := newStoredTokenHandler(
-		AuthFlowOAuthAuthorizationCode,
-		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: endpoint.URL}},
-		tokens,
-	)
-
-	// One request goes out first, so there is something for the server to reject.
-	if _, err := handler.TokenSource(context.Background()); err != nil {
-		t.Fatalf("TokenSource: %v", err)
-	}
-	if _, writes := tokens.snapshot(); writes != 0 {
-		t.Fatalf("an unexpired token was rewritten %d times", writes)
+	handler := newHandler(t, endpoint, time.Now().Add(time.Hour))
+	if got := handedToken(t, handler); got != "stored-token" {
+		t.Fatalf("handed %q", got)
 	}
 
 	resp := &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}
 	if err := handler.Authorize(context.Background(), nil, resp); err != nil {
 		t.Fatalf("Authorize: %v", err)
 	}
-
-	stored, writes := tokens.snapshot()
-	if stored.AccessToken != "fresh-token" {
-		t.Errorf("stored %q, want the refreshed token", stored.AccessToken)
+	if got := handedToken(t, handler); got != "fresh-token" {
+		t.Errorf("handed %q, want the renewed token", got)
 	}
-	if writes != 1 {
-		t.Errorf("want one write, got %d", writes)
-	}
-
-	// And the transport is handed the new one.
-	source, err := handler.TokenSource(context.Background())
-	if err != nil {
-		t.Fatalf("TokenSource: %v", err)
-	}
-	token, err := source.Token()
-	if err != nil {
-		t.Fatalf("Token: %v", err)
-	}
-	if token.AccessToken != "fresh-token" {
-		t.Errorf("handed %q, want the refreshed token", token.AccessToken)
-	}
-}
-
-// A token is written when it changes and not on every request that follows.
-func TestStoredTokenHandlerWritesARefreshOnce(t *testing.T) {
-	endpoint := newTokenEndpoint(t)
-
-	tokens := &fakeTokenStore{token: &oauth2.Token{
-		AccessToken:  "stale-token",
-		RefreshToken: "a-refresh-token",
-		Expiry:       time.Now().Add(-time.Hour),
-	}}
-	handler := newStoredTokenHandler(
-		AuthFlowOAuthAuthorizationCode,
-		&fakeClientInfoStore{info: &oauth.ClientInfo{ClientID: "c", TokenURL: endpoint.URL}},
-		tokens,
-	)
-
-	// The transport asks before every outgoing request, so several in a row is the
-	// ordinary case.
-	for range 3 {
-		if _, err := handler.TokenSource(context.Background()); err != nil {
-			t.Fatalf("TokenSource: %v", err)
-		}
-	}
-
-	if _, writes := tokens.snapshot(); writes != 1 {
-		t.Errorf("want one write across three requests, got %d", writes)
+	if n := endpoint.requests.Load(); n != 1 {
+		t.Errorf("the token endpoint was called %d times, want 1", n)
 	}
 }

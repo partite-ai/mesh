@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -17,7 +18,8 @@ import (
 )
 
 type MemoryConfiguration struct {
-	db *tx.DB
+	db          *tx.DB
+	credentials credential.Service
 
 	profiles  configuration.MemoryInteractionProfileQueries
 	stores    configuration.MemoryStoreQueries
@@ -29,15 +31,16 @@ type MemoryConfiguration struct {
 
 var _ memory.Configuration = (*MemoryConfiguration)(nil)
 
-func NewMemoryConfiguration(db *tx.DB) *MemoryConfiguration {
+func NewMemoryConfiguration(db *tx.DB, credentials credential.Service) *MemoryConfiguration {
 	return &MemoryConfiguration{
-		db:        db,
-		profiles:  configuration.NewMemoryInteractionProfileQueries(db),
-		stores:    configuration.NewMemoryStoreQueries(db),
-		scopes:    configuration.NewMemoryStoreScopeQueries(db),
-		meshes:    configuration.NewMeshQueries(db),
-		models:    configuration.NewModelProfileQueries(db),
-		embedders: configuration.NewEmbeddingProfileQueries(db),
+		db:          db,
+		credentials: credentials,
+		profiles:    configuration.NewMemoryInteractionProfileQueries(db),
+		stores:      configuration.NewMemoryStoreQueries(db),
+		scopes:      configuration.NewMemoryStoreScopeQueries(db),
+		meshes:      configuration.NewMeshQueries(db),
+		models:      configuration.NewModelProfileQueries(db),
+		embedders:   configuration.NewEmbeddingProfileQueries(db),
 	}
 }
 
@@ -176,7 +179,7 @@ func (c *MemoryConfiguration) Model(ctx context.Context, id string) (model.Model
 	if err != nil {
 		return nil, fmt.Errorf("read model profile %s: %w", id, err)
 	}
-	return modelFromProfile(ctx, profile)
+	return modelFromProfile(ctx, c.credentials, profile)
 }
 
 func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Embedder, error) {
@@ -190,7 +193,7 @@ func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Em
 	if err != nil {
 		return nil, fmt.Errorf("read embedding profile %s: %w", id, err)
 	}
-	return embedderFromProfile(ctx, profile)
+	return embedderFromProfile(ctx, c.credentials, profile)
 }
 
 // storeOf turns one row into the store the engine reads.
@@ -246,20 +249,28 @@ func profileOf(row *configuration.MemoryInteractionProfile) *memory.InteractionP
 	}
 }
 
-func modelFromProfile(ctx context.Context, profile *configuration.ModelProfile) (model.Model, error) {
+func modelFromProfile(ctx context.Context, credentials credential.Service, profile *configuration.ModelProfile) (model.Model, error) {
 	var conf model.ProfileConfig
 	if err := json.Unmarshal(profile.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read profile config: %w", err)
 	}
-	return provider.NewModel(ctx, profile.ProviderType, profile.ProviderConfig, &conf)
+	providerConfig, err := provider.ConfigWithSecrets(ctx, credentials, profile.ProviderID.ExternalRepresentation(), profile.ProviderConfig)
+	if err != nil {
+		return nil, err
+	}
+	return provider.NewModel(ctx, profile.ProviderType, providerConfig, &conf)
 }
 
-func embedderFromProfile(ctx context.Context, profile *configuration.EmbeddingProfile) (model.Embedder, error) {
+func embedderFromProfile(ctx context.Context, credentials credential.Service, profile *configuration.EmbeddingProfile) (model.Embedder, error) {
 	var conf model.EmbeddingProfileConfig
 	if err := json.Unmarshal(profile.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read embedding profile config: %w", err)
 	}
-	return provider.NewEmbedder(ctx, profile.ProviderType, profile.ProviderConfig, &conf)
+	providerConfig, err := provider.ConfigWithSecrets(ctx, credentials, profile.ProviderID.ExternalRepresentation(), profile.ProviderConfig)
+	if err != nil {
+		return nil, err
+	}
+	return provider.NewEmbedder(ctx, profile.ProviderType, providerConfig, &conf)
 }
 
 // stringOf is what a nullable column holds, and an empty string for null.

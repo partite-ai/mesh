@@ -18,7 +18,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/openai/openai-go v1.12.0
 	github.com/partite-ai/mnemonic v0.0.0-20261008155839-2ec6215eca3b
-	github.com/partite-ai/modelg v0.0.0-20261005214543-2209b24d58b5
+	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf
 	github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c
@@ -34,6 +34,12 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.57.0
 	zombiezen.com/go/sqlite v1.4.2
+)
+
+require (
+	github.com/danieljoos/wincred v1.2.3 // indirect
+	github.com/godbus/dbus/v5 v5.2.2 // indirect
+	github.com/zalando/go-keyring v0.2.8 // indirect
 )
 
 require (

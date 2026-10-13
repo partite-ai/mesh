@@ -9,6 +9,7 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
@@ -89,7 +90,19 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 		if string(raw) != c.json {
 			t.Fatalf("%s: got %s want %s", c.typ, raw, c.json)
 		}
-		got, err := a.providerConfigToGraphQL(json.RawMessage(raw))
+		// What is stored: the config without its secrets, which are kept apart.
+		fields, err := provider.SecretFields(c.typ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		public, secrets, err := provider.SplitSecrets(raw, fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := a.providerConfigToGraphQL(public, func(field string) bool {
+			_, ok := secrets[credential.SecretRole(field)]
+			return ok
+		})
 		if err != nil {
 			t.Fatalf("%s: %v", c.typ, err)
 		}
@@ -99,16 +112,14 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 	}
 }
 
-// The adapters do not validate, so the test can build a row with an empty
-// key.
-func TestAnEmptyStoredSecretReadsBackAsNotSet(t *testing.T) {
-	a, _ := adapterFor(rtmodel.ProviderTypeAnthropic)
-	got, err := a.providerConfigToGraphQL(json.RawMessage(`{"apiKey":""}`))
+// An empty key is not kept as a secret.
+func TestAnEmptySecretIsNotStored(t *testing.T) {
+	public, secrets, err := provider.SplitSecrets(json.RawMessage(`{"apiKey":""}`), []string{"apiKey"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.(*model.ModelProviderConfigAnthropic).APIKeySet {
-		t.Fatal("an empty key reads back as set")
+	if len(secrets) != 0 || string(public) != `{}` {
+		t.Fatalf("stored %s with secrets %v", public, secrets)
 	}
 }
 

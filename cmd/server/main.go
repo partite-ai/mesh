@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"time"
 
 	"github.com/codingconcepts/env"
@@ -19,8 +18,6 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
-	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
@@ -34,7 +31,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/middleware"
-	"github.com/partite-ai/mesh/pkg/particle"
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
 	"github.com/partite-ai/mesh/pkg/rest"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
@@ -42,7 +38,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
-	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
 	"github.com/partite-ai/modelg"
 	prtruntime "github.com/partite-ai/particles/runtime"
 	"github.com/partite-ai/wacogo"
@@ -51,15 +46,19 @@ import (
 )
 
 type config struct {
-	ServerPort               string        `env:"SERVER_PORT" default:"8080"`
-	CloudBaseUrl             string        `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
-	CloudApiKeyId            string        `env:"CLOUD_API_KEY_ID" default:""`
-	CloudApiSecret           string        `env:"CLOUD_API_KEY_SECRET" default:""`
-	ConfigurationMode        string        `env:"CONFIGURATION_MODE" default:"cloud"`
-	CloudTracingEnabled      bool          `env:"CLOUD_TRACING_ENABLED" default:"false"`
-	DBUrl                    string        `env:"DB_URL" default:""`
-	DBPoolSize               int           `env:"DB_POOL_SIZE" default:"10"`
-	McpQueueDBUrl            string        `env:"MCP_QUEUE_DB_URL" default:""`
+	ServerPort          string `env:"SERVER_PORT" default:"8080"`
+	CloudBaseUrl        string `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
+	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`
+	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""`
+	ConfigurationMode   string `env:"CONFIGURATION_MODE" default:"cloud"`
+	CloudTracingEnabled bool   `env:"CLOUD_TRACING_ENABLED" default:"false"`
+	DBUrl               string `env:"DB_URL" default:""`
+	DBPoolSize          int    `env:"DB_POOL_SIZE" default:"10"`
+	McpQueueDBUrl       string `env:"MCP_QUEUE_DB_URL" default:""`
+	CredentialsDBUrl    string `env:"CREDENTIALS_DB_URL" default:""`
+	// CredentialKeyProvider is where the key that seals stored credentials is
+	// kept: keychain, the operating system's, or none, to store them unsealed.
+	CredentialKeyProvider    string        `env:"CREDENTIAL_KEY_PROVIDER" default:"keychain"`
 	MemoryDBUrl              string        `env:"MEMORY_DB_URL" default:""`
 	MemoryExtractWorkers     int           `env:"MEMORY_EXTRACT_WORKERS" default:"4"`
 	MemoryConsolidateWorkers int           `env:"MEMORY_CONSOLIDATE_WORKERS" default:"2"`
@@ -148,6 +147,14 @@ func run(ctx context.Context) error {
 		conf.McpQueueDBUrl = mcpQueueDBURL
 	}
 
+	if conf.CredentialsDBUrl == "" {
+		credentialsDBURL, err := getDefaultDBURL("credentials.db")
+		if err != nil {
+			return fmt.Errorf("failed to get default credentials database URL: %w", err)
+		}
+		conf.CredentialsDBUrl = credentialsDBURL
+	}
+
 	if conf.MemoryDBUrl == "" {
 		memoryDBURL, err := getDefaultDBURL("memory.db")
 		if err != nil {
@@ -199,12 +206,6 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("failed to open database: %w", err)
 		}
 		defer sdb.Close()
-
-		if conf.ConfigurationMode == "local" {
-			if err := confmigrations.Migrate(sdb, "sqlite"); err != nil {
-				return fmt.Errorf("failed to migrate configuration database: %w", err)
-			}
-		}
 
 		if err := convmigrations.Migrate(sdb, "sqlite"); err != nil {
 			return fmt.Errorf("failed to migrate conversation database: %w", err)
@@ -271,12 +272,8 @@ func run(ctx context.Context) error {
 		embedWorkers:       conf.MemoryEmbedWorkers,
 	}
 
-	// Particle subsystem singletons. The wacogo engine compiles the embedded
-	// runtime WASM once; the resulting *particle.Service is reused across
-	// every tool dispatch. The KV store is conversation-scoped and always
-	// local — conversations live on this mesh in both modes. Only the
-	// credential store and the install/artifact lookups differ between
-	// local and cloud modes.
+	// The wacogo engine compiles the embedded runtime WASM once; the
+	// configuration provider's particle service runs every tool dispatch on it.
 	// Per-host wasm policy: cap each particle's linear memory and enable
 	// hard CPU interruption so a tight wasm loop respects the per-call
 	// context deadline (set in the executor). Without CloseOnContextDone,
@@ -322,145 +319,19 @@ func run(ctx context.Context) error {
 		filestoreBackend,
 	)
 
-	var particleService *particle.Service
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
-		particleCredBackend := confruntime.NewParticleCredentialBackend(
-			configuration.NewParticleCredentialQueries(txDB),
-			configuration.NewParticleCredentialSecretQueries(txDB),
-		)
-		particleLoader := confruntime.NewLocalParticleLoader(
-			configuration.NewInstalledParticleQueries(txDB),
-			configuration.NewParticleArtifactQueries(txDB),
-		)
-		mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(
-			configuration.NewInstalledParticleQueries(txDB),
-			configuration.NewInstalledParticleMountQueries(txDB),
-			workspaceReg,
-		)
-
-		particleService, err = particle.NewService(ctx, particle.ServiceConfig{
-			Engine:                          wacogoEngine,
-			CredStoreFactory:                particleCredBackend,
-			InstalledParticleMountsResolver: mountsResolver,
-			Loader:                          particleLoader,
-			ToolCallTimeout:                 conf.ParticleToolCallTimeout,
-		})
-		if err != nil {
-			return fmt.Errorf("particle service: %w", err)
-		}
-
-		// Background drain for deleted workspaces. Deletion enqueues a
-		// row in workspace_pending_delete and removes the metadata row;
-		// the worker purges the KV namespace + fs subtree on its own
-		// cadence so file IO stays off the delete hotpath.
-		cleanupWorker := cleanup.NewWorker(
-			txDB,
-			configuration.NewWorkspacePendingDeleteQueries(txDB),
-			conversation.NewWorkspaceKVQueries(txDB),
-			filestoreBackend,
-			cleanup.Config{},
-		)
-		go cleanupWorker.Run(ctx)
-
-		// Sweep orphan particle artifacts every 5 minutes. Artifacts older
-		// than 1 hour that nothing references are deleted. The 1-hour grace
-		// prevents race-deleting an artifact that's mid-upload but not yet
-		// attached. Cloud mode does this sweep on the control plane, not here.
-		go func() {
-			artifacts := configuration.NewParticleArtifactQueries(txDB)
-			ticker := time.NewTicker(5 * time.Minute)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					cutoff := time.Now().Add(-1 * time.Hour)
-					_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-						return struct{}{}, artifacts.DeleteOrphanParticleArtifactsOlderThan(ctx, cutoff)
-					})
-					if err != nil {
-						log.Error(ctx, "particle artifact GC sweep failed", "error", err)
-					}
-				}
-			}
-		}()
-
-		// Discard tunnel keys nothing claimed. A key is minted the moment an
-		// operator asks for one, so its secret can be shown then; if the page is
-		// abandoned the key is never attached to a subscription and this removes it.
-		go func() {
-			tunnelStore := confruntime.NewMcpTunnelStore(txDB)
-			ticker := time.NewTicker(1 * time.Hour)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					if err := tunnelStore.DiscardUnattachedTunnelKeys(ctx); err != nil {
-						log.Error(ctx, "unattached tunnel key sweep failed", "error", err)
-					}
-				}
-			}
-		}()
-
-		configProvider, err = newLocalConfigProvider(ctx, txDB, particleService, webhookRuntime,
-			workspaceReg, conf.DownloadLinkTTL, memorySettings)
-		if err != nil {
-			return err
-		}
+		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
+			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, workspaceReg, filestoreBackend,
+			conf.DownloadLinkTTL, memorySettings)
 	} else {
-		var baseURL *url.URL
-		baseURL, err = url.Parse(conf.CloudBaseUrl)
-		if err != nil {
-			return fmt.Errorf("failed to parse CLOUD_BASE_URL: %w", err)
-		}
-		baseURL = baseURL.JoinPath("/remotestore/configuration/")
-
-		cacheDir := conf.ParticleBlobCacheDir
-		if cacheDir == "" {
-			cacheDir, err = defaultDataDir(filepath.Join("particles", "blobs"))
-			if err != nil {
-				return fmt.Errorf("default particle blob cache dir: %w", err)
-			}
-		}
-		var blobCache remoteruntime.BlobCache
-		if disk, err := remoteruntime.NewDiskBlobCache(cacheDir); err != nil {
-			// Cache is best-effort; log and continue without it so a
-			// read-only filesystem doesn't break tool dispatch.
-			log.Warn(ctx, "particle blob cache unavailable; running uncached", "dir", cacheDir, "error", err)
-		} else {
-			blobCache = disk
-		}
-
-		particleCredBackend := remoteruntime.NewParticleCredentialBackend(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
-		particleLoader := remoteruntime.NewRemoteParticleLoader(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret, blobCache)
-		// Workspace configuration lives in the cloud; the data stays on
-		// this mesh.
-		mountsResolver := remoteruntime.NewRemoteInstalledParticleMountsResolver(baseURL, conf.CloudApiKeyId, conf.CloudApiSecret,
-			filestoreBackend, conversation.NewWorkspaceKVQueries(txDB))
-
-		particleService, err = particle.NewService(ctx, particle.ServiceConfig{
-			Engine:                          wacogoEngine,
-			CredStoreFactory:                particleCredBackend,
-			InstalledParticleMountsResolver: mountsResolver,
-			Loader:                          particleLoader,
-			ToolCallTimeout:                 conf.ParticleToolCallTimeout,
-		})
-		if err != nil {
-			return fmt.Errorf("particle service: %w", err)
-		}
-
-		configProvider, err = newRemoteConfigProvider(ctx, txDB, baseURL,
-			conf.CloudApiKeyId, conf.CloudApiSecret,
-			particleService, particleLoader, webhookRuntime, blobCache, memorySettings)
-		if err != nil {
-			return err
-		}
+		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiKeyId, conf.CloudApiSecret,
+			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
+			memorySettings)
 	}
-	defer particleService.Close(ctx)
+	if err != nil {
+		return err
+	}
 	defer configProvider.Close()
 
 	memoryService := configProvider.MemoryService()

@@ -24,6 +24,15 @@ type ResponseWatcher interface {
 	Close()
 }
 
+// AsyncResponse is a reply claimed to resume the run waiting for it.
+type AsyncResponse struct {
+	ID             string
+	Response       *QueueRequest
+	CorrelationKey serializable.Value
+	// Attempts is how many times resuming the run with it has failed.
+	Attempts int
+}
+
 type QueueRequestStore interface {
 	// CreateRequest queues a request whose reply resumes a suspended run, named by
 	// responseCorrelationKey.
@@ -61,10 +70,18 @@ type QueueRequestStore interface {
 	ExtendRequestLease(ctx context.Context, receipt string, leaseTime optional.Optional[time.Duration]) error
 	ReleaseRequest(ctx context.Context, receipt string) error
 
-	// ClaimAsyncResponse claims a reply that has a run to resume, in the
-	// caller's transaction on the queue's database. It reports false when
-	// there is none.
-	ClaimAsyncResponse(ctx context.Context) (*QueueRequest, serializable.Value, bool, error)
+	// ClaimAsyncResponse claims the oldest reply that has a run to resume and
+	// is due at now, in the caller's transaction on the queue's database. It
+	// reports false when there is none.
+	ClaimAsyncResponse(ctx context.Context, now time.Time) (*AsyncResponse, bool, error)
+
+	// RetryAsyncResponse puts off a reply that failed to resume its run until
+	// retryAt, and counts the attempt.
+	RetryAsyncResponse(ctx context.Context, id string, retryAt time.Time) error
+
+	// NextAsyncResponseRetry returns when the earliest put-off reply is due.
+	// It reports false when none is.
+	NextAsyncResponseRetry(ctx context.Context) (time.Time, bool, error)
 
 	// WatchAsyncResponses wakes a deliverer waiting for a reply to claim. It
 	// is waited on with no transaction open.

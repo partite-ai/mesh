@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -165,5 +166,27 @@ func TestPoolCloseReleasesSessions(t *testing.T) {
 	pool.Close()
 	if !connection.sessions[0].destroyed.Load() {
 		t.Fatal("closing the pool should release its transports")
+	}
+}
+
+// A stored connection whose credentials changed gets a transport of its own,
+// so one opened with the old credentials is not handed out again.
+func TestPoolKeyChangesWithTheCredentials(t *testing.T) {
+	endpoint, _ := url.Parse("https://mcp.example/mcp")
+	stored := func(password string) string {
+		return NewStreamableHTTPConnection(StreamableHTTPConfig{
+			ID:       "mcpc_1",
+			Endpoint: endpoint,
+			AuthFlow: AuthFlowBasic,
+			Username: "ada",
+			Password: password,
+			Poolable: true,
+		}).poolKey()
+	}
+	if stored("one") == stored("two") {
+		t.Error("a new password kept the pool key")
+	}
+	if stored("one") != stored("one") {
+		t.Error("the same settings gave different pool keys")
 	}
 }

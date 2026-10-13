@@ -232,6 +232,10 @@ func metaFromAttachment(meta serializable.Value) (sdk.Meta, error) {
 // and message, which a model can sometimes act on, rather than as an opaque
 // transport failure.
 func describeToolCallError(err error) error {
+	var notAuthorized *authorizationError
+	if errors.As(err, &notAuthorized) {
+		return notAuthorized
+	}
 	var wire *sdkjsonrpc.Error
 	if !errors.As(err, &wire) {
 		return fmt.Errorf("failed to call tool: %w", err)

@@ -6,20 +6,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/log"
 	creds "github.com/partite-ai/particles/credentials"
 	kvpkg "github.com/partite-ai/particles/kv"
 	prt "github.com/partite-ai/particles/runtime"
 	"github.com/partite-ai/wacogo"
 )
-
-// CredStoreFactory produces a per-install creds.Store. Mesh has multiple
-// installs per manifest name; the upstream creds.Store is install-scoped, so
-// the factory is what mesh exposes externally and the only thing that knows
-// how to map a particle install ID to its bound Store.
-type CredStoreFactory interface {
-	Scoped(installedID ID) creds.Store
-}
 
 // forwardParticleLog routes a wasi:logging/log call from a running particle
 // into mesh's slog-backed logger. The level enum maps onto slog severities
@@ -64,7 +57,7 @@ type Service struct {
 	kvMgr   *kvpkg.Manager
 	engine  *wacogo.Engine
 
-	credFactory             CredStoreFactory
+	credentials             credential.Service
 	installedParticleMounts InstalledParticleMountsResolver
 
 	loader Loader
@@ -78,8 +71,8 @@ type ServiceConfig struct {
 	// retains ownership and is responsible for closing it.
 	Engine *wacogo.Engine
 
-	// CredStoreFactory produces per-install creds.Store views. Required.
-	CredStoreFactory CredStoreFactory
+	// Credentials holds the particles' credentials. Required.
+	Credentials credential.Service
 
 	// InstalledParticleMountsResolver supplies the per-install workspace
 	// wiring (kv workspace + mount → workspace map), with each workspace
@@ -92,10 +85,6 @@ type ServiceConfig struct {
 	// hits HTTP endpoints on the cloud. The runtime never inspects the
 	// IDs and never sees the install/artifact split.
 	Loader Loader
-
-	// OAuthRefresher performs OAuth 2.0 token refresh. nil → upstream
-	// HTTPRefresher with http.DefaultClient.
-	OAuthRefresher creds.OAuthRefresher
 
 	// ToolCallTimeout bounds the wasm-side wall-clock time of one tool
 	// dispatch. Passed to runtime.CallTool as runtime.WithCPUBudget; time
@@ -111,8 +100,8 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 	if cfg.Engine == nil {
 		return nil, fmt.Errorf("particle: NewService: Engine is required")
 	}
-	if cfg.CredStoreFactory == nil {
-		return nil, fmt.Errorf("particle: NewService: CredStoreFactory is required")
+	if cfg.Credentials == nil {
+		return nil, fmt.Errorf("particle: NewService: Credentials is required")
 	}
 	if cfg.InstalledParticleMountsResolver == nil {
 		return nil, fmt.Errorf("particle: NewService: InstalledParticleMountsResolver is required")
@@ -120,7 +109,7 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 
 	credMgr, err := creds.NewManager(ctx, creds.ManagerConfig{
 		Engine:    cfg.Engine,
-		Refresher: cfg.OAuthRefresher,
+		Refresher: &credentialRefresher{service: cfg.Credentials},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("particle: credentials manager: %w", err)
@@ -147,7 +136,7 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 		credMgr:                 credMgr,
 		kvMgr:                   kvMgr,
 		engine:                  cfg.Engine,
-		credFactory:             cfg.CredStoreFactory,
+		credentials:             cfg.Credentials,
 		installedParticleMounts: cfg.InstalledParticleMountsResolver,
 		loader:                  cfg.Loader,
 		toolCallTimeout:         cfg.ToolCallTimeout,
@@ -169,8 +158,3 @@ func (s *Service) Close(ctx context.Context) error {
 // Runtime returns the underlying *runtime.Runtime so the executor can call
 // NewParticle directly.
 func (s *Service) Runtime() *prt.Runtime { return s.rt }
-
-// CredFactory returns the per-install credentials.Store factory so callers
-// outside this package (e.g. the GraphQL resolver's install-setup path) can
-// obtain a scoped store without going through tool dispatch.
-func (s *Service) CredFactory() CredStoreFactory { return s.credFactory }

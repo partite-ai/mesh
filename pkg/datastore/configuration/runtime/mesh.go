@@ -2,11 +2,14 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -38,8 +41,9 @@ type MeshProvider struct {
 	memoryInteractionProfileAgentAssociationQueries configuration.MemoryInteractionProfileAgentAssociationQueries
 	memoryService                                   AgentMemoryProvider
 
-	// db is where particles keep their KV and credentials.
-	db *tx.DB
+	// db is where particles keep their KV.
+	db          *tx.DB
+	credentials credential.Service
 
 	// Every mesh runs against these. Each mesh gets its own model set and
 	// tool executors.
@@ -95,6 +99,7 @@ func WithToolExecutorWrapper(wrap func(externaltool.ToolExecutor) externaltool.T
 
 func NewMeshProvider(
 	db *tx.DB,
+	credentials credential.Service,
 	mcpGateway *mcp.Gateway,
 	checkpointer mesh.Checkpointer,
 	dispatcher mesh.Dispatcher,
@@ -118,6 +123,7 @@ func NewMeshProvider(
 
 	m := &MeshProvider{
 		db:                                   db,
+		credentials:                          credentials,
 		meshVersionQueries:                   meshVersionQueries,
 		inputQueries:                         inputQueries,
 		agentVersionQueries:                  agentVersionQueries,
@@ -213,6 +219,9 @@ func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh
 		return nil, fmt.Errorf("invalid mesh_version_id %q: %w", meshVersionIDStr, err)
 	}
 	mv, err := m.meshVersionQueries.GetMeshVersion(ctx, meshVersionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: %s", mesh.ErrVersionNotFound, meshVersionIDStr)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +425,10 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		return nil, err
 	}
 
-	modelSet := NewModelSet(rules)
+	modelSet, err := NewModelSet(ctx, m.credentials, rules)
+	if err != nil {
+		return nil, err
+	}
 
 	taskDefs := make([]task.TaskDefinition, 0, len(taskDefUnion))
 	for _, td := range taskDefUnion {

@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/oauth"
@@ -22,51 +22,41 @@ import (
 // adapter packages keep compiling unchanged.
 type OAuthClientInfo = oauth.ClientInfo
 
-// OAuthClientInfoStore reads the stored OAuth client info for a connection
-// (clientID/secret/scopes). MCP connection types implement this.
-type OAuthClientInfoStore interface {
-	GetOAuthClientInfo(ctx context.Context) (*oauth.ClientInfo, error)
+// OAuthTokens supplies the access tokens of an OAuth connection.
+type OAuthTokens interface {
+	// AccessToken returns a token to send, renewing it first if it is about to
+	// expire.
+	AccessToken(ctx context.Context) (*oauth2.Token, error)
+	// Rejected reports that the server refused accessToken.
+	Rejected(ctx context.Context, accessToken string) error
 }
 
-// OAuthClientInfoFunc adapts a function to an OAuthClientInfoStore, for
-// credentials that a caller supplied rather than ones that were stored.
-type OAuthClientInfoFunc func(ctx context.Context) (*oauth.ClientInfo, error)
-
-func (f OAuthClientInfoFunc) GetOAuthClientInfo(ctx context.Context) (*oauth.ClientInfo, error) {
-	return f(ctx)
+// CredentialTokens supplies a connection's tokens from a credential service.
+type CredentialTokens struct {
+	service credential.Service
+	key     credential.Key
 }
 
-// OAuthTokenStore reads and writes the OAuth access/refresh token bundle for
-// a connection.
-type OAuthTokenStore interface {
-	StoreOAuthToken(ctx context.Context, token *oauth2.Token) error
-	GetOAuthToken(ctx context.Context) (*oauth2.Token, error)
+var _ OAuthTokens = (*CredentialTokens)(nil)
+
+func NewCredentialTokens(service credential.Service, key credential.Key) *CredentialTokens {
+	return &CredentialTokens{service: service, key: key}
 }
 
-// StaticOAuthTokenStore holds a token in memory. It backs a connection whose
-// token has not been persisted yet — testing the result of an authorization
-// exchange before the connection is saved — so a refresh is kept for the life of
-// the store and then discarded.
-type StaticOAuthTokenStore struct {
-	mu    sync.Mutex
-	token *oauth2.Token
+func (t *CredentialTokens) AccessToken(ctx context.Context) (*oauth2.Token, error) {
+	token, err := t.service.AccessToken(ctx, t.key)
+	switch {
+	case errors.Is(err, credential.ErrNotFound):
+		return nil, notAuthorizedError("This MCP connection has not been authorized. Reconnect it to authorize.")
+	case errors.Is(err, credential.ErrReauthorize):
+		log.Debug(ctx, "the MCP connection's OAuth grant was refused", "error", err)
+		return nil, notAuthorizedError("The MCP server's authorization has lapsed. Reconnect this connection to authorize it again.")
+	}
+	return token, err
 }
 
-func NewStaticOAuthTokenStore(token *oauth2.Token) *StaticOAuthTokenStore {
-	return &StaticOAuthTokenStore{token: token}
-}
-
-func (s *StaticOAuthTokenStore) GetOAuthToken(context.Context) (*oauth2.Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.token, nil
-}
-
-func (s *StaticOAuthTokenStore) StoreOAuthToken(_ context.Context, token *oauth2.Token) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.token = token
-	return nil
+func (t *CredentialTokens) Rejected(ctx context.Context, accessToken string) error {
+	return t.service.Rejected(ctx, t.key, accessToken)
 }
 
 // OAuthClientRegistrationInfo is the user-facing input to MCP's OAuth

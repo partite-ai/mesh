@@ -27,6 +27,8 @@ import (
 
 type MeshProvider interface {
 	GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error)
+	// GetMeshVersion reports an error wrapping mesh.ErrVersionNotFound for a
+	// version that does not exist.
 	GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error)
 }
 

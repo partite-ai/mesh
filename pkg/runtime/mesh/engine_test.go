@@ -665,6 +665,25 @@ func TestABadCitationIsSentBackToTheModel(t *testing.T) {
 	}
 }
 
+// uncomparableError can't be compared with ==, like the Google SDK's APIError.
+type uncomparableError struct {
+	details []string
+}
+
+func (e uncomparableError) Error() string { return "the key was refused" }
+
+// A model error of a type that can't be compared ends the request with that
+// error.
+func TestAnUncomparableModelErrorEndsTheRequest(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(t, 0, fail(uncomparableError{details: []string{"API key not valid"}}))
+	id := e.request(ctx)
+	e.runner.Drain(ctx)
+	if got := e.convo.errorOf(id); !strings.Contains(got, "the key was refused") {
+		t.Fatalf("error = %q", got)
+	}
+}
+
 type failedHook struct {
 	causes []error
 }

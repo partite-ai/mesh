@@ -3,12 +3,15 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
@@ -32,7 +35,8 @@ type MeshProvider struct {
 	rsc *remoteStoreClient
 
 	// db is the local database, where particles keep their KV.
-	db *tx.DB
+	db          *tx.DB
+	credentials credential.Service
 
 	// Every mesh runs against these. Each mesh gets its own model set and
 	// tool executors.
@@ -54,6 +58,7 @@ func NewMeshProvider(
 	apiKeySecret string,
 	mcpGateway *mcp.Gateway,
 	db *tx.DB,
+	credentials credential.Service,
 	checkpointer mesh.Checkpointer,
 	dispatcher mesh.Dispatcher,
 	eventHooks []eventhooks.EventHook,
@@ -71,6 +76,7 @@ func NewMeshProvider(
 		rsc:             rsc,
 		mcpGateway:      mcpGateway,
 		db:              db,
+		credentials:     credentials,
 		checkpointer:    checkpointer,
 		dispatcher:      dispatcher,
 		eventHooks:      eventHooks,
@@ -108,7 +114,7 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mes
 		return "", nil, "", fmt.Errorf("error fetching mesh version: %w", err)
 	}
 
-	m2, err := m.createMeshFromVersion(&meshVersionInfo)
+	m2, err := m.createMeshFromVersion(ctx, &meshVersionInfo)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("error creating mesh from version: %w", err)
 	}
@@ -126,14 +132,18 @@ func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.Ve
 		Target: &meshVersionInfo,
 	})
 
+	var status *statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %s", mesh.ErrVersionNotFound, meshVersionID)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("error fetching mesh version: %w", err)
 	}
 
-	return m.createMeshFromVersion(&meshVersionInfo)
+	return m.createMeshFromVersion(ctx, &meshVersionInfo)
 }
 
-func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVersionInfo) (*mesh.Mesh, error) {
+func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInfo *remotestore.MeshVersionInfo) (*mesh.Mesh, error) {
 	var builder mesh.Builder
 
 	agentVersionsByID := make(map[string]*remotestore.AgentVersionInfo, len(meshVersionInfo.Agents))
@@ -300,7 +310,11 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 	}
 	toolHandler := externaltool.NewSchemeToolExecutor(toolExecutors)
 
-	modelSet := provider.NewRuleSet(rulesOf(meshVersionInfo.ModelSelectionRules))
+	rules, err := rulesOf(ctx, m.credentials, meshVersionInfo.ModelSelectionRules)
+	if err != nil {
+		return nil, err
+	}
+	modelSet := provider.NewRuleSet(rules)
 	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations)
 	if err != nil {
 		return nil, err

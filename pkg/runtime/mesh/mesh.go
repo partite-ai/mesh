@@ -15,6 +15,9 @@ import (
 	"github.com/partite-ai/mesh/pkg/trace"
 )
 
+// ErrVersionNotFound is a mesh version that does not exist.
+var ErrVersionNotFound = errors.New("mesh version not found")
+
 type Mesh struct {
 	inputLinks    map[string]*link
 	links         map[LinkID]*link

@@ -109,7 +109,7 @@ func (c *remoteStoreClient) Post(ctx context.Context, r requestInfo, body any) e
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("error posting data: received status code %d", resp.StatusCode)
+		return &statusError{code: resp.StatusCode}
 	}
 
 	if r.Target != nil {
