@@ -384,7 +384,7 @@ func (r *mcpConnectionResolver) TunnelTransport(ctx context.Context, obj *config
 func (r *mcpConnectionResolver) CurrentTools(ctx context.Context, obj *configuration.McpConnection) ([]*model.McpConnectionTool, error) {
 	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	toolDefs, err := r.gateway.GetTools(timeoutCtx, obj.ID.ExternalRepresentation(), nil)
+	toolDefs, err := r.gateway.GetTools(timeoutCtx, obj.ID.ExternalRepresentation())
 	if err != nil {
 		return nil, err
 	}

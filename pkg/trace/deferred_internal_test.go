@@ -1,0 +1,122 @@
+package trace
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/trace"
+	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
+	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+)
+
+type recordedMessage struct {
+	id    EncodedTraceMessageID
+	hopID EncodedTraceHopID
+	role  trace.TraceRole
+}
+
+// recordingProvider keeps the messages and model traces written to it.
+type recordingProvider struct {
+	messages    []recordedMessage
+	modelTraces []EncodedTraceMessageID
+}
+
+func (p *recordingProvider) createTraceMessage(_ context.Context, hopID EncodedTraceHopID, role trace.TraceRole, _ serializable.Value, _ bool, _ optional.Optional[string]) (EncodedTraceMessageID, error) {
+	id := EncodedTraceMessageID(fmt.Sprintf("msg-%d", len(p.messages)+1))
+	p.messages = append(p.messages, recordedMessage{id: id, hopID: hopID, role: role})
+	return id, nil
+}
+
+func (p *recordingProvider) createModelTrace(_ context.Context, _ configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, _, _ time.Time, _, _ optional.Optional[int], _ optional.Optional[string], _ optional.Optional[json.RawMessage], _ optional.Optional[json.RawMessage]) error {
+	p.modelTraces = append(p.modelTraces, traceMessageID)
+	return nil
+}
+
+func (p *recordingProvider) startTrace(context.Context, string, string) error { return nil }
+
+func (p *recordingProvider) createTraceRequest(context.Context, string, convoruntime.RequestID) (EncodedTraceRequestID, error) {
+	return "", nil
+}
+
+func (p *recordingProvider) setRequestStatus(context.Context, convoruntime.RequestID, trace.TraceRequestStatus, serializable.Value) error {
+	return nil
+}
+
+func (p *recordingProvider) createRootHop(context.Context, EncodedTraceRequestID, string, string) (EncodedTraceHopID, error) {
+	return "", nil
+}
+
+func (p *recordingProvider) createTraceHop(context.Context, EncodedTraceHopID, convoruntime.RequestID, string, string) (EncodedTraceHopID, error) {
+	return "", nil
+}
+
+func (p *recordingProvider) createTraceHopCheckpoint(context.Context, EncodedTraceHopID, checkpoint.ID) error {
+	return nil
+}
+
+func (p *recordingProvider) findHopByCheckpoint(context.Context, checkpoint.ID) (EncodedTraceHopID, error) {
+	return "", nil
+}
+
+// A model call traced while deferred is written only when it is flushed, to
+// the hop it was deferred from, with its model trace on the agent message.
+func TestADeferredModelCallIsWrittenWhenFlushed(t *testing.T) {
+	provider := &recordingProvider{}
+	ctx := WithHopID(WithProvider(context.Background(), provider), "hop-1")
+	deferred := Defer(ctx)
+
+	callCtx := AgentStart(deferred.Context(context.Background()))
+	AddUserMessage(callCtx, []model.MessagePart{model.NewUserMessagePart(serializable.VString("hello?"))})
+	SetModelUsage(callCtx, 10, 2, "test-model", map[string]int{"in": 10})
+	AgentEnd(callCtx, nil)
+
+	if len(provider.messages) != 0 || len(provider.modelTraces) != 0 {
+		t.Fatalf("the call was written before it was flushed: %+v %v", provider.messages, provider.modelTraces)
+	}
+
+	if err := deferred.Flush(ctx); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if len(provider.messages) != 2 {
+		t.Fatalf("messages = %+v, want the user and agent messages", provider.messages)
+	}
+	user, agent := provider.messages[0], provider.messages[1]
+	if user.role != trace.UserRole || agent.role != trace.AgentRole {
+		t.Errorf("roles = %s, %s", user.role, agent.role)
+	}
+	if user.hopID != "hop-1" || agent.hopID != "hop-1" {
+		t.Errorf("hops = %s, %s, want hop-1", user.hopID, agent.hopID)
+	}
+	if len(provider.modelTraces) != 1 || provider.modelTraces[0] != agent.id {
+		t.Errorf("model traces = %v, want one on %s", provider.modelTraces, agent.id)
+	}
+
+	if err := deferred.Flush(ctx); err != nil {
+		t.Fatalf("second flush: %v", err)
+	}
+	if len(provider.messages) != 2 {
+		t.Errorf("a second flush wrote the call again")
+	}
+}
+
+// A conversation that is not traced defers nothing.
+func TestDeferringWithoutAProviderTracesNothing(t *testing.T) {
+	deferred := Defer(context.Background())
+	callCtx := AgentStart(deferred.Context(context.Background()))
+	AgentEnd(callCtx, nil)
+
+	provider := &recordingProvider{}
+	if err := deferred.Flush(WithProvider(context.Background(), provider)); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if len(provider.messages) != 0 {
+		t.Errorf("messages = %+v, want none", provider.messages)
+	}
+}

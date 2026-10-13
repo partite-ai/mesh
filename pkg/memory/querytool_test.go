@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool/externaltooltest"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -21,13 +22,6 @@ import (
 type captureReplier struct {
 	response *externaltool.CallResponse
 }
-
-func (c *captureReplier) Reply(response *externaltool.CallResponse) error {
-	c.response = response
-	return nil
-}
-
-func (c *captureReplier) GetResumeToken() serializable.Value { return nil }
 
 // text is what the tool wrote, as one string.
 func (c *captureReplier) text(t *testing.T) string {
@@ -128,23 +122,25 @@ func callIn(t *testing.T, r recorded, toolURL *url.URL, args map[string]any, con
 			t.Fatalf("an argument of type %T", v)
 		}
 	}
-	replier := &captureReplier{}
-	if _, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) (struct{}, error) {
-		executors := r.svc.ToolExecutors()
-		executor, ok := executors[memory.QueryURLScheme]
-		if !ok {
-			t.Fatal("memory answers no tool scheme")
-		}
-		return struct{}{}, executor.HandleToolRequest(ctx, &externaltool.CallRequest{
-			Conversation: convo,
-			ToolURL:      toolURL,
-			Input:        serializable.NewMap(props...),
-			Replier:      replier,
-		})
-	}); err != nil {
-		t.Fatalf("HandleToolRequest: %v", err)
+	executors := r.svc.ToolExecutors()
+	executor, ok := executors[memory.QueryURLScheme]
+	if !ok {
+		t.Fatal("memory answers no tool scheme")
 	}
-	return replier
+	result, err := externaltooltest.Run(t.Context(), executor, &externaltool.CallRequest{
+		Conversation: convo,
+		ToolURL:      toolURL,
+		Input:        serializable.NewMap(props...),
+	}, nil, func(ctx context.Context, readOnly bool, fn func(context.Context) error) error {
+		_, err := tx.DoTx(ctx, r.db, &tx.Opts{ReadOnly: readOnly}, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, fn(ctx)
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("tool call: %v", err)
+	}
+	return &captureReplier{response: result.Response}
 }
 
 // searches is a tool that reads what was said.

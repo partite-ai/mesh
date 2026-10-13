@@ -12,6 +12,9 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler/lru"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
+
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
@@ -32,8 +35,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/download"
-	"github.com/vektah/gqlparser/v2/ast"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 type localMcpQueueProvider struct {
@@ -127,12 +128,14 @@ func (p *localConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.TunnelK
 // authorization-code flow sends it as its redirect_uri, so the two must agree.
 const oauthCallbackPath = "/oauth/callback"
 
-func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider {
+func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider {
 	return confruntime.NewMeshProvider(
 		p.db,
 		mcpGateway,
-		mesh.SimpleDispatcherProvider(newTxDispatcherWrapper(ctx, p.db)),
+		checkpointer,
+		dispatcher,
 		eventHooks,
+		maxIterations,
 		p.particleService,
 		p.memoryService,
 	)

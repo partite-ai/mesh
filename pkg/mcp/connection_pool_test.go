@@ -43,7 +43,7 @@ type stubConnection struct {
 
 func (c *stubConnection) ID() string { return "conn-1" }
 
-func (c *stubConnection) newTransport(context.Context, *TransportRequest) (ConnectionTransport, error) {
+func (c *stubConnection) newTransport(context.Context, *transportRequest) (ConnectionTransport, error) {
 	session := &stubSession{}
 	c.sessions = append(c.sessions, session)
 	return session, nil
@@ -62,14 +62,14 @@ func TestPoolReusesOneSessionPerConnection(t *testing.T) {
 	connection := &stubConnection{key: "conn-1"}
 	ctx := context.Background()
 
-	first, release, err := pool.Transport(ctx, connection, &TransportRequest{ConversationID: "convo-a"})
+	first, release, err := pool.transport(ctx, connection, &transportRequest{conversationID: "convo-a"})
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}
 	release()
 
 	// A different conversation, which the pool knows nothing about.
-	second, release, err := pool.Transport(ctx, connection, &TransportRequest{ConversationID: "convo-b"})
+	second, release, err := pool.transport(ctx, connection, &transportRequest{conversationID: "convo-b"})
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}
@@ -95,11 +95,11 @@ func TestPoolDoesNotShareUnpoolableConnections(t *testing.T) {
 	connection := &stubConnection{}
 	ctx := context.Background()
 
-	first, releaseFirst, err := pool.Transport(ctx, connection, nil)
+	first, releaseFirst, err := pool.transport(ctx, connection, nil)
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}
-	second, releaseSecond, err := pool.Transport(ctx, connection, nil)
+	second, releaseSecond, err := pool.transport(ctx, connection, nil)
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}
@@ -129,14 +129,14 @@ func TestPoolReplacesADeadSession(t *testing.T) {
 	connection := &stubConnection{key: "conn-1"}
 	ctx := context.Background()
 
-	first, release, err := pool.Transport(ctx, connection, nil)
+	first, release, err := pool.transport(ctx, connection, nil)
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}
 	release()
 	first.(*stubSession).dead.Store(true)
 
-	second, release, err := pool.Transport(ctx, connection, nil)
+	second, release, err := pool.transport(ctx, connection, nil)
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestPoolCloseReleasesSessions(t *testing.T) {
 	pool := NewConnectionPool(time.Minute)
 	connection := &stubConnection{key: "conn-1"}
 
-	_, release, err := pool.Transport(context.Background(), connection, nil)
+	_, release, err := pool.transport(context.Background(), connection, nil)
 	if err != nil {
 		t.Fatalf("Session: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -65,25 +66,33 @@ func completeTask(ctx context.Context, m *mesh.Mesh, convo conversation.Conversa
 	if err != nil {
 		return errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage(err.Error())
 	}
+	token, err := checkpoint.ResumeTokenFrom(task.ResumeToken)
+	if err != nil {
+		return err
+	}
 	err = convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
 		return req.AddTaskResponse(ctx, validated, task.ID)
 	})
 	if err != nil {
 		return err
 	}
-	return m.Resume(ctx, convo, task.ResumeToken, &externaltool.CallResponse{Output: []any{validated}})
+	return m.Resume(ctx, convo, token, &externaltool.CallResponse{Output: []any{validated}})
 }
 
 // cancelTask cancels an open task, and resumes the request. The agent's tool
 // call that started the task returns an error, and the request goes on.
 func cancelTask(ctx context.Context, m *mesh.Mesh, convo conversation.Conversation, requestID conversation.RequestID, task conversation.RequestOutput) error {
-	err := convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
+	token, err := checkpoint.ResumeTokenFrom(task.ResumeToken)
+	if err != nil {
+		return err
+	}
+	err = convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
 		return req.AddTaskResponse(ctx, taskCancelledResponse, task.ID)
 	})
 	if err != nil {
 		return err
 	}
-	return m.Resume(ctx, convo, task.ResumeToken, &externaltool.CallResponse{
+	return m.Resume(ctx, convo, token, &externaltool.CallResponse{
 		Output:  []any{serializable.VString(taskCancelledMessage)},
 		IsError: true,
 	})

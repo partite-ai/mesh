@@ -64,21 +64,51 @@ type ToolExecutor struct {
 
 var _ externaltool.ToolExecutor = (*ToolExecutor)(nil)
 
-// HandleToolRequest runs the tool that a call names. The scheme of the URL says
-// which kind of tool it is.
-func (e *ToolExecutor) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
+func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	if req.ToolURL == nil {
-		return fmt.Errorf("memory: a tool call with no URL")
+		return nil, fmt.Errorf("memory: a tool call with no URL")
 	}
-	if req.ToolURL.Scheme == ExpandURLScheme {
-		return e.handleExpandCall(ctx, req)
+	call := &toolCall{CallRequest: req}
+	if req.Conversation != nil {
+		requestTags, err := req.Conversation.RequestTags(ctx, req.RequestID)
+		if err != nil {
+			return nil, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
+		}
+		call.mergedTags = conversation.MergeTags(req.Conversation.Tags(), requestTags)
 	}
-	return e.handleProfileCall(ctx, req)
+	return externaltool.NoCommitToolRequest(func(ctx context.Context) (*externaltool.CallResponse, error) {
+		var err error
+		if req.ToolURL.Scheme == ExpandURLScheme {
+			err = e.handleExpandCall(ctx, call)
+		} else {
+			err = e.handleProfileCall(ctx, call)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if call.response == nil {
+			return nil, fmt.Errorf("memory: the tool %q gave no reply", req.ToolURL)
+		}
+		return call.response, nil
+	}), nil
+}
+
+// toolCall is one call to a memory tool: the request, the tags it was read
+// with, and the reply once there is one.
+type toolCall struct {
+	*externaltool.CallRequest
+	mergedTags []*conversation.Tag
+	response   *externaltool.CallResponse
+}
+
+func (c *toolCall) reply(response *externaltool.CallResponse) error {
+	c.response = response
+	return nil
 }
 
 // handleExpandCall runs a tool that reads around a record the agent already
 // holds.
-func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *externaltool.CallRequest) error {
+func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *toolCall) error {
 	meshID, name, err := parseExpandToolURL(req.ToolURL)
 	if err != nil {
 		return fmt.Errorf("memory: %w", err)
@@ -93,7 +123,7 @@ func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *externaltool.C
 // handleProfileCall runs a query tool or a write tool of one memory interaction
 // profile. The profile is read as it stands now, so a tool that is no longer in
 // it is refused.
-func (e *ToolExecutor) handleProfileCall(ctx context.Context, req *externaltool.CallRequest) error {
+func (e *ToolExecutor) handleProfileCall(ctx context.Context, req *toolCall) error {
 	meshID, profileID, name, err := parseProfileToolURL(req.ToolURL)
 	if err != nil {
 		return fmt.Errorf("memory: %w", err)
@@ -137,7 +167,7 @@ func toolGoneMessage(name string) string {
 // told about rather than an error of the mesh.
 func (e *ToolExecutor) storeOfMesh(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	meshID string,
 ) (*Store, error) {
 	store, err := e.service.config.StoreForMesh(ctx, meshID)
@@ -154,7 +184,7 @@ func (e *ToolExecutor) storeOfMesh(
 // the engine for it, and replies with the records.
 func (e *ToolExecutor) handleQuery(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	store *Store,
 	profile *InteractionProfile,
 	tool QueryTool,
@@ -197,13 +227,13 @@ func (e *ToolExecutor) handleQuery(
 			tool.ToolName, string(store.ID), err)
 	}
 	if len(found.Records) == 0 {
-		return req.Replier.Reply(&externaltool.CallResponse{
+		return req.reply(&externaltool.CallResponse{
 			Output: []any{serializable.VString("Nothing is remembered about that.")},
 		})
 	}
 
 	text := renderToolReplyRecords(found.Records, profile.AllowExpansion)
-	return req.Replier.Reply(&externaltool.CallResponse{
+	return req.reply(&externaltool.CallResponse{
 		Output: []any{serializable.VString(text)},
 	})
 }
@@ -214,7 +244,7 @@ func (e *ToolExecutor) handleQuery(
 // conversation.
 func (e *ToolExecutor) tagMatchesForCall(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	selection Selection,
 ) ([]mnemonic.TagMatch, bool, error) {
 	if !selection.readsRequest() {
@@ -224,11 +254,7 @@ func (e *ToolExecutor) tagMatchesForCall(
 	if req.Conversation == nil {
 		return nil, false, nil
 	}
-	requestTags, err := req.Conversation.RequestTags(ctx, req.RequestID)
-	if err != nil {
-		return nil, false, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
-	}
-	tags, ok := selection.tagMatchesOf(conversation.MergeTags(req.Conversation.Tags(), requestTags))
+	tags, ok := selection.tagMatchesOf(req.mergedTags)
 	return tags, ok, nil
 }
 
@@ -273,8 +299,8 @@ func meshAndPath(u *url.URL) (string, string, error) {
 
 // renderToolReplyError replies to a call by telling the agent what it did wrong, rather than
 // failing the turn. The agent can read it and call again.
-func renderToolReplyError(req *externaltool.CallRequest, message string) error {
-	return req.Replier.Reply(&externaltool.CallResponse{
+func renderToolReplyError(req *toolCall, message string) error {
+	return req.reply(&externaltool.CallResponse{
 		Output:  []any{serializable.VString(message)},
 		IsError: true,
 	})
@@ -321,7 +347,7 @@ func readIntArgument(args serializable.VMap, name string) (int, error) {
 // runExpandTool runs one of the tools that read around what an agent was given.
 func (e *ToolExecutor) runExpandTool(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	store *Store,
 	name string,
 	withIdentity bool,
@@ -342,7 +368,7 @@ func (e *ToolExecutor) runExpandTool(
 // handleAroundQuote reads the quotes on either side of one quote.
 func (e *ToolExecutor) handleAroundQuote(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	partition mnemonic.Partition,
 	withIdentity bool,
 ) error {
@@ -386,7 +412,7 @@ func (e *ToolExecutor) handleAroundQuote(
 // handleQuoteOfFact reads the quote that one fact was drawn from.
 func (e *ToolExecutor) handleQuoteOfFact(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	partition mnemonic.Partition,
 	withIdentity bool,
 ) error {
@@ -416,7 +442,7 @@ func (e *ToolExecutor) handleQuoteOfFact(
 // handleFactsOfSummary reads the facts that one summary was drawn from.
 func (e *ToolExecutor) handleFactsOfSummary(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	partition mnemonic.Partition,
 	withIdentity bool,
 ) error {
@@ -451,7 +477,7 @@ func (e *ToolExecutor) handleFactsOfSummary(
 
 // readRecordArgument reads a record ID off a call, and says what
 // went wrong in words the agent can act on.
-func readRecordArgument(req *externaltool.CallRequest, name string, want mnemonic.RecordType) (mnemonic.RecordRef, error) {
+func readRecordArgument(req *toolCall, name string, want mnemonic.RecordType) (mnemonic.RecordRef, error) {
 	id, err := readStringArgument(req.Input, name)
 	if err != nil {
 		return mnemonic.RecordRef{}, err
@@ -468,15 +494,15 @@ func readRecordArgument(req *externaltool.CallRequest, name string, want mnemoni
 }
 
 // renderToolReplyText replies with what a tool read.
-func renderToolReplyText(req *externaltool.CallRequest, text string) error {
-	return req.Replier.Reply(&externaltool.CallResponse{
+func renderToolReplyText(req *toolCall, text string) error {
+	return req.reply(&externaltool.CallResponse{
 		Output: []any{serializable.VString(text)},
 	})
 }
 
 // renderToolReplyRecordGone is the reply to a call that named a record the memory no longer
 // holds.
-func renderToolReplyRecordGone(req *externaltool.CallRequest, err error, what string) error {
+func renderToolReplyRecordGone(req *toolCall, err error, what string) error {
 	if errors.Is(err, mnemonic.ErrNotFound) {
 		return renderToolReplyError(req, "This memory no longer holds "+what+".")
 	}
@@ -486,7 +512,7 @@ func renderToolReplyRecordGone(req *externaltool.CallRequest, err error, what st
 // handleWrite puts one claim in a mesh's memory, under the tool's tags.
 func (e *ToolExecutor) handleWrite(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	store *Store,
 	tool WriteTool,
 ) error {
@@ -517,7 +543,7 @@ func (e *ToolExecutor) handleWrite(
 	}); err != nil {
 		return fmt.Errorf("memory: handleWrite into store %s: %w", string(store.ID), err)
 	}
-	return req.Replier.Reply(&externaltool.CallResponse{
+	return req.reply(&externaltool.CallResponse{
 		Output: []any{serializable.VString("Remembered.")},
 	})
 }
@@ -531,16 +557,12 @@ func (e *ToolExecutor) handleWrite(
 // values for one key applies both.
 func (e *ToolExecutor) tagsToWrite(
 	ctx context.Context,
-	req *externaltool.CallRequest,
+	req *toolCall,
 	tool WriteTool,
 ) ([]mnemonic.Tag, error) {
 	var mergedTags []*conversation.Tag
-	if tool.readsRequest() && req.Conversation != nil {
-		requestTags, err := req.Conversation.RequestTags(ctx, req.RequestID)
-		if err != nil {
-			return nil, fmt.Errorf("memory: read the tags of request %s: %w", req.RequestID, err)
-		}
-		mergedTags = conversation.MergeTags(req.Conversation.Tags(), requestTags)
+	if tool.readsRequest() {
+		mergedTags = req.mergedTags
 	}
 	return tool.tagsFor(mergedTags), nil
 }

@@ -836,10 +836,22 @@ func (a queueStoreAdapter) SendSynchronousRequest(ctx context.Context, _, _ stri
 	return nil, ctx.Err()
 }
 
-func (a queueStoreAdapter) TakeAsyncResponse(ctx context.Context) (*QueueRequest, serializable.Value, func(), error) {
-	<-ctx.Done()
-	return nil, nil, nil, ctx.Err()
+func (a queueStoreAdapter) ClaimAsyncResponse(context.Context) (*QueueRequest, serializable.Value, bool, error) {
+	return nil, nil, false, nil
 }
+
+func (a queueStoreAdapter) WatchAsyncResponses() ResponseWatcher {
+	return blockingWatcher{}
+}
+
+type blockingWatcher struct{}
+
+func (blockingWatcher) Wait(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (blockingWatcher) Close() {}
 
 // A wait past the cap is shortened rather than refused: the engine may answer
 // sooner than asked whatever a relay names, so a relay has to handle an empty

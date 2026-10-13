@@ -7,6 +7,8 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -28,31 +30,14 @@ func (g *Gateway) ResourceReadTool() *ResourceReadTool {
 
 var _ externaltool.ToolExecutor = (*ResourceReadTool)(nil)
 
-func (t *ResourceReadTool) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
-	output, queued, err := t.read(ctx, req)
-	if err != nil {
-		return req.Replier.Reply(&externaltool.CallResponse{
-			Output:  []any{serializable.VString(err.Error())},
-			IsError: true,
-		})
-	}
-	if queued {
-		// The read went on a queue, and its reply resumes the run.
-		return nil
-	}
-	return req.Replier.Reply(&externaltool.CallResponse{Output: output})
-}
-
-// read reads the resource, or queues the read when the connection is a tunnel
-// and reports queued.
-func (t *ResourceReadTool) read(ctx context.Context, req *externaltool.CallRequest) (output []any, queued bool, err error) {
+func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	handle, _ := serializable.GetMapValue[string](req.Input, "handle")
 	offset, _ := serializable.GetMapValue[int](req.Input, "offset")
 	limit, _ := serializable.GetMapValue[int](req.Input, "limit")
 
 	resources, err := req.Conversation.Resources(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var held *resource.Resource
 	for _, r := range resources {
@@ -62,48 +47,100 @@ func (t *ResourceReadTool) read(ctx context.Context, req *externaltool.CallReque
 		}
 	}
 	if held == nil {
-		return nil, false, fmt.Errorf("%q is not a resource of this conversation", handle)
+		return readError(fmt.Errorf("%q is not a resource of this conversation", handle)), nil
 	}
 
 	if assetID, ok := resource.AssetOf(&held.Descriptor); ok {
 		stored, err := req.Conversation.GetAsset(ctx, assetID)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if !resource.IsText(stored.ContentType()) {
-			return []any{resource.Reference(held.Handle), resource.AssetReference(assetID)}, false, nil
+			return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
+				Output: []any{resource.Reference(held.Handle), resource.AssetReference(assetID)},
+			}), nil
 		}
 		data, err := asset.ReadAll(ctx, stored)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		return []any{resource.Reference(held.Handle), serializable.VString(textPart(string(data), offset, limit))}, false, nil
+		return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
+			Output: []any{resource.Reference(held.Handle), serializable.VString(textPart(string(data), offset, limit))},
+		}), nil
 	}
 
 	connectionID, ok := resource.ConnectionOf(held.Source)
 	if !ok {
-		return nil, false, fmt.Errorf("resource %s cannot be read", handle)
+		return readError(fmt.Errorf("resource %s cannot be read", handle)), nil
 	}
-	transport, release, err := t.gateway.conversationTransport(ctx, connectionID, req.Conversation)
+	prepared, err := t.gateway.prepareConnection(ctx, connectionID, req.Conversation)
 	if err != nil {
-		return nil, false, err
+		return readError(err), nil
+	}
+	return &resourceReadRequest{
+		gateway:  t.gateway,
+		prepared: prepared,
+		read:     &queuedRead{Handle: held.Handle, Offset: offset, Limit: limit},
+		uri:      held.URI,
+	}, nil
+}
+
+func readError(err error) externaltool.ToolRequest {
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
+		Output:  []any{serializable.VString(err.Error())},
+		IsError: true,
+	})
+}
+
+// resourceReadRequest reads a resource from the server that returned it.
+type resourceReadRequest struct {
+	gateway  *Gateway
+	prepared *preparedConnection
+	read     *queuedRead
+	uri      string
+
+	async   asyncTransport
+	release func()
+	result  *sdk.ReadResourceResult
+}
+
+func (r *resourceReadRequest) Perform(ctx context.Context) error {
+	transport, release, err := r.gateway.pool.transport(ctx, r.prepared.connection, r.prepared.request)
+	if err != nil {
+		return err
+	}
+	if async, ok := transport.(asyncTransport); ok {
+		r.async = async
+		r.release = release
+		return nil
 	}
 	defer release()
 
-	if async, ok := transport.(asyncTransport); ok {
-		resumeToken := resumeTokenFor(req, connectionID, &queuedRead{Handle: held.Handle, Offset: offset, Limit: limit})
-		if err := async.readResourceAsync(ctx, held.URI, resumeToken); err != nil {
-			return nil, false, fmt.Errorf("resource %s could not be read: %w", handle, err)
+	result, err := transport.readResource(ctx, r.uri)
+	if err != nil {
+		return errors.Enhanced(fmt.Errorf("resource %s could not be read: %w", r.read.Handle, err)).
+			WithUserMessage(fmt.Sprintf("resource %s could not be read: %v", r.read.Handle, err))
+	}
+	r.result = result
+	return nil
+}
+
+func (r *resourceReadRequest) Commit(ctx context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	if r.async != nil {
+		defer r.release()
+		token, result := suspend()
+		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token, r.read)
+		if err := r.async.readResourceAsync(ctx, r.uri, key); err != nil {
+			return nil, fmt.Errorf("resource %s could not be queued: %w", r.read.Handle, err)
 		}
-		return nil, true, nil
+		return result, nil
 	}
 
-	result, err := transport.readResource(ctx, held.URI)
+	output, err := r.gateway.readOutput(ctx, r.read.Handle, r.result, r.read.Offset, r.read.Limit)
 	if err != nil {
-		return nil, false, fmt.Errorf("resource %s could not be read: %w", handle, err)
+		return nil, err
 	}
-	output, err = t.gateway.readOutput(ctx, held.Handle, result, offset, limit)
-	return output, false, err
+	return externaltool.ToolCallResultOf(&externaltool.CallResponse{Output: output}), nil
 }
 
 // queuedRead is what a queued read has to remember to build its output when

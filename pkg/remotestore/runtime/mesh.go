@@ -10,11 +10,12 @@ import (
 	"slices"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/remotestore"
-	"github.com/partite-ai/mesh/pkg/runtime/agent"
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -28,10 +29,18 @@ import (
 )
 
 type MeshProvider struct {
-	rsc                      *remoteStoreClient
-	actionDispatcherProvider mesh.ActionDispatcherProvider
-	mcpGateway               *mcp.Gateway
-	eventHooks               []eventhooks.EventHook
+	rsc *remoteStoreClient
+
+	// db is the local database, where particles keep their KV.
+	db *tx.DB
+
+	// Every mesh runs against these. Each mesh gets its own model set and
+	// tool executors.
+	checkpointer  mesh.Checkpointer
+	dispatcher    mesh.Dispatcher
+	eventHooks    []eventhooks.EventHook
+	maxIterations int
+	mcpGateway    *mcp.Gateway
 
 	particleService *particle.Service
 	particleLoader  particle.Loader
@@ -44,8 +53,11 @@ func NewMeshProvider(
 	apiKeyID string,
 	apiKeySecret string,
 	mcpGateway *mcp.Gateway,
-	actionDispatcherProvider mesh.ActionDispatcherProvider,
+	db *tx.DB,
+	checkpointer mesh.Checkpointer,
+	dispatcher mesh.Dispatcher,
 	eventHooks []eventhooks.EventHook,
+	maxIterations int,
 	particleService *particle.Service,
 	particleLoader particle.Loader,
 	memoryService *memory.Service,
@@ -56,13 +68,16 @@ func NewMeshProvider(
 		apiKeySecret: apiKeySecret,
 	}
 	return &MeshProvider{
-		rsc:                      rsc,
-		mcpGateway:               mcpGateway,
-		actionDispatcherProvider: actionDispatcherProvider,
-		eventHooks:               eventHooks,
-		particleService:          particleService,
-		particleLoader:           particleLoader,
-		memoryService:            memoryService,
+		rsc:             rsc,
+		mcpGateway:      mcpGateway,
+		db:              db,
+		checkpointer:    checkpointer,
+		dispatcher:      dispatcher,
+		eventHooks:      eventHooks,
+		maxIterations:   maxIterations,
+		particleService: particleService,
+		particleLoader:  particleLoader,
+		memoryService:   memoryService,
 	}
 }
 
@@ -138,7 +153,7 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 		for _, conn := range agentVersionInfo.McpConnections {
 			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: conn})
 		}
-		contextProvider := mesh.MultiContextProvider{
+		contextProvider := agentcontext.Multi{
 			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
 		}
 
@@ -177,13 +192,6 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 			contextProvider = append(contextProvider, skill.NewContextProvider(agentVersionInfo.AgentVersionID, skills))
 		}
 
-		agent := agent.NewAgent(
-			agentVersionInfo.Identity,
-			agentVersionInfo.TaskInstructions,
-			agentVersionInfo.Tags,
-			agentVersionInfo.ModelComplexity.ToModelComplexity(),
-		)
-
 		aimt, err := serializable.TypeFromJsonSchema(bytes.NewReader(agentVersionInfo.InputMessageType))
 		if err != nil {
 			return nil, fmt.Errorf("error parsing agent input message type: %w", err)
@@ -193,7 +201,7 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 			return nil, fmt.Errorf("agent input message type must be a map, got %T", aimt)
 		}
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agent, contextProvider)
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agentVersionInfo.Identity, agentVersionInfo.TaskInstructions, agentVersionInfo.Tags, agentVersionInfo.ModelComplexity.ToModelComplexity(), contextProvider)
 		b.SetSendThinkingToUser(agentVersionInfo.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(agentVersionInfo.SendMessagesToUser.Value())
 		agentNodeBuilders[agentVersionInfo.AgentVersionID] = b
@@ -285,14 +293,15 @@ func (m *MeshProvider) createMeshFromVersion(meshVersionInfo *remotestore.MeshVe
 		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, remoteSkillFileReader{m.rsc}),
 	}
 	if m.particleService != nil {
-		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService)
+		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService, m.db)
 	}
 	if m.memoryService != nil {
 		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
 	}
 	toolHandler := externaltool.NewSchemeToolExecutor(toolExecutors)
 
-	mesh, err := builder.Build(provider.NewRuleSet(rulesOf(meshVersionInfo.ModelSelectionRules)), toolHandler, m.actionDispatcherProvider, m.eventHooks)
+	modelSet := provider.NewRuleSet(rulesOf(meshVersionInfo.ModelSelectionRules))
+	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations)
 	if err != nil {
 		return nil, err
 	}

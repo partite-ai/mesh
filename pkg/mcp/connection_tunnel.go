@@ -18,11 +18,15 @@ import (
 	"github.com/partite-ai/optional"
 )
 
+// A ResponseWatcher waits for replies to arrive.
+type ResponseWatcher interface {
+	Wait(ctx context.Context) error
+	Close()
+}
+
 type QueueRequestStore interface {
 	// CreateRequest queues a request whose reply resumes a suspended run, named by
-	// responseCorrelationKey. It is written within the caller's transaction, so work
-	// that is abandoned queues nothing: a relay must not execute a tool call for a run
-	// that never happened.
+	// responseCorrelationKey.
 	CreateRequest(ctx context.Context, connectionID, requestID string, responseCorrelationKey serializable.Value, message *QueueRequest) error
 
 	// SendSynchronousRequest queues a request and waits for the reply itself.
@@ -57,8 +61,14 @@ type QueueRequestStore interface {
 	ExtendRequestLease(ctx context.Context, receipt string, leaseTime optional.Optional[time.Duration]) error
 	ReleaseRequest(ctx context.Context, receipt string) error
 
-	// TakeAsyncResponse hands the deliverer a reply that has a run to resume.
-	TakeAsyncResponse(ctx context.Context) (*QueueRequest, serializable.Value, func(), error)
+	// ClaimAsyncResponse claims a reply that has a run to resume, in the
+	// caller's transaction on the queue's database. It reports false when
+	// there is none.
+	ClaimAsyncResponse(ctx context.Context) (*QueueRequest, serializable.Value, bool, error)
+
+	// WatchAsyncResponses wakes a deliverer waiting for a reply to claim. It
+	// is waited on with no transaction open.
+	WatchAsyncResponses() ResponseWatcher
 
 	// The sweep that fails calls and reads no attached relay can serve.
 	StalledRequestStore
@@ -124,16 +134,12 @@ func (c *tunnelConnection) AttachedRelays(ctx context.Context, subscriptionID st
 	return c.sessionStore.LiveSessions(ctx, c.id, subscriptionID)
 }
 
-func (c *tunnelConnection) newTransport(ctx context.Context, req *TransportRequest) (ConnectionTransport, error) {
-	var tags []Tag
-	if req != nil {
-		tags = req.Tags
+func (c *tunnelConnection) newTransport(ctx context.Context, req *transportRequest) (ConnectionTransport, error) {
+	if req == nil {
+		return nil, fmt.Errorf("a tunnel transport needs the subscriptions of its connection")
 	}
-
-	subscriptions, err := c.subscriptionStore.GetSubscriptions(ctx, c.id)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read subscriptions: %w", err)
-	}
+	tags := req.tags
+	subscriptions := req.subscriptions
 
 	// Every subscription the conversation is eligible for. Subscriptions do not
 	// rank against each other, and any of their relays may take the message, so the
@@ -150,10 +156,7 @@ func (c *tunnelConnection) newTransport(ctx context.Context, req *TransportReque
 	// with no conversation — the explore path — gets a fresh one: it is genuinely
 	// its own instance and sharing an id would drop it into whatever the last
 	// caller left behind.
-	conversationID := ""
-	if req != nil {
-		conversationID = req.ConversationID
-	}
+	conversationID := req.conversationID
 	if conversationID == "" {
 		conversationID = generateConversationID()
 	}

@@ -76,7 +76,7 @@ func (p *ConnectionPool) Close() {
 //
 // A poolable connection hands back a shared transport and a release that keeps it
 // open. Anything else gets one of its own, and releasing closes it.
-func (p *ConnectionPool) Transport(ctx context.Context, connection Connection, req *TransportRequest) (ConnectionTransport, func(), error) {
+func (p *ConnectionPool) transport(ctx context.Context, connection Connection, req *transportRequest) (ConnectionTransport, func(), error) {
 	key := ""
 	if poolable, ok := connection.(PoolableConnection); ok {
 		key = poolable.poolKey()

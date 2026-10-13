@@ -16,9 +16,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/partite-ai/mesh/pkg/mcp"
-	"github.com/partite-ai/mesh/pkg/runtime/agent"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh/inmemory"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -93,9 +93,9 @@ func run(ctx context.Context) error {
 		conversations: make(map[string]*memConversation),
 	}
 	convo := &memConversation{
-		id:          "1",
-		requests:    make(map[conversation.RequestID]chan conversation.RequestOutput),
-		checkpoints: make(map[string]*memCheckpoint),
+		id:       "1",
+		requests: make(map[conversation.RequestID]chan conversation.RequestOutput),
+		ended:    make(map[conversation.RequestID]bool),
 	}
 	convoStore.conversations[convo.id] = convo
 
@@ -117,13 +117,7 @@ func run(ctx context.Context) error {
 			selectors = append(selectors, mcp.ConnectionIDConnectionToolSelector(serverID))
 		}
 		toolProvider := mcp.NewAgentToolsProvider(mcpGateway, selectors)
-		agent := agent.NewAgent(
-			a.Identity,
-			a.TaskInstructions,
-			a.Tags,
-			a.Complexity.toModelComplexity(),
-		)
-		ab := builder.AddAgentNode(a.ID, a.InputMessage.toSchema(), agent, toolProvider)
+		ab := builder.AddAgentNode(a.ID, a.InputMessage.toSchema(), a.Identity, a.TaskInstructions, a.Tags, a.Complexity.toModelComplexity(), toolProvider)
 		agentsByID[a.ID] = ab
 	}
 
@@ -150,10 +144,16 @@ func run(ctx context.Context) error {
 		})
 	}
 
-	mesh, err := builder.Build(&modelSet{}, mcpGateway, mesh.SimpleDispatcherProvider(nil), nil)
+	dispatcher := inmemory.NewDispatcher()
+	built, err := builder.Build(&modelSet{}, mcpGateway, inmemory.NewCheckpointer(), dispatcher, nil, 0)
 	if err != nil {
 		return fmt.Errorf("failed to build mesh: %w", err)
 	}
+	runner := inmemory.NewRunner(dispatcher, func(ctx context.Context, conversationID string) (conversation.Conversation, *mesh.Mesh, error) {
+		c, err := convoStore.Get(ctx, conversationID)
+		return c, built, err
+	})
+	go runner.Run(ctx)
 
 	inputContent, err := json.Marshal(input.Value)
 	if err != nil {
@@ -169,7 +169,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("invalid input message: %T", inputMessage)
 	}
 
-	requestID, err := mesh.Request(ctx, convo, input.InputName, im)
+	requestID, err := built.Request(ctx, convo, input.InputName, im)
 	if err != nil {
 		return fmt.Errorf("failed to make request: %w", err)
 	}

@@ -2,155 +2,60 @@ package mesh
 
 import (
 	"context"
-	"net/url"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/mesh/pkg/trace"
 )
 
 type NodeID string
+
+// A Node is one kind of step in a mesh. Enter and resume run in a write
+// transaction and make no calls outside the system: they write checkpoints and
+// schedule work. The work a node schedules for itself is a step, which
+// resolveStep turns into Work.
 type Node interface {
 	nodeID() NodeID
-	enter(ctx context.Context, conversation conversation.Conversation, request conversation.Request, responseLinks []*checkpoint.ResponseLink, input serializable.Value) (serializable.Value, []nodeAction, error)
-	resume(ctx context.Context, conversation conversation.Conversation, request conversation.Request, responseLinks []*checkpoint.ResponseLink, state serializable.Value, results []nodeActionResult) (serializable.Value, []nodeAction, error)
+
+	// enter starts a node entry: it writes the entry checkpoint, then schedules
+	// the node's first step or completes at once.
+	enter(ctx context.Context, n *nodeContext, input serializable.Value, links []*checkpoint.ResponseLink) (checkpoint.ID, error)
+
+	// resume runs when every action of cp has a result. It schedules the next
+	// step, or finishes.
+	resume(ctx context.Context, n *nodeContext, cp *checkpoint.State) error
+
+	// resolveStep turns a step from cp into Work. It runs in a transaction and
+	// only reads.
+	resolveStep(ctx context.Context, n *nodeContext, cp *checkpoint.State) (Work, error)
 }
 
-type nodeAction interface {
-	actionID() string
-	isFinal() bool
-	actionType() checkpoint.ActionType
-	input() serializable.Value
-	target() serializable.Value
-	dispatch(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, dispatcher ActionDispatcher) error
+// A nodeContext is what a node works with: the mesh, and the conversation and
+// request the work belongs to. req is set only inside an update of the
+// request; work is prepared without one.
+type nodeContext struct {
+	mesh  *Mesh
+	convo conversation.Conversation
+	reqID conversation.RequestID
+	req   conversation.Request
 }
 
-type nodeActionResult struct {
-	id      string
-	results []serializable.Value
-	isError bool
+func (n *nodeContext) requestID() conversation.RequestID {
+	return n.reqID
 }
 
-type traversalAction struct {
-	id      string
-	link    *link
-	message serializable.VMap
+func (n *nodeContext) addCheckpoint(ctx context.Context, cp *checkpoint.New) (checkpoint.ID, error) {
+	cp.RequestID = n.requestID()
+	id, err := n.mesh.checkpointer.AddCheckpoint(ctx, n.convo, cp)
+	if err != nil {
+		return "", err
+	}
+	trace.AddCheckpoint(ctx, id)
+	return id, nil
 }
 
-var _ nodeAction = &traversalAction{}
-
-func (a *traversalAction) actionID() string {
-	return a.id
-}
-
-func (a *traversalAction) isFinal() bool {
-	return a.link.transfersControl
-}
-
-func (a *traversalAction) actionType() checkpoint.ActionType {
-	return checkpoint.ActionTypeExecuteAgent
-}
-
-func (a *traversalAction) input() serializable.Value {
-	return a.message
-}
-
-func (a *traversalAction) target() serializable.Value {
-	return serializable.VString(a.link.id)
-}
-
-func (a *traversalAction) dispatch(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, dispatcher ActionDispatcher) error {
-	return dispatcher.DispatchTraverseLinkAction(ctx, convo, requestID, checkpointID, a.id, a.link.id, a.message)
-}
-
-type callToolAction struct {
-	id      string
-	toolURL *url.URL
-	message serializable.VMap
-}
-
-var _ nodeAction = &callToolAction{}
-
-func (a *callToolAction) actionID() string {
-	return a.id
-}
-
-func (a *callToolAction) isFinal() bool {
-	return false
-}
-
-func (a *callToolAction) actionType() checkpoint.ActionType {
-	return checkpoint.ActionTypeCallTool
-}
-
-func (a *callToolAction) input() serializable.Value {
-	return a.message
-}
-
-func (a *callToolAction) target() serializable.Value {
-	return serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "url",
-			Value: serializable.VString(a.toolURL.String()),
-		},
-	)
-}
-
-func (a *callToolAction) dispatch(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, dispatcher ActionDispatcher) error {
-	return dispatcher.DispatchCallToolAction(ctx, convo, requestID, checkpointID, a.id, a.toolURL, a.message)
-}
-
-type respondAction struct {
-	id           string
-	responseLink *checkpoint.ResponseLink
-	results      []serializable.Value
-	isError      bool
-}
-
-var _ nodeAction = &respondAction{}
-
-func (a *respondAction) actionID() string {
-	return a.id
-}
-
-func (a *respondAction) isFinal() bool {
-	return true
-}
-
-func (a *respondAction) actionType() checkpoint.ActionType {
-	return checkpoint.ActionTypeRespond
-}
-
-func (a *respondAction) input() serializable.Value {
-	return serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "results",
-			Value: serializable.NewList(a.results...),
-		},
-		serializable.ObjectProperty{
-			Key:   "is_error",
-			Value: serializable.VBool(a.isError),
-		},
-	)
-}
-
-func (a *respondAction) target() serializable.Value {
-	return serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "link_id",
-			Value: serializable.VString(a.responseLink.LinkID),
-		},
-		serializable.ObjectProperty{
-			Key:   "checkpoint_id",
-			Value: serializable.VString(a.responseLink.CompletedCheckpointID),
-		},
-		serializable.ObjectProperty{
-			Key:   "action_id",
-			Value: serializable.VString(a.responseLink.CompletedActionID),
-		},
-	)
-}
-
-func (a *respondAction) dispatch(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, checkpointID checkpoint.ID, dispatcher ActionDispatcher) error {
-	return dispatcher.DispatchCompleteAction(ctx, convo, requestID, a.responseLink.CompletedCheckpointID, a.responseLink.CompletedActionID, a.results, a.isError)
+func (n *nodeContext) dispatch(ctx context.Context, token checkpoint.ResumeToken, notBefore time.Time) error {
+	return n.mesh.dispatcher.Dispatch(ctx, n.convo, n.requestID(), token, notBefore)
 }

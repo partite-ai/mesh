@@ -217,7 +217,7 @@ type WriteTool struct {
 // the read happens at all. A selection that reads a request tag reads the tags
 // of the request and of its conversation together, and runs only if one of
 // them has that key.
-func (selection Selection) tagMatches(convo conversation.Conversation, request conversation.Request) ([]mnemonic.TagMatch, bool) {
+func (selection Selection) tagMatches(convo conversation.Conversation, request turnRequest) ([]mnemonic.TagMatch, bool) {
 	var conversationTags, requestTags []*conversation.Tag
 	if convo != nil {
 		conversationTags = convo.Tags()

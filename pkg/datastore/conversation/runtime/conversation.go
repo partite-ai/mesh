@@ -12,7 +12,6 @@ import (
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
-	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -171,7 +170,7 @@ func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation
 		return err
 	}
 
-	cr, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(ctx, c.InternalID, parsedReqID, convdb.LockModeForShare)
+	cr, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(ctx, c.InternalID, parsedReqID, convdb.LockModeForUpdate)
 	if err != nil {
 		return err
 	}
@@ -189,13 +188,23 @@ func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation
 	})
 }
 
+func (c *Conversation) RequestActive(ctx context.Context, requestID conversation.RequestID) (bool, error) {
+	parsedReqID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
+	if err != nil {
+		return false, err
+	}
+	cr, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(ctx, c.InternalID, parsedReqID, convdb.LockModeNone)
+	if err != nil {
+		return false, err
+	}
+	return cr.Status == convdb.ConversationRequestStatusActive, nil
+}
+
 // CancelRequest cancels an active request by adding a cancelled output, which
 // ends its output stream.
 //
 // It locks the request for update before it reads the status, so it waits for
-// an output being added to commit. It does not go through UpdateRequest: that
-// takes a share lock, and upgrading it here could deadlock with a writer that
-// holds the share lock too.
+// an update of the request to commit.
 func (c *Conversation) CancelRequest(ctx context.Context, requestID conversation.RequestID) error {
 	parsedReqID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
 	if err != nil {
@@ -244,41 +253,12 @@ func (c *Conversation) GetAsset(ctx context.Context, id string) (asset.Asset, er
 	return (&AssetStore{queries: c.conversationStore.assetQueries}).GetAsset(ctx, id)
 }
 
-func (c *Conversation) CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {
-	return c.conversationStore.CreateCheckpoint(ctx, c.InternalID, nodeID, nodeState, responseLinks, actions)
-}
-
-func (c *Conversation) GetCheckpoint(ctx context.Context, id checkpoint.ID) (checkpoint.Checkpoint, error) {
-	checkpointID, err := common.ParseID[convdb.Checkpoint](string(id))
-	if err != nil {
-		return nil, err
-	}
-	return c.conversationStore.GetCheckpoint(ctx, c.InternalID, checkpointID)
-}
-
 func (c *Conversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
 	return c.conversationStore.GetAttachment(ctx, c.InternalID, attachmentID)
 }
 
 func (c *Conversation) UpdateAttachment(ctx context.Context, attachmentID string, updater conversation.AttachmentUpdater) error {
 	return c.conversationStore.UpdateAttachment(ctx, c.InternalID, attachmentID, updater)
-}
-
-func (c *Conversation) GetRequestAttachment(ctx context.Context, requestID conversation.RequestID, attachmentID string) (serializable.Value, error) {
-	parsedReqID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
-	if err != nil {
-		return nil, err
-	}
-
-	return c.conversationStore.GetRequestAttachment(ctx, c.InternalID, parsedReqID, attachmentID)
-}
-
-func (c *Conversation) UpdateRequestAttachment(ctx context.Context, requestID conversation.RequestID, attachmentID string, updater conversation.AttachmentUpdater) error {
-	parsedReqID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
-	if err != nil {
-		return err
-	}
-	return c.conversationStore.UpdateRequestAttachment(ctx, c.InternalID, parsedReqID, attachmentID, updater)
 }
 
 type conversationRequest struct {
@@ -366,19 +346,22 @@ func recordedOutput(itemType conversation.RequestOutputType) (conversation.Speak
 }
 
 type ConversationStore struct {
-	db                                   *tx.DB
-	changeNotifier                       changenotifier.ChangeNotifier
-	conversationQueries                  convdb.ConversationQueries
-	conversationRequestQueries           convdb.ConversationRequestQueries
-	conversationRequestOutputQueries     convdb.ConversationRequestOutputQueries
-	conversationResourceQueries          convdb.ConversationResourceQueries
-	checkpointQueries                    convdb.CheckpointQueries
-	checkpointActionQueries              convdb.CheckpointActionQueries
-	assetQueries                         convdb.AssetQueries
-	conversationAttachmentQueries        convdb.ConversationAttachmentQueries
-	conversationRequestAttachmentQueries convdb.ConversationRequestAttachmentQueries
-	notificationChannelQueries           convdb.NotificationChannelQueries
-	notificationChannelQueueQueries      convdb.NotificationChannelQueueQueries
+	db                                *tx.DB
+	changeNotifier                    changenotifier.ChangeNotifier
+	conversationQueries               convdb.ConversationQueries
+	conversationRequestQueries        convdb.ConversationRequestQueries
+	conversationRequestOutputQueries  convdb.ConversationRequestOutputQueries
+	conversationResourceQueries       convdb.ConversationResourceQueries
+	checkpointQueries                 convdb.CheckpointQueries
+	checkpointPartQueries             convdb.CheckpointPartQueries
+	checkpointActionQueries           convdb.CheckpointActionQueries
+	checkpointActionResultQueries     convdb.CheckpointActionResultQueries
+	checkpointActionSuspensionQueries convdb.CheckpointActionSuspensionQueries
+	workItemQueries                   convdb.WorkItemQueries
+	assetQueries                      convdb.AssetQueries
+	conversationAttachmentQueries     convdb.ConversationAttachmentQueries
+	notificationChannelQueries        convdb.NotificationChannelQueries
+	notificationChannelQueueQueries   convdb.NotificationChannelQueueQueries
 
 	// recorder is told about each turn of a conversation as it is written. It
 	// is nil for a store that records nothing outside the conversation.
@@ -397,19 +380,22 @@ func WithRecorder(recorder conversation.Recorder) ConversationStoreOption {
 
 func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier, opts ...ConversationStoreOption) *ConversationStore {
 	cs := &ConversationStore{
-		db:                                   db,
-		changeNotifier:                       changeNotifier,
-		conversationQueries:                  convdb.NewConversationQueries(db),
-		conversationRequestQueries:           convdb.NewConversationRequestQueries(db),
-		conversationRequestOutputQueries:     convdb.NewConversationRequestOutputQueries(db),
-		conversationResourceQueries:          convdb.NewConversationResourceQueries(db),
-		checkpointQueries:                    convdb.NewCheckpointQueries(db),
-		checkpointActionQueries:              convdb.NewCheckpointActionQueries(db),
-		assetQueries:                         convdb.NewAssetQueries(db),
-		conversationAttachmentQueries:        convdb.NewConversationAttachmentQueries(db),
-		conversationRequestAttachmentQueries: convdb.NewConversationRequestAttachmentQueries(db),
-		notificationChannelQueries:           convdb.NewNotificationChannelQueries(db),
-		notificationChannelQueueQueries:      convdb.NewNotificationChannelQueueQueries(db),
+		db:                                db,
+		changeNotifier:                    changeNotifier,
+		conversationQueries:               convdb.NewConversationQueries(db),
+		conversationRequestQueries:        convdb.NewConversationRequestQueries(db),
+		conversationRequestOutputQueries:  convdb.NewConversationRequestOutputQueries(db),
+		conversationResourceQueries:       convdb.NewConversationResourceQueries(db),
+		checkpointQueries:                 convdb.NewCheckpointQueries(db),
+		checkpointPartQueries:             convdb.NewCheckpointPartQueries(db),
+		checkpointActionQueries:           convdb.NewCheckpointActionQueries(db),
+		checkpointActionResultQueries:     convdb.NewCheckpointActionResultQueries(db),
+		checkpointActionSuspensionQueries: convdb.NewCheckpointActionSuspensionQueries(db),
+		workItemQueries:                   convdb.NewWorkItemQueries(db),
+		assetQueries:                      convdb.NewAssetQueries(db),
+		conversationAttachmentQueries:     convdb.NewConversationAttachmentQueries(db),
+		notificationChannelQueries:        convdb.NewNotificationChannelQueries(db),
+		notificationChannelQueueQueries:   convdb.NewNotificationChannelQueueQueries(db),
 	}
 	for _, opt := range opts {
 		opt(cs)
@@ -796,51 +782,6 @@ func resourceFromRow(row *convdb.ConversationResource) *resource.Resource {
 	}
 }
 
-func (cs *ConversationStore) CreateCheckpoint(ctx context.Context, conversationID convdb.ConversationID, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {
-	cp, err := cs.checkpointQueries.CreateCheckpoint(ctx, &convdb.CheckpointCreateParams{
-		ConversationID: conversationID,
-		NodeID:         nodeID,
-		NodeState:      nodeState,
-		ResponseLinks:  responseLinks,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	for _, a := range actions {
-		_, err := cs.checkpointActionQueries.CreateCheckpointAction(ctx, &convdb.CheckpointActionCreateParams{
-			CheckpointID: cp.ID,
-			ActionID:     a.ActionID,
-			ActionType:   a.ActionType,
-			Target:       a.Target,
-			Input:        a.Input,
-			Status:       a.Status,
-			Results:      serializable.NewList(a.Results...),
-			IsError:      a.IsError,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	return &checkpointAdapter{
-		cp:            cp,
-		actionQueries: cs.checkpointActionQueries,
-	}, nil
-}
-
-func (cs *ConversationStore) GetCheckpoint(ctx context.Context, conversationID convdb.ConversationID, checkpointID convdb.CheckpointID) (checkpoint.Checkpoint, error) {
-	cp, err := cs.checkpointQueries.FindCheckpoint(ctx, conversationID, checkpointID)
-	if err != nil {
-		return nil, err
-	}
-
-	return &checkpointAdapter{
-		cp:            cp,
-		actionQueries: cs.checkpointActionQueries,
-	}, nil
-}
-
 func (cs *ConversationStore) GetAttachment(ctx context.Context, conversationID convdb.ConversationID, attachmentID string) (serializable.Value, error) {
 	attachment, err := cs.conversationAttachmentQueries.GetConversationAttachment(ctx, conversationID, attachmentID)
 	if err != nil {
@@ -854,40 +795,6 @@ func (cs *ConversationStore) GetAttachment(ctx context.Context, conversationID c
 
 func (cs *ConversationStore) UpdateAttachment(ctx context.Context, conversationID convdb.ConversationID, attachmentID string, updater conversation.AttachmentUpdater) error {
 	attachment, err := cs.conversationAttachmentQueries.GetConversationAttachmentForUpdate(ctx, conversationID, attachmentID)
-	if err != nil {
-		return err
-	}
-
-	var data serializable.Value
-	if attachment != nil {
-		data = attachment.Data
-	}
-
-	newAttachment, err := updater(ctx, data)
-	if err != nil {
-		return err
-	}
-	return cs.conversationAttachmentQueries.CreateOrUpdateConversationAttachment(
-		ctx,
-		conversationID,
-		attachmentID,
-		newAttachment,
-	)
-}
-
-func (cs *ConversationStore) GetRequestAttachment(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, attachmentID string) (serializable.Value, error) {
-	attachment, err := cs.conversationRequestAttachmentQueries.GetConversationRequestAttachment(ctx, requestID, attachmentID)
-	if err != nil {
-		return nil, err
-	}
-	if attachment == nil {
-		return nil, nil
-	}
-	return attachment.Data, nil
-}
-
-func (cs *ConversationStore) UpdateRequestAttachment(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, attachmentID string, updater conversation.AttachmentUpdater) error {
-	attachment, err := cs.conversationRequestAttachmentQueries.GetConversationRequestAttachmentForUpdate(ctx, requestID, attachmentID)
 	if err != nil {
 		return err
 	}

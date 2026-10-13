@@ -7,7 +7,6 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
-	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -32,7 +31,14 @@ type Tag struct {
 type Conversation interface {
 	ID() string
 	AddRequest(ctx context.Context, inputName string, input serializable.Value, opts ...RequestOption) (RequestID, error)
+	// UpdateRequest runs updater in the caller's transaction, with the request
+	// locked until that transaction ends, so updates to one request run one at
+	// a time. It returns ErrRequestNotActive once the request has ended.
 	UpdateRequest(ctx context.Context, requestID RequestID, updater RequestUpdater) error
+
+	// RequestActive reports whether a request is still running: it has not
+	// completed, failed, or been cancelled. It only reads.
+	RequestActive(ctx context.Context, requestID RequestID) (bool, error)
 
 	// CancelRequest cancels an active request. The request gets a cancelled
 	// output, which ends its output stream.
@@ -67,14 +73,8 @@ type Conversation interface {
 	// as an attached file or an image a tool returned.
 	GetAsset(ctx context.Context, id string) (asset.Asset, error)
 
-	CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error)
-	GetCheckpoint(ctx context.Context, id checkpoint.ID) (checkpoint.Checkpoint, error)
-
 	GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error)
 	UpdateAttachment(ctx context.Context, attachmentID string, updater AttachmentUpdater) error
-
-	GetRequestAttachment(ctx context.Context, requestID RequestID, attachmentID string) (serializable.Value, error)
-	UpdateRequestAttachment(ctx context.Context, requestID RequestID, attachmentID string, updater AttachmentUpdater) error
 }
 
 // RequestOptions holds the optional attributes of a new request.

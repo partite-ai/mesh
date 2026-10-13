@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -53,7 +54,15 @@ func NewContextProvider(agentKey string, skills []Skill) ContextProvider {
 	return ContextProvider{agentKey: agentKey, skills: skills, skillNames: names}
 }
 
-func (p ContextProvider) GetAgentToolDefinitions(context.Context, conversation.Conversation, conversation.Request) ([]*externaltool.Definition, error) {
+func (p ContextProvider) PrepareAgentContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
+	var parts []model.MessagePart
+	if part := InstructionsPart(p.skills); part != nil {
+		parts = []model.MessagePart{part}
+	}
+	return agentcontext.Static{Tools: p.toolDefinitions(), Parts: parts}, nil
+}
+
+func (p ContextProvider) toolDefinitions() []*externaltool.Definition {
 	return []*externaltool.Definition{
 		{
 			URL:         toolURL(p.agentKey, LoadSkillToolName),
@@ -69,16 +78,7 @@ func (p ContextProvider) GetAgentToolDefinitions(context.Context, conversation.C
 			MessageType: readSkillFileType{skillNames: p.skillNames},
 			Enabled:     binding.Const(true),
 		},
-	}, nil
-}
-
-// GetAgentContextParts lists the skills in the system prompt.
-func (p ContextProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
-	part := InstructionsPart(p.skills)
-	if part == nil {
-		return nil, nil
 	}
-	return []model.MessagePart{part}, nil
 }
 
 // loadSkillType is the input of load_skill.
@@ -169,37 +169,37 @@ func NewToolHandler(skillsByAgent map[string][]Skill, files FileReader) ToolHand
 
 var _ externaltool.ToolExecutor = ToolHandler{}
 
-func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
+func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	toolName := strings.TrimPrefix(req.ToolURL.Path, "/")
 
 	skillName, err := readStringArgument(req.Input, nameParameter)
 	if err != nil {
-		return replyError(req, err.Error())
+		return replyError(err.Error()), nil
 	}
 	s, ok := h.skillsByAgent[req.ToolURL.Host][skillName]
 	if !ok {
-		return replyError(req, fmt.Sprintf("There is no skill named %q.", skillName))
+		return replyError(fmt.Sprintf("There is no skill named %q.", skillName)), nil
 	}
 
 	switch toolName {
 	case LoadSkillToolName:
-		return replyText(req, loadedSkillText(s))
+		return replyText(loadedSkillText(s)), nil
 	case ReadSkillFileToolName:
 		filePath, err := readStringArgument(req.Input, pathParameter)
 		if err != nil {
-			return replyError(req, err.Error())
+			return replyError(err.Error()), nil
 		}
 		filePath = cleanFilePath(filePath)
 		content, found, err := h.files.ReadSkillFile(ctx, s.ID, filePath)
 		if err != nil {
-			return fmt.Errorf("read file %q of skill %q: %w", filePath, s.Name, err)
+			return nil, fmt.Errorf("read file %q of skill %q: %w", filePath, s.Name, err)
 		}
 		if !found {
-			return replyError(req, fmt.Sprintf("The skill %q has no file %q. %s", s.Name, filePath, fileListText(s)))
+			return replyError(fmt.Sprintf("The skill %q has no file %q. %s", s.Name, filePath, fileListText(s))), nil
 		}
-		return replyText(req, content)
+		return replyText(content), nil
 	default:
-		return fmt.Errorf("unknown skill tool %q in tool URL %q", toolName, req.ToolURL)
+		return nil, fmt.Errorf("unknown skill tool %q in tool URL %q", toolName, req.ToolURL)
 	}
 }
 
@@ -230,14 +230,14 @@ func cleanFilePath(p string) string {
 	return strings.TrimPrefix(path.Clean("/"+p), "/")
 }
 
-func replyText(req *externaltool.CallRequest, text string) error {
-	return req.Replier.Reply(&externaltool.CallResponse{
+func replyText(text string) externaltool.ToolRequest {
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
 		Output: []any{serializable.VString(text)},
 	})
 }
 
-func replyError(req *externaltool.CallRequest, message string) error {
-	return req.Replier.Reply(&externaltool.CallResponse{
+func replyError(message string) externaltool.ToolRequest {
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
 		Output:  []any{serializable.VString(message)},
 		IsError: true,
 	})

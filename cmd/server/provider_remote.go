@@ -98,14 +98,17 @@ func (p *remoteConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.Tunnel
 	return p.mcpConnectionStore, p.tunnelKeyStore
 }
 
-func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider {
+func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider {
 	return remoteruntime.NewMeshProvider(
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
 		mcpGateway,
-		mesh.SimpleDispatcherProvider(newTxDispatcherWrapper(ctx, p.db)),
+		p.db,
+		checkpointer,
+		dispatcher,
 		eventHooks,
+		maxIterations,
 		p.particleService,
 		p.particleLoader,
 		p.memoryService,

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/workspace"
@@ -23,33 +25,35 @@ const URLScheme = "particle"
 // ToolExecutor handles tool requests on the particle:// scheme. It
 // resolves the active version for the installed particle, looks up the
 // install's workspace bindings, constructs a fresh *runtime.Particle,
-// and invokes the tool.
+// and invokes the tool. A tool runs with no transaction open, and each
+// operation on the particle's KV and credentials runs in its own transaction
+// on db.
 type ToolExecutor struct {
 	svc *Service
+	db  *tx.DB
 }
 
-func NewToolExecutor(svc *Service) *ToolExecutor {
-	return &ToolExecutor{svc: svc}
+func NewToolExecutor(svc *Service, db *tx.DB) *ToolExecutor {
+	return &ToolExecutor{svc: svc, db: db}
 }
 
-// HandleToolRequest implements externaltool.ToolExecutor.
-func (e *ToolExecutor) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
+func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	if req.ToolURL == nil || req.ToolURL.Scheme != URLScheme {
-		return fmt.Errorf("particle executor: unexpected scheme %q", schemeOrEmpty(req.ToolURL))
+		return nil, fmt.Errorf("particle executor: unexpected scheme %q", schemeOrEmpty(req.ToolURL))
 	}
 
 	installedID, err := installedIDFromURL(req.ToolURL)
 	if err != nil {
-		return fmt.Errorf("particle executor: %w", err)
+		return nil, fmt.Errorf("particle executor: %w", err)
 	}
 	if len(req.ToolURL.Path) < 2 {
-		return fmt.Errorf("particle executor: missing tool name in %s", req.ToolURL)
+		return nil, fmt.Errorf("particle executor: missing tool name in %s", req.ToolURL)
 	}
 	toolName := req.ToolURL.Path[1:] // drop leading "/"
 
 	argsJSON, err := json.Marshal(req.Input)
 	if err != nil {
-		return fmt.Errorf("particle executor: marshal input: %w", err)
+		return nil, fmt.Errorf("particle executor: marshal input: %w", err)
 	}
 
 	access := workspace.AccessContext{}
@@ -57,38 +61,46 @@ func (e *ToolExecutor) HandleToolRequest(ctx context.Context, req *externaltool.
 		access.ConversationID = req.Conversation.ID()
 	}
 
-	out, failure, err := e.svc.CallTool(ctx, installedID, toolName, argsJSON, access)
+	call, err := e.svc.prepareCall(ctx, installedID, toolName, argsJSON, access)
 	if err != nil {
 		if errors.Is(err, ErrInstallNotFound) {
-			return e.replyError(req, "installed particle not found")
+			return replyError("installed particle not found"), nil
 		}
-		return err
+		return nil, err
 	}
-	if failure != nil {
-		return req.Replier.Reply(&externaltool.CallResponse{
-			Output:  []any{serializable.VString(failure.Error())},
-			IsError: true,
-		})
-	}
-
-	var output []any
-	if len(out) > 0 {
-		v, err := serializable.ReadJSON(bytes.NewReader(out))
+	return externaltool.NoCommitToolRequest(func(ctx context.Context) (*externaltool.CallResponse, error) {
+		out, failure, err := call.run(ctx,
+			&credentialsInOwnTransactions{db: e.db, store: call.credentials()},
+			&kvInOwnTransactions{db: e.db, store: call.kv()})
 		if err != nil {
-			return req.Replier.Reply(&externaltool.CallResponse{
-				Output:  []any{serializable.VString(fmt.Sprintf("particle tool returned invalid JSON: %v", err))},
+			return nil, err
+		}
+		if failure != nil {
+			return &externaltool.CallResponse{
+				Output:  []any{serializable.VString(failure.Error())},
 				IsError: true,
-			})
+			}, nil
 		}
-		if v != nil {
-			output = []any{v}
+
+		var output []any
+		if len(out) > 0 {
+			v, err := serializable.ReadJSON(bytes.NewReader(out))
+			if err != nil {
+				return &externaltool.CallResponse{
+					Output:  []any{serializable.VString(fmt.Sprintf("particle tool returned invalid JSON: %v", err))},
+					IsError: true,
+				}, nil
+			}
+			if v != nil {
+				output = []any{v}
+			}
 		}
-	}
-	return req.Replier.Reply(&externaltool.CallResponse{Output: output})
+		return &externaltool.CallResponse{Output: output}, nil
+	}), nil
 }
 
-func (e *ToolExecutor) replyError(req *externaltool.CallRequest, msg string) error {
-	return req.Replier.Reply(&externaltool.CallResponse{
+func replyError(msg string) externaltool.ToolRequest {
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
 		Output:  []any{serializable.VString(msg)},
 		IsError: true,
 	})

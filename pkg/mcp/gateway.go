@@ -43,31 +43,75 @@ func NewGateway(
 	}
 }
 
-func (g *Gateway) GetTools(ctx context.Context, connectionID string, convo conversation.Conversation) ([]*ToolDefinition, error) {
-	if convo == nil {
-		connection, err := g.connectionStore.GetConnection(ctx, connectionID)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get connection: %w", err)
-		}
-
-		// With no conversation there are no tags, so an unconstrained subscription
-		// is what serves this. Configuration listing tools has no conversation.
-		return g.InspectTools(ctx, ExploreTarget{Connection: connection})
+// GetTools lists a connection's tools for configuration, outside any
+// conversation. With no conversation there are no tags, so an unconstrained
+// subscription is what serves this.
+func (g *Gateway) GetTools(ctx context.Context, connectionID string) ([]*ToolDefinition, error) {
+	connection, err := g.connectionStore.GetConnection(ctx, connectionID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get connection: %w", err)
 	}
+	return g.InspectTools(ctx, ExploreTarget{Connection: connection})
+}
 
-	transport, release, err := g.conversationTransport(ctx, connectionID, convo)
+// preparedTools is what listing a connection's tools for a conversation needs,
+// read when the turn was prepared.
+type preparedTools struct {
+	gateway  *Gateway
+	prepared *preparedConnection
+}
+
+// prepareTools reads what listing a connection's tools for a conversation needs:
+// the connection, and a tunnel's subscriptions. It only reads.
+func (g *Gateway) prepareTools(ctx context.Context, connectionID string, convo conversation.Conversation) (*preparedTools, error) {
+	prepared, err := g.prepareConnection(ctx, connectionID, convo)
+	if err != nil {
+		return nil, err
+	}
+	return &preparedTools{gateway: g, prepared: prepared}, nil
+}
+
+// fetch lists the tools. It opens a transport, so it runs with no transaction
+// open.
+func (p *preparedTools) fetch(ctx context.Context) ([]*ToolDefinition, error) {
+	transport, release, err := p.gateway.pool.transport(ctx, p.prepared.connection, p.prepared.request)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-
 	return transport.getTools(ctx)
 }
 
-func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
+// preparedConnection is a connection, with what opening a transport for one
+// conversation needs.
+type preparedConnection struct {
+	id         string
+	connection Connection
+	request    *transportRequest
+}
+
+// prepareConnection reads a connection, and a tunnel's subscriptions, so a
+// transport can be opened later with no transaction open.
+func (g *Gateway) prepareConnection(ctx context.Context, connectionID string, convo conversation.Conversation) (*preparedConnection, error) {
+	connection, err := g.connectionStore.GetConnection(ctx, connectionID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get connection: %w", err)
+	}
+
+	// Conversation tags only, never request tags: they decide which subscriptions
+	// a tunnel may be served from, and that is a property of the conversation
+	// rather than of one message in it.
+	request, err := newTransportRequest(ctx, connection, convo.ID(), tagsFromConversation(convo.Tags()))
+	if err != nil {
+		return nil, err
+	}
+	return &preparedConnection{id: connectionID, connection: connection, request: request}, nil
+}
+
+func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	argJSON, err := serializable.AppendJSON(nil, req.Input)
 	if err != nil {
-		return fmt.Errorf("failed to marshal arguments: %w", err)
+		return nil, fmt.Errorf("failed to marshal arguments: %w", err)
 	}
 
 	var toolName string
@@ -78,18 +122,17 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 		toolName = strings.TrimPrefix(req.ToolURL.EscapedPath(), "/")
 		toolName, err = url.PathUnescape(toolName)
 		if err != nil {
-			return fmt.Errorf("failed to unescape tool name: %w", err)
+			return nil, fmt.Errorf("failed to unescape tool name: %w", err)
 		}
 		arguments = json.RawMessage(argJSON)
 	default:
-		return fmt.Errorf("unsupported tool URL scheme: %s", req.ToolURL.Scheme)
+		return nil, fmt.Errorf("unsupported tool URL scheme: %s", req.ToolURL.Scheme)
 	}
 
-	transport, release, err := g.conversationTransport(ctx, req.ToolURL.Host, req.Conversation)
+	prepared, err := g.prepareConnection(ctx, req.ToolURL.Host, req.Conversation)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer release()
 
 	call := &ToolCall{
 		Params: &sdk.CallToolParams{
@@ -104,30 +147,71 @@ func (g *Gateway) HandleToolRequest(ctx context.Context, req *externaltool.CallR
 	meta, err := req.Conversation.GetAttachment(ctx, McpGatewayMetadataKey)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("failed to get MCP gateway metadata: %w", err)
+			return nil, fmt.Errorf("failed to get MCP gateway metadata: %w", err)
 		}
 	}
 	if meta != nil {
 		call.Params.Meta, err = metaFromAttachment(meta)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	if async, ok := transport.(asyncTransport); ok {
-		return async.callToolAsync(ctx, call, resumeTokenFor(req, req.ToolURL.Host, nil))
-	}
+	return &toolCallRequest{gateway: g, prepared: prepared, call: call}, nil
+}
 
-	result, err := transport.callTool(ctx, call)
+// toolCallRequest is one call to an MCP tool. A transport that queues the call
+// writes it to the queue when the call commits, and the reply resumes the run;
+// any other transport makes the call before it commits.
+type toolCallRequest struct {
+	gateway  *Gateway
+	prepared *preparedConnection
+	call     *ToolCall
+
+	async   asyncTransport
+	release func()
+	result  *sdk.CallToolResult
+}
+
+func (r *toolCallRequest) Perform(ctx context.Context) error {
+	transport, release, err := r.gateway.pool.transport(ctx, r.prepared.connection, r.prepared.request)
+	if err != nil {
+		return err
+	}
+	if async, ok := transport.(asyncTransport); ok {
+		r.async = async
+		r.release = release
+		return nil
+	}
+	defer release()
+
+	result, err := transport.callTool(ctx, r.call)
 	if err != nil {
 		return describeToolCallError(err)
 	}
-
-	response, err := g.CreateToolCallResponse(ctx, req.ToolURL.Host, result)
-	if err != nil {
-		return fmt.Errorf("failed to create tool call response: %w", err)
+	if err := checkToolCallResult(result); err != nil {
+		return err
 	}
-	return req.Replier.Reply(response)
+	r.result = result
+	return nil
+}
+
+func (r *toolCallRequest) Commit(ctx context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	if r.async != nil {
+		defer r.release()
+		token, result := suspend()
+		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token, nil)
+		if err := r.async.callToolAsync(ctx, r.call, key); err != nil {
+			return nil, err
+		}
+		return result, nil
+	}
+
+	response, err := r.gateway.CreateToolCallResponse(ctx, r.prepared.id, r.result)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create tool call response: %w", err)
+	}
+	return externaltool.ToolCallResultOf(response), nil
 }
 
 // metaFromAttachment renders stored conversation metadata as the _meta object
@@ -160,27 +244,6 @@ func describeToolCallError(err error) error {
 	return errors.Enhanced(errors.New(message)).WithUserMessage(message)
 }
 
-// conversationTransport opens a transport for one operation of a conversation,
-// and returns the function that finishes with it.
-//
-// Nothing here is keyed by the conversation. A poolable connection hands back a
-// shared transport, because a transport belongs to the connection rather than to
-// whoever is calling over it; anything else gets one of its own.
-func (g *Gateway) conversationTransport(ctx context.Context, connectionID string, convo conversation.Conversation) (ConnectionTransport, func(), error) {
-	connection, err := g.connectionStore.GetConnection(ctx, connectionID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get connection: %w", err)
-	}
-
-	// Conversation tags only, never request tags: they decide which subscriptions
-	// a tunnel may be served from, and that is a property of the conversation
-	// rather than of one message in it.
-	return g.pool.Transport(ctx, connection, &TransportRequest{
-		ConversationID: convo.ID(),
-		Tags:           tagsFromConversation(convo.Tags()),
-	})
-}
-
 // tagsFromConversation converts the runtime's tags into the form a subscription's
 // criteria are matched against.
 func tagsFromConversation(tags []*conversation.Tag) []Tag {
@@ -197,7 +260,7 @@ func tagsFromConversation(tags []*conversation.Tag) []Tag {
 	return out
 }
 
-func openTransport(ctx context.Context, conn Connection, req *TransportRequest) (ConnectionTransport, error) {
+func openTransport(ctx context.Context, conn Connection, req *transportRequest) (ConnectionTransport, error) {
 	transport, err := conn.newTransport(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open a transport: %w", err)
@@ -209,6 +272,19 @@ func openTransport(ctx context.Context, conn Connection, req *TransportRequest) 
 	return transport, nil
 }
 
+// checkToolCallResult refuses a result the runtime cannot take: one that needs
+// the server to be answered first.
+func checkToolCallResult(result *sdk.CallToolResult) error {
+	if result.NeedsInput() {
+		// The server needs sampling, elicitation or roots to finish the call.
+		// This client advertises none of those, so there is nothing to answer
+		// with and retrying would loop.
+		const message = "the MCP server requested additional input to complete this tool call, which this client does not support"
+		return errors.Enhanced(errors.New(message)).WithUserMessage(message)
+	}
+	return nil
+}
+
 // CreateToolCallResponse converts an MCP tool result into the runtime's own
 // representation, storing binary payloads as assets.
 func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID string, result *sdk.CallToolResult) (*externaltool.CallResponse, error) {
@@ -216,12 +292,8 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 		return nil, fmt.Errorf("tool returned no result")
 	}
 
-	if result.NeedsInput() {
-		// The server needs sampling, elicitation or roots to finish the call.
-		// This client advertises none of those, so there is nothing to answer
-		// with and retrying would loop.
-		const message = "the MCP server requested additional input to complete this tool call, which this client does not support"
-		return nil, errors.Enhanced(errors.New(message)).WithUserMessage(message)
+	if err := checkToolCallResult(result); err != nil {
+		return nil, err
 	}
 
 	source := resource.MCPSource(connectionID)

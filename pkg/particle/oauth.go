@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/partite-ai/mesh/pkg/oauth"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
+
+	"github.com/partite-ai/mesh/pkg/oauth"
 )
 
 // OAuthExchangeStarter starts OAuth flows for particle credentials. The

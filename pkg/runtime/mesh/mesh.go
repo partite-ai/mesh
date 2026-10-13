@@ -16,13 +16,19 @@ import (
 )
 
 type Mesh struct {
-	inputLinks map[string]*link
-	links      map[LinkID]*link
-	modelSet   model.Set
-	executor   *ActionExecutor
-	eventHooks []eventhooks.EventHook
+	inputLinks    map[string]*link
+	links         map[LinkID]*link
+	nodes         map[NodeID]Node
+	modelSet      model.Set
+	toolExecutor  externaltool.ToolExecutor
+	checkpointer  Checkpointer
+	dispatcher    Dispatcher
+	eventHooks    []eventhooks.EventHook
+	maxIterations int
 }
 
+// Request starts a request: it records the request and its first checkpoints,
+// and schedules the first step. It runs in the caller's write transaction.
 func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inputName string, value serializable.VMap, opts ...conversation.RequestOption) (conversation.RequestID, error) {
 	ctx = trace.ForConversation(ctx, convo)
 	il, ok := m.inputLinks[inputName]
@@ -51,111 +57,140 @@ func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inp
 	}
 
 	ctx = eventhooks.WithHooks(ctx, convo, requestID, m.eventHooks...)
-
-	cp, err := convo.CreateCheckpoint(
-		ctx,
-		string(outputNodeID),
-		serializable.VString(requestID),
-		nil,
-		[]*checkpoint.Action{
-			{
-				ActionID:   "start",
-				ActionType: checkpoint.ActionTypeExecuteAgent,
-				Status:     checkpoint.ActionStatusPending,
-				Target:     serializable.VString(il.id),
-				Input:      value,
+	err = convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
+		n := &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}
+		root, err := n.addCheckpoint(ctx, &checkpoint.New{
+			NodeID: string(outputNodeID),
+			Actions: []*checkpoint.Action{
+				{
+					ActionID:   startActionID,
+					ActionType: checkpoint.ActionTypeExecuteAgent,
+					Target:     serializable.VString(il.id),
+					Input:      value,
+				},
 			},
-		},
-	)
-
+		})
+		if err != nil {
+			return err
+		}
+		trace.AddRequest(ctx, convo.ID(), requestID, root, value)
+		return m.enterLink(ctx, n, root, startActionID, il, value, nil)
+	})
 	if err != nil {
 		return "", err
 	}
-
-	trace.AddRequest(ctx, convo.ID(), requestID, cp.ID(), value)
-	err = m.executor.dispatcher.DispatchTraverseLinkAction(ctx, convo, requestID, cp.ID(), "start", il.id, value)
-
-	return requestID, err
+	return requestID, nil
 }
 
-func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, resumeToken serializable.Value, toolResponse *externaltool.CallResponse) error {
-	var requestID conversation.RequestID
-	var checkpointID checkpoint.ID
-	var actionID string
-	if m, ok := resumeToken.(serializable.VMap); ok {
-		if requestIDVal, ok := m.Get("requestID"); ok {
-			if s, ok := requestIDVal.(serializable.VString); ok {
-				requestID = conversation.RequestID(s)
-			} else {
-				return errors.Enhanced(
-					fmt.Errorf("invalid requestID in resume token"),
-				).WithUserMessage(
-					"Invalid resume token",
-				).WithCategory(errors.ErrorCategoryValidation)
-			}
-		} else {
-			return errors.Enhanced(
-				fmt.Errorf("missing requestID in resume token"),
-			).WithUserMessage(
-				"Invalid resume token",
-			).WithCategory(errors.ErrorCategoryValidation)
-		}
+const startActionID = "start"
 
-		if checkpointIDVal, ok := m.Get("checkpointID"); ok {
-			if s, ok := checkpointIDVal.(serializable.VString); ok {
-				checkpointID = checkpoint.ID(s)
-			} else {
-				return errors.Enhanced(
-					fmt.Errorf("invalid checkpointID in resume token"),
-				).WithUserMessage(
-					"Invalid resume token",
-				).WithCategory(errors.ErrorCategoryValidation)
-			}
-		} else {
-			return errors.Enhanced(
-				fmt.Errorf("missing checkpointID in resume token"),
-			).WithUserMessage(
-				"Invalid resume token",
-			).WithCategory(errors.ErrorCategoryValidation)
-		}
-
-		if responseLinkIDVal, ok := m.Get("actionID"); ok {
-			if s, ok := responseLinkIDVal.(serializable.VString); ok {
-				actionID = string(s)
-			} else {
-				return errors.Enhanced(
-					fmt.Errorf("invalid actionID in resume token"),
-				).WithUserMessage(
-					"Invalid resume token",
-				).WithCategory(errors.ErrorCategoryValidation)
-			}
-		} else {
-			return errors.Enhanced(
-				fmt.Errorf("missing actionID in resume token"),
-			).WithUserMessage(
-				"Invalid resume token",
-			).WithCategory(errors.ErrorCategoryValidation)
-		}
-	} else {
+// Resume records the result of a tool call that replied later. It runs in the
+// caller's write transaction, and returns checkpoint.ErrNotDue when the call
+// already has a result or its request has ended.
+func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, token checkpoint.ResumeToken, response *externaltool.CallResponse) error {
+	if token.IsStep() {
 		return errors.Enhanced(
-			fmt.Errorf("invalid resume token"),
-		).WithUserMessage(
-			"Invalid resume token",
-		).WithCategory(errors.ErrorCategoryValidation)
+			fmt.Errorf("resume token %s is not a tool call", token.Checkpoint()),
+		).WithUserMessage("Invalid resume token").WithCategory(errors.ErrorCategoryValidation)
 	}
-
-	values, err := toolResponseToValues(ctx, convo, toolResponse)
+	ctx = trace.ForConversation(ctx, convo)
+	st, err := m.checkpointer.Load(ctx, convo, token.Checkpoint())
 	if err != nil {
-		return fmt.Errorf("failed to convert tool response to content blocks: %w", err)
+		return err
 	}
-
-	ctx = eventhooks.WithHooks(ctx, convo, requestID, m.eventHooks...)
-
-	return m.executor.dispatcher.DispatchCompleteAction(ctx, convo, requestID, checkpointID, actionID, values, toolResponse.IsError)
+	ctx = eventhooks.WithHooks(ctx, convo, st.RequestID, m.eventHooks...)
+	ctx = trace.SetCheckpoint(ctx, st.ID)
+	err = convo.UpdateRequest(ctx, st.RequestID, func(ctx context.Context, req conversation.Request) error {
+		values, err := toolResponseToValues(ctx, convo, response)
+		if err != nil {
+			return fmt.Errorf("failed to convert tool response to values: %w", err)
+		}
+		return m.join(ctx, &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}, st.ID, &checkpoint.Result{
+			ActionID: token.Action(),
+			Results:  values,
+			IsError:  response.IsError,
+		})
+	})
+	if errors.Is(err, conversation.ErrRequestNotActive) {
+		// The request ended while the call waited: there is nothing to resume.
+		return fmt.Errorf("%w: %w", checkpoint.ErrNotDue, err)
+	}
+	return err
 }
 
-func (m *Mesh) ActionExecutor() *ActionExecutor {
-	return m.executor
+// FailRequest ends a request with an error, for work that cannot go on. The
+// mesh's hooks hear of the failure as they do of any other. A request that has
+// already ended is left as it is.
+func (m *Mesh) FailRequest(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, cause error) error {
+	ctx = trace.ForConversation(ctx, convo)
+	ctx = eventhooks.WithHooks(ctx, convo, requestID, m.eventHooks...)
+	err := convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
+		return failRequest(ctx, &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}, cause)
+	})
+	if errors.Is(err, conversation.ErrRequestNotActive) {
+		return nil
+	}
+	return err
+}
+
+// join records an action's result, and resumes the node when no action of the
+// checkpoint is outstanding any more.
+func (m *Mesh) join(ctx context.Context, n *nodeContext, cp checkpoint.ID, result *checkpoint.Result) error {
+	if err := m.checkpointer.AddResult(ctx, n.convo, cp, result); err != nil {
+		return err
+	}
+	st, err := m.checkpointer.Load(ctx, n.convo, cp)
+	if err != nil {
+		return err
+	}
+	if st.Outstanding() > 0 {
+		return nil
+	}
+	node, err := m.node(st.NodeID)
+	if err != nil {
+		return err
+	}
+	return node.resume(trace.SetCheckpoint(ctx, cp), n, st)
+}
+
+// enterLink enters the node a link leads to, from an action of checkpoint from.
+// A link that transfers control passes on the response links it was given;
+// any other link is answered back to the action.
+func (m *Mesh) enterLink(ctx context.Context, n *nodeContext, from checkpoint.ID, actionID string, l *link, message serializable.Value, inherited []*checkpoint.ResponseLink) error {
+	var responseLinks []*checkpoint.ResponseLink
+	if l.transfersControl {
+		responseLinks = inherited
+	} else {
+		responseLinks = make([]*checkpoint.ResponseLink, 0, len(l.responses))
+		for _, response := range l.responses {
+			responseLinks = append(responseLinks, &checkpoint.ResponseLink{
+				LinkID:                string(l.id),
+				ResponseName:          response.Name,
+				CompletedCheckpointID: from,
+				CompletedActionID:     actionID,
+			})
+		}
+	}
+
+	if l.messageType != nil {
+		vv, err := l.messageType.Validate(message)
+		if err != nil {
+			return fmt.Errorf("invalid message: %w", err)
+		}
+		message = vv
+	}
+
+	ctx = trace.AddHop(ctx, from, n.requestID(), string(l.id), actionID)
+	_, err := l.node.enter(ctx, n, message, responseLinks)
+	return err
+}
+
+func (m *Mesh) node(id string) (Node, error) {
+	node, ok := m.nodes[NodeID(id)]
+	if !ok {
+		return nil, fmt.Errorf("node not found: %s", id)
+	}
+	return node, nil
 }
 
 func (m *Mesh) Intents() []*IntentDescription {

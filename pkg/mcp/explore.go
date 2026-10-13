@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
-	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -89,12 +89,12 @@ func openExploreTransport(ctx context.Context, target ExploreTarget) (Connection
 		return nil, nil, fmt.Errorf("no connection to run against")
 	}
 
-	var request *TransportRequest
-	if len(target.Tags) > 0 {
-		// No conversation id: this belongs to no conversation and is never pooled,
-		// because an operator supplying credentials of their own must not have
-		// them shared with anything.
-		request = &TransportRequest{Tags: target.Tags}
+	// No conversation id: this belongs to no conversation and is never pooled,
+	// because an operator supplying credentials of their own must not have them
+	// shared with anything.
+	request, err := newTransportRequest(ctx, target.Connection, "", target.Tags)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	transport, err := openTransport(ctx, target.Connection, request)

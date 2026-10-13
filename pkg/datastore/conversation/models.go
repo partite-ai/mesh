@@ -18,10 +18,10 @@ type ConversationID = common.EntityID[Conversation]
 type ConversationRequestID = common.EntityID[ConversationRequest]
 type ConversationRequestOutputID = common.EntityID[ConversationRequestOutput]
 type ConversationAttachmentID = common.EntityID[ConversationAttachment]
-type ConversationRequestAttachmentID = common.EntityID[ConversationRequestAttachment]
 type ConversationResourceID = common.EntityID[ConversationResource]
 type CheckpointID = common.EntityID[Checkpoint]
 type CheckpointActionID = common.EntityID[CheckpointAction]
+type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
 
@@ -40,7 +40,6 @@ func init() {
 	common.RegisterIDType[ConversationRequest]("rreq")
 	common.RegisterIDType[ConversationRequestOutput]("rrqo")
 	common.RegisterIDType[ConversationAttachment]("ratc")
-	common.RegisterIDType[ConversationRequestAttachment]("rrat")
 	common.RegisterIDType[ConversationResource]("rres")
 	common.RegisterIDType[Checkpoint]("rchp")
 	common.RegisterIDType[CheckpointAction]("rcpa")
@@ -164,20 +163,6 @@ type conversationAttachmentQueries interface {
 	getConversationAttachmentForUpdate(ctx context.Context, conversationID ConversationID, attachmentID string, forUpdate LockMode) (*ConversationAttachment, error)
 }
 
-type ConversationRequestAttachment struct {
-	ID           ConversationRequestAttachmentID `modelg:"pk,computed"`
-	RequestID    ConversationRequestID           `modelg:"immutable"`
-	AttachmentID string                          `modelg:"immutable"`
-	Data         serializable.Value
-	CreatedAt    time.Time `modelg:"computed"`
-	UpdatedAt    time.Time `modelg:"computed"`
-}
-
-type conversationRequestAttachmentQueries interface {
-	CreateOrUpdateConversationRequestAttachment(ctx context.Context, requestID ConversationRequestID, attachmentID string, data serializable.Value) error
-	getConversationRequestAttachmentForUpdate(ctx context.Context, requestID ConversationRequestID, attachmentID string, forUpdate LockMode) (*ConversationRequestAttachment, error)
-}
-
 type LockMode int
 
 const (
@@ -223,41 +208,126 @@ type conversationResourceQueries interface {
 	FindConversationResourceBySourceAndURI(ctx context.Context, conversationID ConversationID, source string, uri string) ([]*ConversationResource, error)
 }
 
+// A Checkpoint is one point in a node entry. It never changes once it is
+// written: a step adds a child, and what happens to its actions is written
+// beside it as results and suspensions.
 type Checkpoint struct {
 	ID             CheckpointID               `modelg:"pk,computed"`
 	ConversationID ConversationID             `modelg:"immutable"`
+	RequestID      ConversationRequestID      `modelg:"immutable"`
 	NodeID         string                     `modelg:"immutable"`
-	NodeState      serializable.Value         `modelg:"immutable"`
 	ResponseLinks  []*checkpoint.ResponseLink `modelg:"immutable,converter:json"`
-	CreatedAt      time.Time                  `modelg:"computed"`
+
+	// ParentID is the checkpoint the step that wrote this one was taken from.
+	// At most one checkpoint has a given parent. EntryID is the first
+	// checkpoint of the node entry. Both are unset for an entry checkpoint.
+	ParentID optional.Optional[common.EntityID[Checkpoint]] `modelg:"immutable"`
+	EntryID  optional.Optional[common.EntityID[Checkpoint]] `modelg:"immutable"`
+	Depth    int                                            `modelg:"immutable"`
+	Final    bool                                           `modelg:"immutable"`
+
+	// The failure fields are set on a checkpoint that records a failed step.
+	FailureError   optional.Optional[string]    `modelg:"immutable"`
+	FailureRetryAt optional.Optional[time.Time] `modelg:"immutable"`
+	FailureAttempt optional.Optional[int]       `modelg:"immutable"`
+
+	CreatedAt time.Time `modelg:"computed"`
+}
+
+type CheckpointStepCount struct {
+	Steps int
+}
+
+type CheckpointHistoryPart struct {
+	Part serializable.Value
 }
 
 type checkpointQueries interface {
 	FindCheckpoint(ctx context.Context, conversationID ConversationID, checkpointID CheckpointID) (*Checkpoint, error)
+	countChildren(ctx context.Context, checkpointID CheckpointID) (int, error)
+	findHistory(ctx context.Context, entryID CheckpointID, depth int) ([]*CheckpointHistoryPart, error)
+	countSteps(ctx context.Context, requestID ConversationRequestID) (int, error)
+}
+
+type CheckpointPart struct {
+	CheckpointID CheckpointID       `modelg:"immutable"`
+	Idx          int                `modelg:"immutable"`
+	Part         serializable.Value `modelg:"immutable"`
+}
+
+type checkpointPartQueries interface {
+	insertCheckpointPart(ctx context.Context, checkpointID CheckpointID, idx int, part serializable.Value) error
 }
 
 type CheckpointAction struct {
-	ID           CheckpointActionID `modelg:"pk,computed"`
-	CheckpointID CheckpointID       `modelg:"immutable"`
-	ActionID     string             `modelg:"immutable"`
-	Status       checkpoint.ActionStatus
+	ID           CheckpointActionID    `modelg:"pk,computed"`
+	CheckpointID CheckpointID          `modelg:"immutable"`
+	ActionID     string                `modelg:"immutable"`
+	Idx          int                   `modelg:"immutable"`
 	ActionType   checkpoint.ActionType `modelg:"immutable"`
 	Target       serializable.Value    `modelg:"immutable"`
 	Input        serializable.Value    `modelg:"immutable"`
-	Results      serializable.VList
-	IsError      bool
-	CreatedAt    time.Time `modelg:"computed"`
-	UpdatedAt    time.Time `modelg:"computed"`
+	CreatedAt    time.Time             `modelg:"computed"`
 }
 
 type checkpointActionQueries interface {
 	FindCheckpointActionsByCheckpoint(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointAction, error)
-	completeCheckpointAction(ctx context.Context, checkpointID CheckpointID, actionID string, results serializable.VList, isError bool) error
-	getPendingCount(ctx context.Context, checkpointID CheckpointID) (int, error)
 }
 
-type CompleteCheckpointActionResult struct {
-	PendingCount int
+// A CheckpointActionResult is what an action produced. An action has at most
+// one.
+type CheckpointActionResult struct {
+	CheckpointID CheckpointID       `modelg:"immutable"`
+	ActionID     string             `modelg:"immutable"`
+	Results      serializable.VList `modelg:"immutable"`
+	IsError      bool               `modelg:"immutable"`
+	CreatedAt    time.Time          `modelg:"computed"`
+}
+
+type checkpointActionResultQueries interface {
+	// insertCheckpointActionResult returns sql.ErrNoRows when the action
+	// already has a result.
+	insertCheckpointActionResult(ctx context.Context, checkpointID CheckpointID, actionID string, results serializable.VList, isError bool) (*CheckpointActionResult, error)
+	findCheckpointActionResults(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionResult, error)
+}
+
+// A CheckpointActionSuspension records that an action waits for a reply that
+// arrives later. An action has at most one.
+type CheckpointActionSuspension struct {
+	CheckpointID CheckpointID `modelg:"immutable"`
+	ActionID     string       `modelg:"immutable"`
+	CreatedAt    time.Time    `modelg:"computed"`
+}
+
+type checkpointActionSuspensionQueries interface {
+	// insertCheckpointActionSuspension returns sql.ErrNoRows when the action
+	// is already suspended.
+	insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string) (*CheckpointActionSuspension, error)
+	findCheckpointActionSuspensions(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionSuspension, error)
+}
+
+// A WorkItem is work scheduled on this mesh, waiting for a worker to take it.
+// It is deleted once the work is done. Attempts counts the times a worker took
+// it, across restarts of the process.
+type WorkItem struct {
+	ID             WorkItemID            `modelg:"pk,computed"`
+	ConversationID ConversationID        `modelg:"immutable"`
+	RequestID      ConversationRequestID `modelg:"immutable"`
+	Token          serializable.Value    `modelg:"immutable"`
+	NotBefore      time.Time
+	Attempts       int
+	CreatedAt      time.Time `modelg:"computed"`
+}
+
+type workItemQueries interface {
+	InsertWorkItem(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, token serializable.Value, notBefore time.Time) error
+	// ListWorkItems returns the first items in the order they come due.
+	ListWorkItems(ctx context.Context, limit int) ([]*WorkItem, error)
+	// TakeWorkItem counts an attempt at an item and returns it. It returns
+	// sql.ErrNoRows when the item is gone.
+	TakeWorkItem(ctx context.Context, id WorkItemID) (*WorkItem, error)
+	DelayWorkItem(ctx context.Context, id WorkItemID, notBefore time.Time) error
+	DeleteWorkItem(ctx context.Context, id WorkItemID) error
 }
 
 type ConversationTask struct {

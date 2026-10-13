@@ -37,7 +37,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/particle"
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
 	"github.com/partite-ai/mesh/pkg/rest"
-	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -88,8 +87,7 @@ type config struct {
 	// deployment setting it does not silently fall back to the default.
 	McpTransportIdleTimeout time.Duration `env:"MCP_SESSION_CACHE_DURATION" default:"30m"`
 	MaxIterationsPerRequest int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
-	MaxToolFailures         int           `env:"MAX_TOOL_FAILURES" default:"10"`
-	MaxToolFailuresPerTool  int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
+	WorkItemWorkers         int           `env:"WORK_ITEM_WORKERS" default:"16"`
 	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
 	DownloadLinkTTL         time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
 }
@@ -169,7 +167,7 @@ func run(ctx context.Context) error {
 		mcpqSdb.SetMaxOpenConns(1)
 
 		if err := mcpqmigrations.Migrate(mcpqSdb, "sqlite"); err != nil {
-			return fmt.Errorf("failed to migrate conversation database: %w", err)
+			return fmt.Errorf("failed to migrate MCP queue database: %w", err)
 		}
 		return nil
 	}()
@@ -190,8 +188,9 @@ func run(ctx context.Context) error {
 	defer mcpQueuePool.Close()
 
 	mcpTxp := sqlite.NewSqliteTXProvider(modelg.NewSqliteDB(mcpQueuePool))
+	mcpQueueDB := tx.NewDB(mcpTxp)
 	var mcpQueueProvider mcpQueueProvider = &localMcpQueueProvider{
-		db: tx.NewDB(mcpTxp),
+		db: mcpQueueDB,
 	}
 
 	err = func() error {
@@ -528,23 +527,22 @@ func run(ctx context.Context) error {
 		assetStore,
 	)
 
-	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, []eventhooks.EventHook{
-		&LimitEventHooks{
-			maxIterations:          conf.MaxIterationsPerRequest,
-			maxToolFailuresPerTool: conf.MaxToolFailuresPerTool,
-			maxToolFailures:        conf.MaxToolFailures,
-		},
-	})
+	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest)
+	conversationMeshes := &conversationMeshProvider{
+		meshProvider: meshProvider,
+		convStore:    convoStore,
+	}
 	asyncDeliveryHandler := mcp.NewAsyncDeliveryHandler(
 		txDB,
+		mcpQueueDB,
 		mcpRequestStore,
-		&conversationMeshProvider{
-			meshProvider: meshProvider,
-			convStore:    convoStore,
-		},
+		conversationMeshes,
 		mcpGateway,
 	)
 	defer asyncDeliveryHandler.Close()
+
+	// Runs the work the meshes schedule: each call to a model or a tool.
+	go newWorkItemWorker(txDB, convoStore.WorkItems(), conversationMeshes, txp.ChangeNotifier(), conf.WorkItemWorkers).Run(ctx)
 
 	var scopeChecker authz.ScopeChecker
 

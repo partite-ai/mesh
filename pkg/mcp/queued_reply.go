@@ -16,11 +16,11 @@ import (
 // resumeTokenFor is the correlation key a queued request carries: the run to
 // resume, the connection the reply comes from and, for a read, what the read
 // output needs.
-func resumeTokenFor(req *externaltool.CallRequest, connectionID string, read *queuedRead) serializable.Value {
+func resumeTokenFor(conversationID, connectionID string, token serializable.Value, read *queuedRead) serializable.Value {
 	properties := []serializable.ObjectProperty{
-		{Key: "conversation_id", Value: serializable.VString(req.Conversation.ID())},
+		{Key: "conversation_id", Value: serializable.VString(conversationID)},
 		{Key: "connection_id", Value: serializable.VString(connectionID)},
-		{Key: "token", Value: req.Replier.GetResumeToken()},
+		{Key: "token", Value: token},
 	}
 	if read != nil {
 		properties = append(properties, serializable.ObjectProperty{Key: "resource_read", Value: serializable.NewMap(

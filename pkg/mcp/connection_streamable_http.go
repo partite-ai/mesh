@@ -192,7 +192,7 @@ func (c *streamableHTTPConnection) Test(ctx context.Context) error {
 	return transport.start(ctx)
 }
 
-func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *TransportRequest) (ConnectionTransport, error) {
+func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *transportRequest) (ConnectionTransport, error) {
 	// The recorder lets a failed handshake report the HTTP status, which the SDK
 	// surfaces only as status text.
 	status := &statusRecordingRoundTripper{inner: c.httpClient.Transport}

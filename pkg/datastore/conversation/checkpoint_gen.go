@@ -2,15 +2,24 @@
 package conversation
 
 import (
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
-	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+	"time"
 )
 
 type CheckpointCreateParams struct {
-	ConversationID ConversationID             `modelg:"immutable"`
-	NodeID         string                     `modelg:"immutable"`
-	NodeState      serializable.Value         `modelg:"immutable"`
-	ResponseLinks  []*checkpoint.ResponseLink `modelg:"immutable,converter:json"`
+	ConversationID ConversationID                                 `modelg:"immutable"`
+	RequestID      ConversationRequestID                          `modelg:"immutable"`
+	NodeID         string                                         `modelg:"immutable"`
+	ResponseLinks  []*checkpoint.ResponseLink                     `modelg:"immutable,converter:json"`
+	ParentID       optional.Optional[common.EntityID[Checkpoint]] `modelg:"immutable"`
+	EntryID        optional.Optional[common.EntityID[Checkpoint]] `modelg:"immutable"`
+	Depth          int                                            `modelg:"immutable"`
+	Final          bool                                           `modelg:"immutable"`
+	FailureError   optional.Optional[string]                      `modelg:"immutable"`
+	FailureRetryAt optional.Optional[time.Time]                   `modelg:"immutable"`
+	FailureAttempt optional.Optional[int]                         `modelg:"immutable"`
 }
 
 func init() {
@@ -23,11 +32,25 @@ func init() {
 
 		"created_at", "Created At",
 
+		"depth", "Depth",
+
+		"entry_id", "Entry Id",
+
+		"failure_attempt", "Failure Attempt",
+
+		"failure_error", "Failure Error",
+
+		"failure_retry_at", "Failure Retry At",
+
+		"final", "Final",
+
 		"id", "Id",
 
 		"node_id", "Node Id",
 
-		"node_state", "Node State",
+		"parent_id", "Parent Id",
+
+		"request_id", "Request Id",
 
 		"response_links", "Response Links",
 	)

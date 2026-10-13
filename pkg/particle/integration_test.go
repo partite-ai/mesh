@@ -13,6 +13,9 @@ import (
 	"sync"
 	"testing"
 
+	_ "modernc.org/sqlite"
+	"zombiezen.com/go/sqlite/sqlitex"
+
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
@@ -21,14 +24,13 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool/externaltooltest"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/modelg"
 	prt "github.com/partite-ai/particles/runtime"
 	"github.com/partite-ai/wacogo"
-	_ "modernc.org/sqlite"
-	"zombiezen.com/go/sqlite/sqlitex"
 )
 
 // TestEndToEnd_UploadCreateInvoke exercises the full happy path:
@@ -123,8 +125,7 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 
 	// Build a tool URL and dispatch through the executor. The URL only
 	// needs the installed_particle_id; bindings live on the install.
-	executor := particle.NewToolExecutor(svc)
-	rep := &captureReplier{}
+	executor := particle.NewToolExecutor(svc, txDB)
 	req := &externaltool.CallRequest{
 		ToolURL: &url.URL{
 			Scheme: particle.URLScheme,
@@ -132,16 +133,19 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 			Path:   "/greet",
 		},
 		// Conversation may be nil for global-scoped KV; the executor handles it.
-		Input:   serializable.AsVMap(map[string]serializable.Value{"who": serializable.VString("world")}),
-		Replier: rep,
+		Input: serializable.AsVMap(map[string]serializable.Value{"who": serializable.VString("world")}),
 	}
-	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, executor.HandleToolRequest(ctx, req)
-	}); err != nil {
-		t.Fatalf("HandleToolRequest: %v", err)
+	result, err := externaltooltest.Run(ctx, executor, req, nil, func(ctx context.Context, readOnly bool, fn func(context.Context) error) error {
+		_, err := tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: readOnly}, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, fn(ctx)
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("tool call: %v", err)
 	}
 
-	resp := rep.resp
+	resp := result.Response
 	if resp == nil {
 		t.Fatal("executor did not reply")
 	}
@@ -204,10 +208,3 @@ func setupInMemoryDB(t *testing.T) *tx.DB {
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	return tx.NewDB(txp)
 }
-
-type captureReplier struct {
-	resp *externaltool.CallResponse
-}
-
-func (c *captureReplier) Reply(r *externaltool.CallResponse) error { c.resp = r; return nil }
-func (c *captureReplier) GetResumeToken() serializable.Value       { return nil }

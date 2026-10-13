@@ -1,6 +1,18 @@
 models:
   - name: Checkpoint
+  - name: CheckpointPart
+    skip_create_parameters: true
+    skip_update_parameters: true
   - name: CheckpointAction
+  - name: CheckpointActionResult
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: CheckpointActionSuspension
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: WorkItem
+    skip_create_parameters: true
+    skip_update_parameters: true
   - name: ConversationRequest
   - name: ConversationRequestOutput
     skip_create_parameters: true
@@ -10,9 +22,6 @@ models:
   - name: ConversationTask
   - name: Asset
   - name: ConversationAttachment
-    skip_create_parameters: true
-    skip_update_parameters: true
-  - name: ConversationRequestAttachment
     skip_create_parameters: true
     skip_update_parameters: true
   - name: WorkspaceKV
