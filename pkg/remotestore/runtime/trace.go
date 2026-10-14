@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -174,22 +172,29 @@ func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID traces
 	return tracesvc.EncodedTraceMessageID(info.ID), nil
 }
 
-func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID tracesvc.EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
+func (p *TraceRemoteClient) CreateModelTrace(ctx context.Context, record *tracesvc.ModelTraceRecord) error {
 	body := remotestore.CreateModelTraceRequest{
-		TraceMessageID: string(traceMessageID),
-		ProviderType:   providerType.Key(),
-		TimeStart:      timeStart,
-		TimeEnd:        timeEnd,
-		TokensIn:       tokensIn,
-		TokensOut:      tokensOut,
-		ModelName:      modelName,
-		Config:         optionalRaw(config),
-		Usage:          optionalRaw(usage),
+		TraceMessageID: string(record.TraceMessageID), ProviderType: record.ProviderType.Key(),
+		TimeStart: record.TimeStart, TimeEnd: record.TimeEnd,
+		TokensIn: record.TokensIn, TokensOut: record.TokensOut, ModelName: record.ModelName,
+		Config: optionalRaw(record.Config), Usage: optionalRaw(record.Usage),
+		TokensTotal: optionalPointer(record.TokensTotal), TokensUncachedIn: optionalPointer(record.TokensUncachedIn),
+		TokensCacheRead: optionalPointer(record.TokensCacheRead), TokensCacheWrite: optionalPointer(record.TokensCacheWrite),
+		TokensReasoning: optionalPointer(record.TokensReasoning), CostTotal: optionalPointer(record.CostTotal),
+		Metadata: optionalRaw(record.Metadata), CostBreakdown: optionalRaw(record.CostBreakdown),
 	}
 	if err := p.rsc.Post(ctx, requestInfo{Path: "models"}, body); err != nil {
 		return fmt.Errorf("remote trace: create model trace: %w", err)
 	}
 	return nil
+}
+
+func optionalPointer[T any](value optional.Optional[T]) *T {
+	if !value.HasValue() {
+		return nil
+	}
+	v := value.Value()
+	return &v
 }
 
 func optionalRaw(o optional.Optional[json.RawMessage]) json.RawMessage {

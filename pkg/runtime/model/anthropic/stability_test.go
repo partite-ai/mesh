@@ -63,7 +63,7 @@ func TestPromptBytesAreStable(t *testing.T) {
 	defer srv.Close()
 
 	m, err := anthropicProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"},
-		&model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16)})
+		&model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16)}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

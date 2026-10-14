@@ -38,6 +38,7 @@ func sentBody(t *testing.T, modelID string, parts ...model.MessagePart) map[stri
 		}, nil
 	})}
 	m := newModel(&model.ProfileConfig{Model: modelID},
+		model.ModelOptions{},
 		option.WithAPIKey("k"), option.WithHTTPClient(client), option.WithBaseURL("http://openai.test"))
 	if _, err := m.HandleRequest(context.Background(), model.NewRequest(parts...)); err != nil {
 		t.Fatal(err)

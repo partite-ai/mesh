@@ -74,6 +74,7 @@ func TestOutputSchemaIsTheOutputFormat(t *testing.T) {
 	})}
 	m := newModel(&ModelProviderConfig{ApiKey: "k"},
 		&model.ProfileConfig{Model: "claude-opus-5-5", MaxTokens: optional.Of(16)},
+		model.ModelOptions{},
 		option.WithHTTPClient(client), option.WithBaseURL("http://anthropic.test"))
 
 	parts, err := m.HandleRequest(context.Background(), &model.Request{

@@ -102,7 +102,7 @@ type Provider[PC ProviderConfig] interface {
 	// ReasoningEffort values.
 	ValidateProfile(profile *model.ProfileConfig) error
 
-	NewModel(ctx context.Context, conf PC, profile *model.ProfileConfig) (model.Model, error)
+	NewModel(ctx context.Context, conf PC, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error)
 	ListModels(ctx context.Context, conf PC) ([]ProviderModel, error)
 }
 

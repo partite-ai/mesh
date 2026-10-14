@@ -9,6 +9,14 @@ INSERT INTO trace_model (
     model_name,
     config,
     usage,
+    tokens_total,
+    tokens_uncached_in,
+    tokens_cache_read,
+    tokens_cache_write,
+    tokens_reasoning,
+    cost_total,
+    metadata,
+    cost_breakdown,
     created_at
 )
 VALUES (
@@ -21,6 +29,14 @@ VALUES (
     :model_name,
     :config,
     :usage,
+    :tokens_total,
+    :tokens_uncached_in,
+    :tokens_cache_read,
+    :tokens_cache_write,
+    :tokens_reasoning,
+    :cost_total,
+    :metadata,
+    :cost_breakdown,
     NOW()
 ) RETURNING *;
 

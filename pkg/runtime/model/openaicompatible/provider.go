@@ -23,8 +23,8 @@ func (genericProvider) SupportedParameters() []model.Parameter     { return Chat
 func (genericProvider) SecretFields() []string                     { return []string{"apiToken"} }
 func (genericProvider) ValidateProfile(*model.ProfileConfig) error { return nil }
 
-func (genericProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
-	return NewChatModel(c.URL, c.token(), true, profile), nil
+func (genericProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	return NewChatModel(c.URL, c.token(), true, profile, options), nil
 }
 
 func (genericProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {

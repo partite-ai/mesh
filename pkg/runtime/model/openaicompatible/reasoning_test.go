@@ -25,7 +25,7 @@ func TestReasoningRoundTripsBesideAToolCall(t *testing.T) {
 				w.Write([]byte(`{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"","` + field + `":"I should call f","tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{\"q\":1}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
 			}))
 			defer srv.Close()
-			m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+			m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 
 			parts, err := m.HandleRequest(context.Background(), model.NewRequest())
 			if err != nil {
@@ -90,7 +90,7 @@ func TestAnAnswerWithoutReasoningHasNoThinkingPart(t *testing.T) {
 		w.Write([]byte(`{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"hi","reasoning_content":null},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
 	}))
 	defer srv.Close()
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	parts, err := m.HandleRequest(context.Background(), model.NewRequest())
 	if err != nil {
 		t.Fatal(err)

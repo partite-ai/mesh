@@ -68,7 +68,7 @@ func replyUnder(t *testing.T, edit func(*model.ProfileConfig)) []model.ModelResp
 	})}
 	conf := &model.ProfileConfig{Model: "claude-opus-5-5", MaxTokens: optional.Of(16)}
 	edit(conf)
-	m := newModel(&ModelProviderConfig{ApiKey: "k"}, conf,
+	m := newModel(&ModelProviderConfig{ApiKey: "k"}, conf, model.ModelOptions{},
 		option.WithHTTPClient(client), option.WithBaseURL("http://anthropic.test"))
 	parts, err := m.HandleRequest(context.Background(),
 		model.NewRequest(toolPart("lookup"), model.NewUserMessagePart(serializable.VString("go"))))

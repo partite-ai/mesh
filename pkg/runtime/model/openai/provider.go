@@ -117,8 +117,8 @@ func (p openAIProvider) clientOptions(apiKey string) []option.RequestOption {
 	}
 }
 
-func (p openAIProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
-	return newModel(profile, p.clientOptions(c.ApiKey)...), nil
+func (p openAIProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	return newModel(profile, options, p.clientOptions(c.ApiKey)...), nil
 }
 
 func (p openAIProvider) NewEmbedder(_ context.Context, c *ModelProviderConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {

@@ -58,6 +58,14 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 	sqlText__ += "model_name, "
 	sqlText__ += "config, "
 	sqlText__ += "usage, "
+	sqlText__ += "tokens_total, "
+	sqlText__ += "tokens_uncached_in, "
+	sqlText__ += "tokens_cache_read, "
+	sqlText__ += "tokens_cache_write, "
+	sqlText__ += "tokens_reasoning, "
+	sqlText__ += "cost_total, "
+	sqlText__ += "metadata, "
+	sqlText__ += "cost_breakdown, "
 	sqlText__ += "created_at "
 	sqlText__ += ") "
 	sqlText__ += "VALUES ( "
@@ -94,6 +102,42 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 	sqlText__ += vars__.CreatePlaceholder("usage", converters.JSONValuer(params.Usage))
 	sqlText__ += " "
 	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tokens_total", converters.OptionalValuer(params.TokensTotal, func(src__ int) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tokens_uncached_in", converters.OptionalValuer(params.TokensUncachedIn, func(src__ int) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tokens_cache_read", converters.OptionalValuer(params.TokensCacheRead, func(src__ int) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tokens_cache_write", converters.OptionalValuer(params.TokensCacheWrite, func(src__ int) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("tokens_reasoning", converters.OptionalValuer(params.TokensReasoning, func(src__ int) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("cost_total", converters.OptionalValuer(params.CostTotal, func(src__ float64) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("metadata", converters.JSONValuer(params.Metadata))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("cost_breakdown", converters.JSONValuer(params.CostBreakdown))
+	sqlText__ += " "
+	sqlText__ += ", "
 	sqlText__ += "NOW() "
 	sqlText__ += ") RETURNING *; "
 
@@ -128,6 +172,34 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 	cvt__8 := converters.JSONScanner(&result__.Config)
 
 	cvt__9 := converters.JSONScanner(&result__.Usage)
+
+	cvt__10 := converters.OptionalScanner(&result__.TokensTotal, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__11 := converters.OptionalScanner(&result__.TokensUncachedIn, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__12 := converters.OptionalScanner(&result__.TokensCacheRead, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__13 := converters.OptionalScanner(&result__.TokensCacheWrite, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__14 := converters.OptionalScanner(&result__.TokensReasoning, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__15 := converters.OptionalScanner(&result__.CostTotal, func(dst__ *float64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__16 := converters.JSONScanner(&result__.Metadata)
+
+	cvt__17 := converters.JSONScanner(&result__.CostBreakdown)
 
 	var targets__ []any
 
@@ -176,6 +248,30 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 
 				case "usage":
 					targets__[i__] = cvt__9
+
+				case "tokens_total":
+					targets__[i__] = cvt__10
+
+				case "tokens_uncached_in":
+					targets__[i__] = cvt__11
+
+				case "tokens_cache_read":
+					targets__[i__] = cvt__12
+
+				case "tokens_cache_write":
+					targets__[i__] = cvt__13
+
+				case "tokens_reasoning":
+					targets__[i__] = cvt__14
+
+				case "cost_total":
+					targets__[i__] = cvt__15
+
+				case "metadata":
+					targets__[i__] = cvt__16
+
+				case "cost_breakdown":
+					targets__[i__] = cvt__17
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -259,6 +355,34 @@ func (q *generatedTraceModelQueries) FindByTraceMessageID(ctx context.Context, t
 
 	cvt__9 := converters.JSONScanner(&result__.Usage)
 
+	cvt__10 := converters.OptionalScanner(&result__.TokensTotal, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__11 := converters.OptionalScanner(&result__.TokensUncachedIn, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__12 := converters.OptionalScanner(&result__.TokensCacheRead, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__13 := converters.OptionalScanner(&result__.TokensCacheWrite, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__14 := converters.OptionalScanner(&result__.TokensReasoning, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__15 := converters.OptionalScanner(&result__.CostTotal, func(dst__ *float64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__16 := converters.JSONScanner(&result__.Metadata)
+
+	cvt__17 := converters.JSONScanner(&result__.CostBreakdown)
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -306,6 +430,30 @@ func (q *generatedTraceModelQueries) FindByTraceMessageID(ctx context.Context, t
 
 				case "usage":
 					targets__[i__] = cvt__9
+
+				case "tokens_total":
+					targets__[i__] = cvt__10
+
+				case "tokens_uncached_in":
+					targets__[i__] = cvt__11
+
+				case "tokens_cache_read":
+					targets__[i__] = cvt__12
+
+				case "tokens_cache_write":
+					targets__[i__] = cvt__13
+
+				case "tokens_reasoning":
+					targets__[i__] = cvt__14
+
+				case "cost_total":
+					targets__[i__] = cvt__15
+
+				case "metadata":
+					targets__[i__] = cvt__16
+
+				case "cost_breakdown":
+					targets__[i__] = cvt__17
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

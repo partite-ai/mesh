@@ -22,14 +22,16 @@ import (
 )
 
 type OpenAIModel struct {
-	client openai.Client
-	conf   *model.ProfileConfig
+	client  openai.Client
+	conf    *model.ProfileConfig
+	options model.ModelOptions
 }
 
-func newModel(profile *model.ProfileConfig, opts ...option.RequestOption) *OpenAIModel {
+func newModel(profile *model.ProfileConfig, options model.ModelOptions, opts ...option.RequestOption) *OpenAIModel {
 	return &OpenAIModel{
-		client: openai.NewClient(opts...),
-		conf:   profile,
+		client:  openai.NewClient(opts...),
+		conf:    profile,
+		options: options,
 	}
 }
 
@@ -152,9 +154,9 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, err
 	}
 
+	trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, normalizeUsage(resp, m.conf.Model, true)))
 	// A response cut short may hold only reasoning, or a partial answer.
 	if resp.Status == responses.ResponseStatusIncomplete {
-		trace.SetModelUsage(ctx, resp.Usage.InputTokens, resp.Usage.OutputTokens, resp.Model, resp.Usage)
 		return nil, fmt.Errorf("model response is incomplete: %s", resp.IncompleteDetails.Reason)
 	}
 
@@ -163,7 +165,6 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
-		trace.SetModelUsage(ctx, resp.Usage.InputTokens, resp.Usage.OutputTokens, resp.Model, resp.Usage)
 		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
 
@@ -202,8 +203,6 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 			})
 		}
 	}
-
-	trace.SetModelUsage(ctx, resp.Usage.InputTokens, resp.Usage.OutputTokens, resp.Model, resp.Usage)
 
 	return response, nil
 }

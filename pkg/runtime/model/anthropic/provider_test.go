@@ -87,7 +87,7 @@ func TestReasoningEffortGoesOutAsOutputConfigEffort(t *testing.T) {
 	defer srv.Close()
 	p := anthropicProvider{baseURL: srv.URL}
 	profile := &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16), ReasoningEffort: optional.Of(model.ReasoningEffort("xhigh"))}
-	m, err := p.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, profile)
+	m, err := p.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, profile, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3032,7 +3032,7 @@ func (r *mutationResolver) RevokeMcpConnectionTunnelKey(ctx context.Context, mcp
 }
 
 // InvokeMcpConnectionTool is the resolver for the invokeMcpConnectionTool field.
-func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error) {
+func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error) {
 	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
 	if err != nil {
 		return nil, err
@@ -3054,7 +3054,7 @@ func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConne
 }
 
 // InvokeInstalledParticleTool is the resolver for the invokeInstalledParticleTool field.
-func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error) {
+func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error) {
 	argumentsJSON, err := json.Marshal(orEmptyArguments(arguments))
 	if err != nil {
 		return nil, fmt.Errorf("failed to render the arguments: %w", err)
@@ -7017,8 +7017,48 @@ func (r *traceModelResolver) Configuration(ctx context.Context, obj *trace.Trace
 	return profileConfigToGraphQL(ctx, &conf), nil
 }
 
+// TokensIn is the resolver for the tokensIn field.
+func (r *traceModelResolver) TokensIn(ctx context.Context, obj *trace.TraceModel) (*int, error) {
+	return traceUsageGraphCount(obj.TokensIn)
+}
+
+// TokensOut is the resolver for the tokensOut field.
+func (r *traceModelResolver) TokensOut(ctx context.Context, obj *trace.TraceModel) (*int, error) {
+	return traceUsageGraphCount(obj.TokensOut)
+}
+
+// TokensTotal is the resolver for the tokensTotal field.
+func (r *traceModelResolver) TokensTotal(ctx context.Context, obj *trace.TraceModel) (*int, error) {
+	return traceUsageGraphCount(obj.TokensTotal)
+}
+
+// TokensCacheRead is the resolver for the tokensCacheRead field.
+func (r *traceModelResolver) TokensCacheRead(ctx context.Context, obj *trace.TraceModel) (*int, error) {
+	return traceUsageGraphCount(obj.TokensCacheRead)
+}
+
+// TokensCacheWrite is the resolver for the tokensCacheWrite field.
+func (r *traceModelResolver) TokensCacheWrite(ctx context.Context, obj *trace.TraceModel) (*int, error) {
+	return traceUsageGraphCount(obj.TokensCacheWrite)
+}
+
+// TokensReasoning is the resolver for the tokensReasoning field.
+func (r *traceModelResolver) TokensReasoning(ctx context.Context, obj *trace.TraceModel) (*int, error) {
+	return traceUsageGraphCount(obj.TokensReasoning)
+}
+
+// Metadata is the resolver for the metadata field.
+func (r *traceModelResolver) Metadata(ctx context.Context, obj *trace.TraceModel) (interface{}, error) {
+	return traceUsageGraphJSON(obj.Metadata)
+}
+
+// CostBreakdown is the resolver for the costBreakdown field.
+func (r *traceModelResolver) CostBreakdown(ctx context.Context, obj *trace.TraceModel) (interface{}, error) {
+	return traceUsageGraphJSON(obj.CostBreakdown)
+}
+
 // Usage is the resolver for the usage field.
-func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (any, error) {
+func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (interface{}, error) {
 	if obj.Usage.IsNil() {
 		return nil, nil
 	}
@@ -7068,7 +7108,6 @@ func (r *traceRequestResolver) StatusData(ctx context.Context, obj *trace.TraceR
 		}
 		return nil, nil
 	}
-
 	if req.Status == conversation.ConversationRequestStatusCancelled {
 		output, err := r.requestOutputQueries.FindLatestConversationRequestOutput(ctx, req.ConversationID, req.ID)
 		if err != nil {
@@ -7076,7 +7115,6 @@ func (r *traceRequestResolver) StatusData(ctx context.Context, obj *trace.TraceR
 		}
 		return output.Data, nil
 	}
-
 	return nil, nil
 }
 
@@ -7107,7 +7145,7 @@ func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.We
 }
 
 // Config is the resolver for the config field.
-func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error) {
+func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error) {
 	return obj.Config, nil
 }
 

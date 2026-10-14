@@ -76,7 +76,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -1061,8 +1061,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -1517,16 +1517,23 @@ type ComplexityRoot struct {
 	}
 
 	TraceModel struct {
-		Configuration func(childComplexity int) int
-		CreatedAt     func(childComplexity int) int
-		ID            func(childComplexity int) int
-		ModelName     func(childComplexity int) int
-		ProviderType  func(childComplexity int) int
-		TimeEnd       func(childComplexity int) int
-		TimeStart     func(childComplexity int) int
-		TokensIn      func(childComplexity int) int
-		TokensOut     func(childComplexity int) int
-		Usage         func(childComplexity int) int
+		Configuration    func(childComplexity int) int
+		CostBreakdown    func(childComplexity int) int
+		CostTotal        func(childComplexity int) int
+		CreatedAt        func(childComplexity int) int
+		ID               func(childComplexity int) int
+		Metadata         func(childComplexity int) int
+		ModelName        func(childComplexity int) int
+		ProviderType     func(childComplexity int) int
+		TimeEnd          func(childComplexity int) int
+		TimeStart        func(childComplexity int) int
+		TokensCacheRead  func(childComplexity int) int
+		TokensCacheWrite func(childComplexity int) int
+		TokensIn         func(childComplexity int) int
+		TokensOut        func(childComplexity int) int
+		TokensReasoning  func(childComplexity int) int
+		TokensTotal      func(childComplexity int) int
+		Usage            func(childComplexity int) int
 	}
 
 	TraceRequest struct {
@@ -6362,7 +6369,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -6374,7 +6381,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -9015,6 +9022,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceModel.Configuration(childComplexity), true
 
+	case "TraceModel.costBreakdown":
+		if e.ComplexityRoot.TraceModel.CostBreakdown == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.CostBreakdown(childComplexity), true
+
+	case "TraceModel.costTotal":
+		if e.ComplexityRoot.TraceModel.CostTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.CostTotal(childComplexity), true
+
 	case "TraceModel.createdAt":
 		if e.ComplexityRoot.TraceModel.CreatedAt == nil {
 			break
@@ -9028,6 +9049,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TraceModel.ID(childComplexity), true
+
+	case "TraceModel.metadata":
+		if e.ComplexityRoot.TraceModel.Metadata == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.Metadata(childComplexity), true
 
 	case "TraceModel.modelName":
 		if e.ComplexityRoot.TraceModel.ModelName == nil {
@@ -9057,6 +9085,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceModel.TimeStart(childComplexity), true
 
+	case "TraceModel.tokensCacheRead":
+		if e.ComplexityRoot.TraceModel.TokensCacheRead == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.TokensCacheRead(childComplexity), true
+
+	case "TraceModel.tokensCacheWrite":
+		if e.ComplexityRoot.TraceModel.TokensCacheWrite == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.TokensCacheWrite(childComplexity), true
+
 	case "TraceModel.tokensIn":
 		if e.ComplexityRoot.TraceModel.TokensIn == nil {
 			break
@@ -9070,6 +9112,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TraceModel.TokensOut(childComplexity), true
+
+	case "TraceModel.tokensReasoning":
+		if e.ComplexityRoot.TraceModel.TokensReasoning == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.TokensReasoning(childComplexity), true
+
+	case "TraceModel.tokensTotal":
+		if e.ComplexityRoot.TraceModel.TokensTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceModel.TokensTotal(childComplexity), true
 
 	case "TraceModel.usage":
 		if e.ComplexityRoot.TraceModel.Usage == nil {
@@ -10747,8 +10803,15 @@ type TraceModel
   timeEnd: Time!
   providerType: ModelProviderType!
   configuration: ModelProfileConfig
-  tokensIn: Int
-  tokensOut: Int
+  tokensIn: Int @goField(forceResolver: true)
+  tokensOut: Int @goField(forceResolver: true)
+  tokensTotal: Int @goField(forceResolver: true)
+  tokensCacheRead: Int @goField(forceResolver: true)
+  tokensCacheWrite: Int @goField(forceResolver: true)
+  tokensReasoning: Int @goField(forceResolver: true)
+  costTotal: Float
+  metadata: JSON
+  costBreakdown: JSON
   modelName: String
   usage: JSON
   createdAt: Time!
@@ -10785,7 +10848,7 @@ type TraceRequest
   conversationRequestID: String!
   createdAt: Time!
   status: RequestStatus
-  statusData: SerializableValue
+  statusData: SerializableValue @goField(forceResolver: true)
   hops: [TraceHop!]!
 }
 
@@ -17004,6 +17067,20 @@ func (ec *executionContext) childFields_TraceModel(ctx context.Context, field gr
 		return ec.fieldContext_TraceModel_tokensIn(ctx, field)
 	case "tokensOut":
 		return ec.fieldContext_TraceModel_tokensOut(ctx, field)
+	case "tokensTotal":
+		return ec.fieldContext_TraceModel_tokensTotal(ctx, field)
+	case "tokensCacheRead":
+		return ec.fieldContext_TraceModel_tokensCacheRead(ctx, field)
+	case "tokensCacheWrite":
+		return ec.fieldContext_TraceModel_tokensCacheWrite(ctx, field)
+	case "tokensReasoning":
+		return ec.fieldContext_TraceModel_tokensReasoning(ctx, field)
+	case "costTotal":
+		return ec.fieldContext_TraceModel_costTotal(ctx, field)
+	case "metadata":
+		return ec.fieldContext_TraceModel_metadata(ctx, field)
+	case "costBreakdown":
+		return ec.fieldContext_TraceModel_costBreakdown(ctx, field)
 	case "modelName":
 		return ec.fieldContext_TraceModel_modelName(ctx, field)
 	case "usage":

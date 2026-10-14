@@ -122,8 +122,8 @@ func (googleProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter 
 	return []model.EmbeddingParameter{model.EmbeddingParameterTaskType}
 }
 
-func (googleProvider) NewModel(ctx context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
-	return newModel(ctx, c, profile)
+func (googleProvider) NewModel(ctx context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	return newModel(ctx, c, profile, options)
 }
 
 func (googleProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {

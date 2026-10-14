@@ -17,7 +17,7 @@ func TestAReplyIsReplayedAsOneAssistantMessage(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"Looking.","reasoning_content":"Two lookups.","tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"}},{"id":"c2","type":"function","function":{"name":"g","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 
 	question := model.NewUserMessagePart(serializable.VString("hi"))
 	reply, err := m.HandleRequest(context.Background(), model.NewRequest(question))

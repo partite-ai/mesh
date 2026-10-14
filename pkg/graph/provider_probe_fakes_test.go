@@ -182,7 +182,7 @@ func (p fakeProbeProvider) SecretFields() []string { return []string{"apiKey"} }
 func (p fakeProbeProvider) ValidateProfile(profile *rtmodel.ProfileConfig) error {
 	return provider.Default.ValidateProfileConfig(p.typ, profile)
 }
-func (p fakeProbeProvider) NewModel(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.ProfileConfig) (rtmodel.Model, error) {
+func (p fakeProbeProvider) NewModel(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.ProfileConfig, _ rtmodel.ModelOptions) (rtmodel.Model, error) {
 	return fakeProbeModel{f: p.f, profile: profile}, nil
 }
 func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig) ([]provider.ProviderModel, error) {

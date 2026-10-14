@@ -151,7 +151,7 @@ func TestEnvironmentSettingsDoNotReachTheAPI(t *testing.T) {
 	if _, err := p.ListModels(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	m, err := p.NewModel(context.Background(), c, &model.ProfileConfig{Model: "m"})
+	m, err := p.NewModel(context.Background(), c, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

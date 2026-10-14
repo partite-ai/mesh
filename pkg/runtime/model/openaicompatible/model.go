@@ -25,17 +25,19 @@ type OpenAIModel struct {
 	client   openai.Client
 	conf     *model.ProfileConfig
 	sendTopK bool
+	options  model.ModelOptions
 }
 
 // NewChatModel returns a model over the chat completions protocol at baseURL.
 // An empty apiKey sends no Authorization header. sendTopK controls whether a
 // set TopK goes out as the top_k extension field, which not every service
 // accepts.
-func NewChatModel(baseURL, apiKey string, sendTopK bool, profile *model.ProfileConfig) model.Model {
+func NewChatModel(baseURL, apiKey string, sendTopK bool, profile *model.ProfileConfig, options model.ModelOptions) model.Model {
 	return &OpenAIModel{
 		client:   openai.NewClient(clientOptions(baseURL, apiKey)...),
 		conf:     profile,
 		sendTopK: sendTopK,
+		options:  options,
 	}
 }
 
@@ -157,6 +159,10 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, err
 	}
 
+	trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, normalizeUsage(resp, m.conf.Model, m.options.ProviderType, true)))
+	if len(resp.Choices) == 0 {
+		return nil, fmt.Errorf("model returned no answer")
+	}
 	if request.OutputSchema != nil && (len(resp.Choices) == 0 || len(resp.Choices[0].Message.ToolCalls) == 0) {
 		if len(resp.Choices) == 0 {
 			return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
@@ -165,7 +171,6 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
-		trace.SetModelUsage(ctx, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Model, resp.Usage)
 		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
 
@@ -197,8 +202,6 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 			input: input,
 		})
 	}
-
-	trace.SetModelUsage(ctx, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Model, resp.Usage)
 
 	return response, nil
 }

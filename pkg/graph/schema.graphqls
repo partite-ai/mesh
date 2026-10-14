@@ -1150,8 +1150,15 @@ type TraceModel
   timeEnd: Time!
   providerType: ModelProviderType!
   configuration: ModelProfileConfig
-  tokensIn: Int
-  tokensOut: Int
+  tokensIn: Int @goField(forceResolver: true)
+  tokensOut: Int @goField(forceResolver: true)
+  tokensTotal: Int @goField(forceResolver: true)
+  tokensCacheRead: Int @goField(forceResolver: true)
+  tokensCacheWrite: Int @goField(forceResolver: true)
+  tokensReasoning: Int @goField(forceResolver: true)
+  costTotal: Float
+  metadata: JSON
+  costBreakdown: JSON
   modelName: String
   usage: JSON
   createdAt: Time!
@@ -1188,7 +1195,7 @@ type TraceRequest
   conversationRequestID: String!
   createdAt: Time!
   status: RequestStatus
-  statusData: SerializableValue
+  statusData: SerializableValue @goField(forceResolver: true)
   hops: [TraceHop!]!
 }
 

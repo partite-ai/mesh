@@ -55,7 +55,7 @@ type registeredProvider struct {
 	secrets         []string
 	validateProfile func(*model.ProfileConfig) error
 	validateConfig  func(json.RawMessage) error
-	newModel        func(context.Context, json.RawMessage, *model.ProfileConfig) (model.Model, error)
+	newModel        func(context.Context, json.RawMessage, *model.ProfileConfig, model.ModelOptions) (model.Model, error)
 	listModels      func(context.Context, json.RawMessage) ([]ProviderModel, error)
 }
 
@@ -73,7 +73,8 @@ type Registry struct {
 	embedders map[model.ProviderType]*registeredEmbedder
 
 	// catalog is what UseCatalog set. The zero Table changes nothing.
-	catalog catalog.Table
+	catalog      catalog.Table
+	costProvider model.CostProvider
 }
 
 func NewRegistry() *Registry {
@@ -92,6 +93,14 @@ func (r *Registry) UseCatalog(t catalog.Table) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.catalog = t
+}
+
+// UseCostProvider changes the dependency for future models only.
+// A nil interface disables pricing. The provider must be safe for concurrent use.
+func (r *Registry) UseCostProvider(p model.CostProvider) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.costProvider = p
 }
 
 func (r *Registry) table() catalog.Table {
@@ -144,12 +153,12 @@ func RegisterIn[PC ProviderConfig](r *Registry, p Provider[PC]) {
 			}
 			return conf.Validate()
 		},
-		newModel: func(ctx context.Context, raw json.RawMessage, profile *model.ProfileConfig) (model.Model, error) {
+		newModel: func(ctx context.Context, raw json.RawMessage, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
 			conf, err := decode[PC](raw)
 			if err != nil {
 				return nil, err
 			}
-			return p.NewModel(ctx, conf, profile)
+			return p.NewModel(ctx, conf, profile, options)
 		},
 		listModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
 			conf, err := decode[PC](raw)
@@ -276,7 +285,10 @@ func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.
 	if err := r.ValidateProfileConfig(t, profile); err != nil {
 		return nil, err
 	}
-	inner, err := entry.newModel(ctx, raw, profile)
+	r.mu.RLock()
+	options := model.ModelOptions{ProviderType: t, CostProvider: r.costProvider}
+	r.mu.RUnlock()
+	inner, err := entry.newModel(ctx, raw, profile, options)
 	if err != nil {
 		return nil, err
 	}
