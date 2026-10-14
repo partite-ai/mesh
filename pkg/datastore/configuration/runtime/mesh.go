@@ -51,7 +51,10 @@ type MeshProvider struct {
 	dispatcher    mesh.Dispatcher
 	eventHooks    []eventhooks.EventHook
 	maxIterations int
-	mcpGateway    *mcp.Gateway
+
+	maxToolFailures        int
+	maxToolFailuresPerTool int
+	mcpGateway             *mcp.Gateway
 
 	// wrapToolExecutor, when set, is given the tool executor of each mesh and
 	// returns the one the mesh uses.
@@ -105,6 +108,8 @@ func NewMeshProvider(
 	dispatcher mesh.Dispatcher,
 	eventHooks []eventhooks.EventHook,
 	maxIterations int,
+	maxToolFailures int,
+	maxToolFailuresPerTool int,
 	particleService *particle.Service,
 	memoryService AgentMemoryProvider,
 	opts ...MeshProviderOption,
@@ -141,6 +146,9 @@ func NewMeshProvider(
 		dispatcher:    dispatcher,
 		eventHooks:    eventHooks,
 		maxIterations: maxIterations,
+
+		maxToolFailures:        maxToolFailures,
+		maxToolFailuresPerTool: maxToolFailuresPerTool,
 
 		particleService: particleService,
 		particleLoader: NewLocalParticleLoader(
@@ -449,7 +457,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		toolHandler = m.wrapToolExecutor(toolHandler)
 	}
 
-	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations)
+	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations, m.maxToolFailures, m.maxToolFailuresPerTool)
 	if err != nil {
 		return nil, err
 	}

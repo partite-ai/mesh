@@ -156,7 +156,7 @@ func (p *remoteConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.Tunnel
 	return p.mcpConnectionStore, p.tunnelKeyStore
 }
 
-func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider {
+func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) rest.MeshProvider {
 	return remoteruntime.NewMeshProvider(
 		p.serverURL,
 		p.apiKeyID,
@@ -168,6 +168,8 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 		dispatcher,
 		eventHooks,
 		maxIterations,
+		maxToolFailures,
+		maxToolFailuresPerTool,
 		p.particleService,
 		p.particleLoader,
 		p.memoryService,
@@ -187,6 +189,7 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
+		p.db,
 		p.blobCache,
 		p.webhookRuntime,
 	)

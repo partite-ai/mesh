@@ -28,6 +28,9 @@ type Mesh struct {
 	dispatcher    Dispatcher
 	eventHooks    []eventhooks.EventHook
 	maxIterations int
+
+	maxToolFailures        int
+	maxToolFailuresPerTool int
 }
 
 // Request starts a request: it records the request and its first checkpoints,

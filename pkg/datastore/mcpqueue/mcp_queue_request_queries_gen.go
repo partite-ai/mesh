@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
-	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	"strings"
@@ -586,7 +585,7 @@ func (q *generatedMcpQueueRequestQueries) ExtendMcpQueueRequestLease(ctx context
 
 }
 
-func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Context, id McpQueueRequestID, response *mcp.QueueRequest) (McpQueueRequestID, error) {
+func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Context, params *FailMcpQueueRequestParams) (McpQueueRequestID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -601,12 +600,12 @@ func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Contex
 	sqlText__ += "UPDATE mcp_queue_request "
 	sqlText__ += "SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END, "
 	sqlText__ += "response = "
-	sqlText__ += vars__.CreatePlaceholder("response", response)
+	sqlText__ += vars__.CreatePlaceholder("response", converters.JSONValuer(params.Response))
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW() "
 	sqlText__ += "WHERE id = "
-	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(params.ID))
 	sqlText__ += " "
 	sqlText__ += "AND status = 0 "
 	sqlText__ += "RETURNING mcp_queue_request.id; "

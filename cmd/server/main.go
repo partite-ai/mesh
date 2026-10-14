@@ -86,6 +86,8 @@ type config struct {
 	// deployment setting it does not silently fall back to the default.
 	McpTransportIdleTimeout time.Duration `env:"MCP_SESSION_CACHE_DURATION" default:"30m"`
 	MaxIterationsPerRequest int           `env:"MAX_ITERATIONS_PER_REQUEST" default:"80"`
+	MaxToolFailures         int           `env:"MAX_TOOL_FAILURES" default:"10"`
+	MaxToolFailuresPerTool  int           `env:"MAX_TOOL_FAILURES_PER_TOOL" default:"3"`
 	WorkItemWorkers         int           `env:"WORK_ITEM_WORKERS" default:"16"`
 	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
 	DownloadLinkTTL         time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
@@ -398,7 +400,7 @@ func run(ctx context.Context) error {
 		assetStore,
 	)
 
-	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest)
+	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest, conf.MaxToolFailures, conf.MaxToolFailuresPerTool)
 	conversationMeshes := &conversationMeshProvider{
 		meshProvider: meshProvider,
 		convStore:    convoStore,

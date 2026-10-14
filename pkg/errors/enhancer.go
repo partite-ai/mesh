@@ -19,7 +19,7 @@ func (e *enhancedError) Error() string {
 }
 
 func (e *enhancedError) WithUserMessage(msg string) *enhancedError {
-	e.additional = append(e.additional, WithMessage(e.err, msg))
+	e.additional = append(e.additional, &userMessage{err: e.err, message: msg})
 	return e
 }
 
@@ -35,14 +35,32 @@ func (e *enhancedError) Unwrap() error {
 	return e.err
 }
 
+// As finds what was added to the error before what it wraps, and what was
+// added last first, so a message or category given when wrapping an error
+// wins over the one the error already had.
+//
+// The added errors don't unwrap, so a search of one ends with it, and what
+// this error wraps is searched once, last.
 func (e *enhancedError) As(target any) bool {
-	if errors.As(e.err, target) {
-		return true
-	}
-	for _, additionalErr := range e.additional {
-		if errors.As(additionalErr, target) {
+	for i := len(e.additional) - 1; i >= 0; i-- {
+		if errors.As(e.additional[i], target) {
 			return true
 		}
 	}
-	return false
+	return errors.As(e.err, target)
+}
+
+// userMessage is a message added to an enhanced error. Unlike WithMessage it
+// does not unwrap: the enhanced error already exposes what it wraps.
+type userMessage struct {
+	err     error
+	message string
+}
+
+func (m *userMessage) Error() string {
+	return m.err.Error()
+}
+
+func (m *userMessage) ErrorMessage() string {
+	return m.message
 }

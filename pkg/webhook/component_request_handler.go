@@ -71,8 +71,7 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 
 	_, _, err = invokeWebhook(input)
 	if err != nil {
-		log.LogAttrs(ctx, slog.LevelError, "error invoking webhook", slog.Any("error", err))
-		http.Error(w, "Error processing webhook", http.StatusInternalServerError)
+		writeInvokeError(w, request, err)
 		return
 	}
 

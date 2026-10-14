@@ -33,3 +33,22 @@ func TestABrokenReplyIsTransient(t *testing.T) {
 		})
 	}
 }
+
+// A refusal is not retried: asking the same thing again, with the same key,
+// gets the same answer.
+func TestARefusalIsNotTransient(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			w.Write([]byte(`{"error":{"message":"no","type":"invalid_request_error"}}`))
+		}))
+		m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+		_, err := m.HandleRequest(context.Background(), model.NewRequest())
+		srv.Close()
+		var merr model.ModelError
+		if errors.As(err, &merr) && merr.IsTransient() {
+			t.Errorf("status %d is transient, want it to fail the request (err %v)", status, err)
+		}
+	}
+}

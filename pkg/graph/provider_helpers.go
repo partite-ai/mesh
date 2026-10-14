@@ -145,17 +145,6 @@ func refuseRejectedCredentials(ctx context.Context, registry *provider.Registry,
 	return err
 }
 
-// credentialProbeRequested reports whether the client asked for the
-// credential probe. A client sets probe false to save credentials the
-// provider can't check yet, such as in a test with no network. The function
-// logs the skip, so a failure at run time has a trail.
-func credentialProbeRequested(ctx context.Context, probe bool, providerType rtmodel.ProviderType) bool {
-	if !probe {
-		log.Info(ctx, "credentials saved without a probe at the client's request", "providerType", providerType)
-	}
-	return probe
-}
-
 // refuseRejectedModelProfile probes one profile with the provider's API
 // before a mutation writes it, and returns an error only when the API rejects
 // the profile. modelProvider can hold a configuration that the same mutation
@@ -185,23 +174,6 @@ func refuseRejectedEmbeddingProfile(ctx context.Context, registry *provider.Regi
 		return nil
 	}
 	return err
-}
-
-// probeRequested reports whether the client asked for the profile probe. A
-// client sets probe false to save a profile for a model the provider does not
-// serve yet. The function logs that profile, so a failure at run time has a
-// trail. conf is the encoded profile, which parses because the mutation
-// encoded it.
-func probeRequested(ctx context.Context, probe bool, conf json.RawMessage) bool {
-	if probe {
-		return true
-	}
-	var profile struct {
-		Model string `json:"model"`
-	}
-	_ = json.Unmarshal(conf, &profile)
-	log.Info(ctx, "profile saved without a probe at the client's request", "model", profile.Model)
-	return false
 }
 
 // probeConcurrency limits how many profiles one mutation sends to the
@@ -437,8 +409,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 			return nil, err
 		}
 		out.changeModels = append(out.changeModels, modelProfileChange{id: edit.ID, params: params})
-		if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), storedModels[edit.ID]) &&
-			probeRequested(ctx, edit.Changes.Probe, params.ProfileConfig.Value()) {
+		if edit.Changes.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), storedModels[edit.ID]) {
 			probeModels = append(probeModels, params.ProfileConfig.Value())
 		}
 	}
@@ -451,7 +422,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 			return nil, err
 		}
 		out.addModels = append(out.addModels, params)
-		if probeRequested(ctx, profileIn.Probe, params.ProfileConfig) {
+		if profileIn.Probe {
 			probeModels = append(probeModels, params.ProfileConfig)
 		}
 	}
@@ -493,8 +464,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 		}
 		out.changeEmbeddings = append(out.changeEmbeddings,
 			embeddingProfileChange{id: edit.ID, params: params})
-		if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), storedEmbeddings[edit.ID]) &&
-			probeRequested(ctx, edit.Changes.Probe, params.ProfileConfig.Value()) {
+		if edit.Changes.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), storedEmbeddings[edit.ID]) {
 			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig.Value())
 		}
 	}
@@ -507,7 +477,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 			return nil, err
 		}
 		out.addEmbeddings = append(out.addEmbeddings, params)
-		if probeRequested(ctx, profileIn.Probe, params.ProfileConfig) {
+		if profileIn.Probe {
 			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
 		}
 	}
@@ -515,7 +485,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 	// Call the provider's API only after every entry passes validation.
 	// Check the credentials first and alone, so a refused key gives one error
 	// and not one rejection for each profile.
-	if updatedConfig.HasValue() && credentialProbeRequested(ctx, in.Probe, modelProvider.ProviderType) {
+	if updatedConfig.HasValue() && in.Probe {
 		if err := refuseRejectedCredentials(ctx, registry, modelProvider.ProviderType, modelProvider.ProviderConfig); err != nil {
 			return nil, err
 		}

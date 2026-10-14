@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -120,5 +121,34 @@ func TestALinkToSomethingMissingSaysWhatIsMissing(t *testing.T) {
 				t.Errorf("AddMeshLink() = %q, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A link end that names a version of another agent than the one it names is
+// refused.
+func TestALinkEndMustNameAVersionOfItsAgent(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	meshID := routeTestMesh(t, r, txDB, "support")
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	m := &mutationResolver{r}
+	triage := copyTestAgent(t, ctx, m, "triage", nil)
+	billing := copyTestAgent(t, ctx, m, "billing", nil)
+	if _, err := m.AddMeshInput(ctx, meshID, model.NewInput{Name: "ask", AgentID: graphql.OmittableOf(&triage.AgentID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, link := range []model.NewLink{
+		{FromAgentID: triage.AgentID, FromAgentVersionID: graphql.OmittableOf(&billing.ID), ToAgentID: graphql.OmittableOf(&billing.AgentID)},
+		{FromAgentID: triage.AgentID, ToAgentID: graphql.OmittableOf(&billing.AgentID), ToAgentVersionID: graphql.OmittableOf(&triage.ID)},
+	} {
+		link.Name = "escalate"
+		link.TransfersControl = true
+		if _, err := m.AddMeshLink(ctx, meshID, link); err == nil || !strings.Contains(err.Error(), "is not a version of agent") {
+			t.Errorf("AddMeshLink() = %v, want a refusal", err)
+		}
 	}
 }

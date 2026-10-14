@@ -1,0 +1,304 @@
+package graph
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/99designs/gqlgen/graphql"
+
+	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/filestore/disk"
+	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/optional"
+	prt "github.com/partite-ai/particles/runtime"
+)
+
+// configTestResolver is a Resolver with every configuration query, against a
+// real database, and none of the services.
+func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
+	t.Helper()
+	base, txDB := subscriptionResolver(t)
+	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil), txDB
+}
+
+// inTx runs fn in a transaction that is committed if fn succeeds.
+func inTx[T any](t *testing.T, txDB *tx.DB, fn func(ctx context.Context) (T, error)) (T, error) {
+	t.Helper()
+	return tx.DoTx(context.Background(), txDB, nil, fn)
+}
+
+// A getter asked for a record that does not exist returns null and no error.
+func TestGettersOfMissingRecordsReturnNull(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	q := r.Query()
+	const missing = 999999
+	for name, get := range map[string]func(ctx context.Context) (any, error){
+		"mesh": func(ctx context.Context) (any, error) {
+			return q.Mesh(ctx, common.EntityID[configuration.Mesh](missing))
+		},
+		"meshVersion": func(ctx context.Context) (any, error) {
+			return q.MeshVersion(ctx, common.EntityID[configuration.MeshVersion](missing))
+		},
+		"agent": func(ctx context.Context) (any, error) {
+			return q.Agent(ctx, common.EntityID[configuration.Agent](missing))
+		},
+		"agentVersion": func(ctx context.Context) (any, error) {
+			return q.AgentVersion(ctx, common.EntityID[configuration.AgentVersion](missing))
+		},
+		"mcpConnection": func(ctx context.Context) (any, error) {
+			return q.McpConnection(ctx, common.EntityID[configuration.McpConnection](missing))
+		},
+		"installedParticle": func(ctx context.Context) (any, error) {
+			return q.InstalledParticle(ctx, common.EntityID[configuration.InstalledParticle](missing))
+		},
+		"route": func(ctx context.Context) (any, error) {
+			return q.Route(ctx, common.EntityID[configuration.Route](missing))
+		},
+		"taskDefinition": func(ctx context.Context) (any, error) {
+			return q.TaskDefinition(ctx, common.EntityID[configuration.TaskDefinition](missing))
+		},
+		"skill": func(ctx context.Context) (any, error) {
+			return q.Skill(ctx, common.EntityID[configuration.Skill](missing))
+		},
+		"workspace": func(ctx context.Context) (any, error) {
+			return q.Workspace(ctx, common.EntityID[configuration.Workspace](missing))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := inTx(t, txDB, get)
+			if err != nil {
+				t.Fatalf("err = %v, want none", err)
+			}
+			if v := reflect.ValueOf(got); !v.IsNil() {
+				t.Errorf("got %v, want null", got)
+			}
+		})
+	}
+}
+
+// An update of a mesh that leaves out its tags keeps them.
+func TestUpdateMeshKeepsTheTagsItLeavesOut(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	meshID := routeTestMesh(t, r, txDB, "tagged")
+	tags := []*common.Tag{{Name: "env", Value: "test"}}
+	if _, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Mesh, error) {
+		return r.meshQueries.UpdateMesh(ctx, meshID, &configuration.MeshUpdateParams{Tags: optional.Of(tags)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	name := "renamed"
+	if _, err := inTx(t, txDB, func(ctx context.Context) (*configuration.MeshVersion, error) {
+		return r.Mutation().UpdateMesh(ctx, meshID, model.UpdateMesh{Name: graphql.OmittableOf(&name)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Mesh, error) {
+		return r.meshQueries.GetMesh(ctx, meshID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != name || len(m.Tags) != 1 || *m.Tags[0] != *tags[0] {
+		t.Errorf("mesh %s has tags %v, want the name changed and the tags kept", m.Name, m.Tags)
+	}
+}
+
+// HTTP settings without a transport change an HTTP connection's settings and
+// store its new credentials. They don't turn another kind of connection into an
+// HTTP one, and a null input is refused.
+func TestUpdateMcpConnectionWithoutTransport(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	ctx := context.Background()
+	created, err := inTx(t, txDB, func(ctx context.Context) (*configuration.McpConnection, error) {
+		return r.mcpConnectionQueries.CreateMcpConnection(ctx, &configuration.McpConnectionCreateParams{
+			Name:      "http",
+			Transport: httpTransport(configuration.McpConnectionAuthenticationTypeNone),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(id configuration.McpConnectionID, input *model.UpdateMcpConnection) (*configuration.McpConnection, error) {
+		return inTx(t, txDB, func(ctx context.Context) (*configuration.McpConnection, error) {
+			return r.Mutation().UpdateMcpConnection(ctx, id, input)
+		})
+	}
+
+	updated, err := update(created.ID, &model.UpdateMcpConnection{
+		HTTPTransport:    graphql.OmittableOf(&model.McpConnectionHTTPTransportSettings{URL: "https://mcp.example/mcp", AuthFlow: model.McpAuthFlowBasic}),
+		BasicCredentials: graphql.OmittableOf(&model.McpConnectionBasicCredentials{Username: "ada", Password: "pw"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if http, ok := updated.Transport.(*configuration.McpConnectionTransportHTTP); !ok || http.AuthenticationType != configuration.McpConnectionAuthenticationTypeBasic {
+		t.Errorf("transport = %+v, want basic authentication", updated.Transport)
+	}
+	key := mcp.ConnectionCredentialKey(created.ID.ExternalRepresentation())
+	if password, err := r.credentials.Secret(ctx, key, credential.SecretRolePassword); err != nil || string(password) != "pw" {
+		t.Errorf("password = %q, %v; want the new one", password, err)
+	}
+
+	tunnel := subscriptionTestConnection(t, txDB, "tunnel")
+	if _, err := update(tunnel, &model.UpdateMcpConnection{
+		HTTPTransport: graphql.OmittableOf(&model.McpConnectionHTTPTransportSettings{URL: "https://mcp.example/mcp", AuthFlow: model.McpAuthFlowNone}),
+	}); err == nil {
+		t.Error("HTTP settings without a transport made a tunnel connection HTTP")
+	}
+
+	if _, err := update(created.ID, nil); err == nil {
+		t.Error("a null input was accepted")
+	}
+}
+
+// updateMeshAgentVersion refuses an agent version the mesh does not use.
+func TestUpdateMeshAgentVersionNeedsAVersionTheMeshUses(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	meshID := routeTestMesh(t, r, txDB, "support")
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	m := &mutationResolver{r}
+	outsider := copyTestAgent(t, ctx, m, "outsider", nil)
+	_, err = m.UpdateMeshAgentVersion(ctx, meshID, outsider.ID, mustLatest(t, ctx, r, outsider.AgentID))
+	if err == nil || !strings.Contains(err.Error(), "does not use") {
+		t.Errorf("UpdateMeshAgentVersion() = %v, want a refusal", err)
+	}
+}
+
+// A particle credential gives exactly one variant.
+func TestAParticleCredentialHasOneVariant(t *testing.T) {
+	in := &model.ParticleCredentialInput{
+		CredentialName: "secret",
+		Method:         "value",
+		Raw:            graphql.OmittableOf(&model.RawParticleCredentialInput{Value: "x"}),
+		Basic:          graphql.OmittableOf(&model.BasicParticleCredentialInput{Username: "u", Password: "p"}),
+	}
+	if _, _, err := resolveParticleCredential(context.Background(), nil, prt.Manifest{}, in); err == nil || !strings.Contains(err.Error(), "more than one variant") {
+		t.Errorf("resolveParticleCredential() = %v, want a refusal", err)
+	}
+}
+
+// Deleting a file under a path that is a file is refused, rather than
+// crashing.
+func TestDeleteWorkspaceFileUnderAFile(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	backend, err := disk.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.workspaceRegistry = workspace.NewRegistry(r.workspaceQueries, conversation.NewWorkspaceKVQueries(txDB), backend)
+	m := r.Mutation()
+	ws, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Workspace, error) {
+		return r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "files", Scope: configuration.WorkspaceScopeGlobal})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inTx(t, txDB, func(ctx context.Context) (*model.OperationResult, error) {
+		return m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", "plain.txt", graphql.Upload{File: strings.NewReader("hi"), Filename: "plain.txt", Size: 2})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = inTx(t, txDB, func(ctx context.Context) (*model.OperationResult, error) {
+		return m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/plain.txt", "x")
+	})
+	if err == nil || !strings.Contains(err.Error(), "not a folder") {
+		t.Errorf("DeleteWorkspaceFile() = %v, want a refusal", err)
+	}
+}
+
+// Deleting workspaces skips an id that names none, and deletes the rest.
+func TestDeleteWorkspacesSkipsMissingIDs(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	ws, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Workspace, error) {
+		return r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "doomed", Scope: configuration.WorkspaceScopeGlobal})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := inTx(t, txDB, func(ctx context.Context) (*model.DeleteResults, error) {
+		return r.Mutation().DeleteWorkspaces(ctx, []common.EntityID[configuration.Workspace]{999999, ws.ID})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Ids) != 1 || got.Ids[0] != ws.ID.ExternalRepresentation() {
+		t.Errorf("deleted %v, want only %s", got.Ids, ws.ID.ExternalRepresentation())
+	}
+}
+
+// A change to a memory scope can't leave it extracting or consolidating with
+// no model profile.
+func TestMemoryScopeChangeKeepsItsModelProfiles(t *testing.T) {
+	profile := common.EntityID[configuration.ModelProfile](7)
+	extracting := &configuration.MemoryStoreScope{ExtractionEnabled: true, ExtractionModelProfileID: optional.Of(profile)}
+	on := true
+	for _, tc := range []struct {
+		name   string
+		change model.UpdateMemoryStoreScope
+		ok     bool
+	}{
+		{"clear the extraction profile", model.UpdateMemoryStoreScope{ExtractionModelProfileID: graphql.OmittableOf[*common.EntityID[configuration.ModelProfile]](nil)}, false},
+		{"turn on consolidation with no profile", model.UpdateMemoryStoreScope{ConsolidationEnabled: graphql.OmittableOf(&on)}, false},
+		{"turn on consolidation with a profile", model.UpdateMemoryStoreScope{ConsolidationEnabled: graphql.OmittableOf(&on), ConsolidationModelProfileID: graphql.OmittableOf(&profile)}, true},
+		{"leave it alone", model.UpdateMemoryStoreScope{}, true},
+	} {
+		if err := checkMemoryScopeChange(extracting, tc.change); (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok %v", tc.name, err, tc.ok)
+		}
+	}
+}
+
+// An artifact reports the SHA-256 of its file, and an install the name and
+// method of each credential configured on it, in name order.
+func TestParticleHashAndCredentials(t *testing.T) {
+	r, _ := configTestResolver(t)
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	artifact, err := r.particleArtifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
+		Name: "hello", Version: "1.0.0", ManifestJSON: []byte(`{}`), ArtifactBytes: []byte("abc"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := r.ParticleArtifact().Sha256(ctx, &configuration.ParticleArtifact{ID: artifact.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; sum != want {
+		t.Errorf("sha256 = %s, want %s", sum, want)
+	}
+
+	install := &configuration.InstalledParticle{ID: 7}
+	owner := installedParticleCredentialOwner(install.ID)
+	for _, c := range []struct{ name, method string }{{"secret", "value"}, {"github", "token"}} {
+		if err := r.credentials.Put(ctx, credential.Key{Owner: owner, Name: c.name}, &credential.Credential{Method: c.method}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := r.InstalledParticle().Credentials(ctx, install)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || *got[0] != (model.InstalledParticleCredential{Name: "github", Method: "token"}) ||
+		*got[1] != (model.InstalledParticleCredential{Name: "secret", Method: "value"}) {
+		t.Errorf("credentials = %+v, want github/token then secret/value", got)
+	}
+}

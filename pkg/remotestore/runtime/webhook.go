@@ -2,10 +2,14 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -16,17 +20,20 @@ import (
 
 type WebhookDestinationResolver struct {
 	rsc            *remoteStoreClient
+	db             *tx.DB
 	cache          BlobCache
 	webhookRuntime *webhook.Runtime
 }
 
 // NewWebhookDestinationResolver returns a resolver that reads webhook
-// destinations from the cloud. Handler code is fetched through cache, which
-// may be nil.
+// destinations from the cloud. A webhook's conversation and request are
+// written to db, the mesh's own database. Handler code is fetched through
+// cache, which may be nil.
 func NewWebhookDestinationResolver(
 	serverURL *url.URL,
 	apiKeyID string,
 	apiKeySecret string,
+	db *tx.DB,
 	cache BlobCache,
 	webhookRuntime *webhook.Runtime,
 ) *WebhookDestinationResolver {
@@ -36,6 +43,7 @@ func NewWebhookDestinationResolver(
 			apiKeyID:     apiKeyID,
 			apiKeySecret: apiKeySecret,
 		},
+		db:             db,
 		cache:          cache,
 		webhookRuntime: webhookRuntime,
 	}
@@ -48,6 +56,10 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		Target: &webhookInfo,
 	})
 
+	var status *statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		return nil, nil, fmt.Errorf("webhook destination %s not found: %w", id, sql.ErrNoRows)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -71,11 +83,24 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 	}
 
 	return func(ctx context.Context, f func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {
+		ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
+		if err != nil {
+			return "", fmt.Errorf("failed to start transaction: %w", err)
+		}
+		defer done()
+
 		route := optional.Nil[mesh.RouteID]()
 		if webhookInfo.RouteID.HasValue() {
 			route = optional.Of(mesh.RouteID(webhookInfo.RouteID.Value()))
 		}
 
-		return f(ctx, optional.Of(mesh.ID(webhookInfo.MeshID)), webhookInfo.MeshVersionLabel, webhookInfo.InputName, route)
+		requestID, err := f(ctx, optional.Of(mesh.ID(webhookInfo.MeshID)), webhookInfo.MeshVersionLabel, webhookInfo.InputName, route)
+		if err != nil {
+			return "", fmt.Errorf("failed to execute webhook function: %w", err)
+		}
+		if err := commit(); err != nil {
+			return "", fmt.Errorf("failed to commit transaction: %w", err)
+		}
+		return requestID, nil
 	}, handler, nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
@@ -231,5 +232,20 @@ func TestEmbeddingProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T)
 	}
 	if profiles, _, _ := f.count(); profiles != 0 {
 		t.Fatalf("%d profile probes ran", profiles)
+	}
+}
+
+// A client that leaves probe out writes without a probe.
+func TestProbeIsOffByDefault(t *testing.T) {
+	schema := generated.NewExecutableSchema(generated.Config{}).Schema()
+	for _, input := range []string{
+		"NewModelProvider", "UpdateModelProvider",
+		"NewModelProfile", "UpdateModelProfile",
+		"NewEmbeddingProfile", "UpdateEmbeddingProfile",
+	} {
+		field := schema.Types[input].Fields.ForName("probe")
+		if field == nil || field.DefaultValue == nil || field.DefaultValue.Raw != "false" {
+			t.Errorf("%s.probe = %v, want a default of false", input, field)
+		}
 	}
 }

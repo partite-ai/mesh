@@ -8,7 +8,9 @@ package graph
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -248,6 +251,20 @@ func (r *installedParticleResolver) CredentialsConfigured(ctx context.Context, o
 		}
 	}
 	return true, nil
+}
+
+// Credentials is the resolver for the credentials field.
+func (r *installedParticleResolver) Credentials(ctx context.Context, obj *configuration.InstalledParticle) ([]*model.InstalledParticleCredential, error) {
+	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(obj.ID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.InstalledParticleCredential, 0, len(configured))
+	for _, c := range configured {
+		out = append(out, &model.InstalledParticleCredential{Name: c.Key.Name, Method: c.Method})
+	}
+	slices.SortFunc(out, func(a, b *model.InstalledParticleCredential) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }
 
 // ReplacementRequirements is the resolver for the replacementRequirements field.
@@ -1478,23 +1495,15 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 
 // CopyAgent is the resolver for the copyAgent field.
 func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityID[configuration.Agent]) (*configuration.AgentVersion, error) {
-	av, err := r.agentVersionQueries.GetLatestAgentVersion(ctx, agentID)
+	agent, err := r.agentQueries.GetAgent(ctx, agentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("agent %s not found", agentID.ExternalRepresentation())
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(ctx, "source agent version not found, unable to copy", agentID)
-			return nil, nil
-		}
-
 		return nil, err
 	}
-
-	agent, err := r.agentQueries.GetAgent(ctx, agentID)
+	av, err := r.agentVersionQueries.GetLatestAgentVersion(ctx, agentID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(ctx, "source agent not found, unable to copy", agentID)
-			return nil, nil
-		}
-
 		return nil, err
 	}
 
@@ -1528,6 +1537,15 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 	newTasks := make([]*model.NewTaskAgentAssociation, 0, len(taskAssocs))
 	for _, assoc := range taskAssocs {
 		newTasks = append(newTasks, &model.NewTaskAgentAssociation{TaskDefinitionID: assoc.TaskDefinitionID})
+	}
+
+	profileAssocs, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, av.ID)
+	if err != nil {
+		return nil, err
+	}
+	newProfiles := make([]*model.NewMemoryInteractionProfileAgentAssociation, 0, len(profileAssocs))
+	for _, assoc := range profileAssocs {
+		newProfiles = append(newProfiles, &model.NewMemoryInteractionProfileAgentAssociation{MemoryInteractionProfileID: assoc.MemoryInteractionProfileID})
 	}
 
 	var descPtr *string
@@ -1630,16 +1648,13 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		Particles:          graphql.OmittableOf(newParticles),
 		Tasks:              graphql.OmittableOf(newTasks),
 		Skills:             graphql.OmittableOf(newSkills),
+
+		MemoryInteractionProfiles: graphql.OmittableOf(newProfiles),
 	}
 
 	for i := 0; ; i++ {
 		rv, err := func() (*configuration.AgentVersion, error) {
-			var name string
-			if i == 0 {
-				name = fmt.Sprintf("%s Copy", agent.Name)
-			} else {
-				name = fmt.Sprintf("%s Copy %d", agent.Name, i)
-			}
+			name := copyName(agent.Name, i)
 
 			input.Name = name
 
@@ -1678,23 +1693,15 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 
 // CopyMesh is the resolver for the copyMesh field.
 func (r *mutationResolver) CopyMesh(ctx context.Context, meshID common.EntityID[configuration.Mesh]) (*configuration.MeshVersion, error) {
-	mv, err := r.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+	mesh, err := r.meshQueries.GetMesh(ctx, meshID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("mesh %s not found", meshID.ExternalRepresentation())
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(ctx, "source mesh version not found, unable to copy", meshID)
-			return nil, nil
-		}
-
 		return nil, err
 	}
-
-	mesh, err := r.meshQueries.GetMesh(ctx, meshID)
+	mv, err := r.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(ctx, "source mesh not found, unable to copy", meshID)
-			return nil, nil
-		}
-
 		return nil, err
 	}
 
@@ -1703,137 +1710,43 @@ func (r *mutationResolver) CopyMesh(ctx context.Context, meshID common.EntityID[
 		d := mesh.Description.Value()
 		descPtr = &d
 	}
+	var memoryStorePtr *common.EntityID[configuration.MemoryStore]
+	if mesh.MemoryStoreID.HasValue() {
+		id := mesh.MemoryStoreID.Value()
+		memoryStorePtr = &id
+	}
 
+	// The copy uses the same memory store as the source.
 	input := model.NewMesh{
-		Description: graphql.OmittableOf(descPtr),
-		Tags:        graphql.OmittableOf(mesh.Tags),
-		ModelSetID:  mv.ModelSetID,
+		Description:   graphql.OmittableOf(descPtr),
+		Tags:          graphql.OmittableOf(mesh.Tags),
+		ModelSetID:    mv.ModelSetID,
+		MemoryStoreID: graphql.OmittableOf(memoryStorePtr),
 	}
 
 	for i := 0; ; i++ {
 		rv, err := func() (*configuration.MeshVersion, error) {
-			var name string
-			if i == 0 {
-				name = fmt.Sprintf("%s Copy", mesh.Name)
-			} else {
-				name = fmt.Sprintf("%s Copy %d", mesh.Name, i)
-			}
-
-			input.Name = name
+			input.Name = copyName(mesh.Name, i)
 
 			ctx, commit, done, err := r.db.TransactionCtx(ctx, &tx.Opts{
 				NestedTransaction: true,
 			})
-
 			if err != nil {
 				return nil, err
 			}
-
 			defer done()
 
-			// Create a new mesh with a draft version
 			newMeshVersion, err := r.CreateMesh(ctx, input)
 			if err != nil {
 				return nil, err
 			}
-
-			// Copy all inputs from the source mesh version
-			inputs, err := r.inputQueries.FindInputsForMeshVersion(ctx, mv.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if err := r.copyMeshDraft(ctx, mv.ID, newMeshVersion.MeshID); err != nil {
 				return nil, err
-			}
-
-			for _, inp := range inputs {
-				// Get the agent version to extract the agent ID
-				agentVersion, err := r.agentVersionQueries.GetAgentVersion(ctx, inp.AgentVersionID)
-				if err != nil {
-					return nil, err
-				}
-
-				newInput, err := r.AddMeshInput(ctx, newMeshVersion.MeshID, model.NewInput{
-					AgentID: graphql.OmittableOf(&agentVersion.AgentID),
-					Name:    inp.Name,
-				})
-				if err != nil {
-					return nil, err
-				}
-
-				// Copy input responses
-				inputResponses, err := r.inputResponseQueries.FindResponsesForInput(ctx, inp.ID)
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return nil, err
-				}
-
-				for _, resp := range inputResponses {
-					_, err := r.inputResponseQueries.CreateInputResponse(ctx, newMeshVersion.MeshID, newInput.Name, &configuration.InputResponseCreateParams{
-						Name:        resp.Name,
-						Description: resp.Description,
-						MessageType: resp.MessageType,
-					})
-					if err != nil {
-						return nil, err
-					}
-				}
-			}
-
-			// Copy all links from the source mesh version
-			links, err := r.linkQueries.FindLinksForMeshVersion(ctx, mv.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
-
-			for _, link := range links {
-				// Get the agent versions to extract the agent IDs
-				fromAgentVersion, err := r.agentVersionQueries.GetAgentVersion(ctx, link.FromAgentVersionID)
-				if err != nil {
-					return nil, err
-				}
-
-				toAgentVersion, err := r.agentVersionQueries.GetAgentVersion(ctx, link.ToAgentVersionID)
-				if err != nil {
-					return nil, err
-				}
-
-				var desc string
-				if link.Description.HasValue() {
-					desc = link.Description.Value()
-				}
-
-				newLink, err := r.AddMeshLink(ctx, newMeshVersion.MeshID, model.NewLink{
-					FromAgentID:        fromAgentVersion.AgentID,
-					FromAgentVersionID: graphql.OmittableOf(&link.FromAgentVersionID),
-					ToAgentID:          graphql.OmittableOf(&toAgentVersion.AgentID),
-					ToAgentVersionID:   graphql.OmittableOf(&link.ToAgentVersionID),
-					Name:               link.Name,
-					Description:        desc,
-					TransfersControl:   link.TransfersControl,
-				})
-				if err != nil {
-					return nil, err
-				}
-
-				// Copy link responses
-				linkResponses, err := r.linkResponseQueries.FindResponsesForLink(ctx, link.ID)
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return nil, err
-				}
-
-				for _, resp := range linkResponses {
-					_, err := r.linkResponseQueries.CreateLinkResponse(ctx, newMeshVersion.MeshID, newLink.FromAgentVersionID, newLink.ToAgentVersionID, &configuration.LinkResponseCreateParams{
-						Name:        resp.Name,
-						Description: resp.Description,
-						MessageType: resp.MessageType,
-					})
-					if err != nil {
-						return nil, err
-					}
-				}
 			}
 
 			if err := commit(); err != nil {
 				return nil, err
 			}
-
 			return newMeshVersion, nil
 		}()
 
@@ -1940,7 +1853,7 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 	mesh, err := r.meshQueries.UpdateMesh(ctx, meshID, &configuration.MeshUpdateParams{
 		Name:          OptOfOmittable(input.Name),
 		Description:   OptOfOmittable(input.Description),
-		Tags:          optional.Of(input.Tags.Value()),
+		Tags:          tagsOfOmittable(input.Tags),
 		MemoryStoreID: OptOfOmittable(input.MemoryStoreID),
 	})
 	if err != nil {
@@ -2146,7 +2059,19 @@ func (r *mutationResolver) RemoveMeshLinkByStableID(ctx context.Context, stableI
 
 // UpdateMeshAgentVersion is the resolver for the updateMeshAgentVersion field.
 func (r *mutationResolver) UpdateMeshAgentVersion(ctx context.Context, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) (*configuration.MeshVersion, error) {
-	err := r.inputQueries.UpdateMeshInputAgentVersions(ctx, meshID, agentVersionID, targetAgentVersionID)
+	inputCount, err := r.inputQueries.AgentVersionInputCount(ctx, meshID, agentVersionID)
+	if err != nil {
+		return nil, err
+	}
+	linkCount, err := r.linkQueries.AgentVersionLinkCount(ctx, meshID, agentVersionID)
+	if err != nil {
+		return nil, err
+	}
+	if inputCount == 0 && linkCount == 0 {
+		return nil, fmt.Errorf("the mesh does not use agent version %s", agentVersionID.ExternalRepresentation())
+	}
+
+	err = r.inputQueries.UpdateMeshInputAgentVersions(ctx, meshID, agentVersionID, targetAgentVersionID)
 	if err != nil {
 		log.Error(ctx, "failed to update mesh input agent versions", "mesh", meshID, "error", err)
 		return nil, err
@@ -2675,6 +2600,9 @@ func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.
 
 // UpdateMcpConnection is the resolver for the updateMcpConnection field.
 func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) (*configuration.McpConnection, error) {
+	if input == nil {
+		return nil, errors.New("input is required")
+	}
 	existingConn, err := r.mcpConnectionQueries.GetMcpConnectionByID(ctx, mcpConnectionID)
 	if err != nil {
 		log.Error(ctx, "failed to get mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
@@ -2689,15 +2617,26 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 		}
 	}
 
-	if input.Name.IsSet() || input.Transport.IsSet() {
+	// HTTP settings without a transport change the settings of an HTTP
+	// connection. Making another kind of connection HTTP takes the transport.
+	transport := input.Transport.Value()
+	if transport == nil && input.HTTPTransport.Value() != nil {
+		if _, ok := existingConn.Transport.(*configuration.McpConnectionTransportHTTP); !ok {
+			return nil, errors.New("httpTransport changes an HTTP connection; set transport to HTTP to make this connection HTTP")
+		}
+		http := model.McpTransportHTTP
+		transport = &http
+	}
+
+	if input.Name.IsSet() || transport != nil {
 		var updatedName optional.Optional[string]
 		if input.Name.IsSet() && input.Name.Value() != nil {
 			updatedName = optional.Of(*input.Name.Value())
 		}
 
 		var updatedTransport optional.Optional[configuration.McpConnectionTransport]
-		if input.Transport.IsSet() && input.Transport.Value() != nil {
-			switch *input.Transport.Value() {
+		if transport != nil {
+			switch *transport {
 			case model.McpTransportHTTP:
 				http := input.HTTPTransport.Value()
 				if http == nil {
@@ -2730,7 +2669,7 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 			case model.McpTransportTunnel:
 				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportTunnel{})
 			default:
-				return nil, fmt.Errorf("unknown transport type: %s", input.Transport.Value())
+				return nil, fmt.Errorf("unknown transport type: %s", *transport)
 			}
 		}
 
@@ -3260,7 +3199,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 			return nil, err
 		}
 		modelParams = append(modelParams, params)
-		if probeRequested(ctx, profileIn.Probe, params.ProfileConfig) {
+		if profileIn.Probe {
 			probeModels = append(probeModels, params.ProfileConfig)
 		}
 	}
@@ -3274,14 +3213,14 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 			return nil, err
 		}
 		embeddingParams = append(embeddingParams, params)
-		if probeRequested(ctx, embeddingIn.Probe, params.ProfileConfig) {
+		if embeddingIn.Probe {
 			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
 		}
 	}
 
 	// Check the credentials before the profiles, so a refused key gives one
 	// error and not one rejection for each profile.
-	if credentialProbeRequested(ctx, input.Probe, providerType) {
+	if input.Probe {
 		if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
 			return nil, err
 		}
@@ -3463,7 +3402,7 @@ func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID co
 	if err != nil {
 		return nil, err
 	}
-	if probeRequested(ctx, input.Probe, params.ProfileConfig) {
+	if input.Probe {
 		if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
 			return nil, err
 		}
@@ -3487,8 +3426,7 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 	}
 	// The profile row also carries the provider's type and configuration,
 	// so no read of the provider is necessary.
-	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) &&
-		probeRequested(ctx, input.Probe, params.ProfileConfig.Value()) {
+	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
 		owner, err := r.modelProviderWithSecrets(ctx, &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig})
 		if err != nil {
 			return nil, err
@@ -4283,12 +4221,12 @@ func (r *mutationResolver) DeleteWorkspaces(ctx context.Context, workspaceIDs []
 	results := make([]string, 0, len(workspaceIDs))
 	for _, id := range workspaceIDs {
 		ds, err := r.workspaceQueries.GetWorkspace(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			log.Error(ctx, "failed to get workspace for delete", "id", id, "error", err)
 			return nil, err
-		}
-		if ds == nil {
-			continue
 		}
 		if err := r.workspacePendingDeleteQueries.EnqueueWorkspacePendingDelete(ctx, ds.ID, ds.Scope); err != nil {
 			log.Error(ctx, "failed to enqueue workspace pending delete", "id", id, "error", err)
@@ -4434,10 +4372,11 @@ func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.En
 	if err != nil {
 		return nil, err
 	}
+	defer dir.Close()
 
 	rmer, ok := dir.(filestore.RemoveAter)
 	if !ok {
-		log.Error(ctx, "directory does not support deletion")
+		return nil, fmt.Errorf("%s is not a folder", folder)
 	}
 
 	err = rmer.RemoveAt(name)
@@ -4501,7 +4440,7 @@ func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerI
 	if err != nil {
 		return nil, err
 	}
-	if probeRequested(ctx, input.Probe, params.ProfileConfig) {
+	if input.Probe {
 		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
 			return nil, err
 		}
@@ -4533,8 +4472,7 @@ func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common
 	if err != nil {
 		return nil, err
 	}
-	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) &&
-		probeRequested(ctx, input.Probe, params.ProfileConfig.Value()) {
+	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
 		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
 			return nil, err
 		}
@@ -4729,6 +4667,9 @@ func (r *mutationResolver) UpdateMemoryStoreScope(ctx context.Context, id common
 		r.memoryStoreScopeQueries.GetMemoryStoreScope(ctx, id),
 	).LogError(ctx, "failed to get memory scope", "memoryStoreScopeID", id)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkMemoryScopeChange(held, input); err != nil {
 		return nil, err
 	}
 	params, err := memoryScopeUpdateParams(input)
@@ -5074,6 +5015,16 @@ func (r *particleArtifactResolver) Tools(ctx context.Context, obj *configuration
 	return out, nil
 }
 
+// Sha256 is the resolver for the sha256 field.
+func (r *particleArtifactResolver) Sha256(ctx context.Context, obj *configuration.ParticleArtifact) (string, error) {
+	withBytes, err := r.particleArtifactQueries.GetParticleArtifactWithBytes(ctx, obj.ID)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(withBytes.ArtifactBytes)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // AgentMeshCount is the resolver for the agentMeshCount field.
 func (r *queryResolver) AgentMeshCount(ctx context.Context, agentID common.EntityID[configuration.Agent]) (int, error) {
 	return log.Check(
@@ -5103,14 +5054,20 @@ func (r *queryResolver) Meshes(ctx context.Context, first int, after *string, or
 
 // Mesh is the resolver for the mesh field.
 func (r *queryResolver) Mesh(ctx context.Context, id common.EntityID[configuration.Mesh]) (*configuration.Mesh, error) {
-	return log.Check(
-		r.meshQueries.GetMesh(ctx, id),
-	).LogError(ctx, "failed to get mesh")
+	m, err := r.meshQueries.GetMesh(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(m, err).LogError(ctx, "failed to get mesh")
 }
 
 // MeshVersion is the resolver for the meshVersion field.
 func (r *queryResolver) MeshVersion(ctx context.Context, id common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error) {
-	return log.Check(r.meshVersionQueries.GetMeshVersion(ctx, id)).LogError(ctx, "failed to get mesh version")
+	mv, err := r.meshVersionQueries.GetMeshVersion(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(mv, err).LogError(ctx, "failed to get mesh version")
 }
 
 // Agents is the resolver for the agents field.
@@ -5135,16 +5092,20 @@ func (r *queryResolver) Agents(ctx context.Context, first int, after *string, or
 
 // Agent is the resolver for the agent field.
 func (r *queryResolver) Agent(ctx context.Context, id common.EntityID[configuration.Agent]) (*configuration.Agent, error) {
-	return log.Check(
-		r.agentQueries.GetAgent(ctx, id),
-	).LogError(ctx, "failed to get agent")
+	a, err := r.agentQueries.GetAgent(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(a, err).LogError(ctx, "failed to get agent")
 }
 
 // AgentVersion is the resolver for the agentVersion field.
 func (r *queryResolver) AgentVersion(ctx context.Context, id common.EntityID[configuration.AgentVersion]) (*configuration.AgentVersion, error) {
-	return log.Check(
-		r.agentVersionQueries.GetAgentVersion(ctx, id),
-	).LogError(ctx, "failed to get agent version")
+	av, err := r.agentVersionQueries.GetAgentVersion(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(av, err).LogError(ctx, "failed to get agent version")
 }
 
 // McpConnections is the resolver for the mcpConnections field.
@@ -5169,13 +5130,11 @@ func (r *queryResolver) McpConnections(ctx context.Context, first int, after *st
 
 // McpConnection is the resolver for the mcpConnection field.
 func (r *queryResolver) McpConnection(ctx context.Context, id common.EntityID[configuration.McpConnection]) (*configuration.McpConnection, error) {
-	conn, err := log.Check(
-		r.mcpConnectionQueries.GetMcpConnectionByID(ctx, id),
-	).LogError(ctx, "failed to get mcp connection")
-	if err != nil {
-		return nil, err
+	conn, err := r.mcpConnectionQueries.GetMcpConnectionByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
 	}
-	return conn, nil
+	return log.Check(conn, err).LogError(ctx, "failed to get mcp connection")
 }
 
 // TestMcpConnection is the resolver for the testMcpConnection field.
@@ -5583,7 +5542,11 @@ func (r *queryResolver) InstalledParticles(ctx context.Context, first int, after
 
 // InstalledParticle is the resolver for the installedParticle field.
 func (r *queryResolver) InstalledParticle(ctx context.Context, id common.EntityID[configuration.InstalledParticle]) (*configuration.InstalledParticle, error) {
-	return r.installedParticleQueries.GetInstalledParticle(ctx, id)
+	ip, err := r.installedParticleQueries.GetInstalledParticle(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(ip, err).LogError(ctx, "failed to get installed particle")
 }
 
 // Routes is the resolver for the routes field.
@@ -5615,9 +5578,11 @@ func (r *queryResolver) Routes(ctx context.Context, meshID *common.EntityID[conf
 
 // Route is the resolver for the route field.
 func (r *queryResolver) Route(ctx context.Context, id common.EntityID[configuration.Route]) (*configuration.Route, error) {
-	return log.Check(
-		r.routeQueries.Get(ctx, id),
-	).LogError(ctx, "failed to get route")
+	route, err := r.routeQueries.Get(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(route, err).LogError(ctx, "failed to get route")
 }
 
 // PingInstalledParticle is the resolver for the pingInstalledParticle field.
@@ -5699,7 +5664,11 @@ func (r *queryResolver) TaskDefinitions(ctx context.Context, first int, after *s
 
 // TaskDefinition is the resolver for the taskDefinition field.
 func (r *queryResolver) TaskDefinition(ctx context.Context, id common.EntityID[configuration.TaskDefinition]) (*configuration.TaskDefinition, error) {
-	return r.taskDefinitionQueries.GetTaskDefinition(ctx, id)
+	td, err := r.taskDefinitionQueries.GetTaskDefinition(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(td, err).LogError(ctx, "failed to get task definition")
 }
 
 // TaskDefinitionByName is the resolver for the taskDefinitionByName field.
@@ -5733,7 +5702,11 @@ func (r *queryResolver) Skills(ctx context.Context, first int, after *string, or
 
 // Skill is the resolver for the skill field.
 func (r *queryResolver) Skill(ctx context.Context, id common.EntityID[configuration.Skill]) (*configuration.Skill, error) {
-	return r.skillQueries.GetSkill(ctx, id)
+	skill, err := r.skillQueries.GetSkill(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(skill, err).LogError(ctx, "failed to get skill")
 }
 
 // SkillByName is the resolver for the skillByName field.
@@ -5767,7 +5740,11 @@ func (r *queryResolver) Workspaces(ctx context.Context, first int, after *string
 
 // Workspace is the resolver for the workspace field.
 func (r *queryResolver) Workspace(ctx context.Context, id common.EntityID[configuration.Workspace]) (*configuration.Workspace, error) {
-	return r.workspaceQueries.GetWorkspace(ctx, id)
+	ws, err := r.workspaceQueries.GetWorkspace(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(ws, err).LogError(ctx, "failed to get workspace")
 }
 
 // WorkspaceByName is the resolver for the workspaceByName field.

@@ -24,6 +24,16 @@ func (e *translatedError) ErrorCode() int {
 	return e.code
 }
 
+func (e *translatedError) ErrorCategory() ErrorCategory {
+	switch e.code {
+	case 400:
+		return ErrorCategoryValidation
+	case 409:
+		return ErrorCategoryConflict
+	}
+	return ErrorCategoryUnknown
+}
+
 func (e *translatedError) Unwrap() error {
 	return e.error
 }

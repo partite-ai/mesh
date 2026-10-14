@@ -514,3 +514,56 @@ func TestStalledReadsAreFound(t *testing.T) {
 		t.Fatalf("stalled = %+v, want only the read", stalled)
 	}
 }
+
+// A wait that has already ended still claims what is queued, and reports a
+// queue with nothing for it as a wait that ended, not as a failed query.
+func TestAnEndedWaitStillClaims(t *testing.T) {
+	store, _ := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+
+	if _, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("an empty queue: err = %v, want the wait to end", err)
+	}
+
+	queueRequest(t, store, "req-1", nil)
+	delivered, err := store.TakeOutboundRequest(ctx, "conn-1", nil, nil, nil, optional.Of(time.Minute))
+	if err != nil || delivered == nil {
+		t.Fatalf("a queued request: delivered %v, err %v", delivered, err)
+	}
+}
+
+// A stalled call that is failed answers the caller waiting on it.
+func TestAFailedStalledCallAnswersItsCaller(t *testing.T) {
+	store, _ := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	done := make(chan *mcp.QueueRequest, 1)
+	go func() {
+		reply, _ := store.SendSynchronousRequest(ctx, "conn-1", "req-1", &mcp.QueueRequest{
+			ConversationID:   "convo-1",
+			Message:          json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"tools/call"}`),
+			RequiredTool:     "search",
+			RequiredToolHash: "hash-old",
+		})
+		done <- reply
+	}()
+
+	var stalled []*mcp.StalledRequest
+	for len(stalled) == 0 {
+		var err error
+		if stalled, err = store.FindStalledRequests(ctx, time.Now().Add(time.Hour)); err != nil {
+			t.Fatalf("FindStalledRequests: %v", err)
+		}
+	}
+	if err := store.FailRequest(ctx, stalled[0].ID, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","error":{"code":-32601,"message":"gone"}}`),
+	}); err != nil {
+		t.Fatalf("FailRequest: %v", err)
+	}
+
+	if reply := <-done; reply == nil || !bytesContain(reply.Message, `"message":"gone"`) {
+		t.Fatalf("reply = %v, want the failure", reply)
+	}
+}

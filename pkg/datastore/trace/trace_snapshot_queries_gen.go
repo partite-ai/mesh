@@ -83,7 +83,9 @@ func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, para
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "NOW() "
-	sqlText__ += ") RETURNING *; "
+	sqlText__ += ") "
+	sqlText__ += "ON CONFLICT DO NOTHING "
+	sqlText__ += "RETURNING *; "
 
 	var result__ TraceSnapshot
 

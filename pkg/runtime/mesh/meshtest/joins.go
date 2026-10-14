@@ -80,7 +80,7 @@ func newJoinTest(t *testing.T, store Store) *joinTest {
 		Description: "Answer the question",
 		MessageType: &serializable.TMap{AdditionalProperties: optional.Of(true)},
 	})
-	built, err := b.Build(unusedModel{}, externaltool.NewSchemeToolExecutor(nil), store.Checkpointer(), j.dispatcher, nil, 0)
+	built, err := b.Build(unusedModel{}, externaltool.NewSchemeToolExecutor(nil), store.Checkpointer(), j.dispatcher, nil, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

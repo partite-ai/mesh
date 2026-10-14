@@ -57,12 +57,17 @@ WHERE
     id = :id;
     
 -- name: FindAll
-select 
-    *
-FROM 
+SELECT
+    *,
+    :order_by! AS __cursor,
+    lead(id) OVER (ORDER BY :order_by! :order!) IS NULL AS __last
+FROM
     route
 WHERE
     1=1
+AND --<when :cursor.IsSet
+    :order_by! :order!compare :cursor
+--endwhen
 AND --<when :mesh_id.IsSet
     mesh_id=:mesh_id
 --endwhen

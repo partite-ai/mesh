@@ -2622,11 +2622,10 @@ input NewModelProvider {
 
   """
   List the provider's models with the credentials before the write, and
-  refuse credentials the provider rejects. Set false to write credentials
-  the provider can't check yet. It doesn't cover the profiles, which each
-  take their own probe.
+  refuse credentials the provider rejects. Off by default. It doesn't cover
+  the profiles, which each take their own probe.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input UpdateModelProvider {
@@ -2656,11 +2655,10 @@ input UpdateModelProvider {
 
   """
   List the provider's models with a new providerConfig before the write,
-  and refuse credentials the provider rejects. Set false to write credentials
-  the provider can't check yet. It doesn't cover the profiles, which each
-  take their own probe.
+  and refuse credentials the provider rejects. Off by default. It doesn't
+  cover the profiles, which each take their own probe.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 "Where an operation reads a provider's credentials. Set exactly one member."
@@ -2759,10 +2757,9 @@ input NewModelProfile {
   tags: [Tag!]
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input UpdateModelProfile {
@@ -2772,10 +2769,9 @@ input UpdateModelProfile {
   tags: [Tag!]
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input NewModelSet {
@@ -3121,7 +3117,7 @@ type Mutation {
     input: UpdateInstalledParticleInput!
   ): InstalledParticle!
 
-  "Delete installed particles. Cascades credentials, secrets, and agent associations for each. Artifacts remain and are GC'd later if no other install references them."
+  "Delete installed particles, with their credentials and secrets. An installed particle that an agent uses is refused, like any record in use. Artifacts remain and are GC'd later if no other install references them."
   deleteInstalledParticles(
     installedParticleIDs: [InstalledParticleID!]!
   ): DeleteResults!
@@ -3338,6 +3334,8 @@ type ParticleArtifact
   credentials: [ParticleArtifactCredential!]!
 
   tools: [ParticleTool!]!
+  "SHA-256 hex digest of the uploaded .particle file."
+  sha256: String!
   createdAt: Time!
 }
 
@@ -3362,6 +3360,8 @@ type InstalledParticle
   name: String!
   activeArtifact: ParticleArtifact!
   credentialsConfigured: Boolean!
+  "The credentials configured on this install, by name and method. The secrets are never returned."
+  credentials: [InstalledParticleCredential!]!
 
   "Computes what's needed to replace the active artifact with the given new artifact. Use to drive UI before calling updateInstalledParticle with a new artifactID."
   replacementRequirements(
@@ -3385,6 +3385,14 @@ type InstalledParticle
 
   createdAt: Time!
   updatedAt: Time!
+}
+
+"One credential configured on an installed particle."
+type InstalledParticleCredential {
+  "The credential's name, a key in the manifest's top-level `credentials` map."
+  name: String!
+  "The method it was provisioned with."
+  method: String!
 }
 
 type ParticleAgentAssociation
@@ -4503,10 +4511,9 @@ input NewEmbeddingProfile {
   configuration: EmbeddingProfileConfigInput!
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input UpdateEmbeddingProfile {
@@ -4515,10 +4522,9 @@ input UpdateEmbeddingProfile {
   configuration: EmbeddingProfileConfigInput
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input NewMemoryStore {

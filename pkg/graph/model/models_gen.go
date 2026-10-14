@@ -224,6 +224,14 @@ type InstalledParticleConnection struct {
 	Edges      []*InstalledParticleEdge `json:"edges"`
 }
 
+// One credential configured on an installed particle.
+type InstalledParticleCredential struct {
+	// The credential's name, a key in the manifest's top-level `credentials` map.
+	Name string `json:"name"`
+	// The method it was provisioned with.
+	Method string `json:"method"`
+}
+
 type InstalledParticleEdge struct {
 	Node   *configuration.InstalledParticle `json:"node"`
 	Cursor string                           `json:"cursor"`
@@ -1176,8 +1184,7 @@ type NewEmbeddingProfile struct {
 	Description   graphql.Omittable[*string]   `json:"description,omitempty"`
 	Configuration *EmbeddingProfileConfigInput `json:"configuration"`
 	// Send one request to the provider before the write, and refuse the profile
-	// the provider rejects. Set false to write a profile for a model the
-	// provider does not serve yet.
+	// the provider rejects. Off by default.
 	Probe bool `json:"probe"`
 }
 
@@ -1396,8 +1403,7 @@ type NewModelProfile struct {
 	Configuration *ModelProfileConfigInput         `json:"configuration"`
 	Tags          graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
 	// Send one request to the provider before the write, and refuse the profile
-	// the provider rejects. Set false to write a profile for a model the
-	// provider does not serve yet.
+	// the provider rejects. Off by default.
 	Probe bool `json:"probe"`
 }
 
@@ -1412,9 +1418,8 @@ type NewModelProvider struct {
 	// Embedding profiles to write with this provider.
 	EmbeddingProfiles graphql.Omittable[[]*NewEmbeddingProfile] `json:"embeddingProfiles,omitempty"`
 	// List the provider's models with the credentials before the write, and
-	// refuse credentials the provider rejects. Set false to write credentials
-	// the provider can't check yet. It doesn't cover the profiles, which each
-	// take their own probe.
+	// refuse credentials the provider rejects. Off by default. It doesn't cover
+	// the profiles, which each take their own probe.
 	Probe bool `json:"probe"`
 }
 
@@ -1909,8 +1914,7 @@ type UpdateEmbeddingProfile struct {
 	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
 	Configuration graphql.Omittable[*EmbeddingProfileConfigInput] `json:"configuration,omitempty"`
 	// Send one request to the provider before the write, and refuse the profile
-	// the provider rejects. Set false to write a profile for a model the
-	// provider does not serve yet.
+	// the provider rejects. Off by default.
 	Probe bool `json:"probe"`
 }
 
@@ -2064,8 +2068,7 @@ type UpdateModelProfile struct {
 	Configuration graphql.Omittable[*ModelProfileConfigInput] `json:"configuration,omitempty"`
 	Tags          graphql.Omittable[[]*common.Tag]            `json:"tags,omitempty"`
 	// Send one request to the provider before the write, and refuse the profile
-	// the provider rejects. Set false to write a profile for a model the
-	// provider does not serve yet.
+	// the provider rejects. Off by default.
 	Probe bool `json:"probe"`
 }
 
@@ -2088,9 +2091,8 @@ type UpdateModelProvider struct {
 	// Embedding profiles to write with this update.
 	CreateEmbeddingProfiles graphql.Omittable[[]*NewEmbeddingProfile] `json:"createEmbeddingProfiles,omitempty"`
 	// List the provider's models with a new providerConfig before the write,
-	// and refuse credentials the provider rejects. Set false to write credentials
-	// the provider can't check yet. It doesn't cover the profiles, which each
-	// take their own probe.
+	// and refuse credentials the provider rejects. Off by default. It doesn't
+	// cover the profiles, which each take their own probe.
 	Probe bool `json:"probe"`
 }
 

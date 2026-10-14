@@ -29,7 +29,8 @@ func (r *mutationResolver) checkLinkMesh(ctx context.Context, meshID configurati
 }
 
 // linkAgentVersion finds the agent version one end of a link points at: the
-// version named, or else the version the agent is on. end is "from" or "to".
+// version named, which has to be a version of the agent, or else the version
+// the agent is on. end is "from" or "to".
 //
 // A missing agent is reported here for the same reason as in checkLinkMesh.
 func (r *mutationResolver) linkAgentVersion(
@@ -45,6 +46,10 @@ func (r *mutationResolver) linkAgentVersion(
 		}
 		if err != nil {
 			return 0, err
+		}
+		if version.AgentID != agentID {
+			return 0, fmt.Errorf("the %s agent version %s is not a version of agent %s",
+				end, version.ID.ExternalRepresentation(), agentID.ExternalRepresentation())
 		}
 		return version.ID, nil
 	}

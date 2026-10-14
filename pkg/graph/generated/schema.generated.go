@@ -67,6 +67,7 @@ type InputResponseSnapshotResolver interface {
 type InstalledParticleResolver interface {
 	ActiveArtifact(ctx context.Context, obj *configuration.InstalledParticle) (*configuration.ParticleArtifact, error)
 	CredentialsConfigured(ctx context.Context, obj *configuration.InstalledParticle) (bool, error)
+	Credentials(ctx context.Context, obj *configuration.InstalledParticle) ([]*model.InstalledParticleCredential, error)
 	ReplacementRequirements(ctx context.Context, obj *configuration.InstalledParticle, artifactID common.EntityID[configuration.ParticleArtifact]) (*model.ParticleReplacementRequirements, error)
 	AgentUsageCount(ctx context.Context, obj *configuration.InstalledParticle) (int, error)
 	KvWorkspace(ctx context.Context, obj *configuration.InstalledParticle) (*configuration.Workspace, error)
@@ -289,6 +290,7 @@ type ParticleArtifactResolver interface {
 	Capabilities(ctx context.Context, obj *configuration.ParticleArtifact) (*model.ParticleCapabilities, error)
 	Credentials(ctx context.Context, obj *configuration.ParticleArtifact) ([]*model.ParticleArtifactCredential, error)
 	Tools(ctx context.Context, obj *configuration.ParticleArtifact) ([]*model.ParticleTool, error)
+	Sha256(ctx context.Context, obj *configuration.ParticleArtifact) (string, error)
 }
 type QueryResolver interface {
 	AgentMeshCount(ctx context.Context, agentID common.EntityID[configuration.Agent]) (int, error)
@@ -7971,6 +7973,38 @@ func (ec *executionContext) fieldContext_InstalledParticle_credentialsConfigured
 	return graphql.NewScalarFieldContext("InstalledParticle", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _InstalledParticle_credentials(ctx context.Context, field graphql.CollectedField, obj *configuration.InstalledParticle) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstalledParticle_credentials(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.InstalledParticle().Credentials(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.InstalledParticleCredential) graphql.Marshaler {
+			return ec.marshalNInstalledParticleCredential2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐInstalledParticleCredentialᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstalledParticle_credentials(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstalledParticle",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstalledParticleCredential(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _InstalledParticle_replacementRequirements(ctx context.Context, field graphql.CollectedField, obj *configuration.InstalledParticle) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8233,6 +8267,52 @@ func (ec *executionContext) fieldContext_InstalledParticleConnection_edges(_ con
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _InstalledParticleCredential_name(ctx context.Context, field graphql.CollectedField, obj *model.InstalledParticleCredential) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstalledParticleCredential_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstalledParticleCredential_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstalledParticleCredential", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InstalledParticleCredential_method(ctx context.Context, field graphql.CollectedField, obj *model.InstalledParticleCredential) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstalledParticleCredential_method(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Method, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstalledParticleCredential_method(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstalledParticleCredential", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _InstalledParticleEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.InstalledParticleEdge) (ret graphql.Marshaler) {
@@ -24216,6 +24296,29 @@ func (ec *executionContext) fieldContext_ParticleArtifact_tools(_ context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _ParticleArtifact_sha256(ctx context.Context, field graphql.CollectedField, obj *configuration.ParticleArtifact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ParticleArtifact_sha256(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ParticleArtifact().Sha256(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ParticleArtifact_sha256(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ParticleArtifact", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _ParticleArtifact_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.ParticleArtifact) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -35182,7 +35285,7 @@ func (ec *executionContext) unmarshalInputNewEmbeddingProfile(ctx context.Contex
 	}
 
 	if _, present := asMap["probe"]; !present {
-		asMap["probe"] = true
+		asMap["probe"] = false
 	}
 
 	fieldsInOrder := [...]string{"name", "description", "configuration", "probe"}
@@ -36303,7 +36406,7 @@ func (ec *executionContext) unmarshalInputNewModelProfile(ctx context.Context, o
 	}
 
 	if _, present := asMap["probe"]; !present {
-		asMap["probe"] = true
+		asMap["probe"] = false
 	}
 
 	fieldsInOrder := [...]string{"name", "description", "configuration", "tags", "probe"}
@@ -36365,7 +36468,7 @@ func (ec *executionContext) unmarshalInputNewModelProvider(ctx context.Context, 
 	}
 
 	if _, present := asMap["probe"]; !present {
-		asMap["probe"] = true
+		asMap["probe"] = false
 	}
 
 	fieldsInOrder := [...]string{"name", "description", "providerType", "providerConfig", "tags", "profiles", "embeddingProfiles", "probe"}
@@ -37433,7 +37536,7 @@ func (ec *executionContext) unmarshalInputUpdateEmbeddingProfile(ctx context.Con
 	}
 
 	if _, present := asMap["probe"]; !present {
-		asMap["probe"] = true
+		asMap["probe"] = false
 	}
 
 	fieldsInOrder := [...]string{"name", "description", "configuration", "probe"}
@@ -38266,7 +38369,7 @@ func (ec *executionContext) unmarshalInputUpdateModelProfile(ctx context.Context
 	}
 
 	if _, present := asMap["probe"]; !present {
-		asMap["probe"] = true
+		asMap["probe"] = false
 	}
 
 	fieldsInOrder := [...]string{"name", "description", "configuration", "tags", "probe"}
@@ -38328,7 +38431,7 @@ func (ec *executionContext) unmarshalInputUpdateModelProvider(ctx context.Contex
 	}
 
 	if _, present := asMap["probe"]; !present {
-		asMap["probe"] = true
+		asMap["probe"] = false
 	}
 
 	fieldsInOrder := [...]string{"name", "description", "providerConfig", "tags", "deleteProfileIDs", "updateProfiles", "createProfiles", "deleteEmbeddingProfileIDs", "updateEmbeddingProfiles", "createEmbeddingProfiles", "probe"}
@@ -41122,6 +41225,42 @@ func (ec *executionContext) _InstalledParticle(ctx context.Context, sel ast.Sele
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "credentials":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._InstalledParticle_credentials(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "replacementRequirements":
 			field := field
 
@@ -41319,6 +41458,50 @@ func (ec *executionContext) _InstalledParticleConnection(ctx context.Context, se
 			}
 		case "edges":
 			out.Values[i] = ec._InstalledParticleConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var installedParticleCredentialImplementors = []string{"InstalledParticleCredential"}
+
+func (ec *executionContext) _InstalledParticleCredential(ctx context.Context, sel ast.SelectionSet, obj *model.InstalledParticleCredential) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, installedParticleCredentialImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InstalledParticleCredential")
+		case "name":
+			out.Values[i] = ec._InstalledParticleCredential_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "method":
+			out.Values[i] = ec._InstalledParticleCredential_method(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -49284,6 +49467,42 @@ func (ec *executionContext) _ParticleArtifact(ctx context.Context, sel ast.Selec
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "sha256":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ParticleArtifact_sha256(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "createdAt":
 			out.Values[i] = ec._ParticleArtifact_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -55767,6 +55986,32 @@ func (ec *executionContext) marshalNInstalledParticleConnection2ᚖgithubᚗcom�
 		return graphql.Null
 	}
 	return ec._InstalledParticleConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNInstalledParticleCredential2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐInstalledParticleCredentialᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.InstalledParticleCredential) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNInstalledParticleCredential2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐInstalledParticleCredential(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNInstalledParticleCredential2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐInstalledParticleCredential(ctx context.Context, sel ast.SelectionSet, v *model.InstalledParticleCredential) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._InstalledParticleCredential(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNInstalledParticleEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐInstalledParticleEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.InstalledParticleEdge) graphql.Marshaler {

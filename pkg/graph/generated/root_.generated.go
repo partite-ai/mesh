@@ -299,6 +299,7 @@ type ComplexityRoot struct {
 		ActiveArtifact          func(childComplexity int) int
 		AgentUsageCount         func(childComplexity int) int
 		CreatedAt               func(childComplexity int) int
+		Credentials             func(childComplexity int) int
 		CredentialsConfigured   func(childComplexity int) int
 		ID                      func(childComplexity int) int
 		KvWorkspace             func(childComplexity int) int
@@ -312,6 +313,11 @@ type ComplexityRoot struct {
 		Edges      func(childComplexity int) int
 		PageInfo   func(childComplexity int) int
 		TotalCount func(childComplexity int) int
+	}
+
+	InstalledParticleCredential struct {
+		Method func(childComplexity int) int
+		Name   func(childComplexity int) int
 	}
 
 	InstalledParticleEdge struct {
@@ -1154,6 +1160,7 @@ type ComplexityRoot struct {
 		Description  func(childComplexity int) int
 		ID           func(childComplexity int) int
 		Name         func(childComplexity int) int
+		Sha256       func(childComplexity int) int
 		Tools        func(childComplexity int) int
 		Version      func(childComplexity int) int
 	}
@@ -2563,6 +2570,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.InstalledParticle.CreatedAt(childComplexity), true
 
+	case "InstalledParticle.credentials":
+		if e.ComplexityRoot.InstalledParticle.Credentials == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticle.Credentials(childComplexity), true
+
 	case "InstalledParticle.credentialsConfigured":
 		if e.ComplexityRoot.InstalledParticle.CredentialsConfigured == nil {
 			break
@@ -2637,6 +2651,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.InstalledParticleConnection.TotalCount(childComplexity), true
+
+	case "InstalledParticleCredential.method":
+		if e.ComplexityRoot.InstalledParticleCredential.Method == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticleCredential.Method(childComplexity), true
+
+	case "InstalledParticleCredential.name":
+		if e.ComplexityRoot.InstalledParticleCredential.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstalledParticleCredential.Name(childComplexity), true
 
 	case "InstalledParticleEdge.cursor":
 		if e.ComplexityRoot.InstalledParticleEdge.Cursor == nil {
@@ -7047,6 +7075,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ParticleArtifact.Name(childComplexity), true
+
+	case "ParticleArtifact.sha256":
+		if e.ComplexityRoot.ParticleArtifact.Sha256 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleArtifact.Sha256(childComplexity), true
 
 	case "ParticleArtifact.tools":
 		if e.ComplexityRoot.ParticleArtifact.Tools == nil {
@@ -12311,11 +12346,10 @@ input NewModelProvider {
 
   """
   List the provider's models with the credentials before the write, and
-  refuse credentials the provider rejects. Set false to write credentials
-  the provider can't check yet. It doesn't cover the profiles, which each
-  take their own probe.
+  refuse credentials the provider rejects. Off by default. It doesn't cover
+  the profiles, which each take their own probe.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input UpdateModelProvider {
@@ -12345,11 +12379,10 @@ input UpdateModelProvider {
 
   """
   List the provider's models with a new providerConfig before the write,
-  and refuse credentials the provider rejects. Set false to write credentials
-  the provider can't check yet. It doesn't cover the profiles, which each
-  take their own probe.
+  and refuse credentials the provider rejects. Off by default. It doesn't
+  cover the profiles, which each take their own probe.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 "Where an operation reads a provider's credentials. Set exactly one member."
@@ -12448,10 +12481,9 @@ input NewModelProfile {
   tags: [Tag!]
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input UpdateModelProfile {
@@ -12461,10 +12493,9 @@ input UpdateModelProfile {
   tags: [Tag!]
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input NewModelSet {
@@ -12810,7 +12841,7 @@ type Mutation {
     input: UpdateInstalledParticleInput!
   ): InstalledParticle!
 
-  "Delete installed particles. Cascades credentials, secrets, and agent associations for each. Artifacts remain and are GC'd later if no other install references them."
+  "Delete installed particles, with their credentials and secrets. An installed particle that an agent uses is refused, like any record in use. Artifacts remain and are GC'd later if no other install references them."
   deleteInstalledParticles(
     installedParticleIDs: [InstalledParticleID!]!
   ): DeleteResults!
@@ -13027,6 +13058,8 @@ type ParticleArtifact
   credentials: [ParticleArtifactCredential!]!
 
   tools: [ParticleTool!]!
+  "SHA-256 hex digest of the uploaded .particle file."
+  sha256: String!
   createdAt: Time!
 }
 
@@ -13051,6 +13084,8 @@ type InstalledParticle
   name: String!
   activeArtifact: ParticleArtifact!
   credentialsConfigured: Boolean!
+  "The credentials configured on this install, by name and method. The secrets are never returned."
+  credentials: [InstalledParticleCredential!]!
 
   "Computes what's needed to replace the active artifact with the given new artifact. Use to drive UI before calling updateInstalledParticle with a new artifactID."
   replacementRequirements(
@@ -13074,6 +13109,14 @@ type InstalledParticle
 
   createdAt: Time!
   updatedAt: Time!
+}
+
+"One credential configured on an installed particle."
+type InstalledParticleCredential {
+  "The credential's name, a key in the manifest's top-level ` + "`" + `credentials` + "`" + ` map."
+  name: String!
+  "The method it was provisioned with."
+  method: String!
 }
 
 type ParticleAgentAssociation
@@ -14192,10 +14235,9 @@ input NewEmbeddingProfile {
   configuration: EmbeddingProfileConfigInput!
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input UpdateEmbeddingProfile {
@@ -14204,10 +14246,9 @@ input UpdateEmbeddingProfile {
   configuration: EmbeddingProfileConfigInput
   """
   Send one request to the provider before the write, and refuse the profile
-  the provider rejects. Set false to write a profile for a model the
-  provider does not serve yet.
+  the provider rejects. Off by default.
   """
-  probe: Boolean! = true
+  probe: Boolean! = false
 }
 
 input NewMemoryStore {
@@ -15077,6 +15118,8 @@ func (ec *executionContext) childFields_InstalledParticle(ctx context.Context, f
 		return ec.fieldContext_InstalledParticle_activeArtifact(ctx, field)
 	case "credentialsConfigured":
 		return ec.fieldContext_InstalledParticle_credentialsConfigured(ctx, field)
+	case "credentials":
+		return ec.fieldContext_InstalledParticle_credentials(ctx, field)
 	case "replacementRequirements":
 		return ec.fieldContext_InstalledParticle_replacementRequirements(ctx, field)
 	case "agentUsageCount":
@@ -15103,6 +15146,16 @@ func (ec *executionContext) childFields_InstalledParticleConnection(ctx context.
 		return ec.fieldContext_InstalledParticleConnection_edges(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type InstalledParticleConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_InstalledParticleCredential(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_InstalledParticleCredential_name(ctx, field)
+	case "method":
+		return ec.fieldContext_InstalledParticleCredential_method(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstalledParticleCredential", field.Name)
 }
 
 func (ec *executionContext) childFields_InstalledParticleEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -16521,6 +16574,8 @@ func (ec *executionContext) childFields_ParticleArtifact(ctx context.Context, fi
 		return ec.fieldContext_ParticleArtifact_credentials(ctx, field)
 	case "tools":
 		return ec.fieldContext_ParticleArtifact_tools(ctx, field)
+	case "sha256":
+		return ec.fieldContext_ParticleArtifact_sha256(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_ParticleArtifact_createdAt(ctx, field)
 	}

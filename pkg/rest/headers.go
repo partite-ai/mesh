@@ -101,13 +101,22 @@ func externalIDHeader(h http.Header) (optional.Optional[string], *headerError) {
 		return none, &headerError{headerConversationExternalID, "must be specified once"}
 	}
 	externalID := values[0]
-	if len(externalID) == 0 || len(externalID) > maxExternalIDBytes {
-		return none, &headerError{headerConversationExternalID, fmt.Sprintf("must be 1 to %d bytes", maxExternalIDBytes)}
-	}
-	if !utf8.ValidString(externalID) {
-		return none, &headerError{headerConversationExternalID, "must be valid UTF-8"}
+	if problem := externalIDProblem(externalID); problem != "" {
+		return none, &headerError{headerConversationExternalID, problem}
 	}
 	return optional.Of(externalID), nil
+}
+
+// externalIDProblem says what is wrong with an external ID, or nothing when
+// it is fine. A header and a body field are held to the same rules.
+func externalIDProblem(externalID string) string {
+	if len(externalID) == 0 || len(externalID) > maxExternalIDBytes {
+		return fmt.Sprintf("must be 1 to %d bytes", maxExternalIDBytes)
+	}
+	if !utf8.ValidString(externalID) {
+		return "must be valid UTF-8"
+	}
+	return ""
 }
 
 // notificationChannelHeader reads the Partite-Notification-Channel header: its

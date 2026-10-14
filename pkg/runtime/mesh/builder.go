@@ -42,8 +42,9 @@ func (b *Builder) AddAgentNode(id string, schema *serializable.TMap, identity, t
 }
 
 // Build makes the mesh. maxIterations limits the calls to a model one request
-// can make; zero means no limit.
-func (b *Builder) Build(modelSet model.Set, toolExecutor externaltool.ToolExecutor, checkpointer Checkpointer, dispatcher Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) (*Mesh, error) {
+// can make. maxToolFailures limits the tool calls that fail in one run of an
+// agent, and maxToolFailuresPerTool those of one tool. Zero means no limit.
+func (b *Builder) Build(modelSet model.Set, toolExecutor externaltool.ToolExecutor, checkpointer Checkpointer, dispatcher Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) (*Mesh, error) {
 	var mesh Mesh
 	nodesByBuilder := make(map[NodeBuilder]Node)
 	linksByID := make(map[LinkID]*link)
@@ -106,6 +107,8 @@ func (b *Builder) Build(modelSet model.Set, toolExecutor externaltool.ToolExecut
 	mesh.dispatcher = dispatcher
 	mesh.eventHooks = eventHooks
 	mesh.maxIterations = maxIterations
+	mesh.maxToolFailures = maxToolFailures
+	mesh.maxToolFailuresPerTool = maxToolFailuresPerTool
 
 	return &mesh, nil
 }

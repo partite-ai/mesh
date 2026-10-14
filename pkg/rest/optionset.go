@@ -72,6 +72,9 @@ func (s *optionSet) conversationOptions(r *http.Request, channelQueries convdb.N
 	var opts []runtime.ConversationOption
 
 	if s.ExternalID.HasValue() {
+		if problem := externalIDProblem(s.ExternalID.Value()); problem != "" {
+			return nil, &parameterErrorResponse{"external_id", "external_id " + problem}
+		}
 		opts = append(opts, runtime.WithExternalID(s.ExternalID.Value()))
 	}
 
@@ -112,11 +115,13 @@ func (s *optionSet) requestOptions(req *http.Request) ([]conversation.RequestOpt
 func mergeOptional[T comparable](req *http.Request, a, b optional.Optional[T], typ string) (optional.Optional[T], response) {
 	var merged optional.Optional[T]
 	switch {
-	case a.HasValue() && !b.HasValue():
+	case !b.HasValue():
 		merged = a
-	case !a.HasValue() && b.HasValue():
+	case !a.HasValue():
 		merged = b
-	case a.Value() != b.Value():
+	case a.Value() == b.Value():
+		merged = a
+	default:
 		err := errors.Enhanced(errors.New("conflicting " + typ)).WithCategory(errors.ErrorCategoryValidation).WithUserMessage(typ + " is specified multiple times with different values")
 		log.LogAttrs(req.Context(), slog.LevelError, "error reading "+typ, slog.Any("error", err))
 		return merged, &errorResponse{err: err}

@@ -388,10 +388,38 @@ func checkMemoryScopeInput(in *model.NewMemoryStoreScope) error {
 			return fmt.Errorf("an unsliced scope with no value")
 		}
 	}
-	if in.ExtractionEnabled && !in.ExtractionModelProfileID.IsSet() {
+	return checkMemoryScopeModelProfiles(in.ExtractionEnabled, in.ExtractionModelProfileID.Value() != nil,
+		in.ConsolidationEnabled, in.ConsolidationModelProfileID.Value() != nil)
+}
+
+// checkMemoryScopeChange reports a change that would leave a scope extracting
+// or consolidating with no model profile to do it with.
+func checkMemoryScopeChange(held *configuration.MemoryStoreScope, in model.UpdateMemoryStoreScope) error {
+	extract, consolidate := held.ExtractionEnabled, held.ConsolidationEnabled
+	if on := in.ExtractionEnabled.Value(); on != nil {
+		extract = *on
+	}
+	if on := in.ConsolidationEnabled.Value(); on != nil {
+		consolidate = *on
+	}
+	extractionProfile := held.ExtractionModelProfileID.HasValue()
+	if in.ExtractionModelProfileID.IsSet() {
+		extractionProfile = in.ExtractionModelProfileID.Value() != nil
+	}
+	consolidationProfile := held.ConsolidationModelProfileID.HasValue()
+	if in.ConsolidationModelProfileID.IsSet() {
+		consolidationProfile = in.ConsolidationModelProfileID.Value() != nil
+	}
+	return checkMemoryScopeModelProfiles(extract, extractionProfile, consolidate, consolidationProfile)
+}
+
+// checkMemoryScopeModelProfiles reports a scope that extracts or consolidates
+// with no model profile for it.
+func checkMemoryScopeModelProfiles(extract, extractionProfile, consolidate, consolidationProfile bool) error {
+	if extract && !extractionProfile {
 		return fmt.Errorf("a scope that extracts facts with no extraction model profile")
 	}
-	if in.ConsolidationEnabled && !in.ConsolidationModelProfileID.IsSet() {
+	if consolidate && !consolidationProfile {
 		return fmt.Errorf("a scope that consolidates with no consolidation model profile")
 	}
 	return nil
@@ -623,6 +651,9 @@ func planMemoryStoreScopes(held []*configuration.MemoryStoreScope,
 			return nil, err
 		}
 		scope := standing[edit.ID]
+		if err := checkMemoryScopeChange(scope, *edit.Changes); err != nil {
+			return nil, err
+		}
 		params, err := memoryScopeUpdateParams(*edit.Changes)
 		if err != nil {
 			return nil, err
