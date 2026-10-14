@@ -105,6 +105,11 @@ type CompleteMcpQueueRequestParams struct {
 	Response      *mcp.QueueRequest `modelg:"converter:json"`
 }
 
+type FailMcpQueueRequestParams struct {
+	ID       McpQueueRequestID
+	Response *mcp.QueueRequest `modelg:"converter:json"`
+}
+
 type mcpQueueRequestQueries interface {
 	// Delivery is one statement: matching and claiming together.
 	ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria McpQueueTagCriteria, toolHashes McpQueueToolHashes, capabilities McpQueueCapabilities, receiptHandle string, redeliverAt time.Time) (*DeliverMcpQueueRequestForConnectionResult, error)
@@ -120,7 +125,7 @@ type mcpQueueRequestQueries interface {
 	LocateMcpQueueRequest(ctx context.Context, receiptHandle string) (*McpQueueRequest, error)
 
 	FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueRequest, error)
-	FailMcpQueueRequest(ctx context.Context, id McpQueueRequestID, response *mcp.QueueRequest) (McpQueueRequestID, error)
+	FailMcpQueueRequest(ctx context.Context, params *FailMcpQueueRequestParams) (McpQueueRequestID, error)
 
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
 	GetQueueRequestResponse(ctx context.Context, connectionID, requestID string) (*GetQueueResponseResult, error)

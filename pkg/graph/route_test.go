@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/optional"
 )
 
 // routeResolver builds the part of a Resolver the route reconcile needs, against a
@@ -28,6 +29,22 @@ func routeTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 
 // routeTestMesh creates a mesh, along with the model set its draft version needs.
 func routeTestMesh(t *testing.T, r *Resolver, txDB *tx.DB, name string) common.EntityID[configuration.Mesh] {
+	t.Helper()
+	modelSetID := testModelSet(t, txDB, name)
+	created, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.Mesh, error) {
+		return r.meshQueries.CreateMesh(ctx, &configuration.MeshCreateParams{
+			Name:       name,
+			ModelSetID: modelSetID,
+		})
+	})
+	if err != nil {
+		t.Fatalf("CreateMesh: %v", err)
+	}
+	return created.ID
+}
+
+// testModelSet creates a model set, with the provider and profile it needs.
+func testModelSet(t *testing.T, txDB *tx.DB, name string) common.EntityID[configuration.ModelSet] {
 	t.Helper()
 	ctx := context.Background()
 
@@ -63,19 +80,9 @@ func routeTestMesh(t *testing.T, r *Resolver, txDB *tx.DB, name string) common.E
 		return set.ID, nil
 	})
 	if err != nil {
-		t.Fatalf("building the model set a mesh needs: %v", err)
+		t.Fatalf("building a model set: %v", err)
 	}
-
-	created, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*configuration.Mesh, error) {
-		return r.meshQueries.CreateMesh(ctx, &configuration.MeshCreateParams{
-			Name:       name,
-			ModelSetID: modelSetID,
-		})
-	})
-	if err != nil {
-		t.Fatalf("CreateMesh: %v", err)
-	}
-	return created.ID
+	return modelSetID
 }
 
 func routeSetting(id *common.EntityID[configuration.Route], name string, weights ...int) *model.MeshRouteSettings {
@@ -255,5 +262,37 @@ func TestMeshReturnsItsRoutes(t *testing.T) {
 		if route.Name == "not-mine" {
 			t.Fatal("another mesh's route was returned")
 		}
+	}
+}
+
+// Paging through a mesh's routes one at a time visits each once, in order.
+func TestRoutesPageByTheCursor(t *testing.T) {
+	r, txDB := routeTestResolver(t)
+	meshID := routeTestMesh(t, r, txDB, "paged")
+	appliedRoutes(t, r, txDB, meshID, []*model.MeshRouteSettings{
+		routeSetting(nil, "c", 100), routeSetting(nil, "a", 100), routeSetting(nil, "b", 100),
+	})
+	adapter := &routePaginatedQueryAdapter{q: r.routeQueries, meshID: optional.Of(meshID), order: model.OrderAsc, orderBy: model.RouteOrderByName}
+
+	var visited []string
+	var cursor optional.Optional[string]
+	for range 5 {
+		page, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (common.PagedRowSet[configuration.Route, string], error) {
+			return adapter.List(ctx, &common.PageParameters[string]{Cursor: cursor, Limit: optional.Of(1)})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		visited = append(visited, page[0].Row.Name)
+		if page[0].IsLast {
+			break
+		}
+		cursor = optional.Of(page[0].Cursor)
+	}
+	if strings.Join(visited, ",") != "a,b,c" {
+		t.Errorf("paging visited %v, want a, b, c", visited)
 	}
 }

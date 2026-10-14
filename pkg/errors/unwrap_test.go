@@ -57,3 +57,20 @@ func TestEnhancedPreservesIdentity(t *testing.T) {
 		t.Error("the user message was lost")
 	}
 }
+
+// A message and category given when wrapping an error win over the ones the
+// error already had.
+func TestTheOuterMessageAndCategoryWin(t *testing.T) {
+	inner := errors.Enhanced(sentinel).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	outer := errors.Enhanced(inner).WithCategory(errors.ErrorCategoryNotFound).WithUserMessage("Invalid mesh id")
+
+	if m, ok := errors.AsT[errors.ErrorWithMessage](outer); !ok || m.ErrorMessage() != "Invalid mesh id" {
+		t.Errorf("message = %v, want Invalid mesh id", m)
+	}
+	if c, ok := errors.AsT[errors.CategorizedError](outer); !ok || c.ErrorCategory() != errors.ErrorCategoryNotFound {
+		t.Errorf("category = %v, want not found", c)
+	}
+	if m, ok := errors.AsT[errors.ErrorWithMessage](errors.Enhanced(inner)); !ok || m.ErrorMessage() != "invalid id" {
+		t.Errorf("an outer error with no message hides the inner one: %v", m)
+	}
+}

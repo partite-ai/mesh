@@ -155,8 +155,11 @@ func (s *McpRequestStore) TakeOutboundRequest(
 	w := s.changeNotifier.Watch(changenotifier.EventTypeInsert, "mcp_queue_request", changenotifier.StringEq("connection_id", connectionID))
 	defer w.Close()
 
+	// ctx limits the wait for a request, not a claim. A claim always runs to
+	// the end, so a wait that ends during one finds the queue as it is rather
+	// than an interrupted query, and a wait of zero still takes what is queued.
 	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.DeliveredRequest, bool, error) {
-		return s.claim(ctx, connectionID, criteria, mcpqdb.McpQueueToolHashes(toolHashes), mcpqdb.McpQueueCapabilities(capabilities), redeliverAt(leaseTime))
+		return s.claim(context.WithoutCancel(ctx), connectionID, criteria, mcpqdb.McpQueueToolHashes(toolHashes), mcpqdb.McpQueueCapabilities(capabilities), redeliverAt(leaseTime))
 	})
 }
 
@@ -390,7 +393,7 @@ func (s *McpRequestStore) FailRequest(ctx context.Context, id string, content *m
 	}
 	defer done()
 
-	if _, err := s.mcpQueueRequestQueries.FailMcpQueueRequest(ctx, requestID, content); err != nil {
+	if _, err := s.mcpQueueRequestQueries.FailMcpQueueRequest(ctx, &mcpqdb.FailMcpQueueRequestParams{ID: requestID, Response: content}); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			// Another node got there first, or it was claimed in the meantime.
 			return nil

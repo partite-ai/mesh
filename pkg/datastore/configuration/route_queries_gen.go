@@ -202,12 +202,33 @@ func (q *generatedRouteQueries) FindAll(ctx context.Context, meshID optional.Opt
 	}
 	_ = collectErr__
 
-	sqlText__ += "select "
-	sqlText__ += "* "
+	sqlText__ += "SELECT "
+	sqlText__ += "*, "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += "AS __cursor, "
+	sqlText__ += "lead(id) OVER (ORDER BY "
+	sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+		return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+	}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") IS NULL AS __last "
 	sqlText__ += "FROM "
 	sqlText__ += "route "
 	sqlText__ += "WHERE "
 	sqlText__ += "1=1 "
+	if params.Cursor.IsSet() {
+		sqlText__ += "AND "
+		sqlText__ += collectErr__(converters.OptionalTexter(params.OrderBy, func(src__ SortColumn) modelg.SQLTexter {
+			return modelg.SQLTexterForSimpleModeSQLTexter(src__)
+		}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+		sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return params.Order.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: "compare"})) + " "
+		sqlText__ += vars__.CreatePlaceholder("cursor", converters.OptionalValuer(params.Cursor, func(src__ string) driver.Valuer {
+			return basicValuer{src: src__}
+		}))
+		sqlText__ += " "
+	}
 	if meshID.IsSet() {
 		sqlText__ += "AND "
 		sqlText__ += "mesh_id= "

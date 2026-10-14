@@ -145,7 +145,7 @@ func run(ctx context.Context) error {
 	}
 
 	dispatcher := inmemory.NewDispatcher()
-	built, err := builder.Build(&modelSet{}, mcpGateway, inmemory.NewCheckpointer(), dispatcher, nil, 0)
+	built, err := builder.Build(&modelSet{}, mcpGateway, inmemory.NewCheckpointer(), dispatcher, nil, 0, 0, 0)
 	if err != nil {
 		return fmt.Errorf("failed to build mesh: %w", err)
 	}

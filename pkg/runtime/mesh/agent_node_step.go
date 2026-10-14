@@ -91,6 +91,16 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 		referenced = append(referenced, r.Results...)
 	}
 
+	if err := m.checkToolFailures(history.parts, toolOutputs); err != nil {
+		return &failedStep{
+			mesh:       m,
+			convo:      nc.convo,
+			requestID:  cp.RequestID,
+			checkpoint: cp.ID,
+			cause:      err,
+		}, nil
+	}
+
 	resources, err := nc.convo.Resources(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get resources: %w", err)

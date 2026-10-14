@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"testing/fstest"
 
 	kvmem "github.com/partite-ai/particles/kv/memory"
 	prt "github.com/partite-ai/particles/runtime"
@@ -21,9 +23,10 @@ import (
 //     unpack, runtime instantiation). The caller should bubble this up as a
 //     transport error.
 //
-// Ping uses an ephemeral in-memory KV and no mounts — the handler is a
-// health probe, not user-state code; per-install workspace bindings are
-// out of scope for the lifecycle check.
+// Ping uses an ephemeral in-memory KV, and an empty file system for each
+// mount the particle requires — the handler is a health probe, not
+// user-state code; per-install workspace bindings are out of scope for the
+// lifecycle check.
 func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *prt.HealthError, error) {
 	loaded, err := s.loader.Load(ctx, installedID)
 	if err != nil {
@@ -36,7 +39,19 @@ func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *p
 	credStore := NewCredentialStore(s.credentials, installedID)
 	kvStore := kvmem.New().Scoped("ping")
 
-	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, nil, prt.WithLog(forwardParticleLog))
+	var mounts map[string]fs.FS
+	if loaded.Manifest != nil {
+		for name, decl := range loaded.Manifest.Capabilities.Filesystem.Mounts {
+			if decl.Required {
+				if mounts == nil {
+					mounts = map[string]fs.FS{}
+				}
+				mounts[name] = fstest.MapFS{}
+			}
+		}
+	}
+
+	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle ping: NewParticle: %w", err)
 	}

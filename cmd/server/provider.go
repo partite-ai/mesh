@@ -28,7 +28,7 @@ type configProvider interface {
 	McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, relaySessionStore mcp.RelaySessionStore) mcp.ConnectionStore
 
 	TunnelStores() (mcp.SubscriptionStore, mcp.TunnelKeyStore)
-	MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider
+	MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) rest.MeshProvider
 	MemoryService() *memory.Service
 	APIKeyResolver() authz.APIKeyResolver
 	WebhookDestinationResolver() rest.WebhookDestinationResolver

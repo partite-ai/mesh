@@ -3,11 +3,11 @@ package rest
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -71,7 +71,9 @@ func (api *WebhooksAPI) handleWebhookDestinationByID(w http.ResponseWriter, r *h
 		bodyM, ok := body.(serializable.VMap)
 		if !ok {
 			log.LogAttrs(ctx, slog.LevelError, "request body is not a valid map", slog.Any("body", body))
-			return nil, "", errors.New("invalid request body")
+			return nil, "", errors.Enhanced(errors.New("invalid request body")).
+				WithCategory(errors.ErrorCategoryValidation).
+				WithUserMessage("the request body must be a JSON object")
 		}
 
 		var convo conversation.Conversation

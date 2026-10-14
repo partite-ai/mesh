@@ -851,12 +851,18 @@ func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime
 			}
 		}
 
+		// The reason a request failed is what its error output holds.
 		if output.OutputType == conversation.RequestOutputTypeError {
-			errorJson, _ := serializable.AppendJSON(nil, output.Data)
+			reason, ok := output.Data.(serializable.VString)
+			message := string(reason)
+			if !ok {
+				errorJSON, _ := serializable.AppendJSON(nil, output.Data)
+				message = string(errorJSON)
+			}
 			return &errorResponse{
 				err: errors.Enhanced(
-					errors.New(string(errorJson)),
-				).WithCategory(errors.ErrorCategoryConflict),
+					errors.New(message),
+				).WithCategory(errors.ErrorCategoryConflict).WithUserMessage(message),
 			}
 		}
 
@@ -864,7 +870,7 @@ func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime
 			return &errorResponse{
 				err: errors.Enhanced(
 					errors.New("request was cancelled"),
-				).WithCategory(errors.ErrorCategoryConflict),
+				).WithCategory(errors.ErrorCategoryConflict).WithUserMessage("request was cancelled"),
 			}
 		}
 
@@ -884,6 +890,7 @@ func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversa
 	// First scan for already stored tasks, and return the last one if it exists.
 	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), conversation.GetRequestOutputsOptionNonBlocking{}, runtime.LoadInNewTx(a.db))
 	var lastTask conversation.RequestOutput
+	var lastSeen optional.Optional[conversation.RequestOutputID]
 	isDone := false
 	for output, err := range respItr {
 		if err != nil {
@@ -892,6 +899,7 @@ func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversa
 				err: errors.Enhanced(err).WithUserMessage("error getting response"),
 			}
 		}
+		lastSeen = optional.Of(output.ID)
 		switch output.OutputType {
 		case conversation.RequestOutputTypeResponse, conversation.RequestOutputTypeError, conversation.RequestOutputTypeCancelled:
 			isDone = true
@@ -924,8 +932,14 @@ func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversa
 		}
 	}
 
-	// No tasks exist, and the request is not done, so we need to wait for a task to be created.
-	respItr = convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), runtime.LoadInNewTx(a.db))
+	// No task is open, and the request is not done, so wait for the next task.
+	// It comes after everything already read, which holds only tasks that
+	// have been answered.
+	opts := []conversation.GetRequestOutputsOption{runtime.LoadInNewTx(a.db)}
+	if lastSeen.HasValue() {
+		opts = append(opts, conversation.GetRequestOutputsOptionAfter{After: lastSeen.Value()})
+	}
+	respItr = convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), opts...)
 	for output, err := range respItr {
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))

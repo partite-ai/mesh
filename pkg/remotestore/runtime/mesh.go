@@ -46,6 +46,9 @@ type MeshProvider struct {
 	maxIterations int
 	mcpGateway    *mcp.Gateway
 
+	maxToolFailures        int
+	maxToolFailuresPerTool int
+
 	particleService *particle.Service
 	particleLoader  particle.Loader
 
@@ -63,6 +66,8 @@ func NewMeshProvider(
 	dispatcher mesh.Dispatcher,
 	eventHooks []eventhooks.EventHook,
 	maxIterations int,
+	maxToolFailures int,
+	maxToolFailuresPerTool int,
 	particleService *particle.Service,
 	particleLoader particle.Loader,
 	memoryService *memory.Service,
@@ -73,17 +78,19 @@ func NewMeshProvider(
 		apiKeySecret: apiKeySecret,
 	}
 	return &MeshProvider{
-		rsc:             rsc,
-		mcpGateway:      mcpGateway,
-		db:              db,
-		credentials:     credentials,
-		checkpointer:    checkpointer,
-		dispatcher:      dispatcher,
-		eventHooks:      eventHooks,
-		maxIterations:   maxIterations,
-		particleService: particleService,
-		particleLoader:  particleLoader,
-		memoryService:   memoryService,
+		rsc:                    rsc,
+		mcpGateway:             mcpGateway,
+		db:                     db,
+		credentials:            credentials,
+		checkpointer:           checkpointer,
+		dispatcher:             dispatcher,
+		eventHooks:             eventHooks,
+		maxIterations:          maxIterations,
+		maxToolFailures:        maxToolFailures,
+		maxToolFailuresPerTool: maxToolFailuresPerTool,
+		particleService:        particleService,
+		particleLoader:         particleLoader,
+		memoryService:          memoryService,
 	}
 }
 
@@ -315,7 +322,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInf
 		return nil, err
 	}
 	modelSet := provider.NewRuleSet(rules)
-	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations)
+	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations, m.maxToolFailures, m.maxToolFailuresPerTool)
 	if err != nil {
 		return nil, err
 	}

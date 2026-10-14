@@ -498,28 +498,28 @@ func (p *dbTraceProvider) takeMeshSnapshot(ctx context.Context, meshVersionIDStr
 	hash := fmt.Sprintf("%x", hashBytes)
 
 	snapshotID, err := p.snapshotQueries.GetSnapshotIDByHash(ctx, hash)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			params := &trace.TraceSnapshotCreateParams{
-				Hash:               hash,
-				MeshID:             meshRow.ID,
-				MeshVersionID:      meshVersion.ID,
-				MeshVersionOrdinal: meshVersion.Ordinal,
-				MeshConfig:         jsonBytes,
-				Name:               meshRow.Name,
-				Description:        meshRow.Description,
-			}
-
-			snapshot, err := p.snapshotQueries.CreateSnapshot(ctx, params)
-			if err != nil {
-				return nil, err
-			}
-
-			return &snapshot.ID, nil
-		}
-
+	if err == nil {
+		return snapshotID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 
-	return snapshotID, nil
+	created, err := p.snapshotQueries.CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
+		Hash:               hash,
+		MeshID:             meshRow.ID,
+		MeshVersionID:      meshVersion.ID,
+		MeshVersionOrdinal: meshVersion.Ordinal,
+		MeshConfig:         jsonBytes,
+		Name:               meshRow.Name,
+		Description:        meshRow.Description,
+	})
+	if err == nil {
+		return &created.ID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	// Another conversation on the same mesh version wrote the snapshot first.
+	return p.snapshotQueries.GetSnapshotIDByHash(ctx, hash)
 }

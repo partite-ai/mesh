@@ -33,8 +33,7 @@ func (rh *SimpleRequestHandler) HandleRequest(w http.ResponseWriter, request *ht
 
 	_, _, err = invokeWebhook(body)
 	if err != nil {
-		log.LogAttrs(request.Context(), slog.LevelError, "error invoking webhook", slog.Any("error", err))
-		http.Error(w, "Error processing webhook", http.StatusInternalServerError)
+		writeInvokeError(w, request, err)
 		return
 	}
 

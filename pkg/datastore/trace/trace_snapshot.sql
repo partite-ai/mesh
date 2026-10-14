@@ -1,4 +1,6 @@
 -- name: CreateSnapshot
+-- A snapshot with the same hash is the same snapshot: a second insert of one
+-- inserts nothing and returns no row.
 INSERT INTO trace_snapshot (
     name,
     description,
@@ -18,7 +20,9 @@ VALUES (
     :mesh_config,
     :hash,
     NOW()
-) RETURNING *;
+)
+ON CONFLICT DO NOTHING
+RETURNING *;
 
 -- name: GetSnapshotIDByHash
 SELECT id FROM trace_snapshot WHERE hash = :hash;

@@ -171,11 +171,14 @@ type engine struct {
 
 func newEngine(t *testing.T, maxIterations int, steps ...modeltest.Step) *engine {
 	t.Helper()
-	return newEngineWith(t, maxIterations, func(b *mesh.Builder, tools agentcontext.Provider) {
-		an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
-			"test agent", "", nil, 0, tools)
-		b.AddInput("ask", "ask", an, answerResponse)
-	}, steps...)
+	return newEngineWith(t, maxIterations, 0, 0, oneAgent, steps...)
+}
+
+// oneAgent is a mesh of one agent that answers the ask input.
+func oneAgent(b *mesh.Builder, tools agentcontext.Provider) {
+	an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
+		"test agent", "", nil, 0, tools)
+	b.AddInput("ask", "ask", an, answerResponse)
 }
 
 var answerResponse = &mesh.ResponseDescription{
@@ -186,8 +189,9 @@ var answerResponse = &mesh.ResponseDescription{
 	}},
 }
 
-// newEngineWith runs the mesh shape builds. tools serves the test:// tools.
-func newEngineWith(t *testing.T, maxIterations int, shape func(b *mesh.Builder, tools agentcontext.Provider), steps ...modeltest.Step) *engine {
+// newEngineWith runs the mesh shape builds, with the limits given. tools
+// serves the test:// tools.
+func newEngineWith(t *testing.T, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int, shape func(b *mesh.Builder, tools agentcontext.Provider), steps ...modeltest.Step) *engine {
 	t.Helper()
 	e := &engine{
 		t:     t,
@@ -201,7 +205,7 @@ func newEngineWith(t *testing.T, maxIterations int, shape func(b *mesh.Builder, 
 
 	inner := inmemory.NewDispatcher()
 	e.dispatcher = &recordingDispatcher{inner: inner}
-	built, err := b.Build(e.model, externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{"test": e.tools}), inmemory.NewCheckpointer(), e.dispatcher, nil, maxIterations)
+	built, err := b.Build(e.model, externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{"test": e.tools}), inmemory.NewCheckpointer(), e.dispatcher, nil, maxIterations, maxToolFailures, maxToolFailuresPerTool)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -460,6 +464,65 @@ func TestTheIterationLimitEndsARequest(t *testing.T) {
 	}
 }
 
+// A request whose calls to one tool fail more often than the limit for one
+// tool ends with an error before the next call to the model.
+func TestThePerToolFailureLimitEndsARequest(t *testing.T) {
+	ctx := context.Background()
+	e := newEngineWith(t, 0, 0, 2, oneAgent,
+		respond(call("c1", "fail")),
+		respond(call("c2", "echo")),
+		respond(call("c3", "fail")),
+		respond(call("c4", "fail")),
+		respond(answer("too late")),
+	)
+	id := e.request(ctx)
+	e.runner.Drain(ctx)
+	if got := e.convo.errorOf(id); !strings.Contains(got, "tool fail failed 3 times") {
+		t.Fatalf("error = %q", got)
+	}
+	if e.model.Calls() != 4 {
+		t.Errorf("the model was called %d times, want 4", e.model.Calls())
+	}
+}
+
+// A request whose tool calls fail more often than the limit in all ends with
+// an error, counting calls to tools that don't exist. Calls that succeed are
+// not counted.
+func TestTheToolFailureLimitEndsARequest(t *testing.T) {
+	ctx := context.Background()
+	e := newEngineWith(t, 0, 2, 0, oneAgent,
+		respond(call("c1", "echo")),
+		respond(call("c2", "fail")),
+		respond(call("c3", "echo")),
+		respond(call("c4", "no-such-tool")),
+		respond(call("c5", "broken")),
+		respond(answer("too late")),
+	)
+	id := e.request(ctx)
+	e.runner.Drain(ctx)
+	if got := e.convo.errorOf(id); !strings.Contains(got, "tool calls failed 3 times") {
+		t.Fatalf("error = %q", got)
+	}
+	if e.model.Calls() != 5 {
+		t.Errorf("the model was called %d times, want 5", e.model.Calls())
+	}
+}
+
+// A request whose tool calls fail no more often than the limits is answered.
+func TestToolFailuresUnderTheLimitsAreAllowed(t *testing.T) {
+	ctx := context.Background()
+	e := newEngineWith(t, 0, 2, 2, oneAgent,
+		respond(call("c1", "fail")),
+		respond(call("c2", "fail")),
+		respond(answer("done")),
+	)
+	id := e.request(ctx)
+	e.runner.Drain(ctx)
+	if got := e.convo.errorOf(id); got != "" {
+		t.Fatalf("error = %q", got)
+	}
+}
+
 // A tool that fails in Perform is reported to the agent with the message it
 // carries for the user, and its Commit does not run.
 func TestAFailedPerformDoesNotCommitTheCall(t *testing.T) {
@@ -584,7 +647,7 @@ var helperResponse = &mesh.ResponseDescription{
 // output of the call.
 func TestASubAgentAnswersItsCaller(t *testing.T) {
 	ctx := context.Background()
-	e := newEngineWith(t, 0, func(b *mesh.Builder, tools agentcontext.Provider) {
+	e := newEngineWith(t, 0, 0, 0, func(b *mesh.Builder, tools agentcontext.Provider) {
 		anyInput := &serializable.TMap{AdditionalProperties: optional.Of(true)}
 		agent := b.AddAgentNode("agent", anyInput, "test agent", "", nil, 0, tools)
 		helper := b.AddAgentNode("helper", anyInput, "helper agent", "", nil, 0, tools)
@@ -610,7 +673,7 @@ func TestASubAgentAnswersItsCaller(t *testing.T) {
 // A transfer hands the request to another agent, which answers it.
 func TestATransferHandsTheRequestToAnotherAgent(t *testing.T) {
 	ctx := context.Background()
-	e := newEngineWith(t, 0, func(b *mesh.Builder, tools agentcontext.Provider) {
+	e := newEngineWith(t, 0, 0, 0, func(b *mesh.Builder, tools agentcontext.Provider) {
 		anyInput := &serializable.TMap{AdditionalProperties: optional.Of(true)}
 		agent := b.AddAgentNode("agent", anyInput, "test agent", "", nil, 0, tools)
 		closer := b.AddAgentNode("closer", anyInput, "closing agent", "", nil, 0, tools)
@@ -645,7 +708,7 @@ func TestABadCitationIsSentBackToTheModel(t *testing.T) {
 			GroundingConfiguration: &serializable.GroundingConfiguration{Enabled: true},
 		}}},
 	}
-	e := newEngineWith(t, 0, func(b *mesh.Builder, tools agentcontext.Provider) {
+	e := newEngineWith(t, 0, 0, 0, func(b *mesh.Builder, tools agentcontext.Provider) {
 		an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
 			"test agent", "", nil, 0, tools)
 		b.AddInput("ask", "ask", an, grounded)
@@ -702,7 +765,7 @@ func TestFailRequestEndsTheRequestAndRunsTheHooks(t *testing.T) {
 	an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
 		"test agent", "", nil, 0, staticTools{})
 	b.AddInput("ask", "ask", an, answerResponse)
-	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), inmemory.NewDispatcher(), []eventhooks.EventHook{hook}, 0)
+	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), inmemory.NewDispatcher(), []eventhooks.EventHook{hook}, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -262,7 +263,7 @@ type parsedParticleCredential struct {
 // exchange (oauth2ExchangeId).
 //
 // Returns (zero, false, nil) when no variant is set — the caller decides
-// whether that's an error.
+// whether that's an error. More than one variant is an error.
 func resolveParticleCredential(
 	ctx context.Context,
 	r *Resolver,
@@ -272,6 +273,19 @@ func resolveParticleCredential(
 	if in == nil {
 		return parsedParticleCredential{}, false, nil
 	}
+	variants := 0
+	for _, set := range []bool{
+		in.Basic.Value() != nil, in.Apikey.Value() != nil, in.SigningKey.Value() != nil, in.Raw.Value() != nil,
+		in.Oauth2ClientCredentials.Value() != nil, in.Oauth2ExchangeID.Value() != nil,
+	} {
+		if set {
+			variants++
+		}
+	}
+	if variants > 1 {
+		return parsedParticleCredential{}, false, errors.New("more than one variant specified; give exactly one")
+	}
+
 	p := parsedParticleCredential{name: in.CredentialName, method: in.Method}
 	switch {
 	case in.Basic.Value() != nil:
@@ -1137,4 +1151,13 @@ func (r *queryResolver) requestIDsByStatus(ctx context.Context, status model.Req
 // particle.
 func installedParticleCredentialOwner(id configuration.InstalledParticleID) credential.Owner {
 	return credential.Owner{Kind: particle.CredentialOwnerKind, ID: id.ExternalRepresentation()}
+}
+
+// copyName is the name of a copy of the record named name, at the given
+// attempt: "name Copy", then "name Copy 2", "name Copy 3" and so on.
+func copyName(name string, attempt int) string {
+	if attempt == 0 {
+		return name + " Copy"
+	}
+	return fmt.Sprintf("%s Copy %d", name, attempt+1)
 }

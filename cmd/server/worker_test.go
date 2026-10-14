@@ -138,7 +138,7 @@ func newWorkerTest(t *testing.T) *workerTest {
 		Description: "Answer the question",
 		MessageType: &serializable.TMap{AdditionalProperties: optional.Of(true)},
 	})
-	built, err := b.Build(w.model, externaltool.NewSchemeToolExecutor(nil), store.Checkpointer(), store.WorkItemDispatcher(), nil, 0)
+	built, err := b.Build(w.model, externaltool.NewSchemeToolExecutor(nil), store.Checkpointer(), store.WorkItemDispatcher(), nil, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

@@ -250,7 +250,7 @@ func (p *localConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.TunnelK
 // authorization-code flow sends it as its redirect_uri, so the two must agree.
 const oauthCallbackPath = "/oauth/callback"
 
-func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider {
+func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) rest.MeshProvider {
 	return confruntime.NewMeshProvider(
 		p.db,
 		p.credentials,
@@ -259,6 +259,8 @@ func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.
 		dispatcher,
 		eventHooks,
 		maxIterations,
+		maxToolFailures,
+		maxToolFailuresPerTool,
 		p.particleService,
 		p.memoryService,
 	)
