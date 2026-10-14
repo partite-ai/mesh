@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -14,21 +15,40 @@ type ConnectionStore interface {
 
 type Connection interface {
 	ID() string
-	newTransport(ctx context.Context, req *TransportRequest) (ConnectionTransport, error)
+	newTransport(ctx context.Context, req *transportRequest) (ConnectionTransport, error)
 }
 
-// TransportRequest describes the conversation a session is being created for.
+// transportRequest describes the conversation a session is being created for.
 //
 // Most transports ignore it. A tunnel uses it to pick the subscription that
 // serves this conversation and to stamp the tags a relay's criteria are matched
 // against.
-type TransportRequest struct {
-	ConversationID string
+type transportRequest struct {
+	conversationID string
 
-	// Tags are the conversation's tags, not the request's. A session is cached
+	// tags are the conversation's tags, not the request's. A session is cached
 	// per conversation, so choosing a subscription from a single request's tags
 	// would be wrong for the next request in the same conversation.
-	Tags []Tag
+	tags []Tag
+
+	// subscriptions are a tunnel connection's subscriptions, read when the
+	// operation was prepared.
+	subscriptions []*Subscription
+}
+
+// newTransportRequest reads what opening a transport to connection needs, for
+// the conversation with conversationID and tags. It only reads, and it runs
+// where the operation is prepared.
+func newTransportRequest(ctx context.Context, connection Connection, conversationID string, tags []Tag) (*transportRequest, error) {
+	request := &transportRequest{conversationID: conversationID, tags: tags}
+	if tunnel, ok := connection.(*tunnelConnection); ok {
+		subscriptions, err := tunnel.subscriptionStore.GetSubscriptions(ctx, tunnel.id)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read subscriptions: %w", err)
+		}
+		request.subscriptions = subscriptions
+	}
+	return request, nil
 }
 
 type AuthFlow int

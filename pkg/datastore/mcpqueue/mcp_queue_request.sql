@@ -128,18 +128,38 @@ AND request_id = :request_id
 AND status = 2;
 
 -- name: DeliverAsyncResponse
+-- Claims the oldest reply that has a run to resume and is due at now.
 WITH selected_request AS (
     SELECT id FROM mcp_queue_request
     WHERE status = 3
     AND response_correlation_key IS NOT NULL
+    AND (reply_retry_at IS NULL OR reply_retry_at <= :now)
     ORDER BY id ASC
     LIMIT 1
 )
 UPDATE mcp_queue_request
 SET status = 2
 WHERE id = (SELECT id FROM selected_request)
-RETURNING mcp_queue_request.response, 
-          mcp_queue_request.response_correlation_key;
+RETURNING mcp_queue_request.id,
+          mcp_queue_request.response,
+          mcp_queue_request.response_correlation_key,
+          mcp_queue_request.reply_attempts;
+
+-- name: RetryAsyncResponse
+-- Puts off a reply that failed to resume its run until retry_at.
+UPDATE mcp_queue_request
+SET reply_attempts = reply_attempts + 1,
+    reply_retry_at = :retry_at
+WHERE id = :id
+AND status = 3;
+
+-- name: NextAsyncResponseRetry
+-- When the earliest put-off reply is due, or null when none is.
+SELECT MIN(reply_retry_at)
+FROM mcp_queue_request
+WHERE status = 3
+AND response_correlation_key IS NOT NULL
+AND reply_retry_at IS NOT NULL;
 
 -- name: FindStalledMcpQueueRequests
 -- Tool calls and resource reads that have waited without being claimed.

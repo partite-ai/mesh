@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
@@ -214,56 +216,43 @@ func (r *Resolver) mcpHTTPConfig(
 // supplied.
 //
 // Whatever the stored connection had has to be cleared along with it, or it would
-// authenticate the call instead of what the caller asked for.
+// authenticate the call instead of what the caller asked for. The supplied
+// credential is kept in memory for this one call.
 func (r *Resolver) applyMcpCredentials(ctx context.Context, config *mcp.StreamableHTTPConfig, creds mcpCredentials) error {
+	var flow mcp.AuthFlow
+	var method string
 	switch {
 	case creds.none:
 		config.AuthFlow = mcp.AuthFlowNone
-		config.ClientInfoStore, config.TokenStore = nil, nil
+		config.Tokens = nil
+		return nil
 	case creds.oauthClient != nil:
-		endpoint := config.Endpoint
-		config.AuthFlow = mcp.AuthFlowOAuthClientCredentials
-		config.TokenStore = nil
-		// A client being configured has no stored token endpoint yet, so it is
-		// discovered from the target on first use.
-		config.ClientInfoStore = mcp.OAuthClientInfoFunc(func(ctx context.Context) (*mcp.OAuthClientInfo, error) {
-			authURLs, err := r.oauthClient.GetAuthURLs(ctx, endpoint)
-			if err != nil {
-				log.Error(ctx, "failed to get auth URLs", "url", endpoint.String(), "error", err)
-				return nil, fmt.Errorf("failed to get auth URLs: %w", err)
-			}
-			return &mcp.OAuthClientInfo{
-				ClientID:     creds.oauthClient.ClientID,
-				ClientSecret: creds.oauthClient.ClientSecret,
-				Scopes:       creds.oauthClient.Scopes.Value(),
-				TokenURL:     authURLs.TokenEndpoint,
-			}, nil
-		})
+		flow, method = mcp.AuthFlowOAuthClientCredentials, mcp.CredentialMethodOAuthClientCredentials
 	case creds.oauthAuthorizationCode != nil:
-		// The exchange is read rather than consumed: the caller still needs it to
-		// save the connection once this has answered.
-		clientInfo, token, err := r.oauthClient.PeekExchange(ctx, creds.oauthAuthorizationCode.ExchangeID)
-		if err != nil {
-			log.Error(ctx, "failed to read OAuth exchange", "exchangeID", creds.oauthAuthorizationCode.ExchangeID, "error", err)
+		flow, method = mcp.AuthFlowOAuthAuthorizationCode, mcp.CredentialMethodOAuthAuthorizationCode
+	case creds.basic != nil:
+		flow, method = mcp.AuthFlowBasic, mcp.CredentialMethodBasic
+	case creds.header != nil:
+		flow, method = mcp.AuthFlowHeader, mcp.CredentialMethodHeader
+	default:
+		return nil
+	}
+
+	supplied, err := r.mcpCredentialFromInput(ctx, config.Endpoint.String(), method, creds, false)
+	if err != nil {
+		if creds.oauthAuthorizationCode != nil {
 			return perrors.WithMessage(err, "This authorization has not completed, so there is no token to use.")
 		}
-		config.AuthFlow = mcp.AuthFlowOAuthAuthorizationCode
-		config.ClientInfoStore = mcp.OAuthClientInfoFunc(func(context.Context) (*mcp.OAuthClientInfo, error) {
-			return clientInfo, nil
-		})
-		config.TokenStore = mcp.NewStaticOAuthTokenStore(token)
-	case creds.basic != nil:
-		config.AuthFlow = mcp.AuthFlowBasic
-		config.Username = creds.basic.Username
-		config.Password = creds.basic.Password
-		config.ClientInfoStore, config.TokenStore = nil, nil
-	case creds.header != nil:
-		config.AuthFlow = mcp.AuthFlowHeader
-		config.HeaderName = creds.header.Name
-		config.HeaderValue = creds.header.Value
-		config.ClientInfoStore, config.TokenStore = nil, nil
+		return err
 	}
-	return nil
+	held := credential.NewStoreService(credential.NewMemoryStore(), &http.Client{Transport: r.mcpRoundTripper})
+	if err := held.Put(ctx, mcp.ConnectionCredentialKey(config.ID), supplied); err != nil {
+		return err
+	}
+	config.Tokens = nil
+	config.Username, config.Password = "", ""
+	config.HeaderName, config.HeaderValue = "", ""
+	return mcp.UseStoredCredential(ctx, held, flow, config)
 }
 
 // orEmptyArguments stands in for arguments a caller left out. A tool that takes

@@ -1,0 +1,8 @@
+// The javascript runtime's world: script-webhook-handler plus the init
+// function Wizer calls at build time.
+package partite:webhook-js;
+
+world script-webhook-handler {
+  include partite:webhook/script-webhook-handler@0.1.0;
+  export wizer-initialize: func();
+}

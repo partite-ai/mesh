@@ -2,11 +2,18 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/filestore"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
@@ -14,10 +21,13 @@ import (
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/webhook"
+	"github.com/partite-ai/wacogo"
 )
 
 type remoteConfigProvider struct {
 	db           *tx.DB
+	credentials  credential.Service
 	serverURL    *url.URL
 	apiKeyID     string
 	apiKeySecret string
@@ -31,30 +41,87 @@ type remoteConfigProvider struct {
 	particleService *particle.Service
 	particleLoader  particle.Loader
 	memoryService   *memory.Service
+
+	// webhookRuntime runs webhook handlers. Their code is fetched through
+	// blobCache, which may be nil.
+	webhookRuntime *webhook.Runtime
+	blobCache      remoteruntime.BlobCache
 }
 
+// newRemoteConfigProvider returns the provider of a mesh configured from the
+// cloud at cloudBaseURL, which it reaches with the API key apiKeyID and
+// apiKeySecret. Particle code is cached in blobCacheDir, or in the default
+// data directory when it is empty.
 func newRemoteConfigProvider(
 	ctx context.Context,
-	db *tx.DB,
-	serverURL *url.URL,
+	cloudBaseURL string,
 	apiKeyID, apiKeySecret string,
-	particleService *particle.Service,
-	particleLoader particle.Loader,
+	blobCacheDir string,
+	db *tx.DB,
+	engine *wacogo.Engine,
+	particleToolCallTimeout time.Duration,
+	webhookRuntime *webhook.Runtime,
+	filestoreBackend filestore.Backend,
 	memorySettings memorySettings,
-) (*remoteConfigProvider, error) {
+) (_ *remoteConfigProvider, err error) {
+	cloudURL, err := url.Parse(cloudBaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CLOUD_BASE_URL: %w", err)
+	}
+	serverURL := cloudURL.JoinPath("/remotestore/configuration/")
+	credentials := remoteruntime.NewCredentialService(cloudURL.JoinPath("/remotestore/credentials/"), apiKeyID, apiKeySecret)
+
+	if blobCacheDir == "" {
+		blobCacheDir, err = defaultDataDir(filepath.Join("particles", "blobs"))
+		if err != nil {
+			return nil, fmt.Errorf("default particle blob cache dir: %w", err)
+		}
+	}
+	var blobCache remoteruntime.BlobCache
+	if disk, err := remoteruntime.NewDiskBlobCache(blobCacheDir); err != nil {
+		// Cache is best-effort; log and continue without it so a
+		// read-only filesystem doesn't break tool dispatch.
+		log.Warn(ctx, "particle blob cache unavailable; running uncached", "dir", blobCacheDir, "error", err)
+	} else {
+		blobCache = disk
+	}
+
+	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiKeyID, apiKeySecret, blobCache)
+	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
+		Engine:      engine,
+		Credentials: credentials,
+		// Workspace configuration lives in the cloud; the data stays on
+		// this mesh.
+		InstalledParticleMountsResolver: remoteruntime.NewRemoteInstalledParticleMountsResolver(serverURL, apiKeyID, apiKeySecret,
+			filestoreBackend, conversation.NewWorkspaceKVQueries(db)),
+		Loader:          particleLoader,
+		ToolCallTimeout: particleToolCallTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("particle service: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			particleService.Close(ctx)
+		}
+	}()
+
 	held, err := memorySettings.openMemory(ctx,
-		remoteruntime.NewMemoryConfiguration(serverURL, apiKeyID, apiKeySecret))
+		remoteruntime.NewMemoryConfiguration(serverURL, apiKeyID, apiKeySecret, credentials))
 	if err != nil {
 		return nil, err
 	}
 	return &remoteConfigProvider{
 		db:              db,
+		credentials:     credentials,
 		serverURL:       serverURL,
 		apiKeyID:        apiKeyID,
 		apiKeySecret:    apiKeySecret,
 		particleService: particleService,
 		particleLoader:  particleLoader,
 		memoryService:   held,
+		webhookRuntime:  webhookRuntime,
+		blobCache:       blobCache,
 	}, nil
 }
 
@@ -67,6 +134,7 @@ func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueReque
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
+		p.credentials,
 		mcpRequestStore,
 		relaySessionStore,
 		nil,
@@ -88,14 +156,18 @@ func (p *remoteConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.Tunnel
 	return p.mcpConnectionStore, p.tunnelKeyStore
 }
 
-func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, eventHooks []eventhooks.EventHook) rest.MeshProvider {
+func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) rest.MeshProvider {
 	return remoteruntime.NewMeshProvider(
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
 		mcpGateway,
-		mesh.SimpleDispatcherProvider(newTxDispatcherWrapper(ctx, p.db)),
+		p.db,
+		p.credentials,
+		checkpointer,
+		dispatcher,
 		eventHooks,
+		maxIterations,
 		p.particleService,
 		p.particleLoader,
 		p.memoryService,
@@ -115,6 +187,8 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
+		p.blobCache,
+		p.webhookRuntime,
 	)
 }
 
@@ -123,4 +197,5 @@ func (p *remoteConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeCheck
 
 func (p *remoteConfigProvider) Close() {
 	p.memoryService.Close()
+	p.particleService.Close(context.Background())
 }

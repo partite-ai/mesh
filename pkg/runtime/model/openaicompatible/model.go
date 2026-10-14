@@ -155,21 +155,23 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 					return nil, model.NewProviderError(err)
 				}
 			}
+			return nil, err
 		}
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		// The reply never arrived whole, or was not JSON. Asking again can fix it.
+		return nil, model.NewProviderError(err)
 	}
-
 	trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, normalizeUsage(resp, m.conf.Model, m.options.ProviderType, true)))
 	if len(resp.Choices) == 0 {
-		return nil, fmt.Errorf("model returned no answer")
+		return nil, model.NewProviderError(errors.New("model replied with no answer"))
 	}
-	if request.OutputSchema != nil && (len(resp.Choices) == 0 || len(resp.Choices[0].Message.ToolCalls) == 0) {
-		if len(resp.Choices) == 0 {
-			return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
-		}
+
+	if request.OutputSchema != nil && len(resp.Choices[0].Message.ToolCalls) == 0 {
 		value, err := serializable.ReadJSON(strings.NewReader(resp.Choices[0].Message.Content))
 		if err != nil {
-			return nil, fmt.Errorf("error reading structured output: %w", err)
+			return nil, model.NewProviderError(fmt.Errorf("error reading structured output: %w", err))
 		}
 		return []model.ModelResponsePart{model.NewStructuredOutputPart(value)}, nil
 	}
@@ -188,11 +190,11 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		var input serializable.VMap
 		v, err := serializable.ReadJSON(strings.NewReader(toolCall.Function.Arguments))
 		if err != nil {
-			return nil, err
+			return nil, model.NewProviderError(fmt.Errorf("error reading tool call arguments: %w", err))
 		}
 		m, ok := v.(serializable.VMap)
 		if !ok {
-			return nil, fmt.Errorf("expected VMap, got %T", v)
+			return nil, model.NewProviderError(fmt.Errorf("tool call arguments are %T, want an object", v))
 		}
 		input = m
 

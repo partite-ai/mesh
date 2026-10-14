@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 
+	creds "github.com/partite-ai/particles/credentials"
+
 	"github.com/partite-ai/mesh/pkg/workspace"
 	kvpkg "github.com/partite-ai/particles/kv"
 	kvmem "github.com/partite-ai/particles/kv/memory"
@@ -34,27 +36,78 @@ func (s *Service) CallTool(
 	argsJSON []byte,
 	access workspace.AccessContext,
 ) (out []byte, failure error, err error) {
+	call, err := s.prepareCall(ctx, installedID, toolName, argsJSON, access)
+	if err != nil {
+		return nil, nil, err
+	}
+	return call.run(ctx, call.credentials(), call.kv())
+}
+
+// A preparedCall is a call to a particle's tool with its artifact loaded and
+// its workspaces resolved, ready to run.
+type preparedCall struct {
+	service     *Service
+	installedID ID
+	loaded      *Loaded
+	kvStore     kvpkg.Store
+	mounts      map[string]fs.FS
+	toolName    string
+	argsJSON    []byte
+}
+
+// prepareCall loads what a call to a particle's tool needs: the particle's
+// artifact, and the workspaces it is given. It reads configuration only.
+func (s *Service) prepareCall(
+	ctx context.Context,
+	installedID ID,
+	toolName string,
+	argsJSON []byte,
+	access workspace.AccessContext,
+) (*preparedCall, error) {
 	loaded, err := s.loader.Load(ctx, installedID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("particle call tool: load particle: %w", err)
+		return nil, fmt.Errorf("particle call tool: load particle: %w", err)
 	}
 	if loaded == nil {
-		return nil, nil, fmt.Errorf("particle call tool: %w", ErrInstallNotFound)
+		return nil, fmt.Errorf("particle call tool: %w", ErrInstallNotFound)
 	}
 	if loaded.Manifest == nil {
-		return nil, nil, fmt.Errorf("particle call tool: loader returned nil manifest for %s", installedID)
+		return nil, fmt.Errorf("particle call tool: loader returned nil manifest for %s", installedID)
 	}
-
-	// The runtime resolves each credential name on demand at HTTP-policy time via
-	// Store.ConfiguredMethod(name), so no pre-selected method is threaded through.
-	credStore := s.credFactory.Scoped(installedID)
 
 	kvStore, mounts, err := s.resolveWorkspace(ctx, installedID, loaded.Manifest, access)
 	if err != nil {
-		return nil, nil, fmt.Errorf("particle call tool: %w", err)
+		return nil, fmt.Errorf("particle call tool: %w", err)
 	}
+	return &preparedCall{
+		service:     s,
+		installedID: installedID,
+		loaded:      loaded,
+		kvStore:     kvStore,
+		mounts:      mounts,
+		toolName:    toolName,
+		argsJSON:    argsJSON,
+	}, nil
+}
 
-	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog))
+// credentials is the store of the particle's credentials.
+func (c *preparedCall) credentials() creds.Store {
+	return NewCredentialStore(c.service.credentials, c.installedID)
+}
+
+// kv is the particle's KV store. Its operations run in the caller's
+// transaction.
+func (c *preparedCall) kv() kvpkg.Store {
+	return c.kvStore
+}
+
+// run runs the tool with the particle's credentials in credStore and its KV
+// in kvStore. Its return values discriminate the outcomes the way CallTool's
+// do.
+func (c *preparedCall) run(ctx context.Context, credStore creds.Store, kvStore kvpkg.Store) (out []byte, failure error, err error) {
+	s := c.service
+
+	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, c.mounts, prt.WithLog(forwardParticleLog))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle call tool: NewParticle: %w", err)
 	}
@@ -69,7 +122,7 @@ func (s *Service) CallTool(
 		callOpts = append(callOpts, prt.WithCPUBudget(s.toolCallTimeout))
 	}
 
-	out, err = p.CallTool(ctx, toolName, argsJSON, callOpts...)
+	out, err = p.CallTool(ctx, c.toolName, c.argsJSON, callOpts...)
 	if err != nil {
 		var toolErr *prt.ToolError
 		if errors.As(err, &toolErr) {

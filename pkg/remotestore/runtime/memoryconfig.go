@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -19,19 +20,23 @@ import (
 // observations of a memory are runtime state, and they stay on the mesh that
 // reads them, in the way a conversation does.
 type MemoryConfiguration struct {
-	rsc remoteStoreClient
+	rsc         remoteStoreClient
+	credentials credential.Service
 }
 
 var _ memory.Configuration = (*MemoryConfiguration)(nil)
 
 // NewMemoryConfiguration returns the configuration of memory as the cloud holds
 // it.
-func NewMemoryConfiguration(serverURL *url.URL, apiKeyID, apiKeySecret string) *MemoryConfiguration {
-	return &MemoryConfiguration{rsc: remoteStoreClient{
-		baseURL:      serverURL,
-		apiKeyID:     apiKeyID,
-		apiKeySecret: apiKeySecret,
-	}}
+func NewMemoryConfiguration(serverURL *url.URL, apiKeyID, apiKeySecret string, credentials credential.Service) *MemoryConfiguration {
+	return &MemoryConfiguration{
+		rsc: remoteStoreClient{
+			baseURL:      serverURL,
+			apiKeyID:     apiKeyID,
+			apiKeySecret: apiKeySecret,
+		},
+		credentials: credentials,
+	}
 }
 
 func (c *MemoryConfiguration) Store(ctx context.Context, id memory.StoreID) (*memory.Store, error) {
@@ -124,7 +129,11 @@ func (c *MemoryConfiguration) Model(ctx context.Context, id string) (model.Model
 	if err := json.Unmarshal(info.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read profile config: %w", err)
 	}
-	return provider.NewModel(ctx, providerType, info.ProviderConfig, &conf)
+	providerConfig, err := provider.ConfigWithSecrets(ctx, c.credentials, info.ProviderID, info.ProviderConfig)
+	if err != nil {
+		return nil, err
+	}
+	return provider.NewModel(ctx, providerType, providerConfig, &conf)
 }
 
 func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Embedder, error) {
@@ -143,7 +152,11 @@ func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Em
 	if err := json.Unmarshal(info.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read embedding profile config: %w", err)
 	}
-	return provider.NewEmbedder(ctx, providerType, info.ProviderConfig, &conf)
+	providerConfig, err := provider.ConfigWithSecrets(ctx, c.credentials, info.ProviderID, info.ProviderConfig)
+	if err != nil {
+		return nil, err
+	}
+	return provider.NewEmbedder(ctx, providerType, providerConfig, &conf)
 }
 
 // memoryStoresOf turns what the cloud stated into the stores a mesh reads.

@@ -33,28 +33,28 @@ func NewToolHandler(tasks []TaskDefinition) ToolHandler {
 	return ToolHandler{tasks: byName}
 }
 
-func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.CallRequest) error {
+func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	taskType := strings.TrimPrefix(req.ToolURL.EscapedPath(), "/")
 	taskType, err := url.PathUnescape(taskType)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	def, ok := h.tasks[taskType]
 	if !ok {
-		return errors.Enhanced(
+		return nil, errors.Enhanced(
 			fmt.Errorf("unknown task type %q in tool URL %q", taskType, req.ToolURL),
 		).WithUserMessage(fmt.Sprintf("unknown task type %q", taskType))
 	}
 
 	presentations, err := Presentations(def.UIForms, req.Input)
 	if inputErr, ok := errors.AsT[*UIFormInputError](err); ok {
-		return errors.Enhanced(
+		return nil, errors.Enhanced(
 			fmt.Errorf("task type %q: %w", taskType, err),
 		).WithUserMessage(fmt.Sprintf("the input does not fit the UI form of task type %q: %v", taskType, inputErr))
 	}
 	if err != nil {
-		return errors.Enhanced(
+		return nil, errors.Enhanced(
 			fmt.Errorf("task type %q: %w", taskType, err),
 		).WithUserMessage(fmt.Sprintf("task type %q has an invalid UI form", taskType))
 	}
@@ -78,8 +78,22 @@ func (h ToolHandler) HandleToolRequest(ctx context.Context, req *externaltool.Ca
 		},
 	)
 
-	resumeToken := req.Replier.GetResumeToken()
-	return req.Conversation.UpdateRequest(ctx, req.RequestID, func(ctx context.Context, req conversation.Request) error {
-		return req.AddTask(ctx, data, resumeToken)
-	})
+	return &taskRequest{data: data}, nil
+}
+
+// taskRequest is a task that waits for the user.
+type taskRequest struct {
+	data serializable.Value
+}
+
+func (t *taskRequest) Perform(context.Context) error {
+	return nil
+}
+
+func (t *taskRequest) Commit(ctx context.Context, req conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	token, result := suspend()
+	if err := req.AddTask(ctx, t.data, token); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

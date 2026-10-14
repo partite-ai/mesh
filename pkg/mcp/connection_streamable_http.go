@@ -2,9 +2,12 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -50,10 +53,10 @@ type StreamableHTTPConfig struct {
 	ID       string
 	Endpoint *url.URL
 
-	AuthFlow        AuthFlow
-	ClientInfoStore OAuthClientInfoStore
-	TokenStore      OAuthTokenStore
-	RoundTripper    http.RoundTripper
+	AuthFlow AuthFlow
+	// Tokens applies to the OAuth flows.
+	Tokens       OAuthTokens
+	RoundTripper http.RoundTripper
 
 	// Username and Password apply to AuthFlowBasic.
 	Username string
@@ -86,23 +89,44 @@ type StreamableHTTPConfig struct {
 
 // poolKey identifies the configuration this connection was built from.
 //
-// Only a stored configuration is poolable, so the connection id is enough: an
-// ad-hoc one answers with no key and is never shared. Editing a connection
-// produces a new store entry, and the old transport is reaped when it goes idle.
+// Only a stored configuration is poolable; an ad-hoc one answers with no key
+// and is never shared. The key holds a digest of the endpoint and credentials,
+// so a connection whose settings changed opens a new transport, and the old
+// one is reaped when it goes idle. OAuth tokens are not part of it: the
+// transport asks for a token on every request.
 func (c *streamableHTTPConnection) poolKey() string {
 	if !c.poolable {
 		return ""
 	}
-	return c.id
+	return c.id + ":" + c.settingsDigest
+}
+
+// settingsDigest digests what a transport is opened with.
+func settingsDigest(cfg *StreamableHTTPConfig) string {
+	h := sha256.New()
+	write := func(s string) {
+		fmt.Fprintf(h, "%d:%s", len(s), s)
+	}
+	if cfg.Endpoint != nil {
+		write(cfg.Endpoint.String())
+	}
+	write(strconv.Itoa(int(cfg.AuthFlow)))
+	write(cfg.Username)
+	write(cfg.Password)
+	write(cfg.HeaderName)
+	write(cfg.HeaderValue)
+	for _, header := range cfg.Headers {
+		write(header.Name)
+		write(header.Value)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 type streamableHTTPConnection struct {
-	id              string
-	url             *url.URL
-	httpClient      *http.Client
-	authFlow        AuthFlow
-	clientInfoStore OAuthClientInfoStore
-	tokenStore      OAuthTokenStore
+	id         string
+	url        *url.URL
+	httpClient *http.Client
+	authFlow   AuthFlow
 
 	// oauthHandler is set for the OAuth flows. The transport asks it for a token
 	// on each request and calls it again when the server rejects one.
@@ -112,7 +136,8 @@ type streamableHTTPConnection struct {
 
 	// poolable says this came from the connection's stored configuration, so its
 	// transport may be kept open and shared.
-	poolable bool
+	poolable       bool
+	settingsDigest string
 }
 
 func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnection {
@@ -139,7 +164,7 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 		// Bearer tokens are supplied through the transport's OAuth handler
 		// rather than baked into the HTTP client, so the transport can ask for a
 		// fresh one when the server rejects a request.
-		oauthHandler = newStoredTokenHandler(cfg.AuthFlow, cfg.ClientInfoStore, cfg.TokenStore)
+		oauthHandler = newStoredTokenHandler(cfg.Tokens)
 		client = &http.Client{Transport: cfg.RoundTripper}
 	case AuthFlowBasic:
 		client = NewBasicAuthenticationClient(cfg.Username, cfg.Password, cfg.RoundTripper)
@@ -154,11 +179,10 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 		url:                       cfg.Endpoint,
 		httpClient:                client,
 		authFlow:                  cfg.AuthFlow,
-		clientInfoStore:           cfg.ClientInfoStore,
-		tokenStore:                cfg.TokenStore,
 		oauthHandler:              oauthHandler,
 		enableServerNotifications: cfg.EnableServerNotifications,
 		poolable:                  cfg.Poolable,
+		settingsDigest:            settingsDigest(&cfg),
 	}
 }
 
@@ -192,7 +216,7 @@ func (c *streamableHTTPConnection) Test(ctx context.Context) error {
 	return transport.start(ctx)
 }
 
-func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *TransportRequest) (ConnectionTransport, error) {
+func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *transportRequest) (ConnectionTransport, error) {
 	// The recorder lets a failed handshake report the HTTP status, which the SDK
 	// surfaces only as status text.
 	status := &statusRecordingRoundTripper{inner: c.httpClient.Transport}

@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/optional"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -30,18 +31,20 @@ func encodeProfileConfig(conf any, what string) (json.RawMessage, error) {
 
 // resolveCredentials returns the provider type and the stored configuration
 // that a ModelProviderCredentials input names.
-func resolveCredentials(ctx context.Context, registry *provider.Registry, providers configuration.ModelProviderQueries,
-	in model.ModelProviderCredentials,
-) (rtmodel.ProviderType, json.RawMessage, error) {
+func (r *Resolver) resolveCredentials(ctx context.Context, in model.ModelProviderCredentials) (rtmodel.ProviderType, json.RawMessage, error) {
 	hasID := in.ProviderID.IsSet() && in.ProviderID.Value() != nil
 	hasUnsaved := in.Unsaved.IsSet() && in.Unsaved.Value() != nil
 	if hasID == hasUnsaved {
 		return 0, nil, errors.New("credentials must set exactly one of providerID and unsaved")
 	}
 	if hasID {
-		modelProvider, err := providers.GetModelProvider(ctx, *in.ProviderID.Value())
+		stored, err := r.modelProviderQueries.GetModelProvider(ctx, *in.ProviderID.Value())
 		if err != nil {
 			return 0, nil, fmt.Errorf("failed to get model provider: %w", err)
+		}
+		modelProvider, err := r.modelProviderWithSecrets(ctx, stored)
+		if err != nil {
+			return 0, nil, err
 		}
 		return modelProvider.ProviderType, modelProvider.ProviderConfig, nil
 	}
@@ -57,10 +60,48 @@ func resolveCredentials(ctx context.Context, registry *provider.Registry, provid
 	if err != nil {
 		return 0, nil, err
 	}
-	if err := registry.ValidateProviderConfig(adapter.providerType(), conf); err != nil {
+	if err := r.providers.ValidateProviderConfig(adapter.providerType(), conf); err != nil {
 		return 0, nil, err
 	}
 	return adapter.providerType(), conf, nil
+}
+
+// modelProviderWithSecrets returns a stored provider with its secrets put back
+// in its config, for calling the provider.
+func (r *Resolver) modelProviderWithSecrets(ctx context.Context, stored *configuration.ModelProvider) (*configuration.ModelProvider, error) {
+	config, err := provider.ConfigWithSecrets(ctx, r.credentials, stored.ID.ExternalRepresentation(), stored.ProviderConfig)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the model provider's secrets: %w", err)
+	}
+	withSecrets := *stored
+	withSecrets.ProviderConfig = config
+	return &withSecrets, nil
+}
+
+// splitModelProviderSecrets takes the secrets out of a provider config. It
+// returns the config without them, and the secrets by field.
+func (r *Resolver) splitModelProviderSecrets(providerType rtmodel.ProviderType, config json.RawMessage) (json.RawMessage, map[credential.SecretRole][]byte, error) {
+	fields, err := r.providers.SecretFields(providerType)
+	if err != nil {
+		return nil, nil, err
+	}
+	return provider.SplitSecrets(config, fields)
+}
+
+// storeModelProviderSecrets replaces a provider's stored secrets.
+func (r *Resolver) storeModelProviderSecrets(ctx context.Context, id configuration.ModelProviderID, secrets map[credential.SecretRole][]byte) error {
+	key := provider.CredentialKey(id.ExternalRepresentation())
+	if err := r.credentials.Delete(ctx, key); err != nil {
+		return err
+	}
+	if len(secrets) == 0 {
+		return nil
+	}
+	err := r.credentials.Put(ctx, key, &credential.Credential{Method: provider.CredentialMethod, Secrets: secrets})
+	if err != nil {
+		return fmt.Errorf("failed to store the model provider's secrets: %w", err)
+	}
+	return nil
 }
 
 // providerEmbeddingParameters returns the embedding parameters that the

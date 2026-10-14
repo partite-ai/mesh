@@ -2145,13 +2145,15 @@ type WebhookDestinationsConnection struct {
 }
 
 type WebhookHandlerCreateInput struct {
-	Type   string                 `json:"type"`
+	Type WebhookHandlerType `json:"type"`
+	// A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT.
 	Code   graphql.Upload         `json:"code"`
 	Config graphql.Omittable[any] `json:"config,omitempty"`
 }
 
 type WebhookHandlerUpdateInput struct {
-	Type   graphql.Omittable[*string]         `json:"type,omitempty"`
+	Type graphql.Omittable[*WebhookHandlerType] `json:"type,omitempty"`
+	// Required when type changes.
 	Code   graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
 	Config graphql.Omittable[any]             `json:"config,omitempty"`
 }
@@ -5156,6 +5158,61 @@ func (e *WebhookDestinationOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e WebhookDestinationOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WebhookHandlerType string
+
+const (
+	WebhookHandlerTypeJavascript    WebhookHandlerType = "JAVASCRIPT"
+	WebhookHandlerTypeWasmComponent WebhookHandlerType = "WASM_COMPONENT"
+)
+
+var AllWebhookHandlerType = []WebhookHandlerType{
+	WebhookHandlerTypeJavascript,
+	WebhookHandlerTypeWasmComponent,
+}
+
+func (e WebhookHandlerType) IsValid() bool {
+	switch e {
+	case WebhookHandlerTypeJavascript, WebhookHandlerTypeWasmComponent:
+		return true
+	}
+	return false
+}
+
+func (e WebhookHandlerType) String() string {
+	return string(e)
+}
+
+func (e *WebhookHandlerType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WebhookHandlerType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WebhookHandlerType", str)
+	}
+	return nil
+}
+
+func (e WebhookHandlerType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WebhookHandlerType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WebhookHandlerType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

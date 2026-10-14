@@ -46,18 +46,14 @@ models:
   - name: ModelSet
   - name: ModelSetRule
   - name: WebhookHandler
+  - name: WebhookHandlerArtifact
+    skip_update_parameters: true
   - name: InstalledParticle
     display_name: Particle
   - name: ParticleArtifact
     skip_update_parameters: true
   - name: ParticleAgentAssociation
     display_name: Agent
-  - name: ParticleCredential
-    skip_create_parameters: true
-    skip_update_parameters: true
-  - name: ParticleCredentialSecret
-    skip_create_parameters: true
-    skip_update_parameters: true
   - name: Route
     skip_create_parameters: false
     skip_update_parameters: false

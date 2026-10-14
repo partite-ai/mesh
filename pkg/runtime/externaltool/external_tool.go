@@ -43,13 +43,11 @@ type Definition struct {
 
 // CallRequest represents a request to call an external tool. It contains the necessary information
 // to identify the conversation, the tool to be called, and the input to the tool.
-// It also includes a Replier interface that allows the tool to reply with the result of the call.
 type CallRequest struct {
 	Conversation conversation.Conversation
 	RequestID    conversation.RequestID
 	ToolURL      *url.URL
 	Input        serializable.VMap
-	Replier      Replier
 }
 
 // CallResponse represents the response from an external tool call. It contains the output of the
@@ -60,13 +58,71 @@ type CallResponse struct {
 	IsError bool
 }
 
-type Replier interface {
-	Reply(response *CallResponse) error
-	GetResumeToken() serializable.Value
+// A ToolExecutor prepares tool calls. PrepareToolRequest runs in the
+// transaction of the work that makes the call, and only reads.
+type ToolExecutor interface {
+	PrepareToolRequest(ctx context.Context, request *CallRequest) (ToolRequest, error)
 }
 
-type ToolExecutor interface {
-	HandleToolRequest(ctx context.Context, request *CallRequest) error
+// A ToolRequest is one prepared tool call.
+//
+// Perform makes the call, with no transaction open. An error from Perform means
+// the tool failed: the agent sees it, and Commit is not called.
+//
+// Commit runs in the write transaction of the work that makes the call, once the
+// call is known to be still due. It returns what the call produced. An error
+// from Commit means the commit failed: the transaction rolls back and the work
+// is retried.
+type ToolRequest interface {
+	Perform(ctx context.Context) error
+	Commit(ctx context.Context, req conversation.Request, suspend Suspend) (ToolCallResult, error)
+}
+
+// A ToolCallResult is what a tool call produced: a reply, made with
+// ToolCallResultOf, or a suspension, made by calling Suspend.
+type ToolCallResult interface {
+	// Reply is the reply the result holds. It reports false for a suspension.
+	Reply() (*CallResponse, bool)
+
+	// IsSuspended reports whether the result is a suspension.
+	IsSuspended() bool
+
+	toolCallResult()
+}
+
+type replyResult struct {
+	response *CallResponse
+}
+
+func (r replyResult) Reply() (*CallResponse, bool) { return r.response, true }
+func (replyResult) IsSuspended() bool              { return false }
+func (replyResult) toolCallResult()                {}
+
+type suspendedResult struct{}
+
+func (suspendedResult) Reply() (*CallResponse, bool) { return nil, false }
+func (suspendedResult) IsSuspended() bool            { return true }
+func (suspendedResult) toolCallResult()              {}
+
+// ToolCallResultOf is a reply. A tool that failed replies with IsError set.
+func ToolCallResultOf(response *CallResponse) ToolCallResult {
+	return replyResult{response: response}
+}
+
+// Suspend says the reply comes later. It returns the token the reply must carry
+// back, and the result that says the call is waiting for it.
+type Suspend func() (resumeToken serializable.Value, result ToolCallResult)
+
+// NewSuspend makes the Suspend for one tool call. Its second result reports
+// whether the Suspend was called.
+func NewSuspend(resumeToken serializable.Value) (Suspend, func() bool) {
+	called := false
+	return func() (serializable.Value, ToolCallResult) {
+			called = true
+			return resumeToken, suspendedResult{}
+		}, func() bool {
+			return called
+		}
 }
 
 type SchemeToolExecutor struct {
@@ -79,15 +135,45 @@ func NewSchemeToolExecutor(m map[string]ToolExecutor) *SchemeToolExecutor {
 	}
 }
 
-func (e *SchemeToolExecutor) HandleToolRequest(ctx context.Context, request *CallRequest) error {
+func (e *SchemeToolExecutor) PrepareToolRequest(ctx context.Context, request *CallRequest) (ToolRequest, error) {
 	if request.ToolURL == nil {
-		return fmt.Errorf("tool URL is required")
+		return nil, fmt.Errorf("tool URL is required")
 	}
 
 	executor, ok := e.m[request.ToolURL.Scheme]
 	if !ok {
-		return fmt.Errorf("no executor found for tool URL scheme: %s", request.ToolURL.Scheme)
+		return nil, fmt.Errorf("no executor found for tool URL scheme: %s", request.ToolURL.Scheme)
 	}
 
-	return executor.HandleToolRequest(ctx, request)
+	return executor.PrepareToolRequest(ctx, request)
+}
+
+// NoCommitToolRequest is a ToolRequest with nothing to commit: Perform runs
+// perform, and Commit returns its response.
+func NoCommitToolRequest(perform func(ctx context.Context) (*CallResponse, error)) ToolRequest {
+	return &noCommitToolRequest{perform: perform}
+}
+
+type noCommitToolRequest struct {
+	perform  func(ctx context.Context) (*CallResponse, error)
+	response *CallResponse
+}
+
+func (c *noCommitToolRequest) Perform(ctx context.Context) error {
+	response, err := c.perform(ctx)
+	if err != nil {
+		return err
+	}
+	c.response = response
+	return nil
+}
+
+func (c *noCommitToolRequest) Commit(context.Context, conversation.Request, Suspend) (ToolCallResult, error) {
+	return ToolCallResultOf(c.response), nil
+}
+
+// FixedResponseToolRequest is a ToolRequest whose response is fixed when it is
+// prepared, for a tool that only reads.
+func FixedResponseToolRequest(response *CallResponse) ToolRequest {
+	return &noCommitToolRequest{perform: func(context.Context) (*CallResponse, error) { return response, nil }}
 }

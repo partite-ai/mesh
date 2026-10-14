@@ -1004,12 +1004,30 @@ type WebhookDestination
   updatedAt: Time!
 }
 
+enum WebhookHandlerType {
+  JAVASCRIPT
+  WASM_COMPONENT
+}
+
 type WebhookHandler
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookHandler"
   ) {
-  type: String!
+  type: WebhookHandlerType!
   config: JSON
+  code: WebhookHandlerCode!
+}
+
+type WebhookHandlerCode
+  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.WebhookHandlerCode") {
+  "The size of the code in bytes."
+  size: Int!
+  "The SHA-256 of the code, in hex."
+  sha256: String!
+  """
+  The script, for JAVASCRIPT. Null for WASM_COMPONENT, whose code is binary.
+  """
+  script: String
 }
 
 type WebhookDestinationsConnection {
@@ -2558,13 +2576,15 @@ type CreateApiKeyResult {
 }
 
 input WebhookHandlerCreateInput {
-  type: String!
+  type: WebhookHandlerType!
+  "A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT."
   code: Upload!
   config: JSON
 }
 
 input WebhookHandlerUpdateInput {
-  type: String
+  type: WebhookHandlerType
+  "Required when type changes."
   code: Upload
   config: JSON
 }

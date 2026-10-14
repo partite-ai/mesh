@@ -40,6 +40,7 @@ func CompleteAuthorizationCodeExchange(
 	cfg := oauth2.Config{
 		ClientID:     exch.ClientID,
 		ClientSecret: exch.ClientSecret,
+		RedirectURL:  exch.RedirectURL,
 		Endpoint: oauth2.Endpoint{
 			TokenURL:  exch.TokenURL,
 			AuthStyle: TokenEndpointAuthStyle(exch.TokenEndpointAuthMethod),

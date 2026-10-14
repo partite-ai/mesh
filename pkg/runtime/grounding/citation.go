@@ -166,6 +166,13 @@ func extractCitations(v serializable.Value, typ serializable.Type) ([]*citation,
 			for key, value := range v.Items() {
 				func() {
 					propType := typ.Properties.Get(key)
+					if propType == nil {
+						// A property the type does not declare, which a map
+						// that takes additional properties allows, asks for no
+						// citations.
+						elements = append(elements, serializable.ObjectProperty{Key: key, Value: value})
+						return
+					}
 					typeStack.Push(propType.Type)
 					defer typeStack.Pop()
 

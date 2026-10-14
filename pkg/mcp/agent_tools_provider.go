@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -31,10 +32,31 @@ func NewAgentToolsProvider(gateway *Gateway, connections []ConnectionToolSelecto
 	}
 }
 
-func (m *AgentToolsProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, _ conversation.Request) ([]*externaltool.Definition, error) {
-	tools := make([]*externaltool.Definition, 0)
+func (m *AgentToolsProvider) PrepareAgentContext(ctx context.Context, conversation conversation.Conversation, _ conversation.RequestID) (agentcontext.Context, error) {
+	prepared := make([]*preparedTools, 0, len(m.connections))
 	for _, connection := range m.connections {
-		toolDefs, err := m.gateway.GetTools(ctx, connection.ConnectionID(), conversation)
+		p, err := m.gateway.prepareTools(ctx, connection.ConnectionID(), conversation)
+		if err != nil {
+			return nil, err
+		}
+		prepared = append(prepared, p)
+	}
+	return &agentToolsContext{provider: m, prepared: prepared}, nil
+}
+
+type agentToolsContext struct {
+	provider *AgentToolsProvider
+	prepared []*preparedTools
+}
+
+func (c *agentToolsContext) ContextParts(context.Context, serializable.Value) ([]model.MessagePart, error) {
+	return nil, nil
+}
+
+func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
+	tools := make([]*externaltool.Definition, 0)
+	for i, connection := range c.provider.connections {
+		toolDefs, err := c.prepared[i].fetch(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -85,10 +107,4 @@ func (c ConnectionIDConnectionToolSelector) ConnectionID() string {
 
 func (c ConnectionIDConnectionToolSelector) SelectTools(tools []*ToolDefinition) []*ToolDefinition {
 	return tools
-}
-
-// GetAgentContextParts contributes nothing to an agent's prompt. This
-// provider contributes tools alone.
-func (*AgentToolsProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
-	return nil, nil
 }

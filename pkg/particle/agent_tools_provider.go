@@ -7,12 +7,11 @@ import (
 	"regexp"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
-	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/serializable"
 	prt "github.com/partite-ai/particles/runtime"
 )
 
@@ -39,9 +38,15 @@ func NewAgentToolsProvider(
 	}
 }
 
-func (p *AgentToolsProvider) GetAgentToolDefinitions(
-	ctx context.Context, _ conversation.Conversation, _ conversation.Request,
-) ([]*externaltool.Definition, error) {
+func (p *AgentToolsProvider) PrepareAgentContext(ctx context.Context, _ conversation.Conversation, _ conversation.RequestID) (agentcontext.Context, error) {
+	tools, err := p.toolDefinitions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return agentcontext.Static{Tools: tools}, nil
+}
+
+func (p *AgentToolsProvider) toolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
 	out := make([]*externaltool.Definition, 0)
 	for _, a := range p.associations {
 		manifest, err := p.loader.Manifest(ctx, a.InstalledParticleID)
@@ -125,10 +130,4 @@ func toolInputSchema(tool prt.ManifestTool) (map[string]any, error) {
 		m = map[string]any{"type": "object"}
 	}
 	return m, nil
-}
-
-// GetAgentContextParts contributes nothing to an agent's prompt. This
-// provider contributes tools alone.
-func (*AgentToolsProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
-	return nil, nil
 }

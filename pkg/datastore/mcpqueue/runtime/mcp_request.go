@@ -10,7 +10,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
-	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -311,39 +310,40 @@ func (s *McpRequestStore) awaitResponse(ctx context.Context, connectionID, reque
 	})
 }
 
-func (s *McpRequestStore) TakeAsyncResponse(ctx context.Context) (*mcp.QueueRequest, serializable.Value, func(), error) {
-	var completeResponse func()
-	w := s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusAsyncResponseReceived)))
-	defer w.Close()
-	resp, err := changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcpqdb.GetQueueResponseResult, bool, error) {
-		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
-		if err != nil {
-			return nil, false, err
-		}
-
-		result, err := s.mcpQueueRequestQueries.DeliverAsyncResponse(ctx)
-		if err != nil {
-			done()
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, false, nil // No async response available
-			}
-			return nil, false, err // Some other error
-		}
-
-		completeResponse = func() {
-			defer done()
-			if err := commit(); err != nil {
-				log.Error(ctx, "failed to commit transaction for async response", "error", err)
-			}
-		}
-
-		return result, true, nil // Async response found
-	})
-
-	if err != nil {
-		return nil, nil, nil, err
+func (s *McpRequestStore) ClaimAsyncResponse(ctx context.Context, now time.Time) (*mcp.AsyncResponse, bool, error) {
+	result, err := s.mcpQueueRequestQueries.DeliverAsyncResponse(ctx, now)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
 	}
-	return resp.Response, resp.ResponseCorrelationKey, completeResponse, nil
+	if err != nil {
+		return nil, false, err
+	}
+	return &mcp.AsyncResponse{
+		ID:             result.ID.ExternalRepresentation(),
+		Response:       result.Response,
+		CorrelationKey: result.ResponseCorrelationKey,
+		Attempts:       result.ReplyAttempts,
+	}, true, nil
+}
+
+func (s *McpRequestStore) RetryAsyncResponse(ctx context.Context, id string, retryAt time.Time) error {
+	requestID, err := common.ParseID[mcpqdb.McpQueueRequest](id)
+	if err != nil {
+		return err
+	}
+	return s.mcpQueueRequestQueries.RetryAsyncResponse(ctx, requestID, retryAt)
+}
+
+func (s *McpRequestStore) NextAsyncResponseRetry(ctx context.Context) (time.Time, bool, error) {
+	next, err := s.mcpQueueRequestQueries.NextAsyncResponseRetry(ctx)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return next.Value(), next.HasValue(), nil
+}
+
+func (s *McpRequestStore) WatchAsyncResponses() mcp.ResponseWatcher {
+	return s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusAsyncResponseReceived)))
 }
 
 // FindStalledRequests returns queued tool calls and resource reads that have

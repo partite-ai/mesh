@@ -4,11 +4,10 @@ import (
 	"context"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
-	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 // ConfiguredToolsProvider exposes a fixed list of author-defined tasks to an
@@ -23,7 +22,11 @@ func NewConfiguredToolsProvider(tasks []TaskDefinition) ConfiguredToolsProvider 
 	return ConfiguredToolsProvider{tasks: tasks}
 }
 
-func (p ConfiguredToolsProvider) GetAgentToolDefinitions(ctx context.Context, _ conversation.Conversation, _ conversation.Request) ([]*externaltool.Definition, error) {
+func (p ConfiguredToolsProvider) PrepareAgentContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
+	return agentcontext.Static{Tools: p.toolDefinitions()}, nil
+}
+
+func (p ConfiguredToolsProvider) toolDefinitions() []*externaltool.Definition {
 	defs := make([]*externaltool.Definition, 0, len(p.tasks))
 	for _, t := range p.tasks {
 		defs = append(defs, &externaltool.Definition{
@@ -38,11 +41,5 @@ func (p ConfiguredToolsProvider) GetAgentToolDefinitions(ctx context.Context, _ 
 			Enabled:     binding.Const(true),
 		})
 	}
-	return defs, nil
-}
-
-// GetAgentContextParts contributes nothing to an agent's prompt. This
-// provider contributes tools alone.
-func (ConfiguredToolsProvider) GetAgentContextParts(context.Context, conversation.Conversation, conversation.Request, serializable.Value) ([]model.MessagePart, error) {
-	return nil, nil
+	return defs
 }

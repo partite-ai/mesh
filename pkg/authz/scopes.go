@@ -13,6 +13,9 @@ const (
 	ScopeConfigurationWrite Scope = "configuration:write"
 	ScopeMeshConverse       Scope = "mesh:converse"
 	ScopeMeshTrace          Scope = "mesh:trace"
+	// ScopeCredentialsUse lets a mesh configured from the cloud read the
+	// credentials it runs with and get their access tokens.
+	ScopeCredentialsUse Scope = "credentials:use"
 )
 
 // mcp-connection:connect was removed. It granted nothing in particular, because
@@ -27,6 +30,7 @@ var KnownScopes = []Scope{
 	ScopeConfigurationWrite,
 	ScopeMeshConverse,
 	ScopeMeshTrace,
+	ScopeCredentialsUse,
 }
 
 // ParseScopes turns the strings a caller supplied into scopes.

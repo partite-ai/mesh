@@ -8,7 +8,6 @@ import (
 	"iter"
 
 	"github.com/partite-ai/mesh/pkg/asset"
-	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -22,9 +21,9 @@ type memConversationStore struct {
 func (s *memConversationStore) New(ctx context.Context) (conversation.Conversation, error) {
 	id := fmt.Sprintf("convo-%d", len(s.conversations)+1)
 	c := &memConversation{
-		id:          id,
-		requests:    make(map[conversation.RequestID]chan conversation.RequestOutput),
-		checkpoints: make(map[string]*memCheckpoint),
+		id:       id,
+		requests: make(map[conversation.RequestID]chan conversation.RequestOutput),
+		ended:    make(map[conversation.RequestID]bool),
 	}
 	s.conversations[id] = c
 	return c, nil
@@ -41,8 +40,8 @@ type memConversation struct {
 	id          string
 	requests    map[conversation.RequestID]chan conversation.RequestOutput
 	requestTags map[conversation.RequestID][]*conversation.Tag
+	ended       map[conversation.RequestID]bool
 	resources   []*resource.Resource
-	checkpoints map[string]*memCheckpoint
 }
 
 func (c *memConversation) ID() string {
@@ -69,7 +68,14 @@ func (c *memConversation) RequestTags(ctx context.Context, requestID conversatio
 	return c.requestTags[requestID], nil
 }
 
+func (c *memConversation) RequestActive(ctx context.Context, requestID conversation.RequestID) (bool, error) {
+	return !c.ended[requestID], nil
+}
+
 func (c *memConversation) UpdateRequest(ctx context.Context, requestID conversation.RequestID, updater conversation.RequestUpdater) error {
+	if c.ended[requestID] {
+		return conversation.ErrRequestNotActive
+	}
 	return updater(ctx, &memConversationRequest{
 		conv:      c,
 		requestID: requestID,
@@ -124,38 +130,11 @@ func (c *memConversation) GetAsset(ctx context.Context, id string) (asset.Asset,
 	return nil, fmt.Errorf("assets are not supported")
 }
 
-func (c *memConversation) CreateCheckpoint(ctx context.Context, nodeID string, nodeState serializable.Value, responseLinks []*checkpoint.ResponseLink, actions []*checkpoint.Action) (checkpoint.Checkpoint, error) {
-	cp := &memCheckpoint{
-		id:        checkpoint.ID(fmt.Sprintf("%d", len(c.checkpoints)+1)),
-		nodeID:    nodeID,
-		responses: responseLinks,
-		nodeState: nodeState,
-		actions:   actions,
-	}
-	c.checkpoints[string(cp.id)] = cp
-	return cp, nil
-}
-
-func (c *memConversation) GetCheckpoint(ctx context.Context, id checkpoint.ID) (checkpoint.Checkpoint, error) {
-	if cp, ok := c.checkpoints[string(id)]; ok {
-		return cp, nil
-	}
-	return nil, fmt.Errorf("checkpoint not found")
-}
-
 func (c *memConversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
 	return nil, fmt.Errorf("not implemented")
 }
 
 func (c *memConversation) UpdateAttachment(ctx context.Context, attachmentID string, updater conversation.AttachmentUpdater) error {
-	return fmt.Errorf("not implemented")
-}
-
-func (c *memConversation) GetRequestAttachment(ctx context.Context, requestID conversation.RequestID, attachmentID string) (serializable.Value, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (c *memConversation) UpdateRequestAttachment(ctx context.Context, requestID conversation.RequestID, attachmentID string, updater conversation.AttachmentUpdater) error {
 	return fmt.Errorf("not implemented")
 }
 
@@ -196,6 +175,10 @@ func (r *memConversationRequest) addOutput(ctx context.Context, itemType convers
 	ch, exists := r.conv.requests[r.requestID]
 	if !exists {
 		return fmt.Errorf("request not found: %s", r.requestID)
+	}
+	switch itemType {
+	case conversation.RequestOutputTypeResponse, conversation.RequestOutputTypeError, conversation.RequestOutputTypeCancelled:
+		r.conv.ended[r.requestID] = true
 	}
 	ch <- conversation.RequestOutput{
 		ID:          conversation.RequestOutputID(len(ch)),

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 
 	"github.com/partite-ai/modelg"
@@ -37,7 +38,7 @@ func setupConfigDB(t *testing.T) *tx.DB {
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
 	}
-	if err := confmigrations.Migrate(migrator, "sqlite"); err != nil {
+	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	migrator.Close()
@@ -64,7 +65,7 @@ func setupService(t *testing.T, db *tx.DB) *memory.Service {
 		t.Fatalf("open the store: %v", err)
 	}
 	t.Cleanup(func() { store.Close() })
-	svc, err := memory.New(t.Context(), store, confruntime.NewMemoryConfiguration(db), 0, 0, 0)
+	svc, err := memory.New(t.Context(), store, confruntime.NewMemoryConfiguration(db, credential.NewStoreService(credential.NewMemoryStore(), nil)), 0, 0, 0)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

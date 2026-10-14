@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/partite-ai/mesh/pkg/asset"
-	"github.com/partite-ai/mesh/pkg/runtime/agent"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -68,7 +67,7 @@ func newToolDefinitions(history []model.MessagePart, visibleTools []*externaltoo
 	var parts []model.MessagePart
 	for _, def := range visibleTools {
 		if !defined[def.Name] {
-			parts = append(parts, agent.ToolDefinitionPart(def))
+			parts = append(parts, ToolDefinitionPart(def))
 		}
 	}
 	return parts

@@ -70,6 +70,8 @@ type Exchange struct {
 	// accepts them avoids the probe-and-retry that auto-detection costs, and the
 	// outright failure it causes on a server that accepts only one form.
 	TokenEndpointAuthMethod string
+
+	RedirectURL string
 }
 
 // ExchangeStore is mesh's pending-OAuth-exchange registry. Implementations

@@ -15,13 +15,20 @@ import (
 )
 
 type WebhookDestinationResolver struct {
-	rsc *remoteStoreClient
+	rsc            *remoteStoreClient
+	cache          BlobCache
+	webhookRuntime *webhook.Runtime
 }
 
+// NewWebhookDestinationResolver returns a resolver that reads webhook
+// destinations from the cloud. Handler code is fetched through cache, which
+// may be nil.
 func NewWebhookDestinationResolver(
 	serverURL *url.URL,
 	apiKeyID string,
 	apiKeySecret string,
+	cache BlobCache,
+	webhookRuntime *webhook.Runtime,
 ) *WebhookDestinationResolver {
 	return &WebhookDestinationResolver{
 		rsc: &remoteStoreClient{
@@ -29,6 +36,8 @@ func NewWebhookDestinationResolver(
 			apiKeyID:     apiKeyID,
 			apiKeySecret: apiKeySecret,
 		},
+		cache:          cache,
+		webhookRuntime: webhookRuntime,
 	}
 }
 
@@ -44,13 +53,19 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 	}
 
 	var handler webhook.RequestHandler
-	if len(webhookInfo.HandlerCode) != 0 && webhookInfo.HandlerType != "" {
-		switch webhookInfo.HandlerType {
-		case string(configuration.WebhookHandlerTypeExtism):
-			handler = webhook.NewExtismRequestHandler(webhookInfo.HandlerCode, webhookInfo.HandlerConfig, webhook.WebhookHandlerMaxBodySizeBytes)
-		default:
-			return nil, nil, fmt.Errorf("unsupported webhook handler type: %s", webhookInfo.HandlerType)
+	if webhookInfo.HandlerArtifactID != "" {
+		code, err := fetchArtifactBytes(ctx, r.rsc, r.cache,
+			fmt.Sprintf("/webhook_handler_artifacts/%s/bytes", url.PathEscape(webhookInfo.HandlerArtifactID)),
+			webhookInfo.HandlerArtifactSHA256)
+		if err != nil {
+			return nil, nil, fmt.Errorf("fetch webhook handler code: %w", err)
 		}
+		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
+			Type:       configuration.WebhookHandlerType(webhookInfo.HandlerType),
+			Code:       code,
+			CodeSHA256: webhook.CodeSHA256(code),
+			Config:     webhookInfo.HandlerConfig,
+		})
 	} else {
 		handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)
 	}

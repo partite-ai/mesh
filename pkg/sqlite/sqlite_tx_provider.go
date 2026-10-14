@@ -57,20 +57,17 @@ func (p *SqliteTXProvider) BeginTx(ctx context.Context, opts *modelg.TxOpts) (mo
 	if !readonly {
 		if conn, ok := modelg.Unwrap[*sqlite.Conn](tx); ok {
 			sess, err = conn.CreateSession("")
-			if err != nil {
-				if done != nil {
-					done()
+			if err == nil {
+				err = sess.Attach("")
+				if err != nil {
+					sess.Delete()
 				}
-				tx.Rollback(context.Background())
-				return nil, err
 			}
-
-			err = sess.Attach("")
 			if err != nil {
+				tx.Rollback(context.Background())
 				if done != nil {
 					done()
 				}
-				tx.Rollback(context.Background())
 				return nil, err
 			}
 		}
@@ -98,30 +95,26 @@ type sqliteTx struct {
 func (t *sqliteTx) Commit(ctx context.Context) error {
 	var watchers []*watcher
 	if t.session != nil {
-		defer t.session.Delete()
-		sess := t.session
-		t.session = nil
 		conn, _ := modelg.Unwrap[*sqlite.Conn](t.Tx)
 
 		t.notif.mu.RLock()
 		defer t.notif.mu.RUnlock()
 
 		var err error
-		watchers, err = t.notif.prepareMatches(ctx, conn, sess)
+		watchers, err = t.notif.prepareMatches(ctx, conn, t.session)
+		t.deleteSession()
 		if err != nil {
+			t.Rollback(context.WithoutCancel(ctx))
 			return fmt.Errorf("failed to prepare notifications: %w", err)
 		}
 	}
 
 	err := t.Tx.Commit(ctx)
-	if t.done != nil {
-		t.done()
-		t.done = nil
-	}
-
 	if err != nil {
+		t.Rollback(context.WithoutCancel(ctx))
 		return err
 	}
+	t.releaseWriteLock()
 
 	for _, w := range watchers {
 		w.wake()
@@ -131,16 +124,21 @@ func (t *sqliteTx) Commit(ctx context.Context) error {
 }
 
 func (t *sqliteTx) Rollback(ctx context.Context) error {
-	defer func() {
-		if t.done != nil {
-			t.done()
-			t.done = nil
-		}
-
-		if t.session != nil {
-			t.session.Delete()
-			t.session = nil
-		}
-	}()
+	t.deleteSession()
+	defer t.releaseWriteLock()
 	return t.Tx.Rollback(ctx)
+}
+
+func (t *sqliteTx) deleteSession() {
+	if t.session != nil {
+		t.session.Delete()
+		t.session = nil
+	}
+}
+
+func (t *sqliteTx) releaseWriteLock() {
+	if t.done != nil {
+		t.done()
+		t.done = nil
+	}
 }

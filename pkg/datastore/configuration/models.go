@@ -32,6 +32,7 @@ type McpConnectionTunnelKeyID = common.EntityID[McpConnectionTunnelKey]
 type ApiKeyID = common.EntityID[ApiKey]
 type WebhookDestinationID = common.EntityID[WebhookDestination]
 type WebhookHandlerID = common.EntityID[WebhookHandler]
+type WebhookHandlerArtifactID = common.EntityID[WebhookHandlerArtifact]
 type ModelProviderID = common.EntityID[ModelProvider]
 type ModelProfileID = common.EntityID[ModelProfile]
 type EmbeddingProfileID = common.EntityID[EmbeddingProfile]
@@ -44,8 +45,6 @@ type ModelSetRuleID = common.EntityID[ModelSetRule]
 type InstalledParticleID = common.EntityID[InstalledParticle]
 type ParticleArtifactID = common.EntityID[ParticleArtifact]
 type ParticleAgentAssociationID = common.EntityID[ParticleAgentAssociation]
-type ParticleCredentialID = common.EntityID[ParticleCredential]
-type ParticleCredentialSecretID = common.EntityID[ParticleCredentialSecret]
 type RouteID = common.EntityID[Route]
 type TaskDefinitionID = common.EntityID[TaskDefinition]
 type TaskAgentAssociationID = common.EntityID[TaskAgentAssociation]
@@ -91,6 +90,7 @@ func init() {
 	common.RegisterIDType[McpConnectionTunnelKey]("ptk")
 	common.RegisterIDType[ApiKey]("ckey")
 	common.RegisterIDType[WebhookDestination]("chkd")
+	common.RegisterIDType[WebhookHandlerArtifact]("cwha")
 	common.RegisterIDType[ModelProvider]("cmpo")
 	common.RegisterIDType[ModelProfile]("cmpr")
 	common.RegisterIDType[EmbeddingProfile]("cemp")
@@ -103,8 +103,6 @@ func init() {
 	common.RegisterIDType[InstalledParticle]("cipa")
 	common.RegisterIDType[ParticleArtifact]("cpar")
 	common.RegisterIDType[ParticleAgentAssociation]("cpaa")
-	common.RegisterIDType[ParticleCredential]("cprc")
-	common.RegisterIDType[ParticleCredentialSecret]("cprs")
 	common.RegisterIDType[TaskDefinition]("ctsk")
 	common.RegisterIDType[TaskAgentAssociation]("ctaa")
 	common.RegisterIDType[TaskDefinitionUIForm]("ctuf")
@@ -501,30 +499,6 @@ type McpConnectionTunnelKeyResolution struct {
 	RevokedAt      optional.Optional[time.Time]
 }
 
-type McpConnectionOAuthClient struct {
-	Scopes       []string `modelg:"converter:json"`
-	TokenURL     string
-	ClientID     string
-	ClientSecret string
-	ClientExpiry optional.Optional[time.Time]
-}
-
-type McpConnectionOAuthTokens struct {
-	AccessToken       string
-	RefreshToken      string
-	AccessTokenExpiry optional.Optional[time.Time]
-}
-
-type McpConnectionBasicCredentials struct {
-	User     string
-	Password string
-}
-
-type McpConnectionHeaderCredentials struct {
-	Name  string
-	Value string
-}
-
 type mcpConnectionCreateResult struct {
 	ID        McpConnectionID
 	CreatedAt time.Time
@@ -553,18 +527,6 @@ type mcpConnectionQueries interface {
 	getMcpConnectionByID(ctx context.Context, id McpConnectionID) (*mcpConnectionDBState, error)
 
 	FindAllMcpConnectionsCount(ctx context.Context, query optional.Optional[string]) (int, error)
-
-	SetMcpConnectionOAuthClient(ctx context.Context, connectionID McpConnectionID, params *McpConnectionOAuthClient) error
-	GetMcpConnectionOAuthClient(ctx context.Context, connectionID McpConnectionID) (*McpConnectionOAuthClient, error)
-
-	SetMcpConnectionOAuthTokens(ctx context.Context, connectionID McpConnectionID, params *McpConnectionOAuthTokens) error
-	GetMcpConnectionOAuthTokens(ctx context.Context, connectionID McpConnectionID) (*McpConnectionOAuthTokens, error)
-
-	SetMcpConnectionBasicCredentials(ctx context.Context, connectionID McpConnectionID, params *McpConnectionBasicCredentials) error
-	GetMcpConnectionBasicCredentials(ctx context.Context, connectionID McpConnectionID) (*McpConnectionBasicCredentials, error)
-
-	SetMcpConnectionHeaderCredentials(ctx context.Context, connectionID McpConnectionID, params *McpConnectionHeaderCredentials) error
-	GetMcpConnectionHeaderCredentials(ctx context.Context, connectionID McpConnectionID) (*McpConnectionHeaderCredentials, error)
 
 	GetConnectionAgentCount(ctx context.Context, mcpConnectionID McpConnectionID) (int, error)
 }
@@ -694,10 +656,10 @@ type WebhookHandler struct {
 	ID                   WebhookHandlerID `modelg:"pk,computed"`
 	WebhookDestinationID WebhookDestinationID
 	Type                 WebhookHandlerType
+	ArtifactID           WebhookHandlerArtifactID
 	Config               map[string]string `modelg:"converter:json"`
-	Code                 []byte
-	CreatedAt            time.Time `modelg:"computed"`
-	UpdatedAt            time.Time `modelg:"computed"`
+	CreatedAt            time.Time         `modelg:"computed"`
+	UpdatedAt            time.Time         `modelg:"computed"`
 }
 
 type webhookHandlerQueries interface {
@@ -710,8 +672,27 @@ type webhookHandlerQueries interface {
 type WebhookHandlerType string
 
 const (
-	WebhookHandlerTypeExtism WebhookHandlerType = "application/vnd.partiteai.extism"
+	WebhookHandlerTypeJavaScript    WebhookHandlerType = "javascript"
+	WebhookHandlerTypeWasmComponent WebhookHandlerType = "wasm-component"
 )
+
+// WebhookHandlerArtifact is the code of a webhook handler: a script for the
+// javascript type, or a wasm component. It is deleted when its handler is
+// removed or replaced, or its destination is deleted. ArtifactSize is the
+// length of ArtifactBytes in bytes.
+type WebhookHandlerArtifact struct {
+	ID             WebhookHandlerArtifactID `modelg:"pk,computed"`
+	ArtifactBytes  []byte                   `modelg:"immutable"`
+	ArtifactSHA256 string                   `modelg:"immutable" db:"artifact_sha256"`
+	ArtifactSize   int64                    `modelg:"computed"`
+	CreatedAt      time.Time                `modelg:"computed"`
+}
+
+type webhookHandlerArtifactQueries interface {
+	GetWebhookHandlerArtifact(ctx context.Context, id WebhookHandlerArtifactID) (*WebhookHandlerArtifact, error)
+	GetWebhookHandlerArtifactWithoutBytes(ctx context.Context, id WebhookHandlerArtifactID) (*WebhookHandlerArtifact, error)
+	DeleteWebhookHandlerArtifact(ctx context.Context, id WebhookHandlerArtifactID) error
+}
 
 type ModelProvider struct {
 	ID             ModelProviderID `modelg:"pk,computed"`
@@ -1080,49 +1061,6 @@ type installedParticleQueries interface {
 	FindAllInstalledParticles(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[InstalledParticle, string], error)
 	FindAllInstalledParticlesCount(ctx context.Context, query optional.Optional[string]) (int, error)
 	GetInstalledParticleAgentCount(ctx context.Context, installedParticleID InstalledParticleID) (int, error)
-}
-
-// ParticleCredential is one row in particle_credential. A single install
-// can have multiple credentials, each identified by the manifest credential
-// name (e.g. "github", "openai") and configured to one method (e.g. "pat",
-// "oauth"). The synthetic ID is the row's stable identity; the business
-// key (InstalledParticleID, Name) is enforced via a UNIQUE constraint and
-// is what queries lookup by.
-type ParticleCredential struct {
-	ID                  ParticleCredentialID `modelg:"pk,computed"`
-	InstalledParticleID InstalledParticleID  `modelg:"immutable"`
-	Name                string               `modelg:"immutable"`
-	MethodName          string
-	MetadataJSON        []byte
-	CreatedAt           time.Time `modelg:"computed"`
-	UpdatedAt           time.Time `modelg:"computed"`
-}
-
-type particleCredentialQueries interface {
-	UpsertParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name, methodName string, metadataJSON []byte) (*ParticleCredential, error)
-	GetParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string) (*ParticleCredential, error)
-	GetParticleCredentialByID(ctx context.Context, id ParticleCredentialID) (*ParticleCredential, error)
-	FindParticleCredentials(ctx context.Context, installedParticleID InstalledParticleID) ([]*ParticleCredential, error)
-	DeleteParticleCredential(ctx context.Context, installedParticleID InstalledParticleID, name string) error
-	DeleteAllParticleCredentials(ctx context.Context, installedParticleID InstalledParticleID) error
-}
-
-type ParticleCredentialSecret struct {
-	ID                  ParticleCredentialSecretID `modelg:"pk,computed"`
-	InstalledParticleID InstalledParticleID        `modelg:"immutable"`
-	Name                string                     `modelg:"immutable"`
-	Role                string                     `modelg:"immutable"`
-	Value               []byte
-	CreatedAt           time.Time `modelg:"computed"`
-	UpdatedAt           time.Time `modelg:"computed"`
-}
-
-type particleCredentialSecretQueries interface {
-	UpsertParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name, role string, value []byte) error
-	GetParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name, role string) ([]byte, error)
-	FindParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) ([]*ParticleCredentialSecret, error)
-	DeleteParticleCredentialSecret(ctx context.Context, installedParticleID InstalledParticleID, name, role string) error
-	DeleteAllParticleCredentialSecrets(ctx context.Context, installedParticleID InstalledParticleID, name string) error
 }
 
 type ParticleAgentAssociation struct {

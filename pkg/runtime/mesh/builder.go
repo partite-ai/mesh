@@ -1,8 +1,10 @@
 package mesh
 
 import (
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -23,23 +25,25 @@ func (b *Builder) AddInput(id, name string, node NodeBuilder, resp *ResponseDesc
 	return ib
 }
 
-func (b *Builder) AddAgentNode(id string, schema *serializable.TMap, agent AgentNodeHandler, contextProvider AgentContextProvider) *AgentNodeBuilder {
+func (b *Builder) AddAgentNode(id string, schema *serializable.TMap, identity, taskInstructions string, tags map[string]string, complexity model.Complexity, contextProvider agentcontext.Provider) *AgentNodeBuilder {
 	ab := &AgentNodeBuilder{
 		id:                 id,
 		inputContentSchema: schema,
-		agent:              agent,
-		contextProvider:    contextProvider,
+		config: agentConfig{
+			identity:         identity,
+			taskInstructions: taskInstructions,
+			tags:             tags,
+			complexity:       complexity,
+		},
+		contextProvider: contextProvider,
 	}
 	b.agents = append(b.agents, ab)
 	return ab
 }
 
-func (b *Builder) Build(
-	modelSet model.Set,
-	toolRequestHandler ToolRequestHandler,
-	dispatcherProvider ActionDispatcherProvider,
-	eventHooks []eventhooks.EventHook,
-) (*Mesh, error) {
+// Build makes the mesh. maxIterations limits the calls to a model one request
+// can make; zero means no limit.
+func (b *Builder) Build(modelSet model.Set, toolExecutor externaltool.ToolExecutor, checkpointer Checkpointer, dispatcher Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int) (*Mesh, error) {
 	var mesh Mesh
 	nodesByBuilder := make(map[NodeBuilder]Node)
 	linksByID := make(map[LinkID]*link)
@@ -51,7 +55,7 @@ func (b *Builder) Build(
 		an := &agentNode{
 			id:                 NodeID(ab.id),
 			mesh:               &mesh,
-			agent:              ab.agent,
+			config:             ab.config,
 			links:              make([]*link, 0, len(ab.links)),
 			contextProvider:    ab.contextProvider,
 			sendThinkingToUser: ab.sendThinkingToUser,
@@ -93,20 +97,15 @@ func (b *Builder) Build(
 		inputLinksByName[il.name] = l
 	}
 
-	var executor ActionExecutor
-
-	executor.toolRequestHandler = toolRequestHandler
-	executor.links = linksByID
-	executor.nodes = nodesByID
-
-	dispatcher := dispatcherProvider(&executor)
-	executor.dispatcher = dispatcher
-
 	mesh.inputLinks = inputLinksByName
 	mesh.links = linksByID
+	mesh.nodes = nodesByID
 	mesh.modelSet = modelSet
-	mesh.executor = &executor
+	mesh.toolExecutor = toolExecutor
+	mesh.checkpointer = checkpointer
+	mesh.dispatcher = dispatcher
 	mesh.eventHooks = eventHooks
+	mesh.maxIterations = maxIterations
 
 	return &mesh, nil
 }
@@ -138,10 +137,10 @@ func (b *InputLinkBuilder) responseMap() map[string]*ResponseDescription {
 
 type AgentNodeBuilder struct {
 	id                 string
-	agent              AgentNodeHandler
+	config             agentConfig
 	inputContentSchema *serializable.TMap
 	links              []*LinkBuilder
-	contextProvider    AgentContextProvider
+	contextProvider    agentcontext.Provider
 	sendThinkingToUser bool
 	sendMessagesToUser bool
 }

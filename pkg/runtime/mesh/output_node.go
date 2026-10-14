@@ -2,10 +2,10 @@ package mesh
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
-	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -13,6 +13,8 @@ import (
 
 var outputNodeID NodeID = "$$output$$"
 
+// The output node is the root of a request. Its one action is the request's
+// input link; the response to that link is the response to the request.
 type outputNode struct {
 }
 
@@ -22,17 +24,25 @@ func (n *outputNode) nodeID() NodeID {
 	return outputNodeID
 }
 
-func (n *outputNode) enter(ctx context.Context, conversation conversation.Conversation, request conversation.Request, responses []*checkpoint.ResponseLink, input serializable.Value) (serializable.Value, []nodeAction, error) {
-	log.Debug(ctx, "entering output node", "id", n.nodeID())
-	return input, nil, nil
+func (n *outputNode) enter(context.Context, *nodeContext, serializable.Value, []*checkpoint.ResponseLink) (checkpoint.ID, error) {
+	return "", fmt.Errorf("the output node is not entered through a link")
 }
 
-func (n *outputNode) resume(ctx context.Context, convo conversation.Conversation, request conversation.Request, responses []*checkpoint.ResponseLink, state serializable.Value, results []nodeActionResult) (serializable.Value, []nodeAction, error) {
+func (n *outputNode) resume(ctx context.Context, nc *nodeContext, cp *checkpoint.State) error {
 	log.Debug(ctx, "resuming output node", "id", n.nodeID())
-	trace.AddOutputMessage(ctx, results[0].results[0])
-
-	if err := eventhooks.OnRequestComplete(ctx, results[0].results[0]); err != nil {
-		return nil, nil, err
+	result, ok := cp.Results[startActionID]
+	if !ok || len(result.Results) == 0 {
+		return fmt.Errorf("request %s finished without a response", nc.requestID())
 	}
-	return nil, nil, request.AddResponse(ctx, results[0].results[0])
+	response := result.Results[0]
+	trace.AddOutputMessage(ctx, response)
+
+	if err := eventhooks.OnRequestComplete(ctx, response); err != nil {
+		return err
+	}
+	return nc.req.AddResponse(ctx, response)
+}
+
+func (n *outputNode) resolveStep(context.Context, *nodeContext, *checkpoint.State) (Work, error) {
+	return nil, fmt.Errorf("the output node takes no steps")
 }

@@ -134,3 +134,36 @@ func hashHex(data []byte) string {
 	h := sha256.Sum256(data)
 	return hex.EncodeToString(h[:])
 }
+
+// fetchArtifactBytes resolves artifact bytes. When a cache is configured and
+// the caller has a content hash, it tries the cache first; on miss it fetches
+// path, verifies the hash, and writes back. Without a cache or a hash, falls
+// through to a plain fetch (no verification).
+func fetchArtifactBytes(ctx context.Context, rsc *remoteStoreClient, cache BlobCache, path string, sha256Hex string) ([]byte, error) {
+	if cache != nil && sha256Hex != "" {
+		if data, ok, err := cache.Get(ctx, sha256Hex); err != nil {
+			return nil, fmt.Errorf("blob cache lookup: %w", err)
+		} else if ok {
+			return data, nil
+		}
+	}
+
+	data, err := rsc.GetRaw(ctx, requestInfo{Path: path})
+	if err != nil {
+		return nil, fmt.Errorf("fetch artifact bytes: %w", err)
+	}
+
+	if sha256Hex != "" {
+		got := hashHex(data)
+		if got != sha256Hex {
+			return nil, fmt.Errorf("%s: byte hash mismatch (claimed %s, got %s)", path, sha256Hex, got)
+		}
+		if cache != nil {
+			// A failed write shouldn't fail the dispatch — the caller
+			// already has the verified bytes in hand.
+			_ = cache.Put(ctx, sha256Hex, data)
+		}
+	}
+
+	return data, nil
+}

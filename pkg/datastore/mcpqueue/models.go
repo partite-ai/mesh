@@ -59,7 +59,13 @@ type McpQueueRequest struct {
 	ReceiptHandle optional.Optional[string]
 
 	RedeliverAt optional.Optional[time.Time]
-	CreatedAt   time.Time `modelg:"computed"`
+
+	// ReplyAttempts counts the times a reply failed to resume its run, and
+	// ReplyRetryAt is when it is tried again.
+	ReplyAttempts int
+	ReplyRetryAt  optional.Optional[time.Time]
+
+	CreatedAt time.Time `modelg:"computed"`
 	UpdatedAt   time.Time `modelg:"computed"`
 }
 
@@ -79,6 +85,14 @@ type StalledMcpQueueRequest struct {
 	RequiredTool       optional.Optional[string]
 	RequiredToolHash   optional.Optional[string]
 	RequiredCapability optional.Optional[string]
+}
+
+// ClaimedAsyncResponse is a reply claimed to resume its run.
+type ClaimedAsyncResponse struct {
+	ID                     McpQueueRequestID
+	Response               *mcp.QueueRequest `modelg:"converter:json"`
+	ResponseCorrelationKey serializable.Value
+	ReplyAttempts          int
 }
 
 type GetQueueResponseResult struct {
@@ -110,7 +124,9 @@ type mcpQueueRequestQueries interface {
 
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
 	GetQueueRequestResponse(ctx context.Context, connectionID, requestID string) (*GetQueueResponseResult, error)
-	DeliverAsyncResponse(ctx context.Context) (*GetQueueResponseResult, error)
+	DeliverAsyncResponse(ctx context.Context, now time.Time) (*ClaimedAsyncResponse, error)
+	RetryAsyncResponse(ctx context.Context, id McpQueueRequestID, retryAt time.Time) error
+	NextAsyncResponseRetry(ctx context.Context) (optional.Optional[time.Time], error)
 }
 
 // McpQueueTags is a message's tags as they are stored: a flat array of

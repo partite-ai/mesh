@@ -3,8 +3,10 @@ package remotestore
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/partite-ai/mesh/pkg/memory"
 	"time"
+
+	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -82,9 +84,8 @@ type McpConnectionTransportStdio struct {
 }
 
 type McpConnectionTransportHTTP struct {
-	URL                    string                          `json:"url"`
-	AuthenticationType     McpConnectionAuthenticationType `json:"authentication_type"`
-	AuthenticationSettings json.RawMessage                 `json:"authentication_settings,omitempty"`
+	URL                string                          `json:"url"`
+	AuthenticationType McpConnectionAuthenticationType `json:"authentication_type"`
 	// Headers are sent on every request in addition to whatever the
 	// authentication supplies.
 	Headers []McpConnectionHTTPHeader `json:"headers,omitempty"`
@@ -104,30 +105,6 @@ const (
 	McpConnectionAuthenticationTypeBasic                  McpConnectionAuthenticationType = "basic"
 	McpConnectionAuthenticationTypeHeaders                McpConnectionAuthenticationType = "headers"
 )
-
-type McpConnectionAuthenticationSettingsBasic struct {
-	User     string `json:"user"`
-	Password string `json:"password"`
-}
-
-type McpConnectionAuthenticationSettingsHeaders struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
-type McpOAuthClientInfo struct {
-	ClientID     string                       `json:"client_id"`
-	ClientSecret string                       `json:"client_secret"`
-	TokenURL     string                       `json:"token_url"`
-	Scopes       []string                     `json:"scopes"`
-	Expiry       optional.Optional[time.Time] `json:"expiry"`
-}
-
-type McpOAuthToken struct {
-	AccessToken       string                       `json:"access_token"`
-	RefreshToken      string                       `json:"refresh_token"`
-	AccessTokenExpiry optional.Optional[time.Time] `json:"access_token_expiry"`
-}
 
 type MeshVersionInfo struct {
 	MeshID              string                `json:"mesh_id"`
@@ -297,54 +274,6 @@ type InstalledParticleInfo struct {
 	UpdatedAt                time.Time       `json:"updated_at"`
 }
 
-// ParticleCredentialInfo carries one credential entry for an installed
-// particle. A single install can have multiple named credentials (e.g.
-// "github", "openai"), each configured to one method (e.g. "pat",
-// "oauth"). Name is the credential name from the particle manifest;
-// Method is the user-selected method within that credential.
-//
-// ID is the stable, store-generated synthetic identifier that
-// credentials.Descriptor.ID maps to. Callers that captured it from a
-// prior fetch can re-resolve the row even if the name changes.
-//
-// Secrets travels as a map of upstream credentials.SecretRole -> bytes.
-// Mirrors MCP's mixed cleartext-secret approach
-// (McpConnectionAuthenticationSettingsBasic.Password).
-type ParticleCredentialInfo struct {
-	ID                  string            `json:"id"`
-	InstalledParticleID string            `json:"installed_particle_id"`
-	Name                string            `json:"name"`
-	Method              string            `json:"method"`
-	MetadataJSON        json.RawMessage   `json:"metadata_json"`
-	Secrets             map[string][]byte `json:"secrets"`
-}
-
-// ParticleCredentialSummary is the list-endpoint shape: lightweight
-// metadata-only entries with no secrets, mirroring credentials.ListEntry.
-type ParticleCredentialSummary struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Method string `json:"method"`
-	Kind   string `json:"kind"`
-}
-
-// ParticleOAuthClientInfo mirrors McpOAuthClientInfo for particle-side OAuth.
-type ParticleOAuthClientInfo struct {
-	ClientID     string                       `json:"client_id"`
-	ClientSecret string                       `json:"client_secret"`
-	TokenURL     string                       `json:"token_url"`
-	Scopes       []string                     `json:"scopes"`
-	Expiry       optional.Optional[time.Time] `json:"expiry"`
-}
-
-// ParticleOAuthToken mirrors McpOAuthToken for particle-side OAuth tokens
-// that are stored server-side and refreshed via POST.
-type ParticleOAuthToken struct {
-	AccessToken       string                       `json:"access_token"`
-	RefreshToken      string                       `json:"refresh_token"`
-	AccessTokenExpiry optional.Optional[time.Time] `json:"access_token_expiry"`
-}
-
 // ParticleAgentAssociationInfo is the embed in AgentVersionInfo describing
 // which installed particles an agent version uses, with tool-level
 // selection.
@@ -409,7 +338,9 @@ type ModelSelectionRule struct {
 	Complexity optional.Optional[ModelComplexityType] `json:"complexity"`
 	MatchTags  map[string]string                      `json:"match_tags"`
 	// ProviderType is model.ProviderType.Key().
-	ProviderType   string          `json:"provider_type"`
+	ProviderType string `json:"provider_type"`
+	// ProviderID names the provider whose secrets ProviderConfig leaves out.
+	ProviderID     string          `json:"provider_id"`
 	ProviderConfig json.RawMessage `json:"provider_config"`
 	ProfileConfig  json.RawMessage `json:"profile_config"`
 }
@@ -426,7 +357,10 @@ type WebhookInfo struct {
 	InputName        string                    `json:"input_name"`
 	HandlerType      string                    `json:"handler_type"`
 	HandlerConfig    map[string]string         `json:"handler_config"`
-	HandlerCode      []byte                    `json:"handler_code"`
+	// HandlerArtifactID names the handler code, fetched from
+	// /webhook_handler_artifacts/{id}/bytes. Empty when there is no handler.
+	HandlerArtifactID     string `json:"handler_artifact_id"`
+	HandlerArtifactSHA256 string `json:"handler_artifact_sha256"`
 }
 
 type ErrorInfo struct {
@@ -602,6 +536,7 @@ type ModelProfileInfo struct {
 	ModelProfileID string          `json:"model_profile_id"`
 	Name           string          `json:"name"`
 	ProviderType   string          `json:"provider_type"`
+	ProviderID     string          `json:"provider_id"`
 	ProviderConfig json.RawMessage `json:"provider_config"`
 	ProfileConfig  json.RawMessage `json:"profile_config"`
 }
@@ -612,7 +547,36 @@ type EmbeddingProfileInfo struct {
 	EmbeddingProfileID string          `json:"embedding_profile_id"`
 	Name               string          `json:"name"`
 	ProviderType       string          `json:"provider_type"`
+	ProviderID         string          `json:"provider_id"`
 	ProviderConfig     json.RawMessage `json:"provider_config"`
 	ProfileConfig      json.RawMessage `json:"profile_config"`
 	Dimensions         int             `json:"dimensions"`
+}
+
+// CredentialDescription is a stored credential without its secrets.
+type CredentialDescription struct {
+	OwnerKind string            `json:"owner_kind"`
+	OwnerID   string            `json:"owner_id"`
+	Name      string            `json:"name"`
+	Method    string            `json:"method"`
+	Metadata  json.RawMessage   `json:"metadata"`
+	OAuth     *credential.OAuth `json:"oauth,omitempty"`
+	Roles     []string          `json:"roles"`
+}
+
+// CredentialSecret is one secret of a credential.
+type CredentialSecret struct {
+	Value []byte `json:"value"`
+}
+
+// CredentialAccessToken is a credential's current access token.
+type CredentialAccessToken struct {
+	AccessToken string    `json:"access_token"`
+	TokenType   string    `json:"token_type,omitempty"`
+	Expiry      time.Time `json:"expiry,omitzero"`
+}
+
+// CredentialRejection reports that a server refused an access token.
+type CredentialRejection struct {
+	AccessToken string `json:"access_token"`
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -19,6 +20,43 @@ type AgentContextProvider struct {
 	profiles []*InteractionProfile
 }
 
+// turnRequest is the request a turn answers, as memory reads it.
+type turnRequest interface {
+	ID() conversation.RequestID
+	Tags() []*conversation.Tag
+}
+
+// requestSnapshot holds a request's ID and tags, read when a turn is prepared.
+type requestSnapshot struct {
+	id   conversation.RequestID
+	tags []*conversation.Tag
+}
+
+func (r requestSnapshot) ID() conversation.RequestID { return r.id }
+func (r requestSnapshot) Tags() []*conversation.Tag  { return r.tags }
+
+func (p *AgentContextProvider) PrepareAgentContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID) (agentcontext.Context, error) {
+	tags, err := convo.RequestTags(ctx, requestID)
+	if err != nil {
+		return nil, fmt.Errorf("memory: read the tags of request %s: %w", requestID, err)
+	}
+	return &agentContext{provider: p, convo: convo, request: requestSnapshot{id: requestID, tags: tags}}, nil
+}
+
+type agentContext struct {
+	provider *AgentContextProvider
+	convo    conversation.Conversation
+	request  turnRequest
+}
+
+func (c *agentContext) ToolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
+	return c.provider.GetAgentToolDefinitions(ctx, c.convo, c.request)
+}
+
+func (c *agentContext) ContextParts(ctx context.Context, input serializable.Value) ([]model.MessagePart, error) {
+	return c.provider.GetAgentContextParts(ctx, c.convo, c.request, input)
+}
+
 // GetAgentContextParts returns what the profiles of this agent put in its
 // prompt: what was said in this conversation, and what the injections of those
 // profiles found in memory.
@@ -28,7 +66,7 @@ type AgentContextProvider struct {
 func (p *AgentContextProvider) GetAgentContextParts(
 	ctx context.Context,
 	convo conversation.Conversation,
-	request conversation.Request,
+	request turnRequest,
 	input serializable.Value,
 ) ([]model.MessagePart, error) {
 	store, err := p.service.config.StoreForMesh(ctx, p.meshID)
@@ -108,7 +146,7 @@ func (p *AgentContextProvider) history(
 	ctx context.Context,
 	store *Store,
 	conversationID string,
-	request conversation.Request,
+	request turnRequest,
 	input serializable.Value,
 ) ([]turn, error) {
 	history := p.conversationHistory()
@@ -186,7 +224,7 @@ func (p *AgentContextProvider) history(
 // than saying it a second time. A relevant history is where this matters most:
 // the query is derived from that input, so the turn that holds it answers best
 // of all.
-func answering(request conversation.Request) string {
+func answering(request turnRequest) string {
 	if request == nil || request.ID() == "" {
 		return ""
 	}
@@ -268,7 +306,7 @@ func (p *AgentContextProvider) inject(
 	store *Store,
 	injection ContextInjection,
 	convo conversation.Conversation,
-	request conversation.Request,
+	request turnRequest,
 	input serializable.Value,
 ) (model.MessagePart, error) {
 	if injection.TokenBudget <= 0 || len(injection.RecordTypes) == 0 {
@@ -351,7 +389,7 @@ func (p *AgentContextProvider) allowExpansion() bool {
 func (p *AgentContextProvider) GetAgentToolDefinitions(
 	ctx context.Context,
 	convo conversation.Conversation,
-	request conversation.Request,
+	request turnRequest,
 ) ([]*externaltool.Definition, error) {
 	store, err := p.service.config.StoreForMesh(ctx, p.meshID)
 	if err != nil {

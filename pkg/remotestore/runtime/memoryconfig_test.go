@@ -2,11 +2,13 @@ package runtime
 
 import (
 	"encoding/json"
-	"github.com/partite-ai/mesh/pkg/memory"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+
+	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
@@ -114,7 +116,7 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 	if err != nil {
 		t.Fatalf("parse the server url: %v", err)
 	}
-	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "kid", "secret"), &asked
+	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "kid", "secret", credential.NewStoreService(credential.NewMemoryStore(), nil)), &asked
 }
 
 // A mesh configured from the cloud reads one store over HTTP, and reads it as

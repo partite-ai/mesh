@@ -93,8 +93,20 @@ func (s *fakeQueueStore) SendSynchronousRequest(ctx context.Context, connectionI
 		fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":%s}`, requestID, s.reply))}, nil
 }
 
-func (s *fakeQueueStore) TakeAsyncResponse(context.Context) (*QueueRequest, serializable.Value, func(), error) {
-	return nil, nil, nil, fmt.Errorf("not used by these tests")
+func (s *fakeQueueStore) ClaimAsyncResponse(context.Context, time.Time) (*AsyncResponse, bool, error) {
+	return nil, false, fmt.Errorf("not used by these tests")
+}
+
+func (s *fakeQueueStore) RetryAsyncResponse(context.Context, string, time.Time) error {
+	return fmt.Errorf("not used by these tests")
+}
+
+func (s *fakeQueueStore) NextAsyncResponseRetry(context.Context) (time.Time, bool, error) {
+	return time.Time{}, false, fmt.Errorf("not used by these tests")
+}
+
+func (s *fakeQueueStore) WatchAsyncResponses() ResponseWatcher {
+	panic("not used by these tests")
 }
 
 func (s *fakeQueueStore) queued() []queuedCall {
@@ -183,10 +195,11 @@ func newTunnelSessionWith(
 	t.Helper()
 
 	connection := NewTunnelConnection("conn-1", store, sessions, subscriptions)
-	session, err := connection.newTransport(context.Background(), &TransportRequest{
-		ConversationID: "convo-1",
-		Tags:           tags,
-	})
+	request, err := newTransportRequest(context.Background(), connection, "convo-1", tags)
+	if err != nil {
+		t.Fatalf("newTransportRequest: %v", err)
+	}
+	session, err := connection.newTransport(context.Background(), request)
 	if err != nil {
 		t.Fatalf("newTransport: %v", err)
 	}
@@ -396,10 +409,11 @@ func TestTunnelRejectsConversationMatchingNoSubscription(t *testing.T) {
 		},
 	})
 
-	_, err := connection.newTransport(context.Background(), &TransportRequest{
-		ConversationID: "convo-1",
-		Tags:           []Tag{{Name: "env", Value: "prod"}},
-	})
+	request, err := newTransportRequest(context.Background(), connection, "convo-1", []Tag{{Name: "env", Value: "prod"}})
+	if err != nil {
+		t.Fatalf("newTransportRequest: %v", err)
+	}
+	_, err = connection.newTransport(context.Background(), request)
 
 	var noMatch *ErrNoMatchingSubscription
 	if !errors.As(err, &noMatch) {

@@ -1,0 +1,11 @@
+[package]
+name = "webhook-runtime-snapshot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+wasmtime = { version = "=46.0.1", features = ["async", "component-model"] }
+wasmtime-wasi = { version = "=46.0.1", default-features = false, features = ["p2"] }
+wasmtime-wizer = { version = "=46.0.1", features = ["component-model", "wasmtime"] }

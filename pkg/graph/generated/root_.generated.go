@@ -72,6 +72,7 @@ type ResolverRoot interface {
 	TraceRequest() TraceRequestResolver
 	WebhookDestination() WebhookDestinationResolver
 	WebhookHandler() WebhookHandlerResolver
+	WebhookHandlerCode() WebhookHandlerCodeResolver
 	Workspace() WorkspaceResolver
 }
 
@@ -1579,8 +1580,15 @@ type ComplexityRoot struct {
 	}
 
 	WebhookHandler struct {
+		Code   func(childComplexity int) int
 		Config func(childComplexity int) int
 		Type   func(childComplexity int) int
+	}
+
+	WebhookHandlerCode struct {
+		SHA256 func(childComplexity int) int
+		Script func(childComplexity int) int
+		Size   func(childComplexity int) int
 	}
 
 	Workspace struct {
@@ -9302,6 +9310,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.WebhookDestinationsConnection.TotalCount(childComplexity), true
 
+	case "WebhookHandler.code":
+		if e.ComplexityRoot.WebhookHandler.Code == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandler.Code(childComplexity), true
+
 	case "WebhookHandler.config":
 		if e.ComplexityRoot.WebhookHandler.Config == nil {
 			break
@@ -9315,6 +9330,27 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WebhookHandler.Type(childComplexity), true
+
+	case "WebhookHandlerCode.sha256":
+		if e.ComplexityRoot.WebhookHandlerCode.SHA256 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCode.SHA256(childComplexity), true
+
+	case "WebhookHandlerCode.script":
+		if e.ComplexityRoot.WebhookHandlerCode.Script == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCode.Script(childComplexity), true
+
+	case "WebhookHandlerCode.size":
+		if e.ComplexityRoot.WebhookHandlerCode.Size == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCode.Size(childComplexity), true
 
 	case "Workspace.createdAt":
 		if e.ComplexityRoot.Workspace.CreatedAt == nil {
@@ -10657,12 +10693,30 @@ type WebhookDestination
   updatedAt: Time!
 }
 
+enum WebhookHandlerType {
+  JAVASCRIPT
+  WASM_COMPONENT
+}
+
 type WebhookHandler
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookHandler"
   ) {
-  type: String!
+  type: WebhookHandlerType!
   config: JSON
+  code: WebhookHandlerCode!
+}
+
+type WebhookHandlerCode
+  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.WebhookHandlerCode") {
+  "The size of the code in bytes."
+  size: Int!
+  "The SHA-256 of the code, in hex."
+  sha256: String!
+  """
+  The script, for JAVASCRIPT. Null for WASM_COMPONENT, whose code is binary.
+  """
+  script: String
 }
 
 type WebhookDestinationsConnection {
@@ -12211,13 +12265,15 @@ type CreateApiKeyResult {
 }
 
 input WebhookHandlerCreateInput {
-  type: String!
+  type: WebhookHandlerType!
+  "A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT."
   code: Upload!
   config: JSON
 }
 
 input WebhookHandlerUpdateInput {
-  type: String
+  type: WebhookHandlerType
+  "Required when type changes."
   code: Upload
   config: JSON
 }
@@ -17181,8 +17237,22 @@ func (ec *executionContext) childFields_WebhookHandler(ctx context.Context, fiel
 		return ec.fieldContext_WebhookHandler_type(ctx, field)
 	case "config":
 		return ec.fieldContext_WebhookHandler_config(ctx, field)
+	case "code":
+		return ec.fieldContext_WebhookHandler_code(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WebhookHandler", field.Name)
+}
+
+func (ec *executionContext) childFields_WebhookHandlerCode(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "size":
+		return ec.fieldContext_WebhookHandlerCode_size(ctx, field)
+	case "sha256":
+		return ec.fieldContext_WebhookHandlerCode_sha256(ctx, field)
+	case "script":
+		return ec.fieldContext_WebhookHandlerCode_script(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WebhookHandlerCode", field.Name)
 }
 
 func (ec *executionContext) childFields_Workspace(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

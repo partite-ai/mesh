@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -64,16 +65,22 @@ type conversationMeshProvider struct {
 
 func (p *conversationMeshProvider) GetConversationMesh(ctx context.Context, conversationID string) (conversation.Conversation, *mesh.Mesh, error) {
 	conv, err := p.convStore.Get(ctx, conversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, fmt.Errorf("%w: conversation %s", mcp.ErrConversationGone, conversationID)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get conversation: %w", err)
 	}
 
-	mesh, err := p.meshProvider.GetMeshVersion(ctx, conv.MeshVersionID)
+	meshVersion, err := p.meshProvider.GetMeshVersion(ctx, conv.MeshVersionID)
+	if errors.Is(err, mesh.ErrVersionNotFound) {
+		return nil, nil, fmt.Errorf("%w: %w", mcp.ErrConversationGone, err)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get mesh: %w", err)
 	}
 
-	return conv, mesh, nil
+	return conv, meshVersion, nil
 }
 
 type apiKeyResolver struct {
@@ -108,6 +115,8 @@ type webhookDestinationResolver struct {
 	db                 *tx.DB
 	destinationQueries configuration.WebhookDestinationQueries
 	handlerQueries     configuration.WebhookHandlerQueries
+	artifactQueries    configuration.WebhookHandlerArtifactQueries
+	webhookRuntime     *webhook.Runtime
 }
 
 func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Context, externalID string) (rest.WebhookDestinationExecutor, webhook.RequestHandler, error) {
@@ -133,12 +142,16 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			return nil, nil, fmt.Errorf("failed to get webhook handler: %w", err)
 		}
 	} else {
-		switch webhookHandler.Type {
-		case configuration.WebhookHandlerTypeExtism:
-			handler = webhook.NewExtismRequestHandler(webhookHandler.Code, webhookHandler.Config, webhook.WebhookHandlerMaxBodySizeBytes)
-		default:
-			return nil, nil, fmt.Errorf("unsupported webhook handler type: %s", webhookHandler.Type)
+		artifact, err := r.artifactQueries.GetWebhookHandlerArtifact(txctx, webhookHandler.ArtifactID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to get webhook handler artifact: %w", err)
 		}
+		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
+			Type:       webhookHandler.Type,
+			Code:       artifact.ArtifactBytes,
+			CodeSHA256: artifact.ArtifactSHA256,
+			Config:     webhookHandler.Config,
+		})
 	}
 
 	return func(ctx context.Context, fn func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {

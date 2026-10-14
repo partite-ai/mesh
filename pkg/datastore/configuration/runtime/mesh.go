@@ -2,18 +2,22 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/mesh/pkg/runtime/agent"
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -21,7 +25,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
-	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -38,9 +41,21 @@ type MeshProvider struct {
 	memoryInteractionProfileAgentAssociationQueries configuration.MemoryInteractionProfileAgentAssociationQueries
 	memoryService                                   AgentMemoryProvider
 
-	actionDispatcherProvider mesh.ActionDispatcherProvider
-	mcpGateway               *mcp.Gateway
-	eventHooks               []eventhooks.EventHook
+	// db is where particles keep their KV.
+	db          *tx.DB
+	credentials credential.Service
+
+	// Every mesh runs against these. Each mesh gets its own model set and
+	// tool executors.
+	checkpointer  mesh.Checkpointer
+	dispatcher    mesh.Dispatcher
+	eventHooks    []eventhooks.EventHook
+	maxIterations int
+	mcpGateway    *mcp.Gateway
+
+	// wrapToolExecutor, when set, is given the tool executor of each mesh and
+	// returns the one the mesh uses.
+	wrapToolExecutor func(externaltool.ToolExecutor) externaltool.ToolExecutor
 
 	particleService                 *particle.Service
 	particleLoader                  particle.Loader
@@ -71,13 +86,28 @@ type AgentMemoryProvider interface {
 	ToolExecutors() map[string]externaltool.ToolExecutor
 }
 
+// A MeshProviderOption changes how a MeshProvider builds its meshes.
+type MeshProviderOption func(*MeshProvider)
+
+// WithToolExecutorWrapper has each mesh call its tools through what wrap
+// returns for the tool executor the mesh would use otherwise.
+func WithToolExecutorWrapper(wrap func(externaltool.ToolExecutor) externaltool.ToolExecutor) MeshProviderOption {
+	return func(m *MeshProvider) {
+		m.wrapToolExecutor = wrap
+	}
+}
+
 func NewMeshProvider(
-	db modelg.DB,
+	db *tx.DB,
+	credentials credential.Service,
 	mcpGateway *mcp.Gateway,
-	actionDispatcherProvider mesh.ActionDispatcherProvider,
+	checkpointer mesh.Checkpointer,
+	dispatcher mesh.Dispatcher,
 	eventHooks []eventhooks.EventHook,
+	maxIterations int,
 	particleService *particle.Service,
 	memoryService AgentMemoryProvider,
+	opts ...MeshProviderOption,
 ) *MeshProvider {
 	meshVersionQueries := configuration.NewMeshVersionQueries(db)
 	inputQueries := configuration.NewInputQueries(db)
@@ -91,7 +121,9 @@ func NewMeshProvider(
 	memoryInteractionProfileAgentAssociationQueries := configuration.NewMemoryInteractionProfileAgentAssociationQueries(db)
 	routeProvider := NewRouteProvider(db)
 
-	return &MeshProvider{
+	m := &MeshProvider{
+		db:                                   db,
+		credentials:                          credentials,
 		meshVersionQueries:                   meshVersionQueries,
 		inputQueries:                         inputQueries,
 		agentVersionQueries:                  agentVersionQueries,
@@ -104,9 +136,11 @@ func NewMeshProvider(
 		inputResponseQueries: inputResponseQueries,
 		linkResponseQueries:  linkResponseQueries,
 
-		mcpGateway:               mcpGateway,
-		actionDispatcherProvider: actionDispatcherProvider,
-		eventHooks:               eventHooks,
+		mcpGateway:    mcpGateway,
+		checkpointer:  checkpointer,
+		dispatcher:    dispatcher,
+		eventHooks:    eventHooks,
+		maxIterations: maxIterations,
 
 		particleService: particleService,
 		particleLoader: NewLocalParticleLoader(
@@ -121,6 +155,10 @@ func NewMeshProvider(
 		skillQueries:                configuration.NewSkillQueries(db),
 		skillFileQueries:            configuration.NewSkillFileQueries(db),
 	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
 }
 
 func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
@@ -181,6 +219,9 @@ func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh
 		return nil, fmt.Errorf("invalid mesh_version_id %q: %w", meshVersionIDStr, err)
 	}
 	mv, err := m.meshVersionQueries.GetMeshVersion(ctx, meshVersionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: %s", mesh.ErrVersionNotFound, meshVersionIDStr)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +259,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: connectionAssoc})
 		}
 
-		contextProvider := mesh.MultiContextProvider{
+		contextProvider := agentcontext.Multi{
 			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
 		}
 
@@ -290,14 +331,8 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		for _, tag := range av.Tags {
 			tags[tag.Name] = tag.Value
 		}
-		agent := agent.NewAgent(
-			av.Identity.Value(),
-			av.TaskInstructions,
-			tags,
-			av.ModelComplexity,
-		)
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, agent, contextProvider)
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, av.Identity.Value(), av.TaskInstructions, tags, av.ModelComplexity, contextProvider)
 		b.SetSendThinkingToUser(av.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(av.SendMessagesToUser.Value())
 
@@ -390,7 +425,10 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		return nil, err
 	}
 
-	modelSet := NewModelSet(rules)
+	modelSet, err := NewModelSet(ctx, m.credentials, rules)
+	if err != nil {
+		return nil, err
+	}
 
 	taskDefs := make([]task.TaskDefinition, 0, len(taskDefUnion))
 	for _, td := range taskDefUnion {
@@ -400,15 +438,18 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		"mcp":                   m.mcpGateway,
 		resource.ReadToolScheme: m.mcpGateway.ResourceReadTool(),
 		"task":                  task.NewToolHandler(taskDefs),
-		"particle":              particle.NewToolExecutor(m.particleService),
+		"particle":              particle.NewToolExecutor(m.particleService, m.db),
 		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, localSkillFileReader{m.skillFileQueries}),
 	}
 	if m.memoryService != nil {
 		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
 	}
-	toolHandler := externaltool.NewSchemeToolExecutor(toolExecutors)
+	var toolHandler externaltool.ToolExecutor = externaltool.NewSchemeToolExecutor(toolExecutors)
+	if m.wrapToolExecutor != nil {
+		toolHandler = m.wrapToolExecutor(toolHandler)
+	}
 
-	mesh, err := builder.Build(modelSet, toolHandler, m.actionDispatcherProvider, m.eventHooks)
+	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations)
 	if err != nil {
 		return nil, err
 	}

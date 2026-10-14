@@ -31,50 +31,6 @@ func WithHooksFrom(ctx context.Context, otherCtx context.Context) context.Contex
 	return ctx
 }
 
-func OnModelError(ctx context.Context, err error) error {
-	suppressError := false
-	if hs, ok := getHooksState(ctx); ok {
-		for _, hook := range hs.hooks {
-			if hook, ok := hook.(ModelErrorHook); ok {
-				suppressError = true
-				if err := hook.OnModelError(ctx, hs.convo, hs.requestID, err); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if suppressError {
-		return nil
-	}
-	return err
-}
-
-func OnUnknownTool(ctx context.Context, name string) error {
-	if hs, ok := getHooksState(ctx); ok {
-		for _, hook := range hs.hooks {
-			if hook, ok := hook.(UnknownToolHook); ok {
-				if err := hook.OnUnknownTool(ctx, hs.convo, hs.requestID, name); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func OnModelIteration(ctx context.Context) error {
-	if hs, ok := getHooksState(ctx); ok {
-		for _, hook := range hs.hooks {
-			if hook, ok := hook.(ModelIterationHook); ok {
-				if err := hook.OnModelIteration(ctx, hs.convo, hs.requestID); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
-}
-
 func OnRequestComplete(ctx context.Context, result serializable.Value) error {
 	if hs, ok := getHooksState(ctx); ok {
 		for _, hook := range hs.hooks {
@@ -88,22 +44,19 @@ func OnRequestComplete(ctx context.Context, result serializable.Value) error {
 	return nil
 }
 
+// OnRequestFailed tells the hooks a request failed with err. It returns the
+// first error a hook reports.
 func OnRequestFailed(ctx context.Context, err error) error {
-	suppressError := false
 	if hs, ok := getHooksState(ctx); ok {
 		for _, hook := range hs.hooks {
 			if hook, ok := hook.(RequestFailedHook); ok {
-				suppressError = true
 				if err := hook.OnRequestFailed(ctx, hs.convo, hs.requestID, err); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	if suppressError {
-		return nil
-	}
-	return err
+	return nil
 }
 
 func getHooksState(ctx context.Context) (*hooksState, bool) {
@@ -115,18 +68,6 @@ func getHooksState(ctx context.Context) (*hooksState, bool) {
 }
 
 type EventHook interface {
-}
-
-type ModelErrorHook interface {
-	OnModelError(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, err error) error
-}
-
-type UnknownToolHook interface {
-	OnUnknownTool(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, name string) error
-}
-
-type ModelIterationHook interface {
-	OnModelIteration(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID) error
 }
 
 type RequestCompleteHook interface {

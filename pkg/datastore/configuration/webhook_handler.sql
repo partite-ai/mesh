@@ -2,15 +2,15 @@
 INSERT INTO webhook_handler (
     webhook_destination_id,
     type,
+    artifact_id,
     config,
-    code,
     created_at,
     updated_at
 ) VALUES (
     :webhook_destination_id,
     :type,
+    :artifact_id,
     :config,
-    :code,
     NOW(),
     NOW()
 );
@@ -33,8 +33,8 @@ UPDATE webhook_handler SET
     , config = :config
     --endwhen
 
-    --when :code.IsSet
-    , code = :code
+    --when :artifact_id.IsSet
+    , artifact_id = :artifact_id
     --endwhen
 WHERE
     webhook_destination_id = :id

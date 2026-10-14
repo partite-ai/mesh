@@ -190,7 +190,7 @@ func setup(t *testing.T) (*tx.DB, filestore.Backend, string) {
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
 	}
-	if err := confmigrations.Migrate(migrator, "sqlite"); err != nil {
+	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("conf migrate: %v", err)
 	}
 	if err := convmigrations.Migrate(migrator, "sqlite"); err != nil {

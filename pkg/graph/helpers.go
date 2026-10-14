@@ -11,6 +11,7 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -353,7 +354,7 @@ func resolveParticleClientCredentials(
 	if err != nil {
 		return parsedParticleCredential{}, false, fmt.Errorf("client-credentials grant: %w", err)
 	}
-	return particleOAuth2ParsedCredentials(credentialName, methodName, method.OAuth2.AuthorizationURL, tokenURL, method.OAuth2.Scopes, in.ClientID, in.ClientSecret, token), true, nil
+	return particleOAuth2ParsedCredentials(credentialName, methodName, particle.OAuth2FlowClientCredentials, method.OAuth2.AuthorizationURL, tokenURL, method.OAuth2.Scopes, in.ClientID, in.ClientSecret, token), true, nil
 }
 
 func resolveParticleOAuth2Exchange(
@@ -376,11 +377,11 @@ func resolveParticleOAuth2Exchange(
 	// TokenURL is the value supplied at exchange begin time (input override
 	// or manifest default), round-tripped through ClientInfo. AuthorizationURL
 	// falls back to the manifest — overrides at begin time are not persisted.
-	return particleOAuth2ParsedCredentials(credentialName, methodName, method.OAuth2.AuthorizationURL, clientInfo.TokenURL, method.OAuth2.Scopes, clientInfo.ClientID, clientInfo.ClientSecret, token), true, nil
+	return particleOAuth2ParsedCredentials(credentialName, methodName, string(prt.OAuth2FlowAuthorizationCode), method.OAuth2.AuthorizationURL, clientInfo.TokenURL, method.OAuth2.Scopes, clientInfo.ClientID, clientInfo.ClientSecret, token), true, nil
 }
 
 func particleOAuth2ParsedCredentials(
-	credentialName, methodName string,
+	credentialName, methodName, flow string,
 	authorizationURL, tokenURL string,
 	scopes []string,
 	clientID, clientSecret string,
@@ -392,9 +393,11 @@ func particleOAuth2ParsedCredentials(
 		TokenURL:         tokenURL,
 		ClientID:         clientID,
 		Scopes:           scopes,
+		Flow:             flow,
 	}
+	bundle := credentials.AccessToken{Token: token.AccessToken, Type: token.TokenType, ExpiresAt: token.Expiry}
 	secrets := []credentials.Secret{
-		{Role: credentials.SecretRoleAccessToken, Value: []byte(token.AccessToken)},
+		{Role: credentials.SecretRoleAccessToken, Value: bundle.Marshal()},
 	}
 	if token.RefreshToken != "" {
 		secrets = append(secrets, credentials.Secret{Role: credentials.SecretRoleRefreshToken, Value: []byte(token.RefreshToken)})
@@ -509,7 +512,7 @@ func validPreExistingParticleCredentials(
 	install *configuration.InstalledParticle,
 	newManifest prt.Manifest,
 ) (map[string]struct{}, error) {
-	configured, err := r.particleCredentialQueries.FindParticleCredentials(ctx, install.ID)
+	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(install.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -528,26 +531,26 @@ func validPreExistingParticleCredentials(
 
 	out := make(map[string]struct{}, len(configured))
 	for _, c := range configured {
-		newDecl, ok := newManifest.Credentials[c.Name]
+		newDecl, ok := newManifest.Credentials[c.Key.Name]
 		if !ok {
 			continue
 		}
-		newMethod, ok := newDecl.Methods[c.MethodName]
+		newMethod, ok := newDecl.Methods[c.Method]
 		if !ok {
 			continue
 		}
-		activeDecl, ok := activeManifest.Credentials[c.Name]
+		activeDecl, ok := activeManifest.Credentials[c.Key.Name]
 		if !ok {
 			continue
 		}
-		activeMethod, ok := activeDecl.Methods[c.MethodName]
+		activeMethod, ok := activeDecl.Methods[c.Method]
 		if !ok {
 			continue
 		}
 		if !particleCredentialMethodShapeEqual(activeMethod, newMethod) {
 			continue
 		}
-		out[c.Name] = struct{}{}
+		out[c.Key.Name] = struct{}{}
 	}
 	return out, nil
 }
@@ -966,16 +969,16 @@ func particleCredentialsNeedingReconfiguration(
 	install *configuration.InstalledParticle,
 	newManifest prt.Manifest,
 ) ([]string, error) {
-	configured, err := r.particleCredentialQueries.FindParticleCredentials(ctx, install.ID)
+	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(install.ID))
 	if err != nil {
 		return nil, err
 	}
 
 	needs := map[string]struct{}{}
 
-	configuredByName := make(map[string]*configuration.ParticleCredential, len(configured))
+	configuredByName := make(map[string]*credential.Description, len(configured))
 	for _, c := range configured {
-		configuredByName[c.Name] = c
+		configuredByName[c.Key.Name] = c
 	}
 	for name, d := range newManifest.Credentials {
 		if d.Required {
@@ -997,31 +1000,31 @@ func particleCredentialsNeedingReconfiguration(
 		}
 
 		for _, c := range configured {
-			newDecl, ok := newManifest.Credentials[c.Name]
+			newDecl, ok := newManifest.Credentials[c.Key.Name]
 			if !ok {
 				// New manifest no longer declares this credential.
-				needs[c.Name] = struct{}{}
+				needs[c.Key.Name] = struct{}{}
 				continue
 			}
-			newMethod, ok := newDecl.Methods[c.MethodName]
+			newMethod, ok := newDecl.Methods[c.Method]
 			if !ok {
-				needs[c.Name] = struct{}{}
+				needs[c.Key.Name] = struct{}{}
 				continue
 			}
-			activeDecl, ok := activeManifest.Credentials[c.Name]
+			activeDecl, ok := activeManifest.Credentials[c.Key.Name]
 			if !ok {
 				// Stored credential row whose declaration vanished from the
 				// active manifest — anomalous; require reconfiguration.
-				needs[c.Name] = struct{}{}
+				needs[c.Key.Name] = struct{}{}
 				continue
 			}
-			activeMethod, ok := activeDecl.Methods[c.MethodName]
+			activeMethod, ok := activeDecl.Methods[c.Method]
 			if !ok {
-				needs[c.Name] = struct{}{}
+				needs[c.Key.Name] = struct{}{}
 				continue
 			}
 			if !particleCredentialMethodShapeEqual(activeMethod, newMethod) {
-				needs[c.Name] = struct{}{}
+				needs[c.Key.Name] = struct{}{}
 			}
 		}
 	}
@@ -1128,4 +1131,10 @@ func (r *queryResolver) requestIDsByStatus(ctx context.Context, status model.Req
 		}
 	}
 	return requestStatusMatch{ids: ids, exclude: exclude}, nil
+}
+
+// installedParticleCredentialOwner is the credential owner of an installed
+// particle.
+func installedParticleCredentialOwner(id configuration.InstalledParticleID) credential.Owner {
+	return credential.Owner{Kind: particle.CredentialOwnerKind, ID: id.ExternalRepresentation()}
 }

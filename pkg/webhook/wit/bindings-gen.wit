@@ -1,0 +1,9 @@
+package partite:webhook@0.1.0;
+
+// Used only to generate Go bindings. Importing handler and script makes
+// wacogo-witgen emit WrapInstance for calling them on a guest.
+world bindings-gen {
+  import types;
+  import handler;
+  import script;
+}

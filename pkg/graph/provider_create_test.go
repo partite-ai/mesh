@@ -100,7 +100,7 @@ func TestCreateWritesTheProviderAndProfilesWhenEveryProbeAnswers(t *testing.T) {
 func TestCreateModelProfileProbesTheProfile(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	f.modelErr = statusError(400)
-	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
 	_, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
 		return (&mutationResolver{r}).CreateModelProfile(ctx, stored.ID, *anthropicProfileInput("p"))
 	})
@@ -111,7 +111,7 @@ func TestCreateModelProfileProbesTheProfile(t *testing.T) {
 
 func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
 	r, txDB, f := providerResolver(t)
-	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
 	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
 		return (&mutationResolver{r}).CreateModelProfile(ctx, stored.ID, *anthropicProfileInput("p"))
 	})
@@ -138,7 +138,7 @@ func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
 
 func TestEmbeddingProfileMutationsProbeTheProfile(t *testing.T) {
 	r, txDB, f := providerResolver(t)
-	stored := storedProvider(t, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
 	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
 	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
 		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Probe: true, Name: "e", Configuration: &small})
@@ -188,7 +188,7 @@ func TestCreateWritesANestedProfileWithProbeFalseWithoutAProbe(t *testing.T) {
 func TestModelProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	f.modelErr = statusError(404)
-	stored := storedProvider(t, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
 	unprobed := anthropicProfileInput("p")
 	unprobed.Probe = false
 	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProfile, error) {
@@ -213,7 +213,7 @@ func TestModelProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T) {
 func TestEmbeddingProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	f.vector = []float32{1, 2}
-	stored := storedProvider(t, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
 	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
 	profile, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
 		return (&mutationResolver{r}).CreateEmbeddingProfile(ctx, stored.ID, model.NewEmbeddingProfile{Name: "e", Configuration: &small})

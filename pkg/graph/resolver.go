@@ -3,6 +3,7 @@ package graph
 import (
 	"net/http"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -13,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/download"
 )
@@ -35,6 +37,7 @@ type Resolver struct {
 	apiKeyQueries                        configuration.ApiKeyQueries
 	webhookDestinationQueries            configuration.WebhookDestinationQueries
 	webhookHandlerQueries                configuration.WebhookHandlerQueries
+	webhookHandlerArtifactQueries        configuration.WebhookHandlerArtifactQueries
 	modelProviderQueries                 configuration.ModelProviderQueries
 	modelProfileQueries                  configuration.ModelProfileQueries
 	embeddingProfileQueries              configuration.EmbeddingProfileQueries
@@ -64,13 +67,13 @@ type Resolver struct {
 	oauthClient                                     *mcp.OAuthClient
 	installedParticleQueries                        configuration.InstalledParticleQueries
 	particleArtifactQueries                         configuration.ParticleArtifactQueries
-	particleCredentialQueries                       configuration.ParticleCredentialQueries
-	particleCredentialSecretQueries                 configuration.ParticleCredentialSecretQueries
+	credentials                                     credential.Service
 	particleAgentAssociationQueries                 configuration.ParticleAgentAssociationQueries
 	workspaceQueries                                configuration.WorkspaceQueries
 	installedParticleMountQueries                   configuration.InstalledParticleMountQueries
 	workspacePendingDeleteQueries                   configuration.WorkspacePendingDeleteQueries
 	particleService                                 *particle.Service
+	webhookRuntime                                  *webhook.Runtime
 	oauthExchangeStore                              oauth.ExchangeStore
 	oauthCallbackURL                                string
 	taskDefinitionQueries                           configuration.TaskDefinitionQueries
@@ -86,6 +89,7 @@ type Resolver struct {
 
 func NewResolver(
 	db *tx.DB,
+	credentials credential.Service,
 	mcpConnectionStore mcp.ConnectionStore,
 	oauthClient *mcp.OAuthClient,
 	oauthExchangeStore oauth.ExchangeStore,
@@ -93,6 +97,7 @@ func NewResolver(
 	gateway *mcp.Gateway,
 	mcpRoundTripper http.RoundTripper,
 	particleService *particle.Service,
+	webhookRuntime *webhook.Runtime,
 	workspaceRegistry *workspace.Registry,
 	workspaceDownloads *download.Issuer,
 	memoryService *memory.Service,
@@ -111,6 +116,7 @@ func NewResolver(
 	apiKeyQueries := configuration.NewApiKeyQueries(db)
 	webhookDestinationQueries := configuration.NewWebhookDestinationQueries(db)
 	webhookHandlerQueries := configuration.NewWebhookHandlerQueries(db)
+	webhookHandlerArtifactQueries := configuration.NewWebhookHandlerArtifactQueries(db)
 	modelProviderQueries := configuration.NewModelProviderQueries(db)
 	modelProfileQueries := configuration.NewModelProfileQueries(db)
 	embeddingProfileQueries := configuration.NewEmbeddingProfileQueries(db)
@@ -134,8 +140,6 @@ func NewResolver(
 
 	installedParticleQueries := configuration.NewInstalledParticleQueries(db)
 	particleArtifactQueries := configuration.NewParticleArtifactQueries(db)
-	particleCredentialQueries := configuration.NewParticleCredentialQueries(db)
-	particleCredentialSecretQueries := configuration.NewParticleCredentialSecretQueries(db)
 	particleAgentAssociationQueries := configuration.NewParticleAgentAssociationQueries(db)
 	workspaceQueries := configuration.NewWorkspaceQueries(db)
 	installedParticleMountQueries := configuration.NewInstalledParticleMountQueries(db)
@@ -188,14 +192,15 @@ func NewResolver(
 		mcpRoundTripper:                 mcpRoundTripper,
 		routeQueries:                    routeQueries,
 		installedParticleQueries:        installedParticleQueries,
+		webhookHandlerArtifactQueries:   webhookHandlerArtifactQueries,
 		particleArtifactQueries:         particleArtifactQueries,
-		particleCredentialQueries:       particleCredentialQueries,
-		particleCredentialSecretQueries: particleCredentialSecretQueries,
+		credentials:                     credentials,
 		particleAgentAssociationQueries: particleAgentAssociationQueries,
 		workspaceQueries:                workspaceQueries,
 		installedParticleMountQueries:   installedParticleMountQueries,
 		workspacePendingDeleteQueries:   workspacePendingDeleteQueries,
 		particleService:                 particleService,
+		webhookRuntime:                  webhookRuntime,
 		oauthExchangeStore:              oauthExchangeStore,
 		oauthCallbackURL:                oauthCallbackURL,
 		taskDefinitionQueries:           taskDefinitionQueries,

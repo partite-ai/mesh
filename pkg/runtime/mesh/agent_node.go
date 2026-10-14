@@ -5,80 +5,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
-	"slices"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/runtime/agent"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
-	"github.com/partite-ai/mesh/pkg/runtime/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
-	"github.com/partite-ai/mesh/pkg/runtime/grounding"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/serializable/serde"
 )
 
-type AgentNodeHandler interface {
-	HandleRequest(ctx context.Context, request *agent.Request) (*agent.Response, error)
-}
-
-// An AgentContextProvider contributes what an agent gets for one turn: the
-// tools it can call, and the parts that go in its prompt.
-//
-// It is the extension point for anything an agent reads or acts on that the
-// mesh does not provide itself. A provider returns runtime types, so the
-// runtime can pass message parts along without reading them or knowing where
-// they came from.
-//
-// Both methods are called once per turn, with the conversation and request the
-// turn belongs to and the input the agent was entered with. A provider with
-// nothing of one kind returns an empty slice for it.
-//
-// A turn covers every call the agent makes to the model, including the ones to
-// read a tool's output. What a provider returns is built when the agent is
-// entered and kept for the whole turn, so the second call to the model starts
-// with the same bytes as the first.
-type AgentContextProvider interface {
-	GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, request conversation.Request) ([]*externaltool.Definition, error)
-	GetAgentContextParts(ctx context.Context, conversation conversation.Conversation, request conversation.Request, input serializable.Value) ([]model.MessagePart, error)
-}
-
-// A MultiContextProvider is one agent's providers, read as one.
-type MultiContextProvider []AgentContextProvider
-
-func (mtp MultiContextProvider) GetAgentToolDefinitions(ctx context.Context, conversation conversation.Conversation, request conversation.Request) ([]*externaltool.Definition, error) {
-	var tools []*externaltool.Definition
-	for _, provider := range mtp {
-		providerTools, err := provider.GetAgentToolDefinitions(ctx, conversation, request)
-		if err != nil {
-			return nil, err
-		}
-		tools = append(tools, providerTools...)
-	}
-	return tools, nil
-}
-
-func (mtp MultiContextProvider) GetAgentContextParts(ctx context.Context, conversation conversation.Conversation, request conversation.Request, input serializable.Value) ([]model.MessagePart, error) {
-	var parts []model.MessagePart
-	for _, provider := range mtp {
-		providerParts, err := provider.GetAgentContextParts(ctx, conversation, request, input)
-		if err != nil {
-			return nil, err
-		}
-		parts = append(parts, providerParts...)
-	}
-	return parts, nil
-}
-
 type agentNode struct {
 	id                 NodeID
 	mesh               *Mesh
-	agent              AgentNodeHandler
-	contextProvider    AgentContextProvider
+	config             agentConfig
+	contextProvider    agentcontext.Provider
 	links              []*link
 	sendThinkingToUser bool
 	sendMessagesToUser bool
@@ -90,262 +32,133 @@ func (n *agentNode) nodeID() NodeID {
 	return n.id
 }
 
-func (n *agentNode) enter(ctx context.Context, convo conversation.Conversation, request conversation.Request, responseLinks []*checkpoint.ResponseLink, input serializable.Value) (serializable.Value, []nodeAction, error) {
+// enter writes the entry checkpoint, which holds the input the agent was
+// entered with, and schedules the first call to the model.
+func (n *agentNode) enter(ctx context.Context, nc *nodeContext, input serializable.Value, links []*checkpoint.ResponseLink) (checkpoint.ID, error) {
 	log.Debug(ctx, "entering agent node", "id", n.id)
-	// What the providers put in this turn's prompt, such as what the agent
-	// remembers. The runtime passes the parts along without reading them.
-	//
-	// They go before the input they were recalled for, and in the conversation
-	// rather than the system prompt: a record distilled from what was said
-	// should carry no more weight than what was said. A system instructions
-	// part is the exception, since the encoders put it in the system prompt
-	// wherever it is.
-	//
-	// They are built once, here, and kept in the node state for every later
-	// call of the turn. A provider that read memory again between two tool
-	// calls would produce a different prompt each time.
-	contextParts, err := n.contextProvider.GetAgentContextParts(ctx, convo, request, input)
+	id, err := nc.addCheckpoint(ctx, &checkpoint.New{
+		NodeID:        string(n.id),
+		ResponseLinks: links,
+		Parts:         []serializable.Value{entryInputPart(input)},
+	})
 	if err != nil {
-		log.Error(ctx, "failed to get agent context parts", "error", err)
-		return nil, nil, err
+		return "", err
 	}
-
-	convoState := append(contextParts, model.NewUserMessagePart(input))
-	return n.callAgent(ctx, request, convo, convoState, responseLinks)
+	return id, nc.dispatch(ctx, checkpoint.StepToken(id), time.Time{})
 }
-func (n *agentNode) resume(ctx context.Context, conversation conversation.Conversation, request conversation.Request, responseLinks []*checkpoint.ResponseLink, state serializable.Value, results []nodeActionResult) (serializable.Value, []nodeAction, error) {
+
+// resume schedules the next call to the model. The results of the actions are
+// stored, and the call reads them as tool outputs.
+func (n *agentNode) resume(ctx context.Context, nc *nodeContext, cp *checkpoint.State) error {
 	log.Debug(ctx, "resuming agent node", "id", n.id)
-	m, ok := state.(serializable.VMap)
-	if !ok {
-		return nil, nil, fmt.Errorf("expected map, got %T", state)
-	}
-
-	conversationState, _ := m.Get("conversation")
-
-	history, err := restoreMessageParts(conversationState)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to restore message parts: %w", err)
-	}
-
-	for _, result := range results {
-		history = append(history, model.NewToolOutputPart(
-			result.id,
-			result.results,
-			result.isError,
-		))
-	}
-	return n.callAgent(ctx, request, conversation, history, responseLinks)
+	return nc.dispatch(ctx, checkpoint.StepToken(cp.ID), time.Time{})
 }
 
-func (n *agentNode) callAgent(ctx context.Context, request conversation.Request, convo conversation.Conversation, convoState []model.MessagePart, responseLinks []*checkpoint.ResponseLink) (serializable.Value, []nodeAction, error) {
-	log.Debug(ctx, "calling agent", "id", n.id)
-	var requestTools []*externaltool.Definition
-
-	toolDefs, err := n.contextProvider.GetAgentToolDefinitions(ctx, convo, request)
-	if err != nil {
-		log.Error(ctx, "failed to get agent tool definitions", "error", err)
-		return nil, nil, err
-	}
-
-	resources, err := convo.Resources(ctx)
-	if err != nil {
-		log.Error(ctx, "failed to get resources", "error", err)
-		return nil, nil, err
-	}
-
-	// A tool that takes a resource is offered only once the conversation holds
-	// one it takes, and goes after every other tool, so the list grows at its
-	// end.
-	var resourceTakingTools []*externaltool.Definition
-	for _, def := range toolDefs {
-		if len(def.ResourceParameters) > 0 {
-			resourceTakingTools = append(resourceTakingTools, def)
-		} else {
-			requestTools = append(requestTools, def)
-		}
-	}
-
-	// The tools that end the turn. The agent is told to finish by calling one
-	// of them, so it gets them apart from the rest.
-	responseTools := make([]*externaltool.Definition, 0, len(responseLinks))
-	for _, responseLink := range responseLinks {
-		link := n.mesh.links[LinkID(responseLink.LinkID)]
-		response := link.responses[responseLink.ResponseName]
-		linkURL := &url.URL{
-			Scheme: "response-link",
-			Path:   response.Name,
-		}
-
-		responseTools = append(responseTools, &externaltool.Definition{
-			URL:         linkURL,
-			Name:        response.Name,
-			Description: response.Description,
-			MessageType: messagetype.MessageTypeFromSerializableType(response.MessageType),
-			Enabled:     binding.Const(true),
-		})
-	}
-
-	for _, link := range n.links {
-		linkURL := &url.URL{
-			Scheme: "link",
-			Path:   link.name,
-		}
-		requestTools = append(requestTools, &externaltool.Definition{
-			URL:         linkURL,
-			Name:        link.name,
-			Description: link.description,
-			MessageType: messagetype.MessageTypeFromSerializableType(link.messageType),
-			Enabled:     link.enabledBinding,
-		})
-	}
-
-	visibleTools := visibleResourceTools(resourceTakingTools, resources)
-	requestTools = append(requestTools, visibleTools...)
-	// A tool that has just become visible is defined at the end of the
-	// history, where it became available.
-	convoState = append(slices.Clip(convoState), newToolDefinitions(convoState, visibleTools)...)
-
-	// The agent's bindings read the tags of this request and of its
-	// conversation. A tool call answered later looks its request's tags up
-	// again, because the call carries the request ID rather than the request.
-	requestTags, err := convo.RequestTags(ctx, request.ID())
-	if err != nil {
-		return nil, nil, fmt.Errorf("read the tags of a request: %w", err)
-	}
-
-	agentReq := &agent.Request{
-		ModelSet:            n.mesh.modelSet,
-		ConversationHistory: convoState,
-		Tools:               requestTools,
-		ResponseTools:       responseTools,
-		Resources:           model.NewResources(ctx, resources, assetReader(convo), 0),
-		ConversationTags:    convo.Tags(),
-		RequestTags:         requestTags,
-		Interactor: &conversationInteractor{
-			req:  request,
-			node: n,
-		},
-	}
-
-	var agentResp *agent.Response
-retryGrounding:
-	for {
-		resp, err := n.agent.HandleRequest(ctx, agentReq)
-
-		if err != nil {
-			log.Error(ctx, "failed to handle agent request", "error", err)
-			return nil, nil, err
-		}
-
-		validActions := make([]*agent.Action, 0, len(resp.SelectedActions))
-		var groundingErrorResponses []model.MessagePart
-		for _, action := range resp.SelectedActions {
-			if mt, ok := action.MessageType.(messagetype.InternalMessageType); ok {
-				transformedInput, err := grounding.ValidateCitations(ctx, convo, resp.ConversationHistory, action.Input, mt.ToSerializableType())
-				if err != nil {
-					groundingErrorResponses = append(
-						groundingErrorResponses,
-						model.NewToolOutputPart(
-							action.CallID,
-							[]serializable.Value{serializable.VString(err.Error())},
-							true,
-						),
-					)
-				} else {
-					action.Input = transformedInput.(serializable.VMap)
-					validActions = append(validActions, action)
-				}
-			} else {
-				validActions = append(validActions, action)
+// translateAction turns a selected action into what the checkpoint records,
+// and reports whether it ends the node entry.
+func (n *agentNode) translateAction(sa *selectedAction, responseLinks []*checkpoint.ResponseLink) (*checkpoint.Action, bool, error) {
+	switch sa.toolURL.Scheme {
+	case "link":
+		for _, l := range n.links {
+			if l.name == sa.toolURL.Path {
+				return &checkpoint.Action{
+					ActionID:   sa.callID,
+					ActionType: checkpoint.ActionTypeExecuteAgent,
+					Target:     serializable.VString(l.id),
+					Input:      sa.input,
+				}, l.transfersControl, nil
 			}
 		}
-
-		if len(groundingErrorResponses) > 0 {
-			newHistory := make([]model.MessagePart, 0, len(resp.ConversationHistory)+len(groundingErrorResponses))
-			newHistory = append(newHistory, resp.ConversationHistory...)
-			newHistory = append(newHistory, groundingErrorResponses...)
-			for _, action := range validActions {
-				newHistory = append(
-					newHistory,
-					model.NewToolOutputPart(
-						action.CallID,
-						[]serializable.Value{serializable.VString("An error in another tool's citations prevented execution of this tool. Correct that error and try again.")},
-						true,
+		return nil, false, fmt.Errorf("unknown link: %s", sa.toolURL.Path)
+	case "response-link":
+		for _, rl := range responseLinks {
+			if rl.ResponseName == sa.toolURL.Path {
+				return &checkpoint.Action{
+					ActionID:   sa.callID,
+					ActionType: checkpoint.ActionTypeRespond,
+					Target: serializable.NewMap(
+						serializable.ObjectProperty{Key: "link_id", Value: serializable.VString(rl.LinkID)},
+						serializable.ObjectProperty{Key: "checkpoint_id", Value: serializable.VString(rl.CompletedCheckpointID)},
+						serializable.ObjectProperty{Key: "action_id", Value: serializable.VString(rl.CompletedActionID)},
 					),
-				)
+					Input: sa.input,
+				}, true, nil
 			}
-			agentReq.ConversationHistory = newHistory
-			continue retryGrounding
 		}
-
-		agentResp = resp
-		break
+		return nil, false, fmt.Errorf("unknown response link: %s", sa.toolURL.Path)
+	default:
+		return &checkpoint.Action{
+			ActionID:   sa.callID,
+			ActionType: checkpoint.ActionTypeCallTool,
+			Target: serializable.NewMap(
+				serializable.ObjectProperty{Key: "url", Value: serializable.VString(sa.toolURL.String())},
+			),
+			Input: sa.input,
+		}, false, nil
 	}
+}
 
+func (n *agentNode) link(id string) (*link, bool) {
+	for _, l := range n.links {
+		if string(l.id) == id {
+			return l, true
+		}
+	}
+	return nil, false
+}
+
+// entryInputPart holds the input an agent was entered with. The first call
+// puts the context parts before it, so it is kept apart from the history until
+// then.
+func entryInputPart(input serializable.Value) serializable.Value {
+	return serializable.NewMap(
+		serializable.ObjectProperty{Key: "type", Value: serializable.VString("entry_input")},
+		serializable.ObjectProperty{Key: "data", Value: input},
+	)
+}
+
+// agentHistory is the history of an agent's node entry, read back.
+type agentHistory struct {
+	// input is what the agent was entered with.
+	input serializable.Value
+
+	// parts are the history after the input. They are empty until the first
+	// call has been recorded; that call puts the context parts and the input in
+	// front.
+	parts []model.MessagePart
+}
+
+func (h *agentHistory) started() bool {
+	return len(h.parts) > 0
+}
+
+func restoreAgentHistory(values []serializable.Value) (*agentHistory, error) {
+	var h agentHistory
+	rest := make([]serializable.Value, 0, len(values))
+	for _, v := range values {
+		if kind, _ := serializable.GetMapValue[string](v, "type"); kind == "entry_input" {
+			h.input, _ = serializable.GetMapValue[serializable.Value](v, "data")
+			continue
+		}
+		rest = append(rest, v)
+	}
+	parts, err := restoreMessageParts(serializable.NewList(rest...))
+	if err != nil {
+		return nil, err
+	}
+	h.parts = parts
+	return &h, nil
+}
+
+func encodeMessageParts(parts []model.MessagePart) ([]serializable.Value, error) {
 	var enc messageStateEncoder
-	for _, item := range agentResp.ConversationHistory {
-		item.EncodeMessagePart(&enc)
+	for _, part := range parts {
+		part.EncodeMessagePart(&enc)
 	}
 	if enc.err != nil {
-		log.Error(ctx, "failed to encode conversation history", "error", enc.err)
-		return nil, nil, enc.err
+		return nil, enc.err
 	}
-
-	var actions []nodeAction
-
-	for _, sa := range agentResp.SelectedActions {
-		action, err := n.translateAgentAction(sa, responseLinks)
-		if err != nil {
-			log.Error(ctx, "failed to translate agent action", "error", err)
-			return nil, nil, err
-		}
-		actions = append(actions, action)
-	}
-
-	return serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "conversation",
-			Value: serializable.NewList(enc.vals...),
-		},
-	), actions, nil
-}
-
-func (n *agentNode) translateAgentAction(selectedAction *agent.Action, responseLinks []*checkpoint.ResponseLink) (nodeAction, error) {
-	switch selectedAction.ToolURL.Scheme {
-	case "link":
-		// Traversing a named link
-		for _, link := range n.links {
-			if link.name == selectedAction.ToolURL.Path {
-				return &traversalAction{
-					id:      selectedAction.CallID,
-					message: selectedAction.Input,
-					link:    link,
-				}, nil
-			}
-		}
-		return nil, fmt.Errorf("unknown link: %s", selectedAction.ToolURL.Path)
-	case "response-link":
-		// Traversing a response link
-		for _, respLink := range responseLinks {
-			if respLink.ResponseName == selectedAction.ToolURL.Path {
-				return &respondAction{
-					id:           selectedAction.CallID,
-					responseLink: respLink,
-					results: []serializable.Value{
-						selectedAction.Input,
-					},
-				}, nil
-			}
-		}
-		return nil, fmt.Errorf("unknown response link: %s", selectedAction.ToolURL.Path)
-	default:
-		// Calling an external tool
-		return &callToolAction{
-			id:      selectedAction.CallID,
-			toolURL: selectedAction.ToolURL,
-			message: selectedAction.Input,
-		}, nil
-	}
+	return enc.vals, nil
 }
 
 func restoreMessageParts(v serializable.Value) ([]model.MessagePart, error) {
@@ -706,25 +519,4 @@ func (e *messageStateEncoder) EncodeToolOutput(callID string, output []serializa
 			),
 		},
 	))
-}
-
-type conversationInteractor struct {
-	req  conversation.Request
-	node *agentNode
-}
-
-func (ci *conversationInteractor) SendMessage(ctx context.Context, message string) error {
-	if ci.node.sendMessagesToUser {
-		return ci.req.AddMessage(ctx, serializable.VString(message))
-	}
-	return nil
-}
-func (ci *conversationInteractor) SendThinking(ctx context.Context, thinking string) error {
-	if ci.node.sendThinkingToUser {
-		return ci.req.AddThinking(ctx, serializable.VString(thinking))
-	}
-	return nil
-}
-func (ci *conversationInteractor) SendProgressMessages() bool {
-	return ci.node.sendMessagesToUser
 }

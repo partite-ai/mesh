@@ -28,6 +28,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -42,10 +43,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
-	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mnemonic"
 	"github.com/partite-ai/mnemonic/page"
 	"github.com/partite-ai/modelg"
@@ -233,13 +234,13 @@ func (r *installedParticleResolver) CredentialsConfigured(ctx context.Context, o
 	if len(manifest.Credentials) == 0 {
 		return true, nil
 	}
-	configured, err := r.particleCredentialQueries.FindParticleCredentials(ctx, obj.ID)
+	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(obj.ID))
 	if err != nil {
 		return false, err
 	}
 	have := make(map[string]bool, len(configured))
 	for _, c := range configured {
-		have[c.Name] = true
+		have[c.Key.Name] = true
 	}
 	for name, d := range manifest.Credentials {
 		if d.Required && !have[name] {
@@ -385,7 +386,7 @@ func (r *mcpConnectionResolver) TunnelTransport(ctx context.Context, obj *config
 func (r *mcpConnectionResolver) CurrentTools(ctx context.Context, obj *configuration.McpConnection) ([]*model.McpConnectionTool, error) {
 	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	toolDefs, err := r.gateway.GetTools(timeoutCtx, obj.ID.ExternalRepresentation(), nil)
+	toolDefs, err := r.gateway.GetTools(timeoutCtx, obj.ID.ExternalRepresentation())
 	if err != nil {
 		return nil, err
 	}
@@ -835,7 +836,14 @@ func (r *modelProviderResolver) ProviderConfig(ctx context.Context, obj *configu
 		log.Error(ctx, "no adapter for model provider", "providerID", obj.ID, "error", err)
 		return nil, fmt.Errorf("unknown model provider type")
 	}
-	out, err := a.providerConfigToGraphQL(obj.ProviderConfig)
+	stored, err := r.credentials.Describe(ctx, provider.CredentialKey(obj.ID.ExternalRepresentation()))
+	if err != nil && !errors.Is(err, credential.ErrNotFound) {
+		log.Error(ctx, "failed to read model provider secrets", "providerID", obj.ID, "error", err)
+		return nil, fmt.Errorf("failed to read model provider config")
+	}
+	out, err := a.providerConfigToGraphQL(obj.ProviderConfig, func(field string) bool {
+		return stored != nil && stored.HasSecret(credential.SecretRole(field))
+	})
 	if err != nil {
 		log.Error(ctx, "failed to read model provider config", "providerID", obj.ID, "error", err)
 		return nil, fmt.Errorf("failed to read model provider config")
@@ -2653,93 +2661,13 @@ func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.
 		}
 	}
 
-	switch transport := transport.(type) {
-	case *configuration.McpConnectionTransportHTTP:
-		switch transport.AuthenticationType {
-		case configuration.McpConnectionAuthenticationTypeNone:
-			// No authentication needed, nothing to store
-		case configuration.McpConnectionAuthenticationTypeOAuthClientCredentials:
-			if clientCreds := input.OauthClientCredentials.Value(); clientCreds != nil {
-				targetURL, err := url.Parse(transport.URL)
-				if err != nil {
-					log.Error(ctx, "failed to parse URL", "url", transport.URL, "error", err)
-					return nil, fmt.Errorf("invalid URL: %w", err)
-				}
-				authURLs, err := r.oauthClient.GetAuthURLs(ctx, targetURL)
-				if err != nil {
-					log.Error(ctx, "failed to get auth URLs", "url", targetURL.String(), "error", err)
-					return nil, fmt.Errorf("failed to get auth URLs: %w", err)
-				}
-				err = r.mcpConnectionQueries.SetMcpConnectionOAuthClient(ctx, conn.ID, &configuration.McpConnectionOAuthClient{
-					ClientID:     clientCreds.ClientID,
-					ClientSecret: clientCreds.ClientSecret,
-					Scopes:       clientCreds.Scopes.Value(),
-					TokenURL:     authURLs.TokenEndpoint,
-				})
-				if err != nil {
-					log.Error(ctx, "failed to set OAuth client for MCP connection", "connectionID", conn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set OAuth client: %w", err)
-				}
-			}
-		case configuration.McpConnectionAuthenticationTypeOAuthAuthorizationCode:
-			if authCode := input.OauthAuthorizationCodeCredentials.Value(); authCode != nil {
-				clientInfo, token, err := r.oauthClient.ConsumeExchange(ctx, authCode.ExchangeID)
-				if err != nil {
-					log.Error(ctx, "failed to consume OAuth exchange", "exchangeID", authCode.ExchangeID, "error", err)
-					return nil, fmt.Errorf("failed to consume OAuth exchange: %w", err)
-				}
-
-				err = r.mcpConnectionQueries.SetMcpConnectionOAuthClient(ctx, conn.ID, &configuration.McpConnectionOAuthClient{
-					ClientID:     clientInfo.ClientID,
-					ClientSecret: clientInfo.ClientSecret,
-					Scopes:       clientInfo.Scopes,
-					TokenURL:     clientInfo.TokenURL,
-					ClientExpiry: clientInfo.Expiry,
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to set OAuth client for MCP connection", "connectionID", conn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set OAuth client: %w", err)
-				}
-
-				var tokenExp optional.Optional[time.Time]
-				if !token.Expiry.IsZero() {
-					tokenExp = optional.Of(token.Expiry)
-				}
-				err = r.mcpConnectionQueries.SetMcpConnectionOAuthTokens(ctx, conn.ID, &configuration.McpConnectionOAuthTokens{
-					AccessToken:       token.AccessToken,
-					RefreshToken:      token.RefreshToken,
-					AccessTokenExpiry: tokenExp,
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to set OAuth tokens for MCP connection", "connectionID", conn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set OAuth tokens: %w", err)
-				}
-			}
-		case configuration.McpConnectionAuthenticationTypeBasic:
-			if basic := input.BasicCredentials.Value(); basic != nil {
-				err := r.mcpConnectionQueries.SetMcpConnectionBasicCredentials(ctx, conn.ID, &configuration.McpConnectionBasicCredentials{
-					User:     basic.Username,
-					Password: basic.Password,
-				})
-				if err != nil {
-					log.Error(ctx, "failed to set basic credentials for MCP connection", "connectionID", conn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set basic credentials: %w", err)
-				}
-			}
-		case configuration.McpConnectionAuthenticationTypeHeaders:
-			if header := input.HeaderCredentials.Value(); header != nil {
-				err := r.mcpConnectionQueries.SetMcpConnectionHeaderCredentials(ctx, conn.ID, &configuration.McpConnectionHeaderCredentials{
-					Name:  header.Name,
-					Value: header.Value,
-				})
-				if err != nil {
-					log.Error(ctx, "failed to set header credentials for MCP connection", "connectionID", conn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set header credentials: %w", err)
-				}
-			}
-		}
+	if err := r.storeMcpCredential(ctx, conn.ID, transport, mcpCredentials{
+		oauthClient:            input.OauthClientCredentials.Value(),
+		oauthAuthorizationCode: input.OauthAuthorizationCodeCredentials.Value(),
+		basic:                  input.BasicCredentials.Value(),
+		header:                 input.HeaderCredentials.Value(),
+	}); err != nil {
+		return nil, err
 	}
 
 	return conn, nil
@@ -2819,93 +2747,13 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 		}
 	}
 
-	if http, ok := existingConn.Transport.(*configuration.McpConnectionTransportHTTP); ok {
-		switch http.AuthenticationType {
-		case configuration.McpConnectionAuthenticationTypeNone:
-			// No authentication needed, nothing to update
-		case configuration.McpConnectionAuthenticationTypeOAuthClientCredentials:
-			if input.OauthClientCredentials.IsSet() && input.OauthClientCredentials.Value() != nil {
-				clientCreds := input.OauthClientCredentials.Value()
-				targetURL, err := url.Parse(http.URL)
-				if err != nil {
-					log.Error(ctx, "failed to parse URL", "url", http.URL, "error", err)
-					return nil, fmt.Errorf("invalid URL: %w", err)
-				}
-				authURLs, err := r.oauthClient.GetAuthURLs(ctx, targetURL)
-				if err != nil {
-					log.Error(ctx, "failed to get auth URLs", "url", targetURL.String(), "error", err)
-					return nil, fmt.Errorf("failed to get auth URLs: %w", err)
-				}
-				err = r.mcpConnectionQueries.SetMcpConnectionOAuthClient(ctx, existingConn.ID, &configuration.McpConnectionOAuthClient{
-					ClientID:     clientCreds.ClientID,
-					ClientSecret: clientCreds.ClientSecret,
-					Scopes:       clientCreds.Scopes.Value(),
-					TokenURL:     authURLs.TokenEndpoint,
-				})
-				if err != nil {
-					log.Error(ctx, "failed to set OAuth client for MCP connection", "connectionID", existingConn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set OAuth client: %w", err)
-				}
-			}
-		case configuration.McpConnectionAuthenticationTypeOAuthAuthorizationCode:
-			if authCode := input.OauthAuthorizationCodeCredentials.Value(); authCode != nil {
-				clientInfo, token, err := r.oauthClient.ConsumeExchange(ctx, authCode.ExchangeID)
-				if err != nil {
-					log.Error(ctx, "failed to consume OAuth exchange", "exchangeID", authCode.ExchangeID, "error", err)
-					return nil, fmt.Errorf("failed to consume OAuth exchange: %w", err)
-				}
-
-				err = r.mcpConnectionQueries.SetMcpConnectionOAuthClient(ctx, existingConn.ID, &configuration.McpConnectionOAuthClient{
-					ClientID:     clientInfo.ClientID,
-					ClientSecret: clientInfo.ClientSecret,
-					Scopes:       clientInfo.Scopes,
-					TokenURL:     clientInfo.TokenURL,
-					ClientExpiry: clientInfo.Expiry,
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to set OAuth client for MCP connection", "connectionID", existingConn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set OAuth client: %w", err)
-				}
-
-				var tokenExp optional.Optional[time.Time]
-				if !token.Expiry.IsZero() {
-					tokenExp = optional.Of(token.Expiry)
-				}
-				err = r.mcpConnectionQueries.SetMcpConnectionOAuthTokens(ctx, existingConn.ID, &configuration.McpConnectionOAuthTokens{
-					AccessToken:       token.AccessToken,
-					RefreshToken:      token.RefreshToken,
-					AccessTokenExpiry: tokenExp,
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to set OAuth tokens for MCP connection", "connectionID", existingConn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set OAuth tokens: %w", err)
-				}
-			}
-		case configuration.McpConnectionAuthenticationTypeBasic:
-			if basic := input.BasicCredentials.Value(); basic != nil {
-				err := r.mcpConnectionQueries.SetMcpConnectionBasicCredentials(ctx, existingConn.ID, &configuration.McpConnectionBasicCredentials{
-					User:     basic.Username,
-					Password: basic.Password,
-				})
-				if err != nil {
-					log.Error(ctx, "failed to set basic credentials for MCP connection", "connectionID", existingConn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set basic credentials: %w", err)
-				}
-			}
-		case configuration.McpConnectionAuthenticationTypeHeaders:
-			if header := input.HeaderCredentials.Value(); header != nil {
-				err := r.mcpConnectionQueries.SetMcpConnectionHeaderCredentials(ctx, existingConn.ID, &configuration.McpConnectionHeaderCredentials{
-					Name:  header.Name,
-					Value: header.Value,
-				})
-				if err != nil {
-					log.Error(ctx, "failed to set header credentials for MCP connection", "connectionID", existingConn.ID, "error", err)
-					return nil, fmt.Errorf("failed to set header credentials: %w", err)
-				}
-			}
-		}
+	if err := r.storeMcpCredential(ctx, existingConn.ID, existingConn.Transport, mcpCredentials{
+		oauthClient:            input.OauthClientCredentials.Value(),
+		oauthAuthorizationCode: input.OauthAuthorizationCodeCredentials.Value(),
+		basic:                  input.BasicCredentials.Value(),
+		header:                 input.HeaderCredentials.Value(),
+	}); err != nil {
+		return nil, err
 	}
 
 	return existingConn, nil
@@ -2920,6 +2768,10 @@ func (r *mutationResolver) DeleteMcpConnections(ctx context.Context, mcpConnecti
 			log.Error(ctx, "failed to delete mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
 			return nil, err
 
+		}
+		// After the delete, which is refused for a connection in use.
+		if err := r.credentials.Delete(ctx, mcp.ConnectionCredentialKey(mcpConnectionID.ExternalRepresentation())); err != nil {
+			return nil, err
 		}
 
 		results[i] = mcpConnectionID.ExternalRepresentation()
@@ -3116,16 +2968,21 @@ func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL 
 		// Re-authorizing a connection reuses the client it already has, secret
 		// included: a confidential client cannot complete the token request
 		// without it, whether it was registered dynamically or supplied.
-		client, err := r.mcpConnectionQueries.GetMcpConnectionOAuthClient(ctx, *mcpConnectionID)
-		if err != nil && !perrors.Is(err, sql.ErrNoRows) {
+		key := mcp.ConnectionCredentialKey(mcpConnectionID.ExternalRepresentation())
+		stored, err := r.credentials.Describe(ctx, key)
+		if err != nil && !perrors.Is(err, credential.ErrNotFound) {
 			log.Error(ctx, "failed to get MCP connection OAuth client", "mcpConnectionID", mcpConnectionID, "error", err)
 			return nil, fmt.Errorf("failed to get MCP connection OAuth client: %w", err)
 		}
 
-		if client != nil && client.ClientID != "" {
-			clientIDOpt = optional.Of(client.ClientID)
-			if client.ClientSecret != "" {
-				clientSecretOpt = optional.Of(client.ClientSecret)
+		if stored != nil && stored.OAuth != nil && stored.OAuth.ClientID != "" {
+			clientIDOpt = optional.Of(stored.OAuth.ClientID)
+			if stored.HasSecret(credential.SecretRoleClientSecret) {
+				secret, err := r.credentials.Secret(ctx, key, credential.SecretRoleClientSecret)
+				if err != nil {
+					return nil, fmt.Errorf("failed to get MCP connection OAuth client: %w", err)
+				}
+				clientSecretOpt = optional.Of(string(secret))
 			}
 		}
 	}
@@ -3324,49 +3181,7 @@ func (r *mutationResolver) CreateWebhookDestination(ctx context.Context, input m
 	}
 
 	if input.Handler.IsSet() && input.Handler.Value() != nil {
-		handler := input.Handler.Value()
-
-		switch handler.Type {
-		case string(configuration.WebhookHandlerTypeExtism):
-			//OK
-		default:
-			return nil, fmt.Errorf("unsupported webhook handler type: %s", handler.Type)
-		}
-
-		var config map[string]string
-		if handler.Config.IsSet() && handler.Config.Value() != nil {
-			if inConfig, ok := handler.Config.Value().(map[string]any); ok {
-				config = make(map[string]string, len(inConfig))
-				for k, v := range inConfig {
-					if strVal, ok := v.(string); ok {
-						config[k] = strVal
-					} else {
-						return nil, fmt.Errorf("webhook handler config values must be strings")
-					}
-				}
-			} else {
-				return nil, fmt.Errorf("webhook handler config must be a map of string to string")
-			}
-		}
-
-		if handler.Code.Size > webhook.WebhookHandlerMaxCodeSizeBytes {
-			return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", webhook.WebhookHandlerMaxCodeSizeBytes)
-		}
-
-		codeBytes, err := io.ReadAll(handler.Code.File)
-		if err != nil {
-			log.Error(ctx, "failed to read webhook handler code", "error", err)
-			return nil, fmt.Errorf("failed to read webhook handler code: %w", err)
-		}
-		err = r.webhookHandlerQueries.CreateWebhookHandler(ctx, &configuration.WebhookHandlerCreateParams{
-			WebhookDestinationID: dest.ID,
-			Type:                 configuration.WebhookHandlerType(handler.Type),
-			Config:               config,
-			Code:                 codeBytes,
-		})
-
-		if err != nil {
-			log.Error(ctx, "failed to create webhook handler", "error", err)
+		if err := r.createWebhookHandler(ctx, dest.ID, input.Handler.Value()); err != nil {
 			return nil, err
 		}
 	}
@@ -3390,109 +3205,8 @@ func (r *mutationResolver) UpdateWebhookDestination(ctx context.Context, id comm
 	}
 
 	if input.Handler.IsSet() {
-		oldHandler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, dest.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			log.Error(ctx, "failed to get existing webhook handler", "webhookDestinationID", dest.ID, "error", err)
+		if err := r.updateWebhookHandler(ctx, dest.ID, input.Handler.Value()); err != nil {
 			return nil, err
-		}
-		if input.Handler.Value() == nil {
-			if oldHandler != nil {
-				// Delete existing handler
-				err = r.webhookHandlerQueries.DeleteWebhookHandlerByDestinationID(ctx, dest.ID)
-				if err != nil {
-					log.Error(ctx, "failed to delete webhook handler", "webhookDestinationID", dest.ID, "error", err)
-					return nil, err
-				}
-			}
-		} else {
-			handler := input.Handler.Value()
-
-			var handlerType optional.Optional[configuration.WebhookHandlerType]
-			if handler.Type.IsSet() {
-				if handler.Type.Value() == nil {
-					handlerType = optional.Nil[configuration.WebhookHandlerType]()
-				} else {
-					switch *handler.Type.Value() {
-					case string(configuration.WebhookHandlerTypeExtism):
-						wt := configuration.WebhookHandlerTypeExtism
-						handlerType = optional.Of(wt)
-					default:
-						return nil, fmt.Errorf("unsupported webhook handler type: %s", *handler.Type.Value())
-					}
-				}
-			}
-
-			var codeBytes optional.Optional[[]byte]
-			if handler.Code.IsSet() {
-				if handler.Code.Value() == nil {
-					codeBytes = optional.Nil[[]byte]()
-				} else {
-					if handler.Code.Value().Size > webhook.WebhookHandlerMaxCodeSizeBytes {
-						return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", webhook.WebhookHandlerMaxCodeSizeBytes)
-					}
-
-					cb, err := io.ReadAll(handler.Code.Value().File)
-					if err != nil {
-						log.Error(ctx, "failed to read webhook handler code", "error", err)
-						return nil, fmt.Errorf("failed to read webhook handler code: %w", err)
-					}
-					codeBytes = optional.Of(cb)
-				}
-			}
-
-			var config optional.Optional[map[string]string]
-			if handler.Config.IsSet() {
-				if handler.Config.Value() != nil {
-					if inConfig, ok := handler.Config.Value().(map[string]any); ok {
-						cfg := make(map[string]string, len(inConfig))
-						for k, v := range inConfig {
-							if strVal, ok := v.(string); ok {
-								cfg[k] = strVal
-							} else {
-								return nil, fmt.Errorf("webhook handler config values must be strings")
-							}
-						}
-						config = optional.Of(cfg)
-					} else {
-						return nil, fmt.Errorf("webhook handler config must be a map of string to string")
-					}
-				} else {
-					// Explicitly setting config to null clears it
-					config = optional.Of(map[string]string{})
-				}
-			}
-
-			if oldHandler == nil {
-				if !handlerType.HasValue() {
-					return nil, fmt.Errorf("webhook handler type is required when creating a new handler")
-				}
-				if !codeBytes.HasValue() {
-					return nil, fmt.Errorf("webhook handler code is required when creating a new handler")
-				}
-				err = r.webhookHandlerQueries.CreateWebhookHandler(ctx, &configuration.WebhookHandlerCreateParams{
-					WebhookDestinationID: dest.ID,
-					Type:                 handlerType.Value(),
-					Config:               config.Value(),
-					Code:                 codeBytes.Value(),
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to create webhook handler", "webhookDestinationID", dest.ID, "error", err)
-					return nil, err
-				}
-			} else {
-
-				err = r.webhookHandlerQueries.UpdateWebhookHandlerByDestinationID(ctx, dest.ID, &configuration.WebhookHandlerUpdateParams{
-					Config: config,
-					Code:   codeBytes,
-					Type:   handlerType,
-				})
-
-				if err != nil {
-					log.Error(ctx, "failed to update webhook handler", "webhookDestinationID", dest.ID, "error", err)
-					return nil, err
-				}
-			}
 		}
 	}
 
@@ -3503,7 +3217,7 @@ func (r *mutationResolver) UpdateWebhookDestination(ctx context.Context, id comm
 func (r *mutationResolver) DeleteWebhookDestinations(ctx context.Context, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) (*model.DeleteResults, error) {
 	results := make([]string, len(webhookDestinationIDs))
 	for i, webhookDestinationID := range webhookDestinationIDs {
-		err := r.webhookDestinationQueries.DeleteWebhookDestination(ctx, webhookDestinationID)
+		err := r.deleteWebhookDestination(ctx, webhookDestinationID)
 		if err != nil {
 			log.Error(ctx, "failed to delete webhook destination", "webhookDestinationID", webhookDestinationID, "error", err)
 			return nil, err
@@ -3587,18 +3301,25 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 	}
 	defer done()
 
+	public, secrets, err := r.splitModelProviderSecrets(providerType, confSeri)
+	if err != nil {
+		return nil, err
+	}
 	created, err := log.Check(
 		r.modelProviderQueries.CreateModelProvider(ctx, &configuration.ModelProviderCreateParams{
 			Name:           input.Name,
 			Description:    OptOfOmittable(input.Description),
 			ProviderType:   providerType,
-			ProviderConfig: json.RawMessage(confSeri),
+			ProviderConfig: public,
 			Tags:           input.Tags.Value(),
 		}),
 	).LogError(ctx, "failed to create model provider")
 	if err != nil {
 		log.Error(ctx, "failed to create model provider", "error", err)
 		return nil, fmt.Errorf("failed to create model provider: %w", err)
+	}
+	if err := r.storeModelProviderSecrets(ctx, created.ID, secrets); err != nil {
+		return nil, err
 	}
 
 	for _, params := range modelParams {
@@ -3626,11 +3347,15 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 
 // UpdateModelProvider is the resolver for the updateModelProvider field.
 func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) (*configuration.ModelProvider, error) {
-	prev, err := log.Check(
+	stored, err := log.Check(
 		r.modelProviderQueries.GetModelProvider(ctx, id),
 	).LogError(ctx, "failed to get old model provider")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
+	}
+	prev, err := r.modelProviderWithSecrets(ctx, stored)
+	if err != nil {
+		return nil, err
 	}
 
 	adapter, err := adapterFor(prev.ProviderType)
@@ -3674,12 +3399,21 @@ func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.En
 	}
 
 	params := &configuration.ModelProviderUpdateParams{
-		Name:           OptOfOmittable(input.Name),
-		Description:    OptOfOmittable(input.Description),
-		ProviderConfig: updatedConfig,
-		Tags:           tagsOfOmittable(input.Tags),
+		Name:        OptOfOmittable(input.Name),
+		Description: OptOfOmittable(input.Description),
+		Tags:        tagsOfOmittable(input.Tags),
 	}
 	return tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.ModelProvider, error) {
+		if updatedConfig.HasValue() {
+			public, secrets, err := r.splitModelProviderSecrets(prev.ProviderType, updatedConfig.Value())
+			if err != nil {
+				return nil, err
+			}
+			if err := r.storeModelProviderSecrets(ctx, id, secrets); err != nil {
+				return nil, err
+			}
+			params.ProviderConfig = optional.Of(public)
+		}
 		provider, err := log.Check(
 			r.modelProviderQueries.UpdateModelProvider(ctx, id, params),
 		).LogError(ctx, "failed to update model provider")
@@ -3702,6 +3436,10 @@ func (r *mutationResolver) DeleteModelProviders(ctx context.Context, modelProvid
 			log.Error(ctx, "failed to delete model provider", "modelProviderID", modelProviderID, "error", err)
 			return nil, fmt.Errorf("failed to delete model provider: %w", err)
 		}
+		// After the delete, which is refused for a provider in use.
+		if err := r.credentials.Delete(ctx, provider.CredentialKey(modelProviderID.ExternalRepresentation())); err != nil {
+			return nil, err
+		}
 		results[i] = modelProviderID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{
@@ -3711,11 +3449,15 @@ func (r *mutationResolver) DeleteModelProviders(ctx context.Context, modelProvid
 
 // CreateModelProfile is the resolver for the createModelProfile field.
 func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) (*configuration.ModelProfile, error) {
-	modelProvider, err := log.Check(
+	storedModelprovider, err := log.Check(
 		r.modelProviderQueries.GetModelProvider(ctx, providerID),
 	).LogError(ctx, "failed to get model provider")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
+	}
+	modelProvider, err := r.modelProviderWithSecrets(ctx, storedModelprovider)
+	if err != nil {
+		return nil, err
 	}
 	params, err := modelProfileCreateParams(r.providers, providerID, modelProvider.ProviderType, &input)
 	if err != nil {
@@ -3747,7 +3489,10 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 	// so no read of the provider is necessary.
 	if params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) &&
 		probeRequested(ctx, input.Probe, params.ProfileConfig.Value()) {
-		owner := &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig}
+		owner, err := r.modelProviderWithSecrets(ctx, &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig})
+		if err != nil {
+			return nil, err
+		}
 		if err := refuseRejectedModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
 			return nil, err
 		}
@@ -3759,7 +3504,7 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 
 // ProbeModelProfile is the resolver for the refuseRejectedModelProfile field.
 func (r *mutationResolver) ProbeModelProfile(ctx context.Context, credentials model.ModelProviderCredentials, configuration model.ModelProfileConfigInput) (*model.ProfileProbeResult, error) {
-	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
+	providerType, conf, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -3768,7 +3513,7 @@ func (r *mutationResolver) ProbeModelProfile(ctx context.Context, credentials mo
 
 // ProbeEmbeddingProfile is the resolver for the refuseRejectedEmbeddingProfile field.
 func (r *mutationResolver) ProbeEmbeddingProfile(ctx context.Context, credentials model.ModelProviderCredentials, configuration model.EmbeddingProfileConfigInput) (*model.ProfileProbeResult, error) {
-	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
+	providerType, conf, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -4000,7 +3745,7 @@ func (r *mutationResolver) CreateInstalledParticle(ctx context.Context, input mo
 		if err := r.writeInstalledParticleMounts(ctx, ip.ID, input.Mounts); err != nil {
 			return result{}, fmt.Errorf("write mounts: %w", err)
 		}
-		credStore := r.particleService.CredFactory().Scoped(particle.ID(ip.ID.ExternalRepresentation()))
+		credStore := particle.NewCredentialStore(r.credentials, particle.ID(ip.ID.ExternalRepresentation()))
 		for _, c := range parsedCreds {
 			if _, err := credStore.Put(ctx, c.name, c.method, c.meta, c.secrets...); err != nil {
 				return result{}, fmt.Errorf("write credential %q: %w", c.name, err)
@@ -4168,7 +3913,7 @@ func (r *mutationResolver) UpdateInstalledParticle(ctx context.Context, input mo
 				return result{}, err
 			}
 		}
-		credStore := r.particleService.CredFactory().Scoped(particle.ID(install.ID.ExternalRepresentation()))
+		credStore := particle.NewCredentialStore(r.credentials, particle.ID(install.ID.ExternalRepresentation()))
 		for _, c := range parsedCreds {
 			if _, err := credStore.Put(ctx, c.name, c.method, c.meta, c.secrets...); err != nil {
 				return result{}, fmt.Errorf("write credential %q: %w", c.name, err)
@@ -4188,6 +3933,10 @@ func (r *mutationResolver) DeleteInstalledParticles(ctx context.Context, install
 	for i, installedParticleID := range installedParticleIDs {
 		if err := r.installedParticleQueries.DeleteInstalledParticle(ctx, installedParticleID); err != nil {
 			log.Error(ctx, "failed to delete installed particle", "installedParticleID", installedParticleID, "error", err)
+			return nil, err
+		}
+		// After the delete, which is refused for a particle in use.
+		if err := r.credentials.DeleteOwner(ctx, installedParticleCredentialOwner(installedParticleID)); err != nil {
 			return nil, err
 		}
 		results[i] = installedParticleID.ExternalRepresentation()
@@ -4738,9 +4487,13 @@ func (r *mutationResolver) DeleteWorkspaceKeyValue(ctx context.Context, id commo
 
 // CreateEmbeddingProfile is the resolver for the createEmbeddingProfile field.
 func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
-	modelProvider, err := log.Check(
+	storedModelprovider, err := log.Check(
 		r.modelProviderQueries.GetModelProvider(ctx, providerID),
 	).LogError(ctx, "failed to get model provider", "providerID", providerID)
+	if err != nil {
+		return nil, err
+	}
+	modelProvider, err := r.modelProviderWithSecrets(ctx, storedModelprovider)
 	if err != nil {
 		return nil, err
 	}
@@ -4766,9 +4519,13 @@ func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common
 	if err != nil {
 		return nil, err
 	}
-	owner, err := log.Check(
+	storedOwner, err := log.Check(
 		r.modelProviderQueries.GetModelProvider(ctx, profile.ProviderID),
 	).LogError(ctx, "failed to get model provider", "providerID", profile.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := r.modelProviderWithSecrets(ctx, storedOwner)
 	if err != nil {
 		return nil, err
 	}
@@ -5638,7 +5395,7 @@ func (r *queryResolver) ModelProfile(ctx context.Context, id common.EntityID[con
 
 // ModelProviderModels is the resolver for the modelProviderModels field.
 func (r *queryResolver) ModelProviderModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error) {
-	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
+	providerType, conf, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -5655,7 +5412,7 @@ func (r *queryResolver) ModelProviderModels(ctx context.Context, credentials mod
 
 // ModelProviderEmbeddingModels is the resolver for the modelProviderEmbeddingModels field.
 func (r *queryResolver) ModelProviderEmbeddingModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error) {
-	providerType, conf, err := resolveCredentials(ctx, r.providers, r.modelProviderQueries, credentials)
+	providerType, conf, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -7140,13 +6897,40 @@ func (r *webhookDestinationResolver) Handler(ctx context.Context, obj *configura
 }
 
 // Type is the resolver for the type field.
-func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.WebhookHandler) (string, error) {
-	panic(fmt.Errorf("not implemented: Type - type"))
+func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error) {
+	return webhookHandlerTypeToGraphQL(obj.Type)
 }
 
 // Config is the resolver for the config field.
 func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error) {
 	return obj.Config, nil
+}
+
+// Code is the resolver for the code field.
+func (r *webhookHandlerResolver) Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error) {
+	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifactWithoutBytes(ctx, obj.ArtifactID)
+	if err != nil {
+		return log.Check[*model.WebhookHandlerCode](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerID", obj.ID)
+	}
+	return &model.WebhookHandlerCode{
+		ArtifactID:  obj.ArtifactID,
+		HandlerType: obj.Type,
+		Size:        int(artifact.ArtifactSize),
+		SHA256:      artifact.ArtifactSHA256,
+	}, nil
+}
+
+// Script is the resolver for the script field.
+func (r *webhookHandlerCodeResolver) Script(ctx context.Context, obj *model.WebhookHandlerCode) (*string, error) {
+	if obj.HandlerType != configuration.WebhookHandlerTypeJavaScript {
+		return nil, nil
+	}
+	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifact(ctx, obj.ArtifactID)
+	if err != nil {
+		return log.Check[*string](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerArtifactID", obj.ArtifactID)
+	}
+	script := string(artifact.ArtifactBytes)
+	return &script, nil
 }
 
 // Scope is the resolver for the scope field.
@@ -7340,6 +7124,11 @@ func (r *Resolver) WebhookHandler() generated.WebhookHandlerResolver {
 	return &webhookHandlerResolver{r}
 }
 
+// WebhookHandlerCode returns generated.WebhookHandlerCodeResolver implementation.
+func (r *Resolver) WebhookHandlerCode() generated.WebhookHandlerCodeResolver {
+	return &webhookHandlerCodeResolver{r}
+}
+
 // Workspace returns generated.WorkspaceResolver implementation.
 func (r *Resolver) Workspace() generated.WorkspaceResolver { return &workspaceResolver{r} }
 
@@ -7390,4 +7179,5 @@ type traceModelResolver struct{ *Resolver }
 type traceRequestResolver struct{ *Resolver }
 type webhookDestinationResolver struct{ *Resolver }
 type webhookHandlerResolver struct{ *Resolver }
+type webhookHandlerCodeResolver struct{ *Resolver }
 type workspaceResolver struct{ *Resolver }

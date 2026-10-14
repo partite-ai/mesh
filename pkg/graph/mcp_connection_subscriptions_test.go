@@ -11,6 +11,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"zombiezen.com/go/sqlite/sqlitex"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
@@ -36,7 +37,7 @@ func subscriptionResolver(t *testing.T) (*Resolver, *tx.DB) {
 	if err != nil {
 		t.Fatalf("open migrator: %v", err)
 	}
-	if err := confmigrations.Migrate(migrator, "sqlite"); err != nil {
+	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	migrator.Close()
@@ -56,6 +57,7 @@ func subscriptionResolver(t *testing.T) (*Resolver, *tx.DB) {
 	txDB := tx.NewDB(pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool)))
 	return &Resolver{
 		db:                               txDB,
+		credentials:                      credential.NewStoreService(credential.NewMemoryStore(), nil),
 		mcpConnectionSubscriptionQueries: configuration.NewMcpConnectionSubscriptionQueries(txDB),
 		mcpConnectionTunnelKeyQueries:    configuration.NewMcpConnectionTunnelKeyQueries(txDB),
 		mcpTunnelStore:                   confruntime.NewMcpTunnelStore(txDB),

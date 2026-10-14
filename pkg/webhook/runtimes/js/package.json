@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "description": "Bundles the buffer package into the javascript webhook runtime.",
+  "dependencies": {
+    "buffer": "6.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

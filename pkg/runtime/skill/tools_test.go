@@ -6,20 +6,10 @@ import (
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool/externaltooltest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
-
-type recordingReplier struct {
-	response *externaltool.CallResponse
-}
-
-func (r *recordingReplier) Reply(response *externaltool.CallResponse) error {
-	r.response = response
-	return nil
-}
-
-func (r *recordingReplier) GetResumeToken() serializable.Value { return nil }
 
 var pdfForms = Skill{
 	ID:           "skill-1",
@@ -53,19 +43,18 @@ func callTool(t *testing.T, h ToolHandler, agentKey string, toolName string, arg
 	for k, v := range args {
 		props = append(props, serializable.ObjectProperty{Key: k, Value: serializable.VString(v)})
 	}
-	replier := &recordingReplier{}
-	err := h.HandleToolRequest(context.Background(), &externaltool.CallRequest{
+	result, err := externaltooltest.Run(context.Background(), h, &externaltool.CallRequest{
 		ToolURL: toolURL(agentKey, toolName),
 		Input:   serializable.NewMap(props...),
-		Replier: replier,
-	})
+	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if replier.response == nil || len(replier.response.Output) != 1 {
-		t.Fatalf("response = %+v", replier.response)
+	response := result.Response
+	if response == nil || len(response.Output) != 1 {
+		t.Fatalf("response = %+v", response)
 	}
-	return string(replier.response.Output[0].(serializable.VString)), replier.response.IsError
+	return string(response.Output[0].(serializable.VString)), response.IsError
 }
 
 func TestLoadSkill(t *testing.T) {
@@ -113,7 +102,7 @@ func TestReadSkillFileWithUnknownPath(t *testing.T) {
 }
 
 func TestContextProviderOffersSkillNames(t *testing.T) {
-	defs, err := NewContextProvider("poet", []Skill{pdfForms, haiku}).GetAgentToolDefinitions(context.Background(), nil, nil)
+	defs, err := toolDefinitionsOf(NewContextProvider("poet", []Skill{pdfForms, haiku}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +148,7 @@ func TestInstructionsPart(t *testing.T) {
 }
 
 func TestContextProviderListsSkills(t *testing.T) {
-	parts, err := NewContextProvider("poet", []Skill{pdfForms, haiku}).GetAgentContextParts(context.Background(), nil, nil, nil)
+	parts, err := contextPartsOf(NewContextProvider("poet", []Skill{pdfForms, haiku}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +161,7 @@ func TestContextProviderListsSkills(t *testing.T) {
 		t.Errorf("section = %q", enc.sectionName)
 	}
 
-	parts, err = NewContextProvider("poet", nil).GetAgentContextParts(context.Background(), nil, nil, nil)
+	parts, err = contextPartsOf(NewContextProvider("poet", nil))
 	if err != nil || len(parts) != 0 {
 		t.Errorf("an agent with no skills got %d parts, %v", len(parts), err)
 	}
@@ -196,7 +185,7 @@ func TestEachAgentFindsItsOwnSkillOfAName(t *testing.T) {
 }
 
 func TestToolURLsNameTheAgent(t *testing.T) {
-	defs, err := NewContextProvider("cagv_1", []Skill{haiku}).GetAgentToolDefinitions(context.Background(), nil, nil)
+	defs, err := toolDefinitionsOf(NewContextProvider("cagv_1", []Skill{haiku}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,4 +205,20 @@ func TestDuplicateName(t *testing.T) {
 	if name, ok := DuplicateName([]Skill{haiku, pdfForms, copied}); !ok || name != "haiku" {
 		t.Errorf("DuplicateName = %q, %v", name, ok)
 	}
+}
+
+func toolDefinitionsOf(p ContextProvider) ([]*externaltool.Definition, error) {
+	c, err := p.PrepareAgentContext(context.Background(), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	return c.ToolDefinitions(context.Background())
+}
+
+func contextPartsOf(p ContextProvider) ([]model.MessagePart, error) {
+	c, err := p.PrepareAgentContext(context.Background(), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	return c.ContextParts(context.Background(), nil)
 }

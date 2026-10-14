@@ -25,4 +25,5 @@ USER nonroot:nonroot
 VOLUME [ "/var/lib/partite" ]
 ENV DB_URL=file:/var/lib/partite/partite.db
 ENV MCP_QUEUE_DB_URL=file:/var/lib/partite/mcp_queue.db
+ENV CREDENTIALS_DB_URL=file:/var/lib/partite/credentials.db
 CMD ["/partite-server"]
