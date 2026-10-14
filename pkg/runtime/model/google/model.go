@@ -16,22 +16,29 @@ import (
 )
 
 type GoogleModel struct {
-	client *genai.Client
-	conf   *model.ProfileConfig
+	client  *genai.Client
+	conf    *model.ProfileConfig
+	options model.ModelOptions
 }
 
 func newModel(
 	ctx context.Context,
 	provider *ModelProviderConfig,
 	profile *model.ProfileConfig,
+	options model.ModelOptions,
 ) (*GoogleModel, error) {
 	client, err := newClient(ctx, provider)
 	if err != nil {
 		return nil, err
 	}
+	client, err = wrapUsageClient(ctx, client)
+	if err != nil {
+		return nil, err
+	}
 	return &GoogleModel{
-		client: client,
-		conf:   profile,
+		client:  client,
+		conf:    profile,
+		options: options,
 	}, nil
 }
 
@@ -112,6 +119,7 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 		config.ResponseJsonSchema = jsonSchema
 	}
 
+	ctx, capture := withUsageCapture(ctx)
 	resp, err := m.client.Models.GenerateContent(ctx, m.conf.Model, contents, config)
 	if err != nil {
 		// The SDK returns APIError as a value, not a pointer.
@@ -132,7 +140,9 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, err
 	}
 
-	setUsage(ctx, m.conf.Model, resp)
+	usage := normalizeUsage(resp, m.conf.Model, capture)
+	usage.Metadata.RequestModalities = requestModalities(contents, systemContents)
+	trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, usage))
 	candidate, err := finishedCandidate(resp)
 	if err != nil {
 		return nil, err
@@ -233,15 +243,6 @@ func finishedCandidate(resp *genai.GenerateContentResponse) (*genai.Candidate, e
 		return nil, errors.New("Gemini returned an empty answer")
 	}
 	return candidate, nil
-}
-
-// setUsage records what a response cost.
-func setUsage(ctx context.Context, modelID string, resp *genai.GenerateContentResponse) {
-	usage := resp.UsageMetadata
-	if usage == nil {
-		return
-	}
-	trace.SetModelUsage(ctx, int64(usage.PromptTokenCount), outputTokens(usage), modelID, usage)
 }
 
 // outputTokens is what Gemini bills as output: it counts the thinking apart

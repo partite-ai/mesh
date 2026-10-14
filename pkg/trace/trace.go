@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ type modelTrace struct {
 	timeStart    time.Time
 	timeEnd      time.Time
 	config       any
-	usage        *usage
+	usage        *ModelTraceRecord
 }
 
 type modelTraceKeyType struct{}
@@ -232,25 +233,51 @@ func AddUserMessage(ctx context.Context, parts []model.MessagePart) {
 	}
 }
 
-type usage struct {
-	TokensIn  int64
-	TokensOut int64
-	ModelName string
-	UsageRaw  any
-}
-
-func SetModelUsage(ctx context.Context, tokensIn, tokensOut int64, modelName string, usageRaw any) {
+// SetModelUsage stores an immutable snapshot. Pricing has already run in the
+// vendor adapter; trace submission must not price the request again.
+func SetModelUsage(ctx context.Context, usage model.ModelUsage) {
 	mt, ok := modelTraceFromContext(ctx)
 	if !ok {
 		return
 	}
-
-	mt.usage = &usage{
-		TokensIn:  tokensIn,
-		TokensOut: tokensOut,
-		ModelName: modelName,
-		UsageRaw:  usageRaw,
+	record := &ModelTraceRecord{
+		TokensIn: optionalTokens(usage.Usage.InputTokens), TokensOut: optionalTokens(usage.Usage.OutputTokens),
+		TokensTotal: optionalTokens(usage.Usage.TotalTokens), TokensUncachedIn: optionalTokens(usage.Usage.UncachedInputTokens),
+		TokensCacheRead: optionalTokens(usage.Usage.CacheReadTokens), TokensCacheWrite: optionalTokens(usage.Usage.CacheWriteTokens),
+		TokensReasoning: optionalTokens(usage.Usage.ReasoningTokens),
 	}
+	if usage.ModelName != "" {
+		record.ModelName = optional.Of(usage.ModelName)
+	}
+	if len(usage.RawUsage) > 0 && json.Valid(usage.RawUsage) {
+		record.Usage = optional.Of(append(json.RawMessage(nil), usage.RawUsage...))
+	}
+	usage.Metadata.Version = 1
+	usage.Metadata.Usage = usage.Usage
+	record.Metadata = marshalTraceJSON(ctx, "metadata", usage.Metadata)
+	if usage.Cost != nil {
+		record.CostBreakdown = marshalTraceJSON(ctx, "cost breakdown", usage.Cost)
+		if usage.Cost.Status == model.CostComplete && usage.Cost.TotalUSD != nil && *usage.Cost.TotalUSD >= 0 && !math.IsNaN(*usage.Cost.TotalUSD) && !math.IsInf(*usage.Cost.TotalUSD, 0) && record.CostBreakdown.HasValue() {
+			record.CostTotal = optional.Of(*usage.Cost.TotalUSD)
+		}
+	}
+	mt.usage = record
+}
+
+func optionalTokens(n *int64) optional.Optional[int] {
+	if n == nil || *n < 0 || int64(int(*n)) != *n {
+		return optional.Nil[int]()
+	}
+	return optional.Of(int(*n))
+}
+
+func marshalTraceJSON(ctx context.Context, field string, value any) optional.Optional[json.RawMessage] {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		log.Warn(ctx, "failed to marshal model trace JSON", "field", field, "reason", "invalid_json")
+		return optional.Nil[json.RawMessage]()
+	}
+	return optional.Of(json.RawMessage(raw))
 }
 
 func SetModelConfig(ctx context.Context, provider model.ProviderType, config any) {
@@ -312,40 +339,21 @@ func addAgentMessage(ctx context.Context, parts []model.ModelResponsePart, isErr
 		return
 	}
 
-	config := optional.Nil[json.RawMessage]()
-	if modelTrace.config != nil {
-		configBytes, err := json.Marshal(modelTrace.config)
-		if err != nil {
-			log.Error(ctx, "failed to marshal model trace config", "error", err)
-			return
-		}
-		config = optional.Of(json.RawMessage(configBytes))
-	}
-
-	usageRaw := optional.Nil[json.RawMessage]()
-	tokensIn := optional.Nil[int]()
-	tokensOut := optional.Nil[int]()
-	modelName := optional.Nil[string]()
-
+	record := &ModelTraceRecord{}
 	if modelTrace.usage != nil {
-		tokensIn = optional.Of(int(modelTrace.usage.TokensIn))
-		tokensOut = optional.Of(int(modelTrace.usage.TokensOut))
-		modelName = optional.Of(modelTrace.usage.ModelName)
-
-		usageBytes, err := json.Marshal(modelTrace.usage.UsageRaw)
-		if err != nil {
-			log.Error(ctx, "failed to marshal model trace usage", "error", err)
-			return
-		}
-		usageRaw = optional.Of(json.RawMessage(usageBytes))
+		*record = *modelTrace.usage
 	}
-
+	record.ProviderType = modelTrace.providerType
+	record.TraceMessageID = traceMessageID
+	record.TimeStart, record.TimeEnd = modelTrace.timeStart, modelTrace.timeEnd
+	if modelTrace.config != nil {
+		record.Config = marshalTraceJSON(ctx, "config", modelTrace.config)
+	}
 	provider, ok := providerFromContext(ctx)
 	if !ok {
 		return
 	}
-
-	err = provider.createModelTrace(ctx, modelTrace.providerType, traceMessageID, modelTrace.timeStart, modelTrace.timeEnd, tokensIn, tokensOut, modelName, config, usageRaw)
+	err = provider.createModelTrace(ctx, record)
 	if err != nil {
 		log.Error(ctx, "failed to create model trace", "error", err)
 		return

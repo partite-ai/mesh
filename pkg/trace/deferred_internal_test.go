@@ -2,12 +2,9 @@ package trace
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
-	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -26,6 +23,7 @@ type recordedMessage struct {
 type recordingProvider struct {
 	messages    []recordedMessage
 	modelTraces []EncodedTraceMessageID
+	modelRecord *ModelTraceRecord
 }
 
 func (p *recordingProvider) createTraceMessage(_ context.Context, hopID EncodedTraceHopID, role trace.TraceRole, _ serializable.Value, _ bool, _ optional.Optional[string]) (EncodedTraceMessageID, error) {
@@ -34,8 +32,9 @@ func (p *recordingProvider) createTraceMessage(_ context.Context, hopID EncodedT
 	return id, nil
 }
 
-func (p *recordingProvider) createModelTrace(_ context.Context, _ configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, _, _ time.Time, _, _ optional.Optional[int], _ optional.Optional[string], _ optional.Optional[json.RawMessage], _ optional.Optional[json.RawMessage]) error {
-	p.modelTraces = append(p.modelTraces, traceMessageID)
+func (p *recordingProvider) createModelTrace(_ context.Context, record *ModelTraceRecord) error {
+	p.modelTraces = append(p.modelTraces, record.TraceMessageID)
+	p.modelRecord = record
 	return nil
 }
 
@@ -74,7 +73,13 @@ func TestADeferredModelCallIsWrittenWhenFlushed(t *testing.T) {
 
 	callCtx := AgentStart(deferred.Context(context.Background()))
 	AddUserMessage(callCtx, []model.MessagePart{model.NewUserMessagePart(serializable.VString("hello?"))})
-	SetModelUsage(callCtx, 10, 2, "test-model", map[string]int{"in": 10})
+	in, out, total := int64(10), int64(2), int64(12)
+	cost := .01
+	SetModelUsage(callCtx, model.ModelUsage{
+		ModelName: "test-model",
+		Usage:     model.Usage{InputTokens: &in, OutputTokens: &out, TotalTokens: &total},
+		Cost:      &model.CostBreakdown{Version: 1, Currency: "USD", Status: model.CostComplete, TotalUSD: &cost},
+	})
 	AgentEnd(callCtx, nil)
 
 	if len(provider.messages) != 0 || len(provider.modelTraces) != 0 {
@@ -96,6 +101,9 @@ func TestADeferredModelCallIsWrittenWhenFlushed(t *testing.T) {
 	}
 	if len(provider.modelTraces) != 1 || provider.modelTraces[0] != agent.id {
 		t.Errorf("model traces = %v, want one on %s", provider.modelTraces, agent.id)
+	}
+	if provider.modelRecord == nil || provider.modelRecord.TokensTotal.Value() != 12 || provider.modelRecord.CostTotal.Value() != cost || !provider.modelRecord.CostBreakdown.HasValue() || !provider.modelRecord.Metadata.HasValue() {
+		t.Fatalf("deferred model usage or cost lost: %#v", provider.modelRecord)
 	}
 
 	if err := deferred.Flush(ctx); err != nil {

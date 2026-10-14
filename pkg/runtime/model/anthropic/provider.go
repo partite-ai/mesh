@@ -67,8 +67,8 @@ func (p anthropicProvider) opts() []option.RequestOption {
 	return []option.RequestOption{option.WithBaseURL(p.baseURL)}
 }
 
-func (p anthropicProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig) (model.Model, error) {
-	return newModel(c, profile, p.opts()...), nil
+func (p anthropicProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	return newModel(c, profile, options, p.opts()...), nil
 }
 
 // parametersFor is the provider list narrowed by what the Models API reports

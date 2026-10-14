@@ -18,7 +18,7 @@ func TestAFunctionCallIsReplayedAsReturned(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: toolCallResponse}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"})
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestAFunctionCallStoredWithoutItsItemIsRebuilt(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: toolCallResponse}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"})
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

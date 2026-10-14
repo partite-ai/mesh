@@ -50,7 +50,29 @@ type Provider interface {
 	// findHopByCheckpoint returns sql.ErrNoRows if no hop has the checkpoint.
 	findHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (EncodedTraceHopID, error)
 	createTraceMessage(ctx context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error)
-	createModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error
+	createModelTrace(ctx context.Context, record *ModelTraceRecord) error
+}
+
+// ModelTraceRecord is the completed request snapshot shared by local and remote
+// trace stores. Unknown measurements remain SQL NULL.
+type ModelTraceRecord struct {
+	ProviderType     configuration.ModelProviderType
+	TraceMessageID   EncodedTraceMessageID
+	TimeStart        time.Time
+	TimeEnd          time.Time
+	TokensIn         optional.Optional[int]
+	TokensOut        optional.Optional[int]
+	TokensTotal      optional.Optional[int]
+	TokensUncachedIn optional.Optional[int]
+	TokensCacheRead  optional.Optional[int]
+	TokensCacheWrite optional.Optional[int]
+	TokensReasoning  optional.Optional[int]
+	CostTotal        optional.Optional[float64]
+	ModelName        optional.Optional[string]
+	Config           optional.Optional[json.RawMessage]
+	Usage            optional.Optional[json.RawMessage]
+	Metadata         optional.Optional[json.RawMessage]
+	CostBreakdown    optional.Optional[json.RawMessage]
 }
 
 // EncodedTraceRequestID, EncodedTraceHopID and EncodedTraceMessageID are the
@@ -157,21 +179,20 @@ func (p *dbTraceProvider) findHopByCheckpoint(ctx context.Context, checkpoint ch
 	return EncodedTraceHopID(hopCheckpoint.HopID.ExternalRepresentation()), nil
 }
 
-func (p *dbTraceProvider) createModelTrace(ctx context.Context, provider configuration.ModelProviderType, encodedTraceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
-	traceMessageID, err := common.ParseID[trace.TraceMessage](string(encodedTraceMessageID))
+func (p *dbTraceProvider) createModelTrace(ctx context.Context, record *ModelTraceRecord) error {
+	traceMessageID, err := common.ParseID[trace.TraceMessage](string(record.TraceMessageID))
 	if err != nil {
 		return err
 	}
 	params := &trace.TraceModelCreateParams{
-		ProviderType:   provider,
-		TraceMessageID: traceMessageID,
-		TimeStart:      timeStart,
-		TimeEnd:        timeEnd,
-		TokensIn:       tokensIn,
-		TokensOut:      tokensOut,
-		ModelName:      modelName,
-		Config:         config,
-		Usage:          usage,
+		ProviderType: record.ProviderType, TraceMessageID: traceMessageID,
+		TimeStart: record.TimeStart, TimeEnd: record.TimeEnd,
+		TokensIn: record.TokensIn, TokensOut: record.TokensOut, ModelName: record.ModelName,
+		Config: record.Config, Usage: record.Usage,
+		TokensTotal: record.TokensTotal, TokensUncachedIn: record.TokensUncachedIn,
+		TokensCacheRead: record.TokensCacheRead, TokensCacheWrite: record.TokensCacheWrite,
+		TokensReasoning: record.TokensReasoning, CostTotal: record.CostTotal,
+		Metadata: record.Metadata, CostBreakdown: record.CostBreakdown,
 	}
 	_, err = p.modelTraceQueries.CreateTraceModel(ctx, params)
 	return err

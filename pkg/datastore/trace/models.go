@@ -166,29 +166,45 @@ type traceMessageQueries interface {
 }
 
 type TraceModel struct {
-	ID             TraceModelID                       `modelg:"pk,computed"`
-	TraceMessageID TraceMessageID                     `modelg:"immutable"`
-	TimeStart      time.Time                          `modelg:"immutable"`
-	TimeEnd        time.Time                          `modelg:"immutable"`
-	ProviderType   configuration.ModelProviderType    `modelg:"computed"`
-	TokensIn       optional.Optional[int]             `modelg:"immutable"`
-	TokensOut      optional.Optional[int]             `modelg:"immutable"`
-	ModelName      optional.Optional[string]          `modelg:"immutable"`
-	Config         optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
-	Usage          optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
-	CreatedAt      time.Time                          `modelg:"computed"`
+	ID               TraceModelID                       `modelg:"pk,computed"`
+	TraceMessageID   TraceMessageID                     `modelg:"immutable"`
+	TimeStart        time.Time                          `modelg:"immutable"`
+	TimeEnd          time.Time                          `modelg:"immutable"`
+	ProviderType     configuration.ModelProviderType    `modelg:"computed"`
+	TokensIn         optional.Optional[int]             `modelg:"immutable"`
+	TokensOut        optional.Optional[int]             `modelg:"immutable"`
+	ModelName        optional.Optional[string]          `modelg:"immutable"`
+	Config           optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
+	Usage            optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
+	TokensTotal      optional.Optional[int]             `modelg:"immutable"`
+	TokensUncachedIn optional.Optional[int]             `modelg:"immutable"`
+	TokensCacheRead  optional.Optional[int]             `modelg:"immutable"`
+	TokensCacheWrite optional.Optional[int]             `modelg:"immutable"`
+	TokensReasoning  optional.Optional[int]             `modelg:"immutable"`
+	CostTotal        optional.Optional[float64]         `modelg:"immutable"`
+	Metadata         optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
+	CostBreakdown    optional.Optional[json.RawMessage] `modelg:"immutable,converter:json"`
+	CreatedAt        time.Time                          `modelg:"computed"`
 }
 
 type TraceModelCreateParams struct {
-	TraceMessageID TraceMessageID
-	ProviderType   configuration.ModelProviderType
-	TimeStart      time.Time
-	TimeEnd        time.Time
-	TokensIn       optional.Optional[int]
-	TokensOut      optional.Optional[int]
-	ModelName      optional.Optional[string]
-	Config         optional.Optional[json.RawMessage] `modelg:"converter:json"`
-	Usage          optional.Optional[json.RawMessage] `modelg:"converter:json"`
+	TraceMessageID   TraceMessageID
+	ProviderType     configuration.ModelProviderType
+	TimeStart        time.Time
+	TimeEnd          time.Time
+	TokensIn         optional.Optional[int]
+	TokensOut        optional.Optional[int]
+	ModelName        optional.Optional[string]
+	Config           optional.Optional[json.RawMessage] `modelg:"converter:json"`
+	Usage            optional.Optional[json.RawMessage] `modelg:"converter:json"`
+	TokensTotal      optional.Optional[int]
+	TokensUncachedIn optional.Optional[int]
+	TokensCacheRead  optional.Optional[int]
+	TokensCacheWrite optional.Optional[int]
+	TokensReasoning  optional.Optional[int]
+	CostTotal        optional.Optional[float64]
+	Metadata         optional.Optional[json.RawMessage] `modelg:"converter:json"`
+	CostBreakdown    optional.Optional[json.RawMessage] `modelg:"converter:json"`
 }
 
 type traceModelQueries interface {

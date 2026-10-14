@@ -2,10 +2,7 @@ package trace
 
 import (
 	"context"
-	"encoding/json"
-	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -43,7 +40,7 @@ type TraceRemote interface {
 	CreateTraceHopCheckpoint(ctx context.Context, hopID EncodedTraceHopID, checkpointID checkpoint.ID) error
 	FindHopByCheckpoint(ctx context.Context, checkpointID checkpoint.ID) (EncodedTraceHopID, error)
 	CreateTraceMessage(ctx context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error)
-	CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error
+	CreateModelTrace(ctx context.Context, record *ModelTraceRecord) error
 }
 
 // NewRemoteProvider returns a Provider whose method bodies delegate to a
@@ -94,8 +91,8 @@ func (p *remoteTraceProvider) createTraceMessage(ctx context.Context, hopID Enco
 	return p.remote.CreateTraceMessage(ctx, hopID, role, parts, isError, errorMessage)
 }
 
-func (p *remoteTraceProvider) createModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
-	return p.remote.CreateModelTrace(ctx, providerType, traceMessageID, timeStart, timeEnd, tokensIn, tokensOut, modelName, config, usage)
+func (p *remoteTraceProvider) createModelTrace(ctx context.Context, record *ModelTraceRecord) error {
+	return p.remote.CreateModelTrace(ctx, record)
 }
 
 // NewDBTraceRemote returns a TraceRemote that routes each call straight
@@ -145,6 +142,6 @@ func (r *dbTraceRemote) CreateTraceMessage(ctx context.Context, hopID EncodedTra
 	return r.p.createTraceMessage(ctx, hopID, role, parts, isError, errorMessage)
 }
 
-func (r *dbTraceRemote) CreateModelTrace(ctx context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
-	return r.p.createModelTrace(ctx, providerType, traceMessageID, timeStart, timeEnd, tokensIn, tokensOut, modelName, config, usage)
+func (r *dbTraceRemote) CreateModelTrace(ctx context.Context, record *ModelTraceRecord) error {
+	return r.p.createModelTrace(ctx, record)
 }

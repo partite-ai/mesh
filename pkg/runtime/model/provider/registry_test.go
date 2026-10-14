@@ -65,7 +65,7 @@ func (p *fakeProvider) Type() model.ProviderType                   { return p.ty
 func (p *fakeProvider) SupportedParameters() []model.Parameter     { return p.params }
 func (p *fakeProvider) SecretFields() []string                     { return []string{"key"} }
 func (p *fakeProvider) ValidateProfile(*model.ProfileConfig) error { return p.profileErr }
-func (p *fakeProvider) NewModel(_ context.Context, _ *fakeConfig, profile *model.ProfileConfig) (model.Model, error) {
+func (p *fakeProvider) NewModel(_ context.Context, _ *fakeConfig, profile *model.ProfileConfig, _ model.ModelOptions) (model.Model, error) {
 	p.lastProfile = profile
 	return fakeModel{p: p}, nil
 }

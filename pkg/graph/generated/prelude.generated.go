@@ -1853,6 +1853,17 @@ func (ec *executionContext) marshalOBoolean2ᚖbool(ctx context.Context, sel ast
 	return res
 }
 
+func (ec *executionContext) unmarshalOFloat2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx context.Context, v any) (optional.Optional[float64], error) {
+	res, err := scalars.UnmarshalOptionalFloat(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOFloat2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx context.Context, sel ast.SelectionSet, v optional.Optional[float64]) graphql.Marshaler {
+	_ = sel
+	res := scalars.MarshalOptionalFloat(v)
+	return graphql.WrapContextMarshaler(ctx, res)
+}
+
 func (ec *executionContext) unmarshalOFloat2ᚖfloat64(ctx context.Context, v any) (*float64, error) {
 	if v == nil {
 		return nil, nil
@@ -1886,17 +1897,6 @@ func (ec *executionContext) marshalOID2ᚖstring(ctx context.Context, sel ast.Se
 	_ = ctx
 	res := graphql.MarshalID(*v)
 	return res
-}
-
-func (ec *executionContext) unmarshalOInt2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx context.Context, v any) (optional.Optional[int], error) {
-	res, err := scalars.UnmarshalOptionalInt(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalOInt2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx context.Context, sel ast.SelectionSet, v optional.Optional[int]) graphql.Marshaler {
-	_ = sel
-	res := scalars.MarshalOptionalInt(v)
-	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) unmarshalOInt2ᚖint(ctx context.Context, v any) (*int, error) {

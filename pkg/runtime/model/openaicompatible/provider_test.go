@@ -124,7 +124,7 @@ func TestEnvironmentCredentialsDoNotReachTheEndpoint(t *testing.T) {
 	if _, err := ListChatModels(context.Background(), srv.URL+"/v1", "tok"); err != nil {
 		t.Fatal(err)
 	}
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if _, err := m.HandleRequest(context.Background(), model.NewRequest()); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestTopKGoesOutAsTheExtensionFieldOnlyWhenAsked(t *testing.T) {
 	defer srv.Close()
 	profile := &model.ProfileConfig{Model: "m", TopK: optional.Of(7)}
 	for _, send := range []bool{true, false} {
-		m := NewChatModel(srv.URL, "", send, profile)
+		m := NewChatModel(srv.URL, "", send, profile, model.ModelOptions{})
 		if _, err := m.HandleRequest(context.Background(), model.NewRequest()); err != nil {
 			t.Fatal(err)
 		}

@@ -55,7 +55,7 @@ func recordedModel(t *testing.T, response string, conf *model.ProfileConfig) (mo
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: response}
 	srv := httptest.NewServer(rec)
 	t.Cleanup(srv.Close)
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, conf)
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, conf, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

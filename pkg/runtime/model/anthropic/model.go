@@ -21,16 +21,18 @@ import (
 )
 
 type AnthropicModel struct {
-	client anthropic.Client
-	conf   *model.ProfileConfig
+	client  anthropic.Client
+	options model.ModelOptions
+	conf    *model.ProfileConfig
 }
 
 // opts is empty in the binary; tests pass option.WithBaseURL.
-func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, opts ...option.RequestOption) *AnthropicModel {
+func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions, opts ...option.RequestOption) *AnthropicModel {
 	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(provider.ApiKey)}, opts...)...)
 	return &AnthropicModel{
-		client: client,
-		conf:   profile,
+		client:  client,
+		conf:    profile,
+		options: options,
 	}
 }
 
@@ -108,6 +110,10 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 	for streamResp.Next() {
 		message.Accumulate(streamResp.Current())
 	}
+	if len(message.RawJSON()) > 0 {
+		usage := normalizeUsage(&message, m.conf.Model, true, streamResp.Err() == nil)
+		trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, usage))
+	}
 
 	if err := streamResp.Err(); err != nil {
 		var aerr *anthropic.Error
@@ -144,7 +150,6 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		if err != nil {
 			return nil, err
 		}
-		trace.SetModelUsage(ctx, message.Usage.InputTokens, message.Usage.OutputTokens, string(message.Model), message.Usage)
 		return []model.ModelResponsePart{part}, nil
 	}
 
@@ -192,8 +197,6 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 			})
 		}
 	}
-
-	trace.SetModelUsage(ctx, message.Usage.InputTokens, message.Usage.OutputTokens, string(message.Model), message.Usage)
 
 	return response, nil
 }

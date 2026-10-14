@@ -148,6 +148,7 @@ func stubModel(betas *[]string) model.Model {
 	})}
 	return newModel(&ModelProviderConfig{ApiKey: "k"},
 		&model.ProfileConfig{Model: "claude-opus-5-5", MaxTokens: optional.Of(16)},
+		model.ModelOptions{},
 		option.WithHTTPClient(client), option.WithBaseURL("http://anthropic.test"))
 }
 

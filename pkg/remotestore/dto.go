@@ -445,15 +445,23 @@ type CreateTraceMessageRequest struct {
 
 // CreateModelTraceRequest is the body for POST /trace/models.
 type CreateModelTraceRequest struct {
-	TraceMessageID string                    `json:"trace_message_id"`
-	ProviderType   string                    `json:"provider_type"`
-	TimeStart      time.Time                 `json:"time_start"`
-	TimeEnd        time.Time                 `json:"time_end"`
-	TokensIn       optional.Optional[int]    `json:"tokens_in"`
-	TokensOut      optional.Optional[int]    `json:"tokens_out"`
-	ModelName      optional.Optional[string] `json:"model_name"`
-	Config         json.RawMessage           `json:"config,omitempty"`
-	Usage          json.RawMessage           `json:"usage,omitempty"`
+	TraceMessageID   string                    `json:"trace_message_id"`
+	ProviderType     string                    `json:"provider_type"`
+	TimeStart        time.Time                 `json:"time_start"`
+	TimeEnd          time.Time                 `json:"time_end"`
+	TokensIn         optional.Optional[int]    `json:"tokens_in"`
+	TokensOut        optional.Optional[int]    `json:"tokens_out"`
+	ModelName        optional.Optional[string] `json:"model_name"`
+	Config           json.RawMessage           `json:"config,omitempty"`
+	Usage            json.RawMessage           `json:"usage,omitempty"`
+	TokensTotal      *int                      `json:"tokens_total,omitempty"`
+	TokensUncachedIn *int                      `json:"tokens_uncached_in,omitempty"`
+	TokensCacheRead  *int                      `json:"tokens_cache_read,omitempty"`
+	TokensCacheWrite *int                      `json:"tokens_cache_write,omitempty"`
+	TokensReasoning  *int                      `json:"tokens_reasoning,omitempty"`
+	CostTotal        *float64                  `json:"cost_total,omitempty"`
+	Metadata         json.RawMessage           `json:"metadata,omitempty"`
+	CostBreakdown    json.RawMessage           `json:"cost_breakdown,omitempty"`
 }
 
 // MemoryStoreInfo is one memory store of a mesh, as the cloud returns it. The
