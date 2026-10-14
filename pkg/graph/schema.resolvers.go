@@ -785,7 +785,10 @@ func (r *meshSnapshotResolver) MeshID(ctx context.Context, obj *trace1.MeshSnaps
 func (r *meshSnapshotResolver) ModelSetName(ctx context.Context, obj *trace1.MeshSnapshot) (*string, error) {
 	modelSet, err := r.modelSetQueries.GetModelSet(ctx, obj.ModelSetID)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get model set: %w", err)
 	}
 
 	return &modelSet.Name, nil
