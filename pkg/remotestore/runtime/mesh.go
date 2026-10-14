@@ -3,7 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"maps"
 	"net/http"
@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
@@ -117,6 +118,15 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mes
 		Target: &meshVersionInfo,
 	})
 
+	var status *statusError
+	if errors.As(err, &status) {
+		switch status.code {
+		case http.StatusNotFound:
+			return "", nil, "", fmt.Errorf("mesh version not found: %w", sql.ErrNoRows)
+		case http.StatusBadRequest:
+			return "", nil, "", errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid mesh reference")
+		}
+	}
 	if err != nil {
 		return "", nil, "", fmt.Errorf("error fetching mesh version: %w", err)
 	}

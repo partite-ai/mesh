@@ -189,6 +189,7 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 		p.serverURL,
 		p.apiKeyID,
 		p.apiKeySecret,
+		p.db,
 		p.blobCache,
 		p.webhookRuntime,
 	)

@@ -2,7 +2,11 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/partite-ai/mesh/pkg/authz"
@@ -34,6 +38,10 @@ func (r *APIKeyResolver) GetAPIKeyExecutorByKid(ctx context.Context, kid string)
 		Target: &apiKeyInfo,
 	})
 
+	var status *statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		return nil, fmt.Errorf("API key %s not found: %w", kid, sql.ErrNoRows)
+	}
 	if err != nil {
 		return nil, err
 	}
