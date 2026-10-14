@@ -2,12 +2,9 @@ package trace
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -26,7 +23,7 @@ type Deferred struct {
 
 type deferredRecord struct {
 	message *deferredMessage
-	model   *deferredModelTrace
+	model   *ModelTraceRecord
 }
 
 type deferredMessage struct {
@@ -36,18 +33,6 @@ type deferredMessage struct {
 	parts        serializable.Value
 	isError      bool
 	errorMessage optional.Optional[string]
-}
-
-type deferredModelTrace struct {
-	providerType   configuration.ModelProviderType
-	traceMessageID EncodedTraceMessageID
-	timeStart      time.Time
-	timeEnd        time.Time
-	tokensIn       optional.Optional[int]
-	tokensOut      optional.Optional[int]
-	modelName      optional.Optional[string]
-	config         optional.Optional[json.RawMessage]
-	usage          optional.Optional[json.RawMessage]
 }
 
 // Defer captures the trace hop of ctx, so what is traced later under
@@ -93,11 +78,13 @@ func (d *Deferred) Flush(ctx context.Context) error {
 			ids[m.id] = id
 		case r.model != nil:
 			m := r.model
-			id, ok := ids[m.traceMessageID]
+			id, ok := ids[m.TraceMessageID]
 			if !ok {
-				return fmt.Errorf("model trace for unknown message %s", m.traceMessageID)
+				return fmt.Errorf("model trace for unknown message %s", m.TraceMessageID)
 			}
-			err := provider.createModelTrace(ctx, m.providerType, id, m.timeStart, m.timeEnd, m.tokensIn, m.tokensOut, m.modelName, m.config, m.usage)
+			record := *m
+			record.TraceMessageID = id
+			err := provider.createModelTrace(ctx, &record)
 			if err != nil {
 				return err
 			}
@@ -128,18 +115,12 @@ func (p *deferringProvider) createTraceMessage(_ context.Context, hopID EncodedT
 	return id, nil
 }
 
-func (p *deferringProvider) createModelTrace(_ context.Context, providerType configuration.ModelProviderType, traceMessageID EncodedTraceMessageID, timeStart, timeEnd time.Time, tokensIn, tokensOut optional.Optional[int], modelName optional.Optional[string], config optional.Optional[json.RawMessage], usage optional.Optional[json.RawMessage]) error {
-	p.deferred.records = append(p.deferred.records, deferredRecord{model: &deferredModelTrace{
-		providerType:   providerType,
-		traceMessageID: traceMessageID,
-		timeStart:      timeStart,
-		timeEnd:        timeEnd,
-		tokensIn:       tokensIn,
-		tokensOut:      tokensOut,
-		modelName:      modelName,
-		config:         config,
-		usage:          usage,
-	}})
+func (p *deferringProvider) createModelTrace(_ context.Context, record *ModelTraceRecord) error {
+	if record == nil {
+		return errors.New("trace: missing model trace record")
+	}
+	snapshot := *record
+	p.deferred.records = append(p.deferred.records, deferredRecord{model: &snapshot})
 	return nil
 }
 

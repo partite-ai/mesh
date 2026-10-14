@@ -24,7 +24,7 @@ func TestABrokenReplyIsTransient(t *testing.T) {
 				w.Write([]byte(body))
 			}))
 			defer srv.Close()
-			m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"})
+			m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 			_, err := m.HandleRequest(context.Background(), model.NewRequest())
 			var merr model.ModelError
 			if !errors.As(err, &merr) || !merr.IsTransient() {
