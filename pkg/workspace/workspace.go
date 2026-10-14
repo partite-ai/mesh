@@ -15,9 +15,13 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	kvpkg "github.com/partite-ai/particles/kv"
 )
+
+// ErrNoFileStore is returned by FS on a server built without a file store.
+var ErrNoFileStore = errors.New("workspace: no file store")
 
 // AccessContext supplies the per-call information needed to resolve a
 // conversation-scoped Workspace. ConversationID is required when the
@@ -80,6 +84,9 @@ func (d *Workspace) KV(access AccessContext) (kvpkg.Store, error) {
 func (d *Workspace) FS(ctx context.Context, access AccessContext) (fs.FS, error) {
 	if err := d.validateAccess(access); err != nil {
 		return nil, err
+	}
+	if d.fsBackend == nil {
+		return nil, perrors.WithMessage(ErrNoFileStore, "This server has no file storage, so workspace files are not available.")
 	}
 	return d.fsBackend.Open(ctx, filestore.Description{
 		// The on-disk path is keyed by id, not name, so a rename never

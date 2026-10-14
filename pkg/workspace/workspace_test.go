@@ -3,6 +3,7 @@ package workspace_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
 	"sync"
 	"testing"
@@ -276,5 +277,14 @@ func TestCloudWorkspaceDataIsKeyedByEncodedID(t *testing.T) {
 
 	if _, err := cloud.FS(ctx, workspace.AccessContext{}); err != nil {
 		t.Fatalf("cloud FS: %v", err)
+	}
+}
+
+// TestFSWithoutFileStoreFails checks that a server built without a file store
+// refuses FS with ErrNoFileStore rather than crashing.
+func TestFSWithoutFileStoreFails(t *testing.T) {
+	ws := workspace.NewCloudWorkspace("ws1", "no-files", configuration.WorkspaceScopeGlobal, nil, conversation.WorkspaceKVQueries{})
+	if _, err := ws.FS(context.Background(), workspace.AccessContext{}); !errors.Is(err, workspace.ErrNoFileStore) {
+		t.Fatalf("FS error = %v, want ErrNoFileStore", err)
 	}
 }
