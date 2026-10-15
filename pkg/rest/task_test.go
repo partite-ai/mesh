@@ -3,10 +3,12 @@ package rest
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
@@ -101,6 +103,25 @@ func TestGetTaskWaitsForTheNextTask(t *testing.T) {
 		taskID, _ := serializable.GetMapValue[string](got.data.(serializable.VMap), "task_id")
 		if want := conversation.RequestOutputID(second.ID).ExternalRepresentation(); taskID != want {
 			t.Errorf("task = %s, want the second task %s", taskID, want)
+		}
+	})
+}
+
+// GET /task answers 504 when no task comes before the wait ends, so the caller
+// polls again.
+func TestGetTaskSaysPollAgainWhenNoTaskComes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, conv, reqID := setupRunningRequest(t)
+		r := httptest.NewRequest("GET", "/?wait_ms=2000", nil)
+		r.SetPathValue("request_id", reqID)
+		w := httptest.NewRecorder()
+		start := time.Now()
+		a.handleGetTask(r, conv).WriteResponse(w)
+		if w.Code != http.StatusGatewayTimeout || w.Header().Get("Retry-After") != "0" || w.Body.Len() != 0 {
+			t.Errorf("status %d, Retry-After %q, %q; want 504, 0, no body", w.Code, w.Header().Get("Retry-After"), w.Body.String())
+		}
+		if took := time.Since(start); took != 2*time.Second {
+			t.Errorf("waited %v, want 2s", took)
 		}
 	})
 }

@@ -156,6 +156,21 @@ func (r errorResponse) WriteResponse(w http.ResponseWriter) {
 	writeJsonError(w, status, map[string]string{"error": message})
 }
 
+// pollAgainResponse ends a wait for a request's output before there is one.
+// A proxy answers 504 too when a poll outlives its idle timeout, so a client
+// handles both the same way: it polls again. It has no body, since a proxy's
+// 504 has a body of its own that clients can't rely on.
+type pollAgainResponse struct{}
+
+func (r pollAgainResponse) CanCommit() bool {
+	return false
+}
+
+func (r pollAgainResponse) WriteResponse(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "0")
+	w.WriteHeader(http.StatusGatewayTimeout)
+}
+
 type funcResponse func(w http.ResponseWriter)
 
 func (f funcResponse) CanCommit() bool {

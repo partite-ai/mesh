@@ -439,7 +439,9 @@ paths:
       tags:
         - Requests
       summary: Gets the response of a request.
-      description: Gets the final response of a request. This will block until the request is complete.
+      description: >
+        Gets the final response of a request, waiting until the request is complete. If the request
+        is still running when the wait ends, it answers 504; poll again.
       operationId: getRequestResponse
       parameters:
         - name: conversation_id
@@ -454,6 +456,7 @@ paths:
           required: true
           schema:
             type: string
+        - $ref: "#/components/parameters/OutputWaitQuery"
       responses:
         "200":
           description: Successful operation. The structure of the response object will conform to one of the output message type schemas defined on the Intent.
@@ -474,12 +477,17 @@ paths:
                 $ref: "#/components/schemas/GenericErrorResponse"
         "500":
           $ref: "#/components/responses/InternalServerError"
+        "504":
+          $ref: "#/components/responses/PollAgain"
   /conversations/{conversation_id}/requests/{request_id}/task:
     get:
       tags:
         - Requests
       summary: Gets the current task for a request.
-      description: If the request is currently waiting for a task to be completed, this endpoint will return the details of the task. It will block until a task is available or the request completes.
+      description: >
+        If the request is currently waiting for a task to be completed, this endpoint will return the
+        details of the task. Otherwise it waits until a task is available or the request completes.
+        If neither happens before the wait ends, it answers 504; poll again.
       operationId: getRequestTask
       parameters:
         - name: conversation_id
@@ -494,6 +502,7 @@ paths:
           required: true
           schema:
             type: string
+        - $ref: "#/components/parameters/OutputWaitQuery"
       responses:
         "200":
           description: Successful operation
@@ -513,6 +522,8 @@ paths:
                 $ref: "#/components/schemas/GenericErrorResponse"
         "500":
           $ref: "#/components/responses/InternalServerError"
+        "504":
+          $ref: "#/components/responses/PollAgain"
   /conversations/{conversation_id}/assets:
     post:
       tags:
@@ -741,6 +752,17 @@ components:
             $ref: "#/components/schemas/CreateRequestWithAttachmentsRequest"
       required: true
   parameters:
+    OutputWaitQuery:
+      name: wait_ms
+      in: query
+      description: >
+        How long to wait, in milliseconds, before answering 504. Defaults to 30000. A longer wait is
+        shortened to 50000, so a proxy in front never sees a silent connection for a minute.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 30000
     ConversationExternalIdHeader:
       name: Partite-Conversation-External-Id
       in: header
@@ -805,6 +827,16 @@ components:
         type: string
         enum: ["true", "false"]
   responses:
+    PollAgain:
+      description: >
+        Nothing to return yet: the wait ended, or a proxy in front gave up on the connection. Poll
+        again; the call is a GET and safe to repeat. Mesh sends no body and `Retry-After: 0`; a
+        proxy's 504 may carry a body of its own, so ignore the body.
+      headers:
+        Retry-After:
+          description: Seconds to wait before polling again.
+          schema:
+            type: integer
     BadRequest:
       description: The request was invalid or cannot be otherwise served.
       content:

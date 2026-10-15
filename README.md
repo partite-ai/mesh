@@ -355,9 +355,11 @@ The Inference API is a REST API used by clients to initiate Conversations and su
 - Get Response Events - `GET /conversations/{conversation_id}/requests/{request_id}/events`  
   Gets the response for a given request as a SSE stream of events associated with the request such as thinking, progress and tasks to execute.
 - Get Response - `GET /conversations/{conversation_id}/requests/{request_id}/response`  
-  Gets the final response for a given request blocking until the request is complete.
+  Gets the final response for a given request, waiting until the request is complete. If the request is still running when the wait ends, it returns 504; poll again.
 - Get Task - `GET /conversations/{conversation_id}/requests/{request_id}/task`  
-  Gets an available task associated with this request. This request will block until a task is available or the Request is complete.
+  Gets an available task associated with this request, waiting until a task is available or the Request is complete. If no task comes before the wait ends, it returns 504; poll again.
+
+  Both take `wait_ms`, how long to wait in milliseconds. It defaults to 30 seconds, and a longer wait is shortened to 50 seconds, so a proxy in front never sees a silent connection for a minute. A proxy that does give up answers 504 too, so treat any 504 from these two calls as "poll again".
 
 Typical flow:
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"log/slog"
@@ -841,10 +842,42 @@ func requestOutputJSON(output conversation.RequestOutput) map[string]any {
 	return m
 }
 
+// How long the response and task endpoints wait before answering 504, poll
+// again. A proxy gives up on a connection that stays silent too long, and the
+// cloud's load balancer does after 60 seconds, so the cap stays under that.
+const (
+	defaultOutputWait = 30 * time.Second
+	maxOutputWait     = 50 * time.Second
+)
+
+// readOutputWait reads wait_ms, how long the caller is willing to wait. A wait
+// past the cap is shortened to it.
+func readOutputWait(r *http.Request) (time.Duration, response) {
+	param := r.URL.Query().Get("wait_ms")
+	if param == "" {
+		return defaultOutputWait, nil
+	}
+	ms, err := strconv.ParseInt(param, 10, 64)
+	if err != nil || ms < 0 {
+		return 0, &parameterErrorResponse{parameter: "wait_ms", message: "wait_ms must be a whole number of milliseconds, and not negative"}
+	}
+	return min(time.Duration(ms)*time.Millisecond, maxOutputWait), nil
+}
+
 func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime.Conversation) response {
-	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), runtime.LoadInNewTx(a.db))
+	wait, resp := readOutputWait(r)
+	if resp != nil {
+		return resp
+	}
+	waitCtx, cancel := context.WithTimeout(r.Context(), wait)
+	defer cancel()
+
+	respItr := convo.GetRequestOutputs(waitCtx, conversation.RequestID(r.PathValue("request_id")), runtime.LoadInNewTx(a.db))
 	for output, err := range respItr {
 		if err != nil {
+			if waitCtx.Err() != nil && r.Context().Err() == nil {
+				return pollAgainResponse{}
+			}
 			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
 			return &errorResponse{
 				err: errors.Enhanced(err).WithUserMessage("error getting response"),
@@ -887,6 +920,13 @@ func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime
 }
 
 func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversation) response {
+	wait, resp := readOutputWait(r)
+	if resp != nil {
+		return resp
+	}
+	waitCtx, cancel := context.WithTimeout(r.Context(), wait)
+	defer cancel()
+
 	// First scan for already stored tasks, and return the last one if it exists.
 	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), conversation.GetRequestOutputsOptionNonBlocking{}, runtime.LoadInNewTx(a.db))
 	var lastTask conversation.RequestOutput
@@ -939,9 +979,12 @@ func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversa
 	if lastSeen.HasValue() {
 		opts = append(opts, conversation.GetRequestOutputsOptionAfter{After: lastSeen.Value()})
 	}
-	respItr = convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), opts...)
+	respItr = convo.GetRequestOutputs(waitCtx, conversation.RequestID(r.PathValue("request_id")), opts...)
 	for output, err := range respItr {
 		if err != nil {
+			if waitCtx.Err() != nil && r.Context().Err() == nil {
+				return pollAgainResponse{}
+			}
 			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
 			return &errorResponse{
 				err: errors.Enhanced(err).WithUserMessage("error getting response"),

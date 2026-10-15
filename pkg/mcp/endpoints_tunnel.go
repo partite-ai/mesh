@@ -57,10 +57,12 @@ const (
 const defaultLease = 30 * time.Second
 
 // Poll waits. defaultWait is what a relay that names none gets; maxWait is the
-// longest the engine will hold a poll open however long one asks for.
+// longest the engine will hold a poll open however long one asks for. A proxy
+// gives up on a connection that stays silent too long, and the cloud's load
+// balancer does after 60 seconds, so maxWait stays under that.
 const (
 	defaultWait = 30 * time.Second
-	maxWait     = time.Minute
+	maxWait     = 50 * time.Second
 )
 
 // maxReceiptBytes bounds a presented receipt. It is opaque to a relay, so the
