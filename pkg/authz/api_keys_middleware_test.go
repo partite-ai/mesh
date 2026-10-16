@@ -1,0 +1,83 @@
+package authz
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/partite-ai/mesh/pkg/pwhash"
+)
+
+type fakeAPIKeyResolver struct {
+	kid  string
+	hash []byte
+}
+
+func (f fakeAPIKeyResolver) GetAPIKeyExecutorByKid(ctx context.Context, kid string) (APIKeyExecutor, error) {
+	if kid != f.kid {
+		return nil, sql.ErrNoRows
+	}
+	return func(ctx context.Context, fn func(ctx context.Context, hash []byte, scopes []Scope)) {
+		fn(ctx, f.hash, []Scope{ScopeMeshConverse})
+	}, nil
+}
+
+// An API key authenticates as basic auth or as a pak_ bearer token. A bearer
+// token that is not an API key passes through untouched, for other middleware.
+func TestAPIKeysMiddleware(t *testing.T) {
+	const kid, secret = "4VJ6ZQ2P8W1XBY3C", "c2VjcmV0K3NlY3JldC9zZWNyZXQ"
+	hash, err := pwhash.GenerateHash([]byte(secret), pwhash.CredentialTypeAPIKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name          string
+		authorization string
+		basic         bool
+		want          int
+		wantScopes    bool
+		wantHeader    string
+	}{
+		{"basic auth", "", true, http.StatusOK, true, ""},
+		{"bearer API key", "Bearer pak_" + kid + "_" + secret, false, http.StatusOK, true, ""},
+		{"bearer with a wrong secret", "Bearer pak_" + kid + "_wrong", false, http.StatusUnauthorized, false, ""},
+		{"bearer with an unknown key", "Bearer pak_UNKNOWN_" + secret, false, http.StatusUnauthorized, false, ""},
+		{"bearer with no secret", "Bearer pak_" + kid, false, http.StatusUnauthorized, false, ""},
+		{"other bearer token", "Bearer eyJhbGciOi", false, http.StatusOK, false, "Bearer eyJhbGciOi"},
+		{"no credentials", "", false, http.StatusOK, false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotScopes bool
+			var gotHeader string
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, gotScopes = AllowedScopesFromContext(r.Context())
+				gotHeader = r.Header.Get("Authorization")
+			})
+			r := httptest.NewRequest(http.MethodGet, "/conversations/x", nil)
+			if tc.basic {
+				r.SetBasicAuth(kid, secret)
+			}
+			if tc.authorization != "" {
+				r.Header.Set("Authorization", tc.authorization)
+			}
+			w := httptest.NewRecorder()
+			APIKeysMiddleware(fakeAPIKeyResolver{kid: kid, hash: hash}, next).ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d", w.Code, tc.want)
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			if gotScopes != tc.wantScopes {
+				t.Errorf("scopes set = %v, want %v", gotScopes, tc.wantScopes)
+			}
+			if !tc.basic && gotHeader != tc.wantHeader {
+				t.Errorf("Authorization = %q, want %q", gotHeader, tc.wantHeader)
+			}
+		})
+	}
+}

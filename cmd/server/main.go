@@ -450,6 +450,17 @@ func run(ctx context.Context) error {
 		scopeChecker,
 		rest.NewAGUIAPI(txDB, meshProvider, convoStore),
 	))
+	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore)
+	mux.Handle("/mcp/meshes/", authz.RequireScopeMiddleware(
+		authz.ScopeMeshConverse,
+		scopeChecker,
+		mcpAPI,
+	))
+	mux.Handle("/mcp/routes/", authz.RequireScopeMiddleware(
+		authz.ScopeMeshConverse,
+		scopeChecker,
+		mcpAPI,
+	))
 	mux.Handle("/notification-channels/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
