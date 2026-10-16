@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -50,5 +51,21 @@ func TestARefusalIsNotTransient(t *testing.T) {
 		if errors.As(err, &merr) && merr.IsTransient() {
 			t.Errorf("status %d is transient, want it to fail the request (err %v)", status, err)
 		}
+	}
+}
+
+// Cerebras puts the reason for a rejection at the top of the body, not under
+// "error". The error still says what it is.
+func TestARejectionWithoutAnErrorFieldKeepsItsReason(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"message":"the tools are wrong","type":"invalid_request_error"}`))
+	}))
+	defer srv.Close()
+	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	_, err := m.HandleRequest(context.Background(), model.NewRequest())
+	if err == nil || !strings.Contains(err.Error(), "the tools are wrong") {
+		t.Fatalf("err = %v, want one with the reason", err)
 	}
 }

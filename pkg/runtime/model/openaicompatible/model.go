@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -153,6 +154,13 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 			default:
 				if aerr.StatusCode >= 500 {
 					return nil, model.NewProviderError(err)
+				}
+			}
+			// Some services, Cerebras among them, put the reason at the top of
+			// the body, where the SDK doesn't look for it.
+			if aerr.RawJSON() == "" {
+				if body, readErr := io.ReadAll(aerr.Response.Body); readErr == nil && len(body) > 0 {
+					return nil, fmt.Errorf("%w: %s", err, body)
 				}
 			}
 			return nil, err

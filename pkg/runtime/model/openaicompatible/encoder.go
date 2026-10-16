@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-go"
@@ -218,16 +219,9 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]openai.ChatCompletio
 		return nil, e.err
 	}
 
-	var system []openai.ChatCompletionMessageParamUnion
-	for _, part := range e.identityParts {
-		system = append(system, openai.ChatCompletionMessageParamUnion{
-			OfDeveloper: &openai.ChatCompletionDeveloperMessageParam{
-				Content: openai.ChatCompletionDeveloperMessageParamContentUnion{
-					OfString: param.NewOpt(part),
-				},
-			},
-		})
-	}
+	// Some chat templates, Qwen's among them, take only the system role, and
+	// only one system message, at the start.
+	system := slices.Clone(e.identityParts)
 
 	if len(e.systemInstructionsParts) > 0 {
 		var sb strings.Builder
@@ -240,13 +234,7 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]openai.ChatCompletio
 			sb.WriteString(part.SectionName)
 			sb.WriteString(">\n")
 		}
-		system = append(system, openai.ChatCompletionMessageParamUnion{
-			OfDeveloper: &openai.ChatCompletionDeveloperMessageParam{
-				Content: openai.ChatCompletionDeveloperMessageParamContentUnion{
-					OfString: param.NewOpt(sb.String()),
-				},
-			},
-		})
+		system = append(system, sb.String())
 	}
 
 	if len(e.taskInstructionsParts) > 0 {
@@ -257,16 +245,13 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]openai.ChatCompletio
 			sb.WriteString("\n\n")
 		}
 		sb.WriteString("</task_instructions>\n")
-		system = append(system, openai.ChatCompletionMessageParamUnion{
-			OfDeveloper: &openai.ChatCompletionDeveloperMessageParam{
-				Content: openai.ChatCompletionDeveloperMessageParamContentUnion{
-					OfString: param.NewOpt(sb.String()),
-				},
-			},
-		})
+		system = append(system, sb.String())
 	}
 
-	return append(system, e.messages...), nil
+	if len(system) == 0 {
+		return e.messages, nil
+	}
+	return append([]openai.ChatCompletionMessageParamUnion{openai.SystemMessage(strings.Join(system, "\n\n"))}, e.messages...), nil
 }
 
 type systemInstructionsPart struct {
