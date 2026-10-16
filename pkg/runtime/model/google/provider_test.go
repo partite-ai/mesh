@@ -219,7 +219,7 @@ func TestAModelWithoutTheActionIsLeftOut(t *testing.T) {
 }
 
 func TestTheBackendDefaultsBecomeDefaults(t *testing.T) {
-	m := chatModel("gemini-2.5-pro")
+	m := chatModel("gemini-3.1-pro")
 	m.Temperature, m.TopP, m.TopK = 1, 0.95, 64
 	got, _ := providerModel(m, chatAction, false)
 	want := model.ProfileConfig{
@@ -236,7 +236,7 @@ func TestTheBackendDefaultsBecomeDefaults(t *testing.T) {
 }
 
 func TestAModelWithNoTopKDropsTopK(t *testing.T) {
-	m := chatModel("gemini-2.5-pro")
+	m := chatModel("gemini-3.1-pro")
 	m.TopK = 0
 	got, _ := providerModel(m, chatAction, false)
 	if slices.Contains(got.SupportedParameters, model.ParameterTopK) || len(got.SupportedParameters) != len(supportedParameters)-1 {
@@ -244,6 +244,58 @@ func TestAModelWithNoTopKDropsTopK(t *testing.T) {
 	}
 	if got.Defaults.TopK.HasValue() {
 		t.Fatal("a model with no topK has a topK default")
+	}
+}
+
+func TestGemini35AndLaterListNoSamplingParametersOrThinkingBudget(t *testing.T) {
+	m := chatModel("gemini-3.8-flash")
+	m.Temperature, m.TopP, m.TopK = 1, 0.95, 64
+	got, _ := providerModel(m, chatAction, false)
+	want := []model.Parameter{model.ParameterMaxTokens, model.ParameterReasoningEffort, model.ParameterThinkingDisplay}
+	if !slices.Equal(got.SupportedParameters, want) {
+		t.Fatalf("supported %v, want %v", got.SupportedParameters, want)
+	}
+	if !reflect.DeepEqual(got.Defaults, model.ProfileConfig{}) {
+		t.Fatalf("defaults %+v, want none", got.Defaults)
+	}
+}
+
+func TestGeminiBefore3ListsNoReasoningEffort(t *testing.T) {
+	got, _ := providerModel(chatModel("gemini-2.5-pro"), chatAction, false)
+	if slices.Contains(got.SupportedParameters, model.ParameterReasoningEffort) || !slices.Contains(got.SupportedParameters, model.ParameterThinkingBudgetTokens) {
+		t.Fatalf("supported %v, want thinkingBudgetTokens and no reasoningEffort", got.SupportedParameters)
+	}
+}
+
+// Every listed parameter passes ValidateProfile, so the listing never offers
+// what the profile check rejects.
+func TestEveryListedParameterIsAccepted(t *testing.T) {
+	for _, id := range []string{"gemini-2.5-pro", "gemini-3-flash-preview", "gemini-3.1-pro", "gemini-3.8-flash"} {
+		got, _ := providerModel(chatModel(id), chatAction, false)
+		listed := got.SupportedParameters
+		if listed == nil {
+			listed = supportedParameters
+		}
+		for _, p := range listed {
+			profile := &model.ProfileConfig{Model: id}
+			switch p {
+			case model.ParameterTemperature:
+				profile.Temperature = optional.Of(0.5)
+			case model.ParameterTopP:
+				profile.TopP = optional.Of(0.9)
+			case model.ParameterTopK:
+				profile.TopK = optional.Of(40)
+			case model.ParameterThinkingBudgetTokens:
+				profile.ThinkingBudgetTokens = optional.Of(1024)
+			case model.ParameterReasoningEffort:
+				profile.ReasoningEffort = optional.Of(model.ReasoningEffort("low"))
+			default:
+				continue
+			}
+			if err := (googleProvider{}).ValidateProfile(profile); err != nil {
+				t.Errorf("%s lists %s, but the profile check rejects it: %v", id, p, err)
+			}
+		}
 	}
 }
 
@@ -320,8 +372,16 @@ func TestTheVertexListingClassifiesByID(t *testing.T) {
 }
 
 func TestAVertexChatModelKeepsTheProviderRules(t *testing.T) {
-	got, _ := providerModel(vertexModel("gemini-2.5-pro"), chatAction, true)
+	got, _ := providerModel(vertexModel("gemini-3.1-pro"), chatAction, true)
 	if got.SupportedParameters != nil || got.Bounds != nil || !reflect.DeepEqual(got.Defaults, model.ProfileConfig{}) {
 		t.Fatalf("got %+v, want only the id and name", got)
+	}
+}
+
+func TestAVertexChatModelListsNoParameterItsVersionRejects(t *testing.T) {
+	got, _ := providerModel(vertexModel("gemini-3.8-flash"), chatAction, true)
+	want := []model.Parameter{model.ParameterMaxTokens, model.ParameterReasoningEffort, model.ParameterThinkingDisplay}
+	if !slices.Equal(got.SupportedParameters, want) {
+		t.Fatalf("supported %v, want %v", got.SupportedParameters, want)
 	}
 }

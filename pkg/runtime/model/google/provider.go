@@ -71,25 +71,37 @@ func (googleProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if profile.ReasoningEffort.HasValue() && profile.ThinkingBudgetTokens.HasValue() {
 		return errors.New("set reasoningEffort or thinkingBudgetTokens, not both")
 	}
-	version, ok := geminiVersion(profile.Model)
-	if !ok {
-		return nil
-	}
-	if profile.ReasoningEffort.HasValue() && version.before(3, 0) {
+	rejected := rejectedParameters(profile.Model)
+	if profile.ReasoningEffort.HasValue() && slices.Contains(rejected, model.ParameterReasoningEffort) {
 		return fmt.Errorf("%s takes thinkingBudgetTokens; reasoningEffort needs Gemini 3 or later", profile.Model)
 	}
-	if !version.before(3, 5) {
-		if profile.ThinkingBudgetTokens.HasValue() {
-			return fmt.Errorf("%s takes reasoningEffort; thinkingBudgetTokens ended with Gemini 3.5", profile.Model)
-		}
-		// Gemini 3 and 3.1 accept them, but Google advises against lowering
-		// the temperature, which can make the model loop.
-		if profile.Temperature.HasValue() || profile.TopP.HasValue() || profile.TopK.HasValue() {
-			return fmt.Errorf("%s does not accept temperature, topP, or topK", profile.Model)
-		}
+	if profile.ThinkingBudgetTokens.HasValue() && slices.Contains(rejected, model.ParameterThinkingBudgetTokens) {
+		return fmt.Errorf("%s takes reasoningEffort; thinkingBudgetTokens ended with Gemini 3.5", profile.Model)
 	}
-	if !version.before(3, 8) && profile.ReasoningEffort.Value() == "minimal" {
+	if (profile.Temperature.HasValue() || profile.TopP.HasValue() || profile.TopK.HasValue()) && slices.Contains(rejected, model.ParameterTemperature) {
+		return fmt.Errorf("%s does not accept temperature, topP, or topK", profile.Model)
+	}
+	version, ok := geminiVersion(profile.Model)
+	if ok && !version.before(3, 8) && profile.ReasoningEffort.Value() == "minimal" {
 		return fmt.Errorf("%s does not accept reasoningEffort minimal", profile.Model)
+	}
+	return nil
+}
+
+// rejectedParameters are the parameters the model's version does not take.
+// Gemini before 3 has no reasoningEffort. Gemini 3.5 and later have no
+// thinkingBudgetTokens, and no temperature, topP, or topK: Gemini 3 and 3.1
+// accept those, but Google advises against lowering the temperature, which
+// can make the model loop. A model ID without a version rejects none.
+func rejectedParameters(modelID string) []model.Parameter {
+	version, ok := geminiVersion(modelID)
+	switch {
+	case !ok:
+		return nil
+	case version.before(3, 0):
+		return []model.Parameter{model.ParameterReasoningEffort}
+	case !version.before(3, 5):
+		return []model.Parameter{model.ParameterThinkingBudgetTokens, model.ParameterTemperature, model.ParameterTopP, model.ParameterTopK}
 	}
 	return nil
 }
@@ -178,7 +190,8 @@ func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provide
 //
 // The SDK sets no supported actions and no sampling fields on a Vertex AI
 // model, so vertexHasAction decides the role, and a Vertex AI model gets
-// the provider list, no defaults, and no bounds.
+// the provider list less what its version rejects, no defaults, and no
+// bounds.
 //
 // For a chat model on the Gemini API it also reads three documented fields
 // of the Model resource (ai.google.dev/api/models, read 2026-09-29):
@@ -188,8 +201,10 @@ func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provide
 //   - maxTemperature is "The maximum temperature this model can use", so it
 //     becomes the temperature bound.
 //   - A model with no topK "doesn't use top-k sampling, and topK isn't
-//     allowed as a generation parameter", so its list is the provider list
-//     less topK.
+//     allowed as a generation parameter", so its list leaves out topK.
+//
+// A chat model's list also leaves out what its version rejects, and a
+// parameter left out keeps no default.
 //   - thinking says "Whether the model supports thinking features". The
 //     API writes proto JSON, which leaves out a false bool, so a model
 //     without it does not think and accepts no thinkingDisplay.
@@ -216,25 +231,34 @@ func providerModel(m *genai.Model, action string, vertex bool) (provider.Provide
 		name = id
 	}
 	info := provider.ProviderModel{ID: id, DisplayName: name}
-	if vertex || action != chatAction {
+	if action != chatAction {
+		return info, true
+	}
+	rejected := rejectedParameters(id)
+	if m.TopK == 0 && !vertex {
+		rejected = append(rejected, model.ParameterTopK)
+	}
+	if len(rejected) > 0 {
+		info.SupportedParameters = slices.DeleteFunc(slices.Clone(supportedParameters), func(p model.Parameter) bool {
+			return slices.Contains(rejected, p)
+		})
+	}
+	if vertex {
 		return info, true
 	}
 	info.ThinkingDisplays = []model.ThinkingDisplay{}
 	if m.Thinking {
 		info.ThinkingDisplays = slices.Clone(acceptedThinkingDisplays)
 	}
-	if m.Temperature != 0 {
+	// A parameter the model does not take keeps no default.
+	if m.Temperature != 0 && !slices.Contains(rejected, model.ParameterTemperature) {
 		info.Defaults.Temperature = optional.Of(widen(m.Temperature))
 	}
-	if m.TopP != 0 {
+	if m.TopP != 0 && !slices.Contains(rejected, model.ParameterTopP) {
 		info.Defaults.TopP = optional.Of(widen(m.TopP))
 	}
-	if m.TopK != 0 {
+	if m.TopK != 0 && !slices.Contains(rejected, model.ParameterTopK) {
 		info.Defaults.TopK = optional.Of(int(m.TopK))
-	} else {
-		info.SupportedParameters = slices.DeleteFunc(slices.Clone(supportedParameters), func(p model.Parameter) bool {
-			return p == model.ParameterTopK
-		})
 	}
 	if m.MaxTemperature != 0 {
 		info.Bounds = map[model.Parameter]catalog.Bounds{

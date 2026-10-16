@@ -236,6 +236,8 @@ func finishedCandidate(resp *genai.GenerateContentResponse) (*genai.Candidate, e
 	candidate := resp.Candidates[0]
 	switch candidate.FinishReason {
 	case "", genai.FinishReasonUnspecified, genai.FinishReasonStop:
+	case genai.FinishReasonMaxTokens:
+		return nil, fmt.Errorf("Gemini did not finish the answer: %s: %w", candidate.FinishReason, model.ErrOutputTokenLimit)
 	default:
 		return nil, fmt.Errorf("Gemini did not finish the answer: %s", candidate.FinishReason)
 	}

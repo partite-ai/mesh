@@ -157,6 +157,9 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, normalizeUsage(resp, m.conf.Model, true)))
 	// A response cut short may hold only reasoning, or a partial answer.
 	if resp.Status == responses.ResponseStatusIncomplete {
+		if resp.IncompleteDetails.Reason == "max_output_tokens" {
+			return nil, fmt.Errorf("model response is incomplete: %s: %w", resp.IncompleteDetails.Reason, model.ErrOutputTokenLimit)
+		}
 		return nil, fmt.Errorf("model response is incomplete: %s", resp.IncompleteDetails.Reason)
 	}
 

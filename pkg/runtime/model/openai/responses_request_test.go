@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -122,8 +123,8 @@ func TestAnIncompleteResponseIsAnError(t *testing.T) {
 ],"parallel_tool_calls":true,"tool_choice":"auto","tools":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}}`
 	m, _ := recordedModel(t, cut, &model.ProfileConfig{Model: "gpt-6-astra"})
 	_, err := m.HandleRequest(context.Background(), model.NewRequest(model.NewUserMessagePart(serializable.VString("go"))))
-	if err == nil || !strings.Contains(err.Error(), "max_output_tokens") {
-		t.Fatalf("err = %v, want an incomplete response error", err)
+	if err == nil || !strings.Contains(err.Error(), "max_output_tokens") || !errors.Is(err, model.ErrOutputTokenLimit) {
+		t.Fatalf("err = %v, want an incomplete response error at the token limit", err)
 	}
 }
 

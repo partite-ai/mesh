@@ -150,7 +150,8 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 
 // EncodeToolOutput writes a tool's output as a function response. A resource
 // is shown by its element. Media held in an asset goes in the response's
-// parts, and the output refers to it as {"$ref": <its display name>}.
+// parts, and the output says which part it is. The Gemini API ignores a
+// part's display name, so a {"$ref": <display name>} in the output fails.
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
 	values := make([]any, 0, len(output))
 	var mediaParts []*genai.FunctionResponsePart
@@ -160,10 +161,11 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 			e.err = fmt.Errorf("failed to encode tool call output: %w", err)
 			return
 		}
-		values = append(values, shown)
 		if mediaPart != nil {
 			mediaParts = append(mediaParts, mediaPart)
+			shown = fmt.Sprintf("[%s attached as media part %d of this response]", mediaPart.InlineData.MIMEType, len(mediaParts))
 		}
+		values = append(values, shown)
 	}
 	var data any = values
 	if len(values) == 1 {
@@ -210,7 +212,7 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 }
 
 // toolOutputValue returns a value of a tool's output as a function response
-// holds it, and the media part it refers to, if any.
+// holds it, or the media part that stands for it.
 func (e *partEncoder) toolOutputValue(value serializable.Value) (any, *genai.FunctionResponsePart, error) {
 	if ref, ok := value.(serializable.VReference); ok {
 		switch ref.Type() {
@@ -228,11 +230,10 @@ func (e *partEncoder) toolOutputValue(value serializable.Value) (any, *genai.Fun
 			case resource.IsText(content.MimeType):
 				return content.Text, nil, nil
 			case takesInToolResult(content.MimeType) && contentLimits.Fits(content):
-				return map[string]any{"$ref": ref.ID()}, &genai.FunctionResponsePart{
+				return nil, &genai.FunctionResponsePart{
 					InlineData: &genai.FunctionResponseBlob{
-						MIMEType:    normalized(content.MimeType),
-						Data:        content.Blob,
-						DisplayName: ref.ID(),
+						MIMEType: normalized(content.MimeType),
+						Data:     content.Blob,
 					},
 				}, nil
 			}

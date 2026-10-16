@@ -92,6 +92,13 @@ func TestResponsesThatDidNotFinishAreErrors(t *testing.T) {
 	}
 }
 
+func TestAnAnswerCutAtTheTokenLimitIsAnOutputTokenLimitError(t *testing.T) {
+	m, _ := recordedModel(t, `{"candidates":[{"content":{"role":"model","parts":[{"text":"half"}]},"finishReason":"MAX_TOKENS"}]}`, &model.ProfileConfig{Model: "gemini-3.8-flash"})
+	if _, err := ask(m); !errors.Is(err, model.ErrOutputTokenLimit) {
+		t.Fatalf("err = %v, want model.ErrOutputTokenLimit", err)
+	}
+}
+
 func TestThinkingConfig(t *testing.T) {
 	m, rec := recordedModel(t, toolCallResponse, &model.ProfileConfig{
 		Model:           "gemini-3.8-flash",

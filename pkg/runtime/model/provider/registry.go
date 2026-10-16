@@ -431,7 +431,8 @@ func firstNonNil[S ~[]E, E any](a, b S) S {
 }
 
 // ProbeModel builds the profile's model with NewModel and sends one
-// request. It returns nil when the provider answers, ErrProbeFailed
+// request. It returns nil when the provider answers, even when the answer
+// stops at the output token limit, ErrProbeFailed
 // wrapping the cause when the provider rejects the request, and
 // ErrProbeUnverified wrapping the cause otherwise. A validation error from
 // NewModel is returned as is. It cancels the request when probeTimeout
@@ -444,6 +445,9 @@ func (r *Registry) ProbeModel(ctx context.Context, t model.ProviderType, raw jso
 	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	_, err = m.HandleRequest(probeCtx, model.NewRequest(model.NewUserMessagePart(serializable.VString(probePrompt))))
+	if errors.Is(err, model.ErrOutputTokenLimit) {
+		return nil
+	}
 	return probeResult(ctx, err, profile.Model, describeParameters(profile))
 }
 

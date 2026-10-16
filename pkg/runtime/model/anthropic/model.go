@@ -206,7 +206,9 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 // or at the token limit may not hold the whole answer, so it did not answer.
 func structuredOutputOf(message anthropic.Message) (model.ModelResponsePart, error) {
 	switch message.StopReason {
-	case anthropic.StopReasonRefusal, anthropic.StopReasonMaxTokens:
+	case anthropic.StopReasonMaxTokens:
+		return nil, fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s: %w", message.StopReason, model.ErrOutputTokenLimit)
+	case anthropic.StopReasonRefusal:
 		return nil, fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s", message.StopReason)
 	}
 	var text strings.Builder

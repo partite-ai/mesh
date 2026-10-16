@@ -1,6 +1,13 @@
 package model
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrOutputTokenLimit means the model stopped at its output token limit
+// before it finished the answer.
+var ErrOutputTokenLimit = errors.New("the model reached its output token limit")
 
 type ModelError interface {
 	error

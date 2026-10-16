@@ -284,6 +284,15 @@ func TestAProbeIsNilWhenTheModelAnswers(t *testing.T) {
 	}
 }
 
+func TestAProbeIsNilWhenTheAnswerStopsAtTheTokenLimit(t *testing.T) {
+	r, p := newFake()
+	p.modelErr = fmt.Errorf("model response is incomplete: max_output_tokens: %w", model.ErrOutputTokenLimit)
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(64)})
+	if err != nil {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestARejectionFailsTheProbeAndNamesTheProfile(t *testing.T) {
 	r, p := newFake()
 	p.modelErr = status(400)
