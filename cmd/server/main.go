@@ -48,8 +48,9 @@ import (
 type config struct {
 	ServerPort          string `env:"SERVER_PORT" default:"8080"`
 	CloudBaseUrl        string `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
-	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`
-	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""`
+	CloudApiToken       string `env:"CLOUD_API_TOKEN" default:""`
+	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`     // Deprecated: use CLOUD_API_TOKEN.
+	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""` // Deprecated: use CLOUD_API_TOKEN.
 	ConfigurationMode   string `env:"CONFIGURATION_MODE" default:"cloud"`
 	CloudTracingEnabled bool   `env:"CLOUD_TRACING_ENABLED" default:"false"`
 	DBUrl               string `env:"DB_URL" default:""`
@@ -121,11 +122,12 @@ func run(ctx context.Context) error {
 
 	switch conf.ConfigurationMode {
 	case "cloud":
-		if conf.CloudApiKeyId == "" {
-			return fmt.Errorf("CLOUD_API_KEY_ID environment variable must be set when using cloud configuration mode")
+		if conf.CloudApiToken == "" && conf.CloudApiKeyId != "" && conf.CloudApiSecret != "" {
+			log.Warn(ctx, "CLOUD_API_KEY_ID and CLOUD_API_KEY_SECRET are deprecated; set CLOUD_API_TOKEN instead")
+			conf.CloudApiToken = authz.FormatAPIKeyToken(conf.CloudApiKeyId, conf.CloudApiSecret)
 		}
-		if conf.CloudApiSecret == "" {
-			return fmt.Errorf("CLOUD_API_KEY_SECRET environment variable must be set when using cloud configuration mode")
+		if conf.CloudApiToken == "" {
+			return fmt.Errorf("CLOUD_API_TOKEN environment variable must be set when using cloud configuration mode")
 		}
 	case "local":
 		// OK
@@ -327,7 +329,7 @@ func run(ctx context.Context) error {
 			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, workspaceReg, filestoreBackend,
 			conf.DownloadLinkTTL, memorySettings)
 	} else {
-		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiKeyId, conf.CloudApiSecret,
+		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
 			memorySettings)
 	}
@@ -387,7 +389,7 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("failed to parse CLOUD_BASE_URL for trace: %w", err)
 		}
 		traceBaseURL = traceBaseURL.JoinPath("/remotestore/trace/")
-		traceRemote := remoteruntime.NewTraceRemoteClient(traceBaseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
+		traceRemote := remoteruntime.NewTraceRemoteClient(traceBaseURL, conf.CloudApiToken)
 		traceProvider = trace.NewRemoteProvider(traceRemote)
 	}
 	if traceProvider != nil {

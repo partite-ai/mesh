@@ -113,7 +113,9 @@ type ConversationTurnPart struct {
 
 type CreateAPIKeyResult struct {
 	APIKey *configuration.ApiKey `json:"apiKey"`
-	Secret string                `json:"secret"`
+	// The token to send as `Authorization: Bearer <token>`. It is returned only here, when the key is created.
+	Token  string `json:"token"`
+	Secret string `json:"secret"`
 }
 
 type CreateInstalledParticleInput struct {

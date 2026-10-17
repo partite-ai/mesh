@@ -190,6 +190,7 @@ type ComplexityRoot struct {
 	CreateApiKeyResult struct {
 		APIKey func(childComplexity int) int
 		Secret func(childComplexity int) int
+		Token  func(childComplexity int) int
 	}
 
 	DeleteResult struct {
@@ -2142,6 +2143,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CreateApiKeyResult.Secret(childComplexity), true
+
+	case "CreateApiKeyResult.token":
+		if e.ComplexityRoot.CreateApiKeyResult.Token == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CreateApiKeyResult.Token(childComplexity), true
 
 	case "DeleteResult.id":
 		if e.ComplexityRoot.DeleteResult.ID == nil {
@@ -12296,7 +12304,9 @@ type OperationResult {
 
 type CreateApiKeyResult {
   apiKey: ApiKey!
-  secret: String!
+  "The token to send as ` + "`" + `Authorization: Bearer <token>` + "`" + `. It is returned only here, when the key is created."
+  token: String!
+  secret: String! @deprecated(reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated.")
 }
 
 input WebhookHandlerCreateInput {
@@ -14908,6 +14918,8 @@ func (ec *executionContext) childFields_CreateApiKeyResult(ctx context.Context, 
 	switch field.Name {
 	case "apiKey":
 		return ec.fieldContext_CreateApiKeyResult_apiKey(ctx, field)
+	case "token":
+		return ec.fieldContext_CreateApiKeyResult_token(ctx, field)
 	case "secret":
 		return ec.fieldContext_CreateApiKeyResult_secret(ctx, field)
 	}

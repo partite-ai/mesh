@@ -253,7 +253,7 @@ A mesh consists of several types of contained entities:
 
 #### API Key
 
-An API Key allows programmatic interaction with the Partite Mesh system via the API. API Keys consist of a Key ID and a Key Secret. The secret is shown only on key creation, and a hash of the secret is stored in the data store. Keys may have different permissions attached:
+An API Key allows programmatic interaction with the Partite Mesh system via the API. Creating a key returns a token of the form `prt_ak_<key ID>_<secret>`, which callers send as `Authorization: Bearer <token>`. The token is shown only on key creation, and a hash of the secret is stored in the data store. Sending the key ID and secret as basic authentication still works but is deprecated. Keys may have different permissions attached:
 
 | Permission            | Description                                                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -406,13 +406,13 @@ Use the hosted UI available at https://app.partite.ai to create your configurati
 #### Go
 
 ```shell
-CLOUD_API_KEY_ID="<your cloud API key>" CLOUD_API_KEY_SECRET="<your cloud API secret>" go run ./cmd/server
+CLOUD_API_TOKEN="<your cloud API key token>" go run ./cmd/server
 ```
 
 #### Docker
 
 ```shell
-docker run -e "CLOUD_API_KEY_ID=<your cloud API key>" -e "CLOUD_API_KEY_SECRET=<your cloud API secret>" -p 8080:8080 ghcr.io/partite-ai/mesh:latest
+docker run -e "CLOUD_API_TOKEN=<your cloud API key token>" -p 8080:8080 ghcr.io/partite-ai/mesh:latest
 ```
 
 The engine will connect to your cloud account and fetch all configuration, but all runtime data will be stored locally in a SQLite database and not transmitted to the cloud server. In this mode, the trace UI is not currently available, but we plan to offer an option to transmit trace data to the cloud for analysis in the near future.
@@ -444,9 +444,10 @@ When running the server locally, the following environment variables are used fo
 | Variable                 | Description                                                                                                                                                                                    | Default                           |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `SERVER_PORT`            | The port the server listens on.                                                                                                                                                                | `8080`                            |
-| `CONFIGURATION_MODE`     | Either `cloud` or `local`. Controls whether configuration is loaded from the cloud or from the local database. In `cloud` mode, `CLOUD_API_KEY_ID` and `CLOUD_API_KEY_SECRET` must be defined. | `cloud`                           |
-| `CLOUD_API_KEY_ID`       | Only has an effect in `cloud` mode. Defines the API Key used to connect to the cloud server. The key needs the `configuration:read` and `credentials:use` scopes.                              | (none)                            |
-| `CLOUD_API_KEY_SECRET`   | Only has an effect in `cloud` mode. Defines the API Key Secret used to connect to the cloud server.                                                                                            | (none)                            |
+| `CONFIGURATION_MODE`     | Either `cloud` or `local`. Controls whether configuration is loaded from the cloud or from the local database. In `cloud` mode, `CLOUD_API_TOKEN` must be defined. | `cloud`                           |
+| `CLOUD_API_TOKEN`        | Only has an effect in `cloud` mode. The API key token used to connect to the cloud server. The key needs the `configuration:read` and `credentials:use` scopes. | (none)                            |
+| `CLOUD_API_KEY_ID`       | Deprecated: use `CLOUD_API_TOKEN`. The API key ID, used with `CLOUD_API_KEY_SECRET` when `CLOUD_API_TOKEN` is not set. | (none)                            |
+| `CLOUD_API_KEY_SECRET`   | Deprecated: use `CLOUD_API_TOKEN`. The API key secret, used with `CLOUD_API_KEY_ID` when `CLOUD_API_TOKEN` is not set. | (none)                            |
 | `CLOUD_BASE_URL`         | The base URL used to connect to a cloud server. Rarely needs to be set.                                                                                                                        | `https://api.partite.ai`          |
 | `DB_URL`                 | The SQLite URL to use for configuration and runtime data.                                                                                                                                      | `file:$HOME/.partite/mesh.db`     |
 | `DB_POOL_SIZE`           | The SQLite pool size to use.                                                                                                                                                                   | `10`                              |

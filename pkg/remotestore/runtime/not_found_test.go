@@ -31,7 +31,7 @@ func clientAgainst(t *testing.T, handler http.HandlerFunc) *remoteStoreClient {
 	if err != nil {
 		t.Fatalf("parsing the server url: %v", err)
 	}
-	return &remoteStoreClient{baseURL: serverURL.JoinPath("/remotestore/configuration/"), apiKeyID: "key", apiKeySecret: "secret"}
+	return &remoteStoreClient{baseURL: serverURL.JoinPath("/remotestore/configuration/"), apiToken: "prt_ak_KEY_secret"}
 }
 
 func answerStatus(code int) http.HandlerFunc {

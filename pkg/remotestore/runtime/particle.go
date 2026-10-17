@@ -23,10 +23,10 @@ type RemoteParticleLoader struct {
 	cache BlobCache
 }
 
-func NewRemoteParticleLoader(serverURL *url.URL, apiKeyID, apiKeySecret string, cache BlobCache) *RemoteParticleLoader {
+func NewRemoteParticleLoader(serverURL *url.URL, apiToken string, cache BlobCache) *RemoteParticleLoader {
 	return &RemoteParticleLoader{
 		rsc: &remoteStoreClient{
-			baseURL: serverURL, apiKeyID: apiKeyID, apiKeySecret: apiKeySecret,
+			baseURL: serverURL, apiToken: apiToken,
 		},
 		cache: cache,
 	}

@@ -3063,6 +3063,7 @@ func (r *mutationResolver) CreateAPIKey(ctx context.Context, name string, descri
 	}
 	return &model.CreateAPIKeyResult{
 		APIKey: apiKey,
+		Token:  authz.FormatAPIKeyToken(apiKey.Kid, secret),
 		Secret: secret,
 	}, nil
 }

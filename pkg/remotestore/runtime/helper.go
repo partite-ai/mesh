@@ -11,9 +11,8 @@ import (
 )
 
 type remoteStoreClient struct {
-	baseURL      *url.URL
-	apiKeyID     string
-	apiKeySecret string
+	baseURL  *url.URL
+	apiToken string
 }
 
 // statusError is a response from the remote store that was not 200 OK.
@@ -43,7 +42,7 @@ func (c *remoteStoreClient) Get(ctx context.Context, r requestInfo) error {
 	if err != nil {
 		return fmt.Errorf("error creating request: %w", err)
 	}
-	req.SetBasicAuth(c.apiKeyID, c.apiKeySecret)
+	req.Header.Set("Authorization", "Bearer "+c.apiToken)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -68,7 +67,7 @@ func (c *remoteStoreClient) GetRaw(ctx context.Context, r requestInfo) ([]byte, 
 	if err != nil {
 		return nil, fmt.Errorf("error creating request: %w", err)
 	}
-	req.SetBasicAuth(c.apiKeyID, c.apiKeySecret)
+	req.Header.Set("Authorization", "Bearer "+c.apiToken)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -100,7 +99,7 @@ func (c *remoteStoreClient) Post(ctx context.Context, r requestInfo, body any) e
 	if err != nil {
 		return fmt.Errorf("error creating request: %w", err)
 	}
-	req.SetBasicAuth(c.apiKeyID, c.apiKeySecret)
+	req.Header.Set("Authorization", "Bearer "+c.apiToken)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

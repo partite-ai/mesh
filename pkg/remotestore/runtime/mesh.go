@@ -58,8 +58,7 @@ type MeshProvider struct {
 
 func NewMeshProvider(
 	serverURL *url.URL,
-	apiKeyID string,
-	apiKeySecret string,
+	apiToken string,
 	mcpGateway *mcp.Gateway,
 	db *tx.DB,
 	credentials credential.Service,
@@ -74,9 +73,8 @@ func NewMeshProvider(
 	memoryService *memory.Service,
 ) *MeshProvider {
 	rsc := &remoteStoreClient{
-		baseURL:      serverURL,
-		apiKeyID:     apiKeyID,
-		apiKeySecret: apiKeySecret,
+		baseURL:  serverURL,
+		apiToken: apiToken,
 	}
 	return &MeshProvider{
 		rsc:                    rsc,

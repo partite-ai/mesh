@@ -1,14 +1,13 @@
 @intent_name = request
 @message = {"user_request": "do the work"}
 @mesh_id = cmsh_11SA9rD9o5p49tnJN3KR6UYT
-@apiKeyId = E5C0VF4R208ZQ3AD
-@apiKeySecret = mJjoSIkDWXBkINqqTJph5USHLNV0M1AdaaYrjwou1bQ
+@apiToken = prt_ak_E5C0VF4R208ZQ3AD_mJjoSIkDWXBkINqqTJph5USHLNV0M1AdaaYrjwou1bQ
 
 
 // @name createConversation
 POST http://localhost:8080/conversations/new/intents/{{intent_name}}?mesh_id={{mesh_id}}
 Content-Type: application/json
-Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+Authorization: Bearer {{apiToken}}
 
 {{message}}
 
@@ -19,14 +18,14 @@ Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
 
 // @name getResponse
 GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/events
-Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+Authorization: Bearer {{apiToken}}
 
 ###
 // @name getTask
 GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/task
 Content-Type: application/json
 //Accept: text/event-stream
-#Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+#Authorization: Bearer {{apiToken}}
 
 ###
 @replyTaskId = {{getTask.response.body.$.task_id}}
@@ -34,7 +33,7 @@ Content-Type: application/json
 POST http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/tasks/{{replyTaskId}}/complete
 Content-Type: application/json
 //Accept: text/event-stream
-#Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+#Authorization: Bearer {{apiToken}}
 
 "I am doing well, thank you!"
 
@@ -42,7 +41,7 @@ Content-Type: application/json
 // @name createFollowup
 POST http://localhost:8080/conversations/{{conversationId}}/intents/{{intent_name}}
 Content-Type: application/json
-//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+//Authorization: Bearer {{apiToken}}
 
 {"user_request": "what is my favorite color?"}
 
@@ -52,4 +51,4 @@ Content-Type: application/json
 GET http://localhost:8080/conversations/{{conversationId}}/requests/{{followupRequestId}}/response
 Content-Type: application/json
 Accept: text/event-stream
-//Authorization: Basic {{apiKeyId}}:{{apiKeySecret}}
+//Authorization: Bearer {{apiToken}}

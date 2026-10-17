@@ -1449,7 +1449,8 @@ components:
   securitySchemes:
     apikey:
       type: http
-      scheme: basic
+      scheme: bearer
       description: >
-        Basic authentication using an API Key ID as the username and API Key Secret as the password.
+        Bearer authentication with an API key token, `Authorization: Bearer <api key>`.
+        The token is shown once, when the key is created.
         To generate an API key, visit your account settings in the Partite dashboard.

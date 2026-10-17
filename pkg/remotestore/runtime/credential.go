@@ -29,12 +29,11 @@ type CredentialService struct {
 
 var _ credential.Service = (*CredentialService)(nil)
 
-func NewCredentialService(serverURL *url.URL, apiKeyID, apiKeySecret string) *CredentialService {
+func NewCredentialService(serverURL *url.URL, apiToken string) *CredentialService {
 	return &CredentialService{
 		rsc: &remoteStoreClient{
-			baseURL:      serverURL,
-			apiKeyID:     apiKeyID,
-			apiKeySecret: apiKeySecret,
+			baseURL:  serverURL,
+			apiToken: apiToken,
 		},
 		tokens: map[credential.Key]*oauth2.Token{},
 	}

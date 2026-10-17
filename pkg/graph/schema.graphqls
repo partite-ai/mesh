@@ -2572,7 +2572,9 @@ type OperationResult {
 
 type CreateApiKeyResult {
   apiKey: ApiKey!
-  secret: String!
+  "The token to send as `Authorization: Bearer <token>`. It is returned only here, when the key is created."
+  token: String!
+  secret: String! @deprecated(reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated.")
 }
 
 input WebhookHandlerCreateInput {

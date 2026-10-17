@@ -24,7 +24,7 @@ func keyStoreAgainst(t *testing.T, handler http.Handler) *McpTunnelKeyStore {
 	if err != nil {
 		t.Fatalf("parsing the server url: %v", err)
 	}
-	return NewMcpTunnelKeyStore(serverURL.JoinPath("/remotestore/configuration/"), "key", "secret")
+	return NewMcpTunnelKeyStore(serverURL.JoinPath("/remotestore/configuration/"), "prt_ak_KEY_secret")
 }
 
 // The engine sends what the relay presented and is told what it resolved to. It

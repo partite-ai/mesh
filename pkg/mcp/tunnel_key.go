@@ -12,7 +12,11 @@ import (
 
 // TunnelKeyPrefix marks a relay credential, so one can be recognised in a log or
 // a configuration file without being resolved.
-const TunnelKeyPrefix = "ptk"
+const TunnelKeyPrefix = "prt_tk"
+
+// legacyTunnelKeyPrefix marks the older form of a relay credential. It is still
+// accepted but deprecated.
+const legacyTunnelKeyPrefix = "ptk"
 
 // TunnelKey is what a relay resolved to.
 //
@@ -57,30 +61,37 @@ type TunnelKeyStore interface {
 // ErrTunnelKeyInvalid reports a credential mesh will not accept.
 var ErrTunnelKeyInvalid = errors.New("the tunnel key is not valid")
 
-// ParseTunnelKey splits a presented credential into its id and secret.
+// ParseTunnelKey splits a presented credential into its id and secret, and
+// reports whether it used the deprecated ptk_ prefix.
 //
 // The id travels inside the credential so a relay has one string to configure
 // rather than a pair, while mesh can still look the key up before verifying the
 // secret against its hash.
-func ParseTunnelKey(credential string) (kid, secret string, err error) {
-	kid, secret, ok := parsePrefixedCredential(TunnelKeyPrefix, credential)
-	if !ok {
-		return "", "", fmt.Errorf("%w: expected %s_<id>_<secret>", ErrTunnelKeyInvalid, TunnelKeyPrefix)
+func ParseTunnelKey(credential string) (kid, secret string, legacy bool, err error) {
+	if kid, secret, ok := parsePrefixedCredential(TunnelKeyPrefix, credential); ok {
+		return kid, secret, false, nil
 	}
-	return kid, secret, nil
+	if kid, secret, ok := parsePrefixedCredential(legacyTunnelKeyPrefix, credential); ok {
+		return kid, secret, true, nil
+	}
+	return "", "", false, fmt.Errorf("%w: expected %s_<id>_<secret>", ErrTunnelKeyInvalid, TunnelKeyPrefix)
 }
 
 // parsePrefixedCredential splits <prefix>_<id>_<secret>, the shape every
 // credential the tunnel carries is written in.
 func parsePrefixedCredential(prefix, credential string) (id, secret string, ok bool) {
-	// Split on the first two separators only. The secret is base64url, whose
-	// alphabet includes an underscore, so anything after the second separator
-	// belongs to it.
-	parts := strings.SplitN(strings.TrimSpace(credential), "_", 3)
-	if len(parts) != 3 || parts[0] != prefix || parts[1] == "" || parts[2] == "" {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(credential), prefix+"_")
+	if !ok {
 		return "", "", false
 	}
-	return parts[1], parts[2], true
+	// Split on the first separator only. The secret is base64url, whose
+	// alphabet includes an underscore, so anything after it belongs to the
+	// secret.
+	id, secret, ok = strings.Cut(rest, "_")
+	if !ok || id == "" || secret == "" {
+		return "", "", false
+	}
+	return id, secret, true
 }
 
 // FormatTunnelKey renders a credential for an operator to copy. It is the only
