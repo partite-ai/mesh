@@ -59,6 +59,7 @@ type AccessPointID = common.EntityID[AccessPoint]
 type AccessPointIssuerID = common.EntityID[AccessPointIssuer]
 type AccessPointClientID = common.EntityID[AccessPointClient]
 type AccessPointClientSecretID = common.EntityID[AccessPointClientSecret]
+type PolicyID = common.EntityID[Policy]
 
 type LinkStableID string
 
@@ -121,6 +122,7 @@ func init() {
 	common.RegisterIDType[AccessPointIssuer]("capi")
 	common.RegisterIDType[AccessPointClient]("capc")
 	common.RegisterIDType[AccessPointClientSecret]("caps")
+	common.RegisterIDType[Policy]("cpol")
 }
 
 type Agent struct {
@@ -1429,4 +1431,40 @@ type accessPointClientSecretQueries interface {
 	FindAccessPointClientSecrets(ctx context.Context, accessPointClientID AccessPointClientID) ([]*AccessPointClientSecret, error)
 	DeleteAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID) error
 	TouchAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID, lastUsedAt time.Time) error
+}
+
+// Policy is a YAML document of rules that decide what callers may do with
+// the meshes and access points it is attached to. Name is the document's,
+// kept in a column so policies can be listed and found by name.
+type Policy struct {
+	ID       PolicyID `modelg:"pk,computed"`
+	Name     string
+	Document string
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type policyQueries interface {
+	CreatePolicy(ctx context.Context, name string, document string) (*Policy, error)
+	UpdatePolicy(ctx context.Context, id PolicyID, name string, document string) (*Policy, error)
+	GetPolicy(ctx context.Context, id PolicyID) (*Policy, error)
+	DeletePolicy(ctx context.Context, id PolicyID) error
+	FindAllPolicies(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Policy, string], error)
+	FindAllPoliciesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+
+	// FindMeshPolicies and FindAccessPointPolicies return the policies
+	// attached to a mesh or an access point, by name.
+	FindMeshPolicies(ctx context.Context, meshID MeshID) ([]*Policy, error)
+	FindAccessPointPolicies(ctx context.Context, accessPointID AccessPointID) ([]*Policy, error)
+
+	// FindPolicyMeshIDs and FindPolicyAccessPointIDs return what a policy is
+	// attached to.
+	FindPolicyMeshIDs(ctx context.Context, policyID PolicyID) ([]MeshID, error)
+	FindPolicyAccessPointIDs(ctx context.Context, policyID PolicyID) ([]AccessPointID, error)
+
+	DetachMeshPolicies(ctx context.Context, meshID MeshID) error
+	AttachMeshPolicy(ctx context.Context, meshID MeshID, policyID PolicyID) error
+	DetachAccessPointPolicies(ctx context.Context, accessPointID AccessPointID) error
+	AttachAccessPointPolicy(ctx context.Context, accessPointID AccessPointID, policyID PolicyID) error
 }

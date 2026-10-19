@@ -442,7 +442,10 @@ func run(ctx context.Context) error {
 	mcpQueueProvider.RegisterMcpQueueAPIs(mux, scopeChecker, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
-	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore)
+	// Policy decisions are kept with the conversations they were made for.
+	policies := configProvider.PolicySource()
+	decisions := convruntime.NewPolicyDecisionStore(txDB)
+	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, policies, decisions)
 	notificationChannelAPI := rest.NewNotificationChannelAPI(txDB, txp.ChangeNotifier())
 	webhookDestResolver := configProvider.WebhookDestinationResolver()
 
@@ -461,13 +464,13 @@ func run(ctx context.Context) error {
 	// alone would redirect.
 	mux.Handle("/conversations", conversationsAPI)
 	mux.Handle("/conversations/", conversationsAPI)
-	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore)
+	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore, policies, decisions)
 	mux.Handle("/agui/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		aguiAPI,
 	))
-	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore)
+	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore, policies, decisions)
 	mux.Handle("/mcp/meshes/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,

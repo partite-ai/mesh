@@ -21,6 +21,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/policy"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -58,17 +59,19 @@ type MCPAPI struct {
 	meshProvider   MeshProvider
 	convoStore     *runtime.ConversationStore
 	channelQueries convdb.NotificationChannelQueries
+	policies       policyChecker
 	router         http.Handler
 }
 
-func NewMCPAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore) *MCPAPI {
+func NewMCPAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore, policies PolicySource, decisions DecisionRecorder) *MCPAPI {
 	mux := http.NewServeMux()
 	a := &MCPAPI{
 		db:             db,
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		channelQueries: convdb.NewNotificationChannelQueries(db),
-		router:         mux,
+		policies:       policyChecker{source: policies},
+		router:         recordDecisions(decisions, mux),
 	}
 	for _, target := range pathTargets {
 		mux.HandleFunc("/mcp"+target, a.serve)
@@ -105,6 +108,15 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return resolved{}, err
 		}
+		policyTarget := policyTarget{meshVersionID: string(meshVersionID)}
+		if target.routeID.HasValue() {
+			policyTarget.routeID = string(target.routeID.Value())
+		}
+		caller := policy.CallerFromContext(r.Context())
+		decisions := decisionRecorderFromContext(r.Context())
+		policyConversation := newConversationAttributes(settings)
+		existing := false
+
 		// The tools of an existing conversation are those of its mesh version.
 		if settings.ExternalID.HasValue() {
 			convo, err := a.convoStore.GetByExternalID(ctx, settings.ExternalID.Value())
@@ -120,20 +132,50 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 					return resolved{}, err
 				}
 				meshVersionID = convo.MeshVersionID
+				policyTarget = conversationTarget(convo)
+				policyConversation = conversationAttributes(convo)
+				existing = true
 			}
 		}
 		convoOpts, resp := settings.options(ctx, a.channelQueries, headerNotificationChannel)
 		if resp != nil {
 			return resolved{resp: resp}, nil
 		}
+		if policyTarget.routeID != "" {
+			convoOpts = append(convoOpts, runtime.WithRoute(policyTarget.routeID))
+		}
+
+		// A tool call makes a new conversation unless the client names an
+		// existing one, so every request is checked as one that would.
+		if !existing {
+			if resp := a.policies.refusalResponse(ctx, decisions, policyTarget, caller,
+				func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
+					return policy.CheckConversationCreate(sets, caller, mesh, route, policyConversation)
+				}); resp != nil {
+				return resolved{resp: resp}, nil
+			}
+		}
+		names := make([]string, 0)
+		for _, intent := range m.Intents() {
+			names = append(names, intent.Name)
+		}
+		// A tool call's request carries the headers' tags, so the tools are
+		// listed for that request.
+		listed, err := a.policies.listedIntents(ctx, policyTarget, caller, policyConversation, requestAttributes(requestTags), names)
+		if err != nil {
+			return resolved{}, err
+		}
 		return resolved{server: &mcpMeshServer{
 			api:           a,
 			meshID:        resolvedMeshID,
 			mesh:          m,
 			meshVersionID: meshVersionID,
+			listed:        listed,
 			externalID:    settings.ExternalID,
 			convoOpts:     convoOpts,
 			requestTags:   requestTags,
+			caller:        caller,
+			decisions:     decisions,
 		}}, nil
 	})
 	if err != nil {
@@ -160,9 +202,14 @@ type mcpMeshServer struct {
 	meshID        mesh.ID
 	mesh          *mesh.Mesh
 	meshVersionID mesh.VersionID
-	externalID    optional.Optional[string]
-	convoOpts     []runtime.ConversationOption
-	requestTags   []*conversation.Tag
+	// listed are the intents the caller's policies may allow, which are
+	// the tools the server lists.
+	listed      []string
+	externalID  optional.Optional[string]
+	convoOpts   []runtime.ConversationOption
+	requestTags []*conversation.Tag
+	caller      policy.Caller
+	decisions   DecisionRecorder
 }
 
 func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
@@ -179,6 +226,9 @@ func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
 	intents := s.mesh.Intents()
 	slices.SortFunc(intents, func(a, b *mesh.IntentDescription) int { return strings.Compare(a.Name, b.Name) })
 	for _, intent := range intents {
+		if !slices.Contains(s.listed, intent.Name) {
+			continue
+		}
 		tool, err := mcpIntentTool(intent)
 		if err != nil {
 			log.LogAttrs(ctx, slog.LevelWarn, "intent is not an MCP tool", slog.String("intent", intent.Name), slog.Any("error", err))
@@ -350,6 +400,16 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		}
 		if !slices.ContainsFunc(m.Intents(), func(i *mesh.IntentDescription) bool { return i.Name == toolName }) {
 			return mcpToolRequest{}, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", toolName)}
+		}
+		decision, err := s.api.policies.refusal(ctx, s.decisions, conversationTarget(convo), s.caller,
+			func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
+				return policy.CheckRequestCreate(sets, s.caller, mesh, route, conversationAttributes(convo), toolName, requestAttributes(s.requestTags))
+			})
+		if err != nil {
+			return mcpToolRequest{}, err
+		}
+		if decision != nil {
+			return mcpToolRequest{}, &mcpInputError{refusalText(decision)}
 		}
 
 		message, invalidRefs, err := resolveInputReferences(ctx, convo, message, nil)

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/policy"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -42,6 +44,7 @@ type ConversationAPI struct {
 	channelQueries convdb.NotificationChannelQueries
 	convoStore     *runtime.ConversationStore
 	assetStore     asset.AssetStore
+	policies       policyChecker
 	router         http.Handler
 }
 
@@ -50,6 +53,8 @@ func NewConversationAPI(
 	meshProvider MeshProvider,
 	convoStore *runtime.ConversationStore,
 	assetStore asset.AssetStore,
+	policies PolicySource,
+	decisions DecisionRecorder,
 ) *ConversationAPI {
 	mux := http.NewServeMux()
 	a := &ConversationAPI{
@@ -57,8 +62,9 @@ func NewConversationAPI(
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		assetStore:     assetStore,
+		policies:       policyChecker{source: policies},
 		channelQueries: convdb.NewNotificationChannelQueries(db),
-		router:         mux,
+		router:         recordDecisions(decisions, mux),
 	}
 
 	mux.HandleFunc("POST /conversations", a.handleCreateConversation)
@@ -226,6 +232,19 @@ func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *htt
 		if resp != nil {
 			return nil, resp
 		}
+		target := policyTarget{meshVersionID: string(meshVersionID)}
+		if routeID.HasValue() {
+			target.routeID = string(routeID.Value())
+			convOpts = append(convOpts, runtime.WithRoute(target.routeID))
+		}
+		caller := policy.CallerFromContext(r.Context())
+		newConversation := newConversationAttributes(&body.newConversationSettings)
+		if resp := a.policies.refusalResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
+			func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
+				return policy.CheckConversationCreate(sets, caller, mesh, route, newConversation)
+			}); resp != nil {
+			return nil, resp
+		}
 
 		convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
 		if err != nil {
@@ -327,6 +346,14 @@ func pickIntent(m *mesh.Mesh, named optional.Optional[string]) (string, response
 // sendMessage ingests a message's attachments and adds the message to the
 // conversation as a request of intentName.
 func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runtime.Conversation, intentName string, input serializable.VMap, attachments []*multipart.FileHeader, tags []*conversation.Tag) (conversation.RequestID, response) {
+	caller := policy.CallerFromContext(r.Context())
+	if resp := a.policies.refusalResponse(r.Context(), decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
+		func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
+			return policy.CheckRequestCreate(sets, caller, mesh, route, conversationAttributes(convo), intentName, requestAttributes(tags))
+		}); resp != nil {
+		return "", resp
+	}
+
 	added, resp := a.ingestFiles(r, convo, attachments)
 	if resp != nil {
 		return "", resp
@@ -413,8 +440,22 @@ func (a *ConversationAPI) handleGetIntents(r *http.Request) response {
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
 	}
 
+	names := make([]string, 0)
+	for _, intent := range m.Intents() {
+		names = append(names, intent.Name)
+	}
+	// Intents are listed for a request with no tags, since none is being made.
+	listed, err := a.policies.listedIntents(r.Context(), conversationTarget(convo), policy.CallerFromContext(r.Context()), conversationAttributes(convo), requestAttributes(nil), names)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error checking policies", slog.Any("error", err))
+		return errorResponse{err}
+	}
+
 	intents := make([]map[string]any, 0)
 	for _, intent := range m.Intents() {
+		if !slices.Contains(listed, intent.Name) {
+			continue
+		}
 		responses := make([]map[string]any, 0, len(intent.Responses))
 		for _, resp := range intent.Responses {
 			responses = append(responses, map[string]any{

@@ -873,3 +873,48 @@ func (a *accessPointsPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[config
 		Cursor: row.Cursor,
 	}
 }
+
+type policiesPaginatedQueryAdapter struct {
+	q       configuration.PolicyQueries
+	order   model.Order
+	orderBy model.PolicyOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *policiesPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllPoliciesCount(ctx, a.query)
+}
+
+func (a *policiesPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.Policy, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.PolicyOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.PolicyOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllPolicies(ctx, op)
+}
+
+func (a *policiesPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *policiesPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.Policy, string]) *model.PolicyEdge {
+	return &model.PolicyEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}

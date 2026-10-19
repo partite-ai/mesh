@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
-	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
@@ -35,6 +35,7 @@ type configProvider interface {
 	APIKeyResolver() authz.APIKeyResolver
 	WebhookDestinationResolver() rest.WebhookDestinationResolver
 	AccessPointResolver() accesspoint.Resolver
+	PolicySource() rest.PolicySource
 	Credentials() credential.Service
 	RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway)
 	Close()

@@ -30,6 +30,10 @@ type Conversation struct {
 	NotificationChannelID      optional.Optional[convdb.NotificationChannelID]
 	ConversationTracingEnabled bool
 
+	ExternalID optional.Optional[string]
+	// RouteID is the route the conversation was started through, if any.
+	RouteID optional.Optional[string]
+
 	conversationStore *ConversationStore
 }
 
@@ -444,6 +448,13 @@ func WithTracingDisabled() ConversationOption {
 	}
 }
 
+// WithRoute records the route a new conversation is started through.
+func WithRoute(routeID string) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.RouteID = optional.Of(routeID)
+	}
+}
+
 func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID, meshVersionID mesh.VersionID, opts ...ConversationOption) (*Conversation, error) {
 	params := &convdb.ConversationCreateParams{
 		MeshID:         string(meshID),
@@ -520,6 +531,8 @@ func (cs *ConversationStore) conversation(c *convdb.Conversation) *Conversation 
 		ConversationTags:           c.Tags,
 		NotificationChannelID:      c.NotificationChannelID,
 		ConversationTracingEnabled: c.TracingEnabled,
+		ExternalID:                 c.ExternalID,
+		RouteID:                    c.RouteID,
 		conversationStore:          cs,
 	}
 }

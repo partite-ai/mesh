@@ -17,6 +17,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/policy"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -32,17 +33,19 @@ type AGUIAPI struct {
 	meshProvider   MeshProvider
 	convoStore     *runtime.ConversationStore
 	channelQueries convdb.NotificationChannelQueries
+	policies       policyChecker
 	router         http.Handler
 }
 
-func NewAGUIAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore) *AGUIAPI {
+func NewAGUIAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore, policies PolicySource, decisions DecisionRecorder) *AGUIAPI {
 	mux := http.NewServeMux()
 	a := &AGUIAPI{
 		db:             db,
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		channelQueries: convdb.NewNotificationChannelQueries(db),
-		router:         mux,
+		policies:       policyChecker{source: policies},
+		router:         recordDecisions(decisions, mux),
 	}
 	// A run names the mesh version or route it runs on, and may bind the run
 	// to one of its intents.
@@ -420,6 +423,17 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 	if err != nil {
 		return nil, err
 	}
+	caller := policy.CallerFromContext(r.Context())
+	decision, err := a.policies.refusal(ctx, decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
+		func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
+			return policy.CheckRequestCreate(sets, caller, mesh, route, conversationAttributes(convo), intent.Name, requestAttributes(requestTags))
+		})
+	if err != nil {
+		return nil, err
+	}
+	if decision != nil {
+		return nil, &aguiRunError{"policy_denied", refusalText(decision)}
+	}
 	message, err := aguiInputMessage(intent, props.Input, input.Messages)
 	if err != nil {
 		return nil, err
@@ -698,6 +712,24 @@ func (a *AGUIAPI) threadConversation(r *http.Request, target pathTarget, threadI
 		return nil, nil, &aguiResponseError{resp}
 	}
 	convoOpts = append(convoOpts, runtime.WithExternalID(threadID))
+	policyTarget := policyTarget{meshVersionID: string(meshVersionID)}
+	if target.routeID.HasValue() {
+		policyTarget.routeID = string(target.routeID.Value())
+		convoOpts = append(convoOpts, runtime.WithRoute(policyTarget.routeID))
+	}
+	attributes := newConversationAttributes(settings)
+	attributes.ExternalID = threadID
+	caller := policy.CallerFromContext(r.Context())
+	decision, err := a.policies.refusal(ctx, decisionRecorderFromContext(r.Context()), policyTarget, caller,
+		func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
+			return policy.CheckConversationCreate(sets, caller, mesh, route, attributes)
+		})
+	if err != nil {
+		return nil, nil, err
+	}
+	if decision != nil {
+		return nil, nil, &aguiRunError{"policy_denied", refusalText(decision)}
+	}
 	convo, err := a.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID, convoOpts...)
 	if err != nil {
 		return nil, nil, err

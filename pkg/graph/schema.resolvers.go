@@ -73,6 +73,13 @@ func (r *accessPointResolver) Clients(ctx context.Context, obj *configuration.Ac
 	return log.Check(r.accessPointClientQueries.FindAccessPointClients(ctx, obj.ID)).LogError(ctx, "failed to get access point clients")
 }
 
+// Policies is the resolver for the policies field.
+func (r *accessPointResolver) Policies(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.Policy, error) {
+	return log.Check(
+		r.policyQueries.FindAccessPointPolicies(ctx, obj.ID),
+	).LogError(ctx, "failed to find access point policies")
+}
+
 // Claims is the resolver for the claims field.
 func (r *accessPointClientResolver) Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error) {
 	var claims map[string]any
@@ -818,6 +825,13 @@ func (r *meshResolver) Routes(ctx context.Context, obj *configuration.Mesh) ([]*
 	return log.Check(
 		r.routeQueries.FindByMesh(ctx, obj.ID),
 	).LogError(ctx, "failed to get the mesh's routes", "meshID", obj.ID)
+}
+
+// Policies is the resolver for the policies field.
+func (r *meshResolver) Policies(ctx context.Context, obj *configuration.Mesh) ([]*configuration.Policy, error) {
+	return log.Check(
+		r.policyQueries.FindMeshPolicies(ctx, obj.ID),
+	).LogError(ctx, "failed to find mesh policies")
 }
 
 // MeshID is the resolver for the meshID field.
@@ -1897,6 +1911,10 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 	if err := r.applyMeshRouteSettings(ctx, mesh.ID, input.Routes.Value()); err != nil {
 		return nil, err
 	}
+	if err := r.setMeshPolicies(ctx, mesh.ID, input.Policies.Value()); err != nil {
+		log.Error(ctx, "failed to attach mesh policies", "mesh", mesh.ID, "error", err)
+		return nil, err
+	}
 
 	return log.Check(
 		r.meshVersionQueries.GetDraftMeshVersion(ctx, mesh.ID),
@@ -1937,6 +1955,12 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 	// call rather than a series that can half-fail.
 	if err := r.applyMeshRouteSettings(ctx, meshID, input.Routes.Value()); err != nil {
 		return nil, err
+	}
+	if input.Policies.IsSet() {
+		if err := r.setMeshPolicies(ctx, meshID, input.Policies.Value()); err != nil {
+			log.Error(ctx, "failed to attach mesh policies", "mesh", meshID, "error", err)
+			return nil, err
+		}
 	}
 
 	return dv, err
@@ -4978,6 +5002,10 @@ func (r *mutationResolver) CreateAccessPoint(ctx context.Context, input model.Ne
 	if err := r.setAccessPointIssuers(ctx, created.ID, input.Issuers.Value()); err != nil {
 		return nil, err
 	}
+	if err := r.setAccessPointPolicies(ctx, created.ID, input.Policies.Value()); err != nil {
+		log.Error(ctx, "failed to attach access point policies", "error", err)
+		return nil, err
+	}
 	if err := r.credentials.CreateSigningKeys(ctx, accesspoint.SigningKeysKey(created.ID.ExternalRepresentation()), accesspoint.SigningKeyRotation); err != nil {
 		log.Error(ctx, "failed to create access point signing key", "error", err)
 		return nil, err
@@ -5013,6 +5041,12 @@ func (r *mutationResolver) UpdateAccessPoint(ctx context.Context, id common.Enti
 	}
 	if input.Issuers.IsSet() {
 		if err := r.setAccessPointIssuers(ctx, id, input.Issuers.Value()); err != nil {
+			return nil, err
+		}
+	}
+	if input.Policies.IsSet() {
+		if err := r.setAccessPointPolicies(ctx, id, input.Policies.Value()); err != nil {
+			log.Error(ctx, "failed to attach access point policies", "error", err)
 			return nil, err
 		}
 	}
@@ -5118,6 +5152,41 @@ func (r *mutationResolver) RotateAccessPointSigningKey(ctx context.Context, acce
 		return nil, err
 	}
 	return accessPoint, nil
+}
+
+// CreatePolicy is the resolver for the createPolicy field.
+func (r *mutationResolver) CreatePolicy(ctx context.Context, document string) (*configuration.Policy, error) {
+	parsed, err := parsePolicy(document)
+	if err != nil {
+		return nil, err
+	}
+	return log.Check(
+		r.policyQueries.CreatePolicy(ctx, parsed.Name, document),
+	).LogError(ctx, "failed to create policy")
+}
+
+// UpdatePolicy is the resolver for the updatePolicy field.
+func (r *mutationResolver) UpdatePolicy(ctx context.Context, id common.EntityID[configuration.Policy], document string) (*configuration.Policy, error) {
+	parsed, err := parsePolicy(document)
+	if err != nil {
+		return nil, err
+	}
+	return log.Check(
+		r.policyQueries.UpdatePolicy(ctx, id, parsed.Name, document),
+	).LogError(ctx, "failed to update policy")
+}
+
+// DeletePolicies is the resolver for the deletePolicies field.
+func (r *mutationResolver) DeletePolicies(ctx context.Context, policyIDs []common.EntityID[configuration.Policy]) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(policyIDs))
+	for _, id := range policyIDs {
+		if err := r.policyQueries.DeletePolicy(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete policy", "policyID", id, "error", err)
+			return nil, err
+		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	return &model.DeleteResults{Ids: results}, nil
 }
 
 // InstalledParticle is the resolver for the installedParticle field.
@@ -5254,6 +5323,49 @@ func (r *particleArtifactResolver) Sha256(ctx context.Context, obj *configuratio
 	}
 	sum := sha256.Sum256(withBytes.ArtifactBytes)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// Warnings is the resolver for the warnings field.
+func (r *policyResolver) Warnings(ctx context.Context, obj *configuration.Policy) ([]string, error) {
+	return policyWarnings(obj), nil
+}
+
+// Meshes is the resolver for the meshes field.
+func (r *policyResolver) Meshes(ctx context.Context, obj *configuration.Policy) ([]*configuration.Mesh, error) {
+	ids, err := r.policyQueries.FindPolicyMeshIDs(ctx, obj.ID)
+	if err != nil {
+		log.Error(ctx, "failed to find policy meshes", "error", err)
+		return nil, err
+	}
+	meshes := make([]*configuration.Mesh, 0, len(ids))
+	for _, id := range ids {
+		mesh, err := r.meshQueries.GetMesh(ctx, id)
+		if err != nil {
+			log.Error(ctx, "failed to get mesh", "error", err)
+			return nil, err
+		}
+		meshes = append(meshes, mesh)
+	}
+	return meshes, nil
+}
+
+// AccessPoints is the resolver for the accessPoints field.
+func (r *policyResolver) AccessPoints(ctx context.Context, obj *configuration.Policy) ([]*configuration.AccessPoint, error) {
+	ids, err := r.policyQueries.FindPolicyAccessPointIDs(ctx, obj.ID)
+	if err != nil {
+		log.Error(ctx, "failed to find policy access points", "error", err)
+		return nil, err
+	}
+	accessPoints := make([]*configuration.AccessPoint, 0, len(ids))
+	for _, id := range ids {
+		accessPoint, err := r.accessPointQueries.GetAccessPoint(ctx, id)
+		if err != nil {
+			log.Error(ctx, "failed to get access point", "error", err)
+			return nil, err
+		}
+		accessPoints = append(accessPoints, accessPoint)
+	}
+	return accessPoints, nil
 }
 
 // AgentMeshCount is the resolver for the agentMeshCount field.
@@ -6581,6 +6693,55 @@ func (r *queryResolver) AccessPoint(ctx context.Context, id common.EntityID[conf
 	return log.Check(accessPoint, err).LogError(ctx, "failed to get access point")
 }
 
+// Policies is the resolver for the policies field.
+func (r *queryResolver) Policies(ctx context.Context, first int, after *string, orderBy model.PolicyOrderBy, order model.Order, query *string) (*model.PoliciesConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&policiesPaginatedQueryAdapter{
+			q:       r.policyQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query policies")
+	return (*model.PoliciesConnection)(conn), err
+}
+
+// Policy is the resolver for the policy field.
+func (r *queryResolver) Policy(ctx context.Context, id common.EntityID[configuration.Policy]) (*configuration.Policy, error) {
+	found, err := r.policyQueries.GetPolicy(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(found, err).LogError(ctx, "failed to get policy")
+}
+
+// ExplainPolicyDecision is the resolver for the explainPolicyDecision field.
+func (r *queryResolver) ExplainPolicyDecision(ctx context.Context, input model.PolicyExplainInput) (interface{}, error) {
+	return log.Check(
+		r.explainPolicyDecision(ctx, input),
+	).LogError(ctx, "failed to explain policy decision")
+}
+
+// PolicyDecision is the resolver for the policyDecision field.
+func (r *queryResolver) PolicyDecision(ctx context.Context, decisionID string) (interface{}, error) {
+	decision, err := r.policyDecisionQueries.GetPolicyDecision(ctx, decisionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		log.Error(ctx, "failed to get policy decision", "error", err)
+		return nil, err
+	}
+	return decision.Trace, nil
+}
+
 // Meta is the resolver for the meta field.
 func (r *resourceResolver) Meta(ctx context.Context, obj *conversation.ConversationResource) (serializable.Value, error) {
 	if obj.Meta == nil {
@@ -7321,6 +7482,9 @@ func (r *Resolver) ParticleArtifact() generated.ParticleArtifactResolver {
 	return &particleArtifactResolver{r}
 }
 
+// Policy returns generated.PolicyResolver implementation.
+func (r *Resolver) Policy() generated.PolicyResolver { return &policyResolver{r} }
+
 // Query returns generated.QueryResolver implementation.
 func (r *Resolver) Query() generated.QueryResolver { return &queryResolver{r} }
 
@@ -7422,6 +7586,7 @@ type modelSetRuleResolver struct{ *Resolver }
 type mutationResolver struct{ *Resolver }
 type particleAgentAssociationResolver struct{ *Resolver }
 type particleArtifactResolver struct{ *Resolver }
+type policyResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
 type resourceResolver struct{ *Resolver }
 type routeResolver struct{ *Resolver }

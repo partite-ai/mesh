@@ -11,12 +11,14 @@ import (
 
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/policy"
 )
 
 // ResourceServer serves an API to callers through an access point, and the
 // metadata that tells them where to get a token. It checks the caller's
-// token, makes the caller the owner of what they create, and hands the request
-// to the API with the access point's prefix taken off the path.
+// token, makes the caller the owner of what they create and the caller that
+// policies check, and hands the request to the API with the access point's
+// prefix taken off the path.
 type ResourceServer struct {
 	resolver Resolver
 	verifier *Verifier
@@ -66,6 +68,13 @@ func (s *ResourceServer) serveAPI(w http.ResponseWriter, r *http.Request) {
 			AccessPointID: accessPoint.ID,
 			Issuer:        caller.Issuer,
 			Subject:       caller.Subject,
+		})
+		ctx = policy.WithCaller(ctx, policy.Caller{
+			Kind:            policy.CallerAccessPoint,
+			AccessPointID:   accessPoint.ID,
+			AccessPointTags: accessPoint.Tags,
+			Subject:         caller.Subject,
+			Claims:          caller.Claims,
 		})
 		inward := r.Clone(ctx)
 		// The path stays escaped, so an escaped slash stays inside its

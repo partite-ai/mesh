@@ -182,6 +182,12 @@ scalar AccessPointClientSecretID
   )
   @jsonSchema(schema: { type: "string" })
 
+scalar PolicyID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.PolicyID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
 scalar TaskDefinitionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionID"
@@ -630,6 +636,9 @@ type Mesh
   own, and they do not rank against each other.
   """
   routes: [Route!]!
+
+  "The policies every caller of the mesh is checked against, by name."
+  policies: [Policy!]!
 }
 
 type MeshesConnection {
@@ -2058,6 +2067,38 @@ type Query {
     query: String
   ): AccessPointsConnection!
   accessPoint(id: AccessPointID!): AccessPoint
+
+  policies(
+    first: Int! = 10
+    after: String
+    order_by: PolicyOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): PoliciesConnection!
+  policy(id: PolicyID!): Policy
+
+  """
+  Checks an action against the policies that would apply to it, without
+  running anything, and returns the trace of the decision.
+  """
+  explainPolicyDecision(input: PolicyExplainInput!): JSON!
+
+  """
+  The trace of a recorded policy decision, by the decision ID a refused caller
+  was given. Refusals are recorded, and so is what report-only rules would
+  have refused. Null when no decision has the ID.
+  """
+  policyDecision(decisionID: String!): JSON
+}
+
+input NewPolicyMeshAssociation {
+  "The ID of the policy to attach to the mesh."
+  policyID: PolicyID!
+}
+
+input NewPolicyAccessPointAssociation {
+  "The ID of the policy to attach to the access point."
+  policyID: PolicyID!
 }
 
 input NewMesh {
@@ -2071,6 +2112,9 @@ input NewMesh {
   memory until updateMesh gives it one.
   """
   memoryStoreID: MemoryStoreID
+
+  "The policies attached to the mesh."
+  policies: [NewPolicyMeshAssociation!]
 
   """
   The agents to create with this mesh. The inputs and links below name them,
@@ -2154,6 +2198,9 @@ input UpdateMesh {
   that can half-fail and leave a split that does not add up.
   """
   routes: [MeshRouteSettings!]
+
+  "The policies attached to the mesh, as a whole set."
+  policies: [NewPolicyMeshAssociation!]
 }
 
 input MeshRouteSettings {
@@ -3366,6 +3413,13 @@ type Mutation {
   stop working at once.
   """
   rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
+
+  "Saves a policy from its YAML document. The document's name is the policy's."
+  createPolicy(document: String!): Policy!
+  "Replaces a policy's document."
+  updatePolicy(id: PolicyID!, document: String!): Policy!
+  "Deletes policies, detaching them from their meshes and access points."
+  deletePolicies(policyIDs: [PolicyID!]!): DeleteResults!
 }
 
 type ParticleArtifact
@@ -5046,6 +5100,8 @@ type AccessPoint
   clientTokenLifetimeSeconds: Int!
   issuers: [AccessPointIssuer!]!
   clients: [AccessPointClient!]!
+  "The policies callers through the access point are checked against, by name."
+  policies: [Policy!]!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -5136,9 +5192,10 @@ input NewAccessPoint {
   "Defaults to 3600."
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
+  policies: [NewPolicyAccessPointAssociation!]
 }
 
-"Issuers, when given, replace the access point's whole list."
+"Issuers and policies, when given, replace the access point's whole list."
 input UpdateAccessPoint {
   name: String
   description: String
@@ -5146,6 +5203,7 @@ input UpdateAccessPoint {
   authorizationServerUrl: String
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
+  policies: [NewPolicyAccessPointAssociation!]
 }
 
 input NewAccessPointClient {
@@ -5159,5 +5217,84 @@ input NewAccessPointClient {
 
 input UpdateAccessPointClient {
   name: String
+  claims: JSON
+}
+
+enum PolicyOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"""
+A YAML document of rules that decide what callers may do with the meshes and
+access points it is attached to.
+"""
+type Policy
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Policy"
+  ) {
+  id: PolicyID!
+  name: String!
+  document: String!
+  "What is likely wrong with the policy, such as having no allow rule."
+  warnings: [String!]!
+  meshes: [Mesh!]!
+  accessPoints: [AccessPoint!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type PoliciesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [PolicyEdge!]!
+}
+
+type PolicyEdge {
+  node: Policy!
+  cursor: String!
+}
+
+enum PolicyAction {
+  CONVERSATION_CREATE
+  REQUEST_CREATE
+}
+
+enum PolicyCallerKind {
+  API_KEY
+  USER
+  ACCESS_POINT
+}
+
+"""
+An action to explain. It names a mesh version, by meshID with exactly one of
+meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+a conversation started on it would.
+"""
+input PolicyExplainInput {
+  action: PolicyAction!
+  meshID: MeshID
+  meshVersion: Int
+  meshVersionLabel: String
+  draft: Boolean
+  routeID: RouteID
+  "The intent of a request."
+  intent: String
+  conversationTags: [Tag!]
+  conversationExternalID: String
+  conversationTracing: Boolean! = true
+  requestTags: [Tag!]
+  caller: PolicyCallerInput!
+}
+
+"""
+The caller to explain a decision for. Claims are given directly rather than in
+a signed token, so any caller can be tried.
+"""
+input PolicyCallerInput {
+  kind: PolicyCallerKind!
+  "The access point the caller comes through. Required for ACCESS_POINT."
+  accessPointID: AccessPointID
+  subject: String
   claims: JSON
 }

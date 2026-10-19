@@ -299,6 +299,10 @@ func (p *localConfigProvider) AccessPointResolver() accesspoint.Resolver {
 	return confruntime.NewAccessPointResolver(p.db)
 }
 
+func (p *localConfigProvider) PolicySource() rest.PolicySource {
+	return confruntime.NewPolicySource(p.db)
+}
+
 func (p *localConfigProvider) Credentials() credential.Service {
 	return p.credentials
 }

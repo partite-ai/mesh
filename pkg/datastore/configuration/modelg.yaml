@@ -87,6 +87,9 @@ models:
     skip_create_parameters: true
     skip_update_parameters: true
     display_name: Access Point Client Secret
+  - name: Policy
+    skip_create_parameters: true
+    skip_update_parameters: true
 converters:
   - name: json
     database: sqlite

@@ -16,6 +16,7 @@ type ConversationCreateParams struct {
 	OwnerAccessPointID    optional.Optional[string]                `modelg:"immutable"`
 	OwnerIssuer           optional.Optional[string]                `modelg:"immutable"`
 	OwnerSubject          optional.Optional[string]                `modelg:"immutable"`
+	RouteID               optional.Optional[string]                `modelg:"immutable"`
 }
 
 func init() {
@@ -45,6 +46,8 @@ func init() {
 		"owner_issuer", "Owner Issuer",
 
 		"owner_subject", "Owner Subject",
+
+		"route_id", "Route Id",
 
 		"tags", "Tags",
 

@@ -177,6 +177,10 @@ func (p *remoteConfigProvider) AccessPointResolver() accesspoint.Resolver {
 	return remoteruntime.NewAccessPointResolver(p.serverURL, p.apiToken)
 }
 
+func (p *remoteConfigProvider) PolicySource() rest.PolicySource {
+	return remoteruntime.NewPolicySource(p.serverURL, p.apiToken)
+}
+
 func (p *remoteConfigProvider) Credentials() credential.Service {
 	return p.credentials
 }

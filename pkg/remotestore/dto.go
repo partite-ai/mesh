@@ -7,6 +7,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
+	"github.com/partite-ai/mesh/pkg/policy"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -611,4 +612,27 @@ type AccessPointClient struct {
 	ClientID             string         `json:"client_id"`
 	Claims               map[string]any `json:"claims"`
 	TokenLifetimeSeconds int            `json:"token_lifetime_seconds"`
+}
+
+// PolicyTarget is a policy target resolved on the configuration server: the
+// mesh version and route as rules see them, and the policy sets that apply,
+// in the order they are checked. The node compiles the documents.
+type PolicyTarget struct {
+	Mesh  policy.Mesh   `json:"mesh"`
+	Route *policy.Route `json:"route,omitempty"`
+	Sets  []PolicySet   `json:"sets"`
+}
+
+// PolicySet is a policy set with its policies as they are stored.
+type PolicySet struct {
+	policy.SetRef
+	Policies []PolicyDocument `json:"policies"`
+}
+
+// PolicyDocument is a policy as it is stored. UpdatedAt changes each time it
+// is saved, so a node compiles it again only then.
+type PolicyDocument struct {
+	ID        string    `json:"id"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Document  string    `json:"document"`
 }

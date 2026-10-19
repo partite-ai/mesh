@@ -30,7 +30,7 @@ func (meshesFromIDs) GetMeshVersion(ctx context.Context, meshVersionID mesh.Vers
 // it is not found, as a conversation ID that does not parse is.
 func TestStartOnAMeshIDThatDoesNotParse(t *testing.T) {
 	store, db := setupConversationStore(t)
-	api := NewConversationAPI(db, meshesFromIDs{}, store, nil)
+	api := NewConversationAPI(db, meshesFromIDs{}, store, nil, nil, nil)
 	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"nonsense","draft":true}}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

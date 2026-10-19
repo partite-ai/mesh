@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -24,6 +25,10 @@ type CheckpointActionID = common.EntityID[CheckpointAction]
 type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
+
+// PolicyDecisionID is internal only: a decision is looked up by its
+// DecisionID.
+type PolicyDecisionID = common.EntityID[PolicyDecision]
 
 // NotificationChannelID is internal only. The type is never registered with
 // RegisterIDType, so ExternalRepresentation panics — a deliberate tripwire
@@ -66,6 +71,9 @@ type Conversation struct {
 	OwnerAccessPointID optional.Optional[string] `modelg:"immutable"`
 	OwnerIssuer        optional.Optional[string] `modelg:"immutable"`
 	OwnerSubject       optional.Optional[string] `modelg:"immutable"`
+
+	// RouteID is the route the conversation was started through, if any.
+	RouteID optional.Optional[string] `modelg:"immutable"`
 
 	// LastTurnSequence is the sequence of the turn this conversation recorded
 	// last. A recorder allocates the next one from it, so the turns of a
@@ -423,4 +431,20 @@ type NotificationChannelOutput struct {
 type notificationChannelQueueQueries interface {
 	CreateNotificationChannelQueueEntry(ctx context.Context, notificationChannelID NotificationChannelID, notificationChannelOffset int64, requestOutputID ConversationRequestOutputID) error
 	FindNotificationChannelOutputs(ctx context.Context, notificationChannelID NotificationChannelID, afterOffset int64, limit int) ([]*NotificationChannelOutput, error)
+}
+
+// PolicyDecision is the trace of a policy decision an admin may need to look
+// up by its ID: a refusal, or what report-only rules would have refused.
+type PolicyDecision struct {
+	ID         PolicyDecisionID `modelg:"pk,computed"`
+	DecisionID string           `modelg:"immutable"`
+	Action     string           `modelg:"immutable"`
+	Outcome    string           `modelg:"immutable"`
+	Trace      json.RawMessage  `modelg:"immutable,converter:json"`
+	DecidedAt  time.Time        `modelg:"immutable"`
+}
+
+type policyDecisionQueries interface {
+	CreatePolicyDecision(ctx context.Context, decisionID string, action string, outcome string, trace json.RawMessage, decidedAt time.Time) error
+	GetPolicyDecision(ctx context.Context, decisionID string) (*PolicyDecision, error)
 }
