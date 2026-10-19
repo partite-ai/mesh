@@ -432,7 +432,7 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 		return nil, err
 	}
 	if decision != nil {
-		return nil, &aguiRunError{"policy_denied", refusalText(decision)}
+		return nil, &aguiRunError{"policy_denied", refusalText(decision, caller)}
 	}
 	message, err := aguiInputMessage(intent, props.Input, input.Messages)
 	if err != nil {
@@ -728,7 +728,7 @@ func (a *AGUIAPI) threadConversation(r *http.Request, target pathTarget, threadI
 		return nil, nil, err
 	}
 	if decision != nil {
-		return nil, nil, &aguiRunError{"policy_denied", refusalText(decision)}
+		return nil, nil, &aguiRunError{"policy_denied", refusalText(decision, caller)}
 	}
 	convo, err := a.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID, convoOpts...)
 	if err != nil {

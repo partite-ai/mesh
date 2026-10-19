@@ -116,7 +116,7 @@ func (c policyChecker) refusalResponse(ctx context.Context, recorder DecisionRec
 	if decision == nil {
 		return nil
 	}
-	return policyRefusalResponse{decision: decision}
+	return policyRefusalResponse{decision: decision, showRule: seesRuleNames(caller)}
 }
 
 // listedIntents returns the intents, in order, for which caller may make
@@ -127,6 +127,13 @@ func (c policyChecker) listedIntents(ctx context.Context, target policyTarget, c
 		return nil, errors.Enhanced(err).WithUserMessage("error checking policies")
 	}
 	return policy.ListedIntents(sets, caller, mesh, route, conversation, request, intents), nil
+}
+
+// seesRuleNames is whether a refusal may name the policy and rule that
+// refused caller. A caller through an access point is not told how things
+// are set up.
+func seesRuleNames(caller policy.Caller) bool {
+	return caller.Kind != policy.CallerAccessPoint
 }
 
 // refusalMessage is what a refused caller is told: the denying rule's
@@ -149,6 +156,7 @@ func refusalMessage(decision *policy.Decision) string {
 // policy and rule.
 type policyRefusalResponse struct {
 	decision *policy.Decision
+	showRule bool
 }
 
 func (r policyRefusalResponse) CanCommit() bool {
@@ -163,7 +171,7 @@ func (r policyRefusalResponse) WriteResponse(w http.ResponseWriter) {
 		"detail":      refusalMessage(r.decision),
 		"decision_id": r.decision.ID,
 	}
-	if r.decision.Input.Caller.SeesRuleNames() && r.decision.Rule != "" {
+	if r.showRule && r.decision.Rule != "" {
 		problem["policy"] = r.decision.Policy
 		problem["rule"] = r.decision.Rule
 	}
@@ -172,11 +180,11 @@ func (r policyRefusalResponse) WriteResponse(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(problem)
 }
 
-// refusalText is a refusal as one line of text, for AG-UI and MCP, which
-// have no place for the decision ID of its own.
-func refusalText(decision *policy.Decision) string {
+// refusalText is a refusal of caller as one line of text, for AG-UI and MCP,
+// which have no place for the decision ID of its own.
+func refusalText(decision *policy.Decision, caller policy.Caller) string {
 	text := refusalMessage(decision) + " (decision " + decision.ID
-	if decision.Input.Caller.SeesRuleNames() && decision.Rule != "" {
+	if seesRuleNames(caller) && decision.Rule != "" {
 		text += ", policy " + decision.Policy + ", rule " + decision.Rule
 	}
 	return text + ")"

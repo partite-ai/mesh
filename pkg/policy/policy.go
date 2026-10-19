@@ -49,13 +49,6 @@ type Caller struct {
 	Claims  map[string]any `json:"claims,omitempty"`
 }
 
-// SeesRuleNames is whether a refusal may name the policy and rule that
-// refused the caller. A caller through an access point is not told how
-// things are set up.
-func (c Caller) SeesRuleNames() bool {
-	return c.Kind != CallerAccessPoint
-}
-
 type callerKey struct{}
 
 // WithCaller makes caller the caller of what runs with ctx.
@@ -74,85 +67,74 @@ func CallerFromContext(ctx context.Context) Caller {
 
 // Mesh is a mesh version as rules see it.
 type Mesh struct {
-	ID           string `cel:"id" json:"id"`
-	Name         string `cel:"name" json:"name"`
-	Tags         Tags   `cel:"tags" json:"tags"`
-	Version      int    `cel:"version" json:"version"`
-	VersionLabel string `cel:"version_label" json:"version_label,omitempty"`
-	Draft        bool   `cel:"draft" json:"draft"`
+	ID           string `cel:"id" json:"id" doc:"The mesh's ID."`
+	Name         string `cel:"name" json:"name" doc:"The mesh's name."`
+	Tags         Tags   `cel:"tags" json:"tags" doc:"The mesh's tags, each name's values in a list."`
+	Version      int    `cel:"version" json:"version" doc:"The mesh version's number."`
+	VersionLabel string `cel:"version_label" json:"version_label,omitempty" doc:"The mesh version's label, or empty."`
+	Draft        bool   `cel:"draft" json:"draft" doc:"Whether the version is the mesh's draft."`
 }
 
 // Route is a route as rules see it. A rule sees an empty route when a
 // conversation names a mesh version directly.
 type Route struct {
-	ID   string `cel:"id" json:"id,omitempty"`
-	Name string `cel:"name" json:"name,omitempty"`
+	ID   string `cel:"id" json:"id,omitempty" doc:"The route's ID, or empty when the conversation names a mesh version directly."`
+	Name string `cel:"name" json:"name,omitempty" doc:"The route's name, or empty when the conversation names a mesh version directly."`
 }
 
 // Intent is the intent a request is for.
 type Intent struct {
-	Name string `cel:"name" json:"name"`
+	Name string `cel:"name" json:"name" doc:"The intent's name."`
 }
 
 // Conversation is the conversation being created, or the one a request is
 // added to.
 type Conversation struct {
-	Tags       Tags   `cel:"tags" json:"tags"`
-	ExternalID string `cel:"external_id" json:"external_id,omitempty"`
-	Tracing    bool   `cel:"tracing" json:"tracing"`
+	Tags       Tags   `cel:"tags" json:"tags" doc:"The conversation's tags, each name's values in a list."`
+	ExternalID string `cel:"external_id" json:"external_id,omitempty" doc:"The conversation's external ID, such as an AG-UI thread ID, or empty."`
+	Tracing    bool   `cel:"tracing" json:"tracing" doc:"Whether the conversation is traced."`
 }
 
 // Request is the request being created.
 type Request struct {
-	Tags Tags `cel:"tags" json:"tags"`
+	Tags Tags `cel:"tags" json:"tags" doc:"The request's tags, each name's values in a list."`
 }
 
 // CallerAttributes is the caller variable of a rule.
 type CallerAttributes struct {
-	Kind string `cel:"kind" json:"kind"`
+	Kind string `cel:"kind" json:"kind" doc:"How the caller signed in: api_key, user or access_point."`
 }
 
 // AccessPoint is the access_point variable of a rule. It is empty for a
 // caller not through an access point.
 type AccessPoint struct {
-	ID   string `cel:"id" json:"id,omitempty"`
-	Tags Tags   `cel:"tags" json:"tags,omitempty"`
+	ID   string `cel:"id" json:"id,omitempty" doc:"The access point's ID, or empty for a caller not through one."`
+	Tags Tags   `cel:"tags" json:"tags,omitempty" doc:"The access point's tags, each name's values in a list."`
 }
 
-// Input is what an action is checked against.
-type Input struct {
-	Action       Action       `json:"action"`
-	Mesh         Mesh         `json:"mesh"`
-	Route        *Route       `json:"route"`
-	Intent       Intent       `json:"intent"`
-	Conversation Conversation `json:"conversation"`
-	Request      Request      `json:"request"`
-	Caller       Caller       `json:"caller"`
-}
-
-// variables returns the values of a rule's variables for input.
-func (input *Input) variables() map[string]any {
+// callerVariables are the variables every action's when reads about caller.
+func callerVariables(caller Caller) map[string]any {
 	accessPoint := AccessPoint{}
-	if input.Caller.AccessPointID != "" {
-		accessPoint = AccessPoint{ID: input.Caller.AccessPointID, Tags: TagMap(input.Caller.AccessPointTags)}
+	if caller.AccessPointID != "" {
+		accessPoint = AccessPoint{ID: caller.AccessPointID, Tags: TagMap(caller.AccessPointTags)}
 	}
-	route := Route{}
-	if input.Route != nil {
-		route = *input.Route
-	}
-	claims := input.Caller.Claims
+	claims := caller.Claims
 	if claims == nil {
 		claims = map[string]any{}
 	}
 	return map[string]any{
-		"mesh":         input.Mesh,
-		"route":        route,
-		"intent":       input.Intent,
-		"conversation": input.Conversation,
-		"request":      input.Request,
-		"caller":       CallerAttributes{Kind: string(input.Caller.Kind)},
+		"caller":       CallerAttributes{Kind: string(caller.Kind)},
 		"access_point": accessPoint,
 		// The token's subject and claims are empty for an API key.
-		"token": map[string]any{"subject": input.Caller.Subject, "claims": claims},
+		"token": map[string]any{"subject": caller.Subject, "claims": claims},
 	}
+}
+
+// routeVariable is the route variable for route, which is empty when a
+// conversation names a mesh version directly.
+func routeVariable(route *Route) Route {
+	if route == nil {
+		return Route{}
+	}
+	return *route
 }

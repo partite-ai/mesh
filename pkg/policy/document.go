@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -177,39 +176,24 @@ func actionList() string {
 
 // actionEnvironments are the CEL environments of one action's rules.
 type actionEnvironments struct {
-	// match reads only the target.
+	// match reads only what the action is on.
 	match *cel.Env
-	// when reads the target, the caller, the conversation and the request.
+	// when also reads the caller and the conversation.
 	when *cel.Env
 }
 
 var environments = func() map[Action]actionEnvironments {
-	types := ext.NativeTypes(
-		ext.ParseStructTags(true),
-		reflect.TypeFor[Mesh](),
-		reflect.TypeFor[Route](),
-		reflect.TypeFor[Intent](),
-		reflect.TypeFor[Conversation](),
-		reflect.TypeFor[Request](),
-		reflect.TypeFor[CallerAttributes](),
-		reflect.TypeFor[AccessPoint](),
-	)
-	variable := map[string]cel.EnvOption{
-		"mesh":         cel.Variable("mesh", cel.ObjectType("policy.Mesh")),
-		"route":        cel.Variable("route", cel.ObjectType("policy.Route")),
-		"intent":       cel.Variable("intent", cel.ObjectType("policy.Intent")),
-		"conversation": cel.Variable("conversation", cel.ObjectType("policy.Conversation")),
-		"request":      cel.Variable("request", cel.ObjectType("policy.Request")),
-		"caller":       cel.Variable("caller", cel.ObjectType("policy.CallerAttributes")),
-		"access_point": cel.Variable("access_point", cel.ObjectType("policy.AccessPoint")),
-		// Claims can hold any JSON value, which a native type can't, so the
-		// token is a map with subject and claims.
-		"token": cel.Variable("token", cel.MapType(cel.StringType, cel.DynType)),
+	var objectTypes []any
+	for _, v := range variables {
+		if v.object != nil {
+			objectTypes = append(objectTypes, v.object)
+		}
 	}
-	env := func(names ...string) *cel.Env {
+	types := ext.NativeTypes(append([]any{ext.ParseStructTags(true)}, objectTypes...)...)
+	env := func(names []string) *cel.Env {
 		opts := []cel.EnvOption{types, ext.Strings()}
 		for _, name := range names {
-			opts = append(opts, variable[name])
+			opts = append(opts, cel.Variable(name, variables[name].celType()))
 		}
 		e, err := cel.NewEnv(opts...)
 		if err != nil {
@@ -217,17 +201,11 @@ var environments = func() map[Action]actionEnvironments {
 		}
 		return e
 	}
-	caller := []string{"caller", "access_point", "token"}
-	return map[Action]actionEnvironments{
-		ConversationCreate: {
-			match: env("mesh", "route"),
-			when:  env(append([]string{"mesh", "route", "conversation"}, caller...)...),
-		},
-		RequestCreate: {
-			match: env("mesh", "route", "intent"),
-			when:  env(append([]string{"mesh", "route", "intent", "conversation", "request"}, caller...)...),
-		},
+	environments := map[Action]actionEnvironments{}
+	for action, parts := range actionVariables {
+		environments[action] = actionEnvironments{match: env(parts[ExpressionMatch]), when: env(parts[ExpressionWhen])}
 	}
+	return environments
 }()
 
 // compile type-checks a boolean expression and plans it.

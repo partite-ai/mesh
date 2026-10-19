@@ -101,8 +101,26 @@ var (
 	accessPointSet = SetRef{Kind: "access_point", ID: "ap1"}
 )
 
-func supportInput(action Action) *Input {
-	return &Input{
+// scenario is an action and what its check is given.
+type scenario struct {
+	Action       Action
+	Mesh         Mesh
+	Intent       Intent
+	Conversation Conversation
+	Request      Request
+	Caller       Caller
+}
+
+// check runs the typed check for the scenario's action.
+func (s *scenario) check(sets []Set) *Decision {
+	if s.Action == ConversationCreate {
+		return CheckConversationCreate(sets, s.Caller, s.Mesh, nil, s.Conversation)
+	}
+	return CheckRequestCreate(sets, s.Caller, s.Mesh, nil, s.Conversation, s.Intent.Name, s.Request)
+}
+
+func supportInput(action Action) *scenario {
+	return &scenario{
 		Action:       action,
 		Mesh:         Mesh{ID: "m1", Name: "support", Tags: Tags{"team": {"support"}}},
 		Intent:       Intent{Name: "chat"},
@@ -116,7 +134,7 @@ func TestEvaluate(t *testing.T) {
 	sets := []Set{{SetRef: accessPointSet, Policies: []*Policy{policy}}}
 
 	for name, tc := range map[string]struct {
-		change  func(*Input)
+		change  func(*scenario)
 		action  Action
 		outcome Outcome
 		reason  Reason
@@ -127,22 +145,22 @@ func TestEvaluate(t *testing.T) {
 		},
 		"another team's mesh": {
 			action:  ConversationCreate,
-			change:  func(in *Input) { in.Mesh.Tags["team"] = []string{"sales"} },
+			change:  func(in *scenario) { in.Mesh.Tags["team"] = []string{"sales"} },
 			outcome: Denied, reason: ReasonNoAllow,
 		},
 		"reserved tag": {
 			action:  ConversationCreate,
-			change:  func(in *Input) { in.Conversation.Tags["internal.x"] = []string{"1"} },
+			change:  func(in *scenario) { in.Conversation.Tags["internal.x"] = []string{"1"} },
 			outcome: Denied, reason: ReasonRule, message: "Tags starting with internal. are reserved.",
 		},
 		"admin report by an agent": {
 			action:  RequestCreate,
-			change:  func(in *Input) { in.Intent.Name = "admin_report" },
+			change:  func(in *scenario) { in.Intent.Name = "admin_report" },
 			outcome: Denied, reason: ReasonRule, message: "Only admins can run the admin report.",
 		},
 		"admin report by an admin": {
 			action: RequestCreate,
-			change: func(in *Input) {
+			change: func(in *scenario) {
 				in.Intent.Name = "admin_report"
 				in.Caller.Claims["roles"] = []any{"admin"}
 			},
@@ -150,7 +168,7 @@ func TestEvaluate(t *testing.T) {
 		},
 		"admin report with no roles claim": {
 			action: RequestCreate,
-			change: func(in *Input) {
+			change: func(in *scenario) {
 				in.Intent.Name = "admin_report"
 				delete(in.Caller.Claims, "roles")
 			},
@@ -162,7 +180,7 @@ func TestEvaluate(t *testing.T) {
 			if tc.change != nil {
 				tc.change(input)
 			}
-			decision := evaluate(input, sets)
+			decision := input.check(sets)
 			if decision.Outcome != tc.outcome || decision.Reason != tc.reason || decision.Message != tc.message {
 				t.Errorf("decision = %s %s %q, want %s %s %q; rules %+v",
 					decision.Outcome, decision.Reason, decision.Message, tc.outcome, tc.reason, tc.message, decision.Rules)
@@ -176,10 +194,10 @@ func TestASetWithoutPoliciesSaysNothing(t *testing.T) {
 	allowAll := mustParse(t, "name: all\nrules:\n  - name: a\n    action: request.create\n    effect: allow\n")
 	input := supportInput(RequestCreate)
 
-	if d := evaluate(input, nil); d.Outcome != Allowed {
+	if d := input.check(nil); d.Outcome != Allowed {
 		t.Errorf("no policies: %s, want allow", d.Outcome)
 	}
-	if d := evaluate(input, []Set{{SetRef: meshSet, Policies: []*Policy{denyOnly}}}); d.Outcome != Denied || !slices.Equal(d.NotAllowedBy, []SetRef{meshSet}) {
+	if d := input.check([]Set{{SetRef: meshSet, Policies: []*Policy{denyOnly}}}); d.Outcome != Denied || !slices.Equal(d.NotAllowedBy, []SetRef{meshSet}) {
 		t.Errorf("deny-only mesh policy: %s %v, want deny by mesh", d.Outcome, d.NotAllowedBy)
 	}
 	// An access point can only narrow: its allow doesn't make up for the
@@ -188,11 +206,11 @@ func TestASetWithoutPoliciesSaysNothing(t *testing.T) {
 		{SetRef: meshSet, Policies: []*Policy{denyOnly}},
 		{SetRef: accessPointSet, Policies: []*Policy{allowAll}},
 	}
-	if d := evaluate(input, sets); d.Outcome != Denied || !slices.Equal(d.NotAllowedBy, []SetRef{meshSet}) {
+	if d := input.check(sets); d.Outcome != Denied || !slices.Equal(d.NotAllowedBy, []SetRef{meshSet}) {
 		t.Errorf("allow at access point only: %s %v, want deny by mesh", d.Outcome, d.NotAllowedBy)
 	}
 	sets[0].Policies = append(sets[0].Policies, allowAll)
-	if d := evaluate(input, sets); d.Outcome != Allowed {
+	if d := input.check(sets); d.Outcome != Allowed {
 		t.Errorf("allowed at both: %s, want allow", d.Outcome)
 	}
 }
@@ -203,17 +221,17 @@ func TestReportOnly(t *testing.T) {
 	reportOnlyPolicy := mustParse(t, "name: narrow\nreport_only: true\nrules:\n  - name: a\n    action: request.create\n    match: intent.name == 'other'\n    effect: allow\n")
 	input := supportInput(RequestCreate)
 
-	d := evaluate(input, []Set{{SetRef: meshSet, Policies: []*Policy{reportOnlyRule}}})
+	d := input.check([]Set{{SetRef: meshSet, Policies: []*Policy{reportOnlyRule}}})
 	if d.Outcome != WouldDeny || d.Message != "no" || d.Refused() {
 		t.Errorf("report-only deny: %s %q, want would_deny with its message", d.Outcome, d.Message)
 	}
 	// A report-only policy doesn't count toward its set, so it doesn't
 	// refuse for lack of an allow, but reports that it would.
-	d = evaluate(input, []Set{{SetRef: accessPointSet, Policies: []*Policy{reportOnlyPolicy}}})
+	d = input.check([]Set{{SetRef: accessPointSet, Policies: []*Policy{reportOnlyPolicy}}})
 	if d.Outcome != WouldDeny || d.Reason != ReasonNoAllow {
 		t.Errorf("report-only policy: %s %s, want would_deny no_allow", d.Outcome, d.Reason)
 	}
-	d = evaluate(input, []Set{{SetRef: accessPointSet, Policies: []*Policy{reportOnlyPolicy, allowAll}}})
+	d = input.check([]Set{{SetRef: accessPointSet, Policies: []*Policy{reportOnlyPolicy, allowAll}}})
 	if d.Outcome != Allowed {
 		t.Errorf("report-only policy beside an allow: %s, want allow", d.Outcome)
 	}
@@ -227,11 +245,11 @@ func TestFirstDenyMessageWins(t *testing.T) {
 		{SetRef: meshSet, Policies: []*Policy{c}},
 		{SetRef: accessPointSet, Policies: []*Policy{b, a}},
 	}
-	if d := evaluate(supportInput(RequestCreate), sets); d.Message != "from c" || d.Policy != "c" {
+	if d := supportInput(RequestCreate).check(sets); d.Message != "from c" || d.Policy != "c" {
 		t.Errorf("message = %q from %s, want the mesh's", d.Message, d.Policy)
 	}
 	sets[0].Policies = nil
-	if d := evaluate(supportInput(RequestCreate), sets); d.Message != "from a" {
+	if d := supportInput(RequestCreate).check(sets); d.Message != "from a" {
 		t.Errorf("message = %q, want the first policy by name's", d.Message)
 	}
 }
@@ -281,7 +299,7 @@ rules:
 	sets := []Set{{SetRef: meshSet, Policies: []*Policy{policy}}}
 	input := supportInput(RequestCreate)
 	input.Caller = Caller{Kind: CallerAPIKey}
-	if d := evaluate(input, sets); d.Outcome != Allowed {
+	if d := input.check(sets); d.Outcome != Allowed {
 		t.Errorf("API key: %s, want allow; rules %+v", d.Outcome, d.Rules)
 	}
 }
@@ -302,15 +320,15 @@ rules:
 	sets := []Set{{SetRef: meshSet, Policies: []*Policy{policy}}}
 	input := supportInput(ConversationCreate)
 	input.Mesh.Tags = Tags{}
-	if d := evaluate(input, sets); d.Rules[0].Match != false || !slices.Equal(d.NotAllowedBy, []SetRef{meshSet}) {
+	if d := input.check(sets); d.Rules[0].Match != false || !slices.Equal(d.NotAllowedBy, []SetRef{meshSet}) {
 		t.Errorf("untagged mesh: match %v, not allowed by %v; want false and the mesh", d.Rules[0].Match, d.NotAllowedBy)
 	}
 	input.Mesh.Tags = Tags{"team": {"sales", "support"}}
-	if d := evaluate(input, sets); d.Rule != "needs-a-ticket" {
+	if d := input.check(sets); d.Rule != "needs-a-ticket" {
 		t.Errorf("no ticket tag: refused by %q, want needs-a-ticket", d.Rule)
 	}
 	input.Conversation.Tags = Tags{"ticket": {"T-1"}}
-	if d := evaluate(input, sets); d.Outcome != Allowed {
+	if d := input.check(sets); d.Outcome != Allowed {
 		t.Errorf("with a ticket: %s, want allow; rules %+v", d.Outcome, d.Rules)
 	}
 }

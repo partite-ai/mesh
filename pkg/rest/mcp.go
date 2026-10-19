@@ -409,7 +409,7 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 			return mcpToolRequest{}, err
 		}
 		if decision != nil {
-			return mcpToolRequest{}, &mcpInputError{refusalText(decision)}
+			return mcpToolRequest{}, &mcpInputError{refusalText(decision, s.caller)}
 		}
 
 		message, invalidRefs, err := resolveInputReferences(ctx, convo, message, nil)

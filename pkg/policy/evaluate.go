@@ -3,6 +3,7 @@ package policy
 import (
 	"cmp"
 	"crypto/rand"
+	"maps"
 	"slices"
 	"time"
 )
@@ -64,10 +65,11 @@ type Decision struct {
 	// held, whether or not a rule also denied.
 	NotAllowedBy []SetRef `json:"not_allowed_by,omitempty"`
 
-	Sets      []SetTrace  `json:"sets"`
-	Rules     []RuleTrace `json:"rules"`
-	Input     *Input      `json:"input"`
-	DecidedAt time.Time   `json:"decided_at"`
+	Sets  []SetTrace  `json:"sets"`
+	Rules []RuleTrace `json:"rules"`
+	// Variables are the values the rules read.
+	Variables map[string]any `json:"variables"`
+	DecidedAt time.Time      `json:"decided_at"`
 }
 
 // SetTrace is how one set decided.
@@ -108,18 +110,19 @@ type evaluatedRule struct {
 	enforced bool
 }
 
-// evaluate checks input against the policies of each set. Every rule for the
-// action is evaluated, so the trace shows them all.
-func evaluate(input *Input, sets []Set) *Decision {
+// evaluate checks action against the policies of each set, with vars and
+// caller's variables. Every rule for the action is evaluated, so the trace
+// shows them all.
+func evaluate(action Action, caller Caller, sets []Set, vars map[string]any) *Decision {
+	maps.Copy(vars, callerVariables(caller))
 	decision := &Decision{
 		ID:        "rpdn_" + rand.Text(),
-		Action:    input.Action,
-		Input:     input,
+		Action:    action,
+		Variables: vars,
 		DecidedAt: time.Now(),
 		Sets:      []SetTrace{},
 		Rules:     []RuleTrace{},
 	}
-	vars := input.variables()
 
 	var evaluated []evaluatedRule
 	for i, set := range sets {
@@ -128,7 +131,7 @@ func evaluate(input *Input, sets []Set) *Decision {
 		})
 		for _, policy := range policies {
 			for _, rule := range policy.Rules {
-				if rule.Action != input.Action {
+				if rule.Action != action {
 					continue
 				}
 				trace := RuleTrace{
