@@ -56,7 +56,7 @@ func (c Static) ContextParts(context.Context, serializable.Value) ([]model.Messa
 type Multi []Provider
 
 func (mtp Multi) PrepareAgentContext(ctx context.Context, conversation conversation.Conversation, requestID conversation.RequestID) (Context, error) {
-	contexts := make(multiContext, 0, len(mtp))
+	contexts := make(Contexts, 0, len(mtp))
 	for _, provider := range mtp {
 		c, err := provider.PrepareAgentContext(ctx, conversation, requestID)
 		if err != nil {
@@ -67,9 +67,10 @@ func (mtp Multi) PrepareAgentContext(ctx context.Context, conversation conversat
 	return contexts, nil
 }
 
-type multiContext []Context
+// Contexts are the contexts of several providers, read as one.
+type Contexts []Context
 
-func (mc multiContext) ToolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
+func (mc Contexts) ToolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
 	var tools []*externaltool.Definition
 	for _, c := range mc {
 		providerTools, err := c.ToolDefinitions(ctx)
@@ -81,7 +82,7 @@ func (mc multiContext) ToolDefinitions(ctx context.Context) ([]*externaltool.Def
 	return tools, nil
 }
 
-func (mc multiContext) ContextParts(ctx context.Context, input serializable.Value) ([]model.MessagePart, error) {
+func (mc Contexts) ContextParts(ctx context.Context, input serializable.Value) ([]model.MessagePart, error) {
 	var parts []model.MessagePart
 	for _, c := range mc {
 		providerParts, err := c.ContextParts(ctx, input)

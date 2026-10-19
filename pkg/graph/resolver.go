@@ -62,7 +62,7 @@ type Resolver struct {
 	conversationQueries                             conversation.ConversationQueries
 	conversationRequestQueries                      conversation.ConversationRequestQueries
 	requestOutputQueries                            conversation.ConversationRequestOutputQueries
-	policyDecisionQueries                           conversation.PolicyDecisionQueries
+	boundaryDecisionQueries                         conversation.BoundaryDecisionQueries
 	mcpConnectionStore                              mcp.ConnectionStore
 	gateway                                         *mcp.Gateway
 	mcpRoundTripper                                 http.RoundTripper
@@ -91,8 +91,8 @@ type Resolver struct {
 	accessPointIssuerQueries                        configuration.AccessPointIssuerQueries
 	accessPointClientQueries                        configuration.AccessPointClientQueries
 	accessPointClientSecretQueries                  configuration.AccessPointClientSecretQueries
-	policyQueries                                   configuration.PolicyQueries
-	policySource                                    *confruntime.PolicySource
+	boundaryQueries                                 configuration.BoundaryQueries
+	boundarySource                                  *confruntime.BoundarySource
 	routeProvider                                   *confruntime.RouteProvider
 
 	// publicBaseURL is the scheme and host access point URLs start with. When
@@ -180,8 +180,8 @@ func NewResolver(
 		accessPointIssuerQueries:             configuration.NewAccessPointIssuerQueries(db),
 		accessPointClientQueries:             configuration.NewAccessPointClientQueries(db),
 		accessPointClientSecretQueries:       configuration.NewAccessPointClientSecretQueries(db),
-		policyQueries:                        configuration.NewPolicyQueries(db),
-		policySource:                         confruntime.NewPolicySource(db),
+		boundaryQueries:                      configuration.NewBoundaryQueries(db),
+		boundarySource:                       confruntime.NewBoundarySource(db),
 		routeProvider:                        confruntime.NewRouteProvider(db),
 		publicBaseURL:                        publicBaseURL,
 		apiKeyQueries:                        apiKeyQueries,
@@ -205,7 +205,7 @@ func NewResolver(
 		snapshotQueries:                 snapshotQueries,
 		conversationResourceQueries:     conversationResourceQueries,
 		conversationQueries:             conversationQueries,
-		policyDecisionQueries:           conversation.NewPolicyDecisionQueries(db),
+		boundaryDecisionQueries:         conversation.NewBoundaryDecisionQueries(db),
 		conversationRequestQueries:      conversationRequestQueries,
 		requestOutputQueries:            requestOutputQueries,
 		mcpConnectionStore:              mcpConnectionStore,

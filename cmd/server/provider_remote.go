@@ -10,6 +10,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -154,7 +155,7 @@ func (p *remoteConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.Tunnel
 	return p.mcpConnectionStore, p.tunnelKeyStore
 }
 
-func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) rest.MeshProvider {
+func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int, decisions boundary.DecisionRecorder) meshBuilder {
 	return remoteruntime.NewMeshProvider(
 		p.serverURL,
 		p.apiToken,
@@ -170,6 +171,7 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 		p.particleService,
 		p.particleLoader,
 		p.memoryService,
+		decisions,
 	)
 }
 
@@ -177,8 +179,8 @@ func (p *remoteConfigProvider) AccessPointResolver() accesspoint.Resolver {
 	return remoteruntime.NewAccessPointResolver(p.serverURL, p.apiToken)
 }
 
-func (p *remoteConfigProvider) PolicySource() rest.PolicySource {
-	return remoteruntime.NewPolicySource(p.serverURL, p.apiToken)
+func (p *remoteConfigProvider) BoundarySource() rest.BoundarySource {
+	return remoteruntime.NewBoundarySource(p.serverURL, p.apiToken)
 }
 
 func (p *remoteConfigProvider) Credentials() credential.Service {

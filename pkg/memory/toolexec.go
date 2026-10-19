@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -56,6 +57,23 @@ func profileToolURL(
 		Path:    "/" + string(profileID) + "/" + name,
 		RawPath: "/" + url.PathEscape(string(profileID)) + "/" + url.PathEscape(name),
 	}
+}
+
+// DescribeTool says what memory tool a URL of one of the memory schemes
+// calls, as boundary rules see it.
+func DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	operations := map[string]string{QueryURLScheme: "query", WriteURLScheme: "write", ExpandURLScheme: "expand"}
+	operation, ok := operations[toolURL.Scheme]
+	if !ok {
+		return boundary.Tool{}, fmt.Errorf("not a memory tool: %s", toolURL)
+	}
+	tool := boundary.MemoryTool{Operation: operation}
+	if toolURL.Scheme == ExpandURLScheme {
+		tool.Name = strings.TrimPrefix(toolURL.Path, "/")
+	} else {
+		tool.ProfileID, tool.Name, _ = strings.Cut(strings.TrimPrefix(toolURL.Path, "/"), "/")
+	}
+	return tool.Tool(), nil
 }
 
 type ToolExecutor struct {

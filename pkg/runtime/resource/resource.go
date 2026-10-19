@@ -27,7 +27,8 @@ func AssetReference(assetID string) serializable.VReference {
 }
 
 // ReadToolName and ReadToolScheme name the tool mesh offers for reading a
-// resource whose content was not shown: read_resource, at resource:read.
+// resource whose content was not shown: read_resource, at
+// resource:read_resource.
 const (
 	ReadToolName   = "read_resource"
 	ReadToolScheme = "resource"

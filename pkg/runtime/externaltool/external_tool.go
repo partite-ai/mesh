@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/url"
 
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -28,17 +27,6 @@ type Definition struct {
 	// MessageType is the type of messages that this tool can handle. This is used to validate
 	// the input to the tool and to encode the messages in a format that the tool can understand.
 	MessageType messagetype.MessageType
-
-	// ResourceParameters names the parameters that take a resource, each with
-	// the media types it takes. The agent sees the tool only when the
-	// conversation holds a resource each such parameter takes, and passes a
-	// resource's handle, which is replaced with its URI before the call goes
-	// out. A tool with none is always offered.
-	ResourceParameters map[string][]string
-
-	// Enabled is a binding that indicates whether the tool is enabled or not. This can be used to
-	// dynamically enable or disable the tool based on user preferences or other conditions.
-	Enabled binding.Binding[bool]
 }
 
 // CallRequest represents a request to call an external tool. It contains the necessary information

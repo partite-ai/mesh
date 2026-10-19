@@ -59,7 +59,7 @@ func getDefaultDBURL(dbName string) (string, error) {
 }
 
 type conversationMeshProvider struct {
-	meshProvider rest.MeshProvider
+	meshProvider meshBuilder
 	convStore    *convruntime.ConversationStore
 }
 
@@ -72,7 +72,7 @@ func (p *conversationMeshProvider) GetConversationMesh(ctx context.Context, conv
 		return nil, nil, fmt.Errorf("failed to get conversation: %w", err)
 	}
 
-	meshVersion, err := p.meshProvider.GetMeshVersion(ctx, conv.MeshVersionID)
+	meshVersion, err := p.meshProvider.GetConversationMesh(ctx, conv)
 	if errors.Is(err, mesh.ErrVersionNotFound) {
 		return nil, nil, fmt.Errorf("%w: %w", mcp.ErrConversationGone, err)
 	}

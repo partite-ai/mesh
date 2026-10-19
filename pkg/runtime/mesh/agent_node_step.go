@@ -9,7 +9,6 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -36,23 +35,24 @@ type agentStep struct {
 	cp        *checkpoint.State
 
 	// What Resolve read.
-	history          *agentHistory
-	toolOutputs      []model.MessagePart
-	resources        []*resource.Resource
-	assets           map[string]*resource.Content
-	conversationTags []*conversation.Tag
-	requestTags      []*conversation.Tag
-	agentContext     agentcontext.Context
-	trace            *trace.Deferred
+	history      *agentHistory
+	toolOutputs  []model.MessagePart
+	resources    []*resource.Resource
+	assets       map[string]*resource.Content
+	agentContext agentcontext.Context
+	trace        *trace.Deferred
 
 	// What Perform did. newParts are what this call adds to the history before
 	// the model's response: the context parts and the input on the first call,
 	// the outputs of the actions it waited on, and the tools that became
 	// available.
 	newParts []model.MessagePart
-	prompt   *agentPrompt
-	response []model.ModelResponsePart
-	err      error
+	// offeredTools are the names of the tools in the tool list of the
+	// entry's first call, set when this call is that call.
+	offeredTools []string
+	prompt       *agentPrompt
+	response     []model.ModelResponsePart
+	err          error
 }
 
 func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkpoint.State) (Work, error) {
@@ -114,11 +114,6 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 		return nil, err
 	}
 
-	requestTags, err := nc.convo.RequestTags(ctx, cp.RequestID)
-	if err != nil {
-		return nil, fmt.Errorf("read the tags of a request: %w", err)
-	}
-
 	var agentContext agentcontext.Context = agentcontext.Static{}
 	if n.contextProvider != nil {
 		agentContext, err = n.contextProvider.PrepareAgentContext(ctx, nc.convo, cp.RequestID)
@@ -128,18 +123,16 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 	}
 
 	return &agentStep{
-		node:             n,
-		convo:            nc.convo,
-		requestID:        cp.RequestID,
-		cp:               cp,
-		history:          history,
-		toolOutputs:      toolOutputs,
-		resources:        resources,
-		assets:           assets,
-		conversationTags: nc.convo.Tags(),
-		requestTags:      requestTags,
-		agentContext:     agentContext,
-		trace:            trace.Defer(ctx),
+		node:         n,
+		convo:        nc.convo,
+		requestID:    cp.RequestID,
+		cp:           cp,
+		history:      history,
+		toolOutputs:  toolOutputs,
+		resources:    resources,
+		assets:       assets,
+		agentContext: agentContext,
+		trace:        trace.Defer(ctx),
 	}, nil
 }
 
@@ -181,20 +174,15 @@ func (s *agentStep) perform(ctx context.Context) error {
 		return err
 	}
 
-	// A tool that takes a resource is offered only once the conversation holds
-	// one it takes, and goes after every other tool, so the list grows at its
-	// end.
-	var requestTools, resourceTakingTools []*externaltool.Definition
-	for _, def := range toolDefs {
-		if len(def.ResourceParameters) > 0 {
-			resourceTakingTools = append(resourceTakingTools, def)
-		} else {
-			requestTools = append(requestTools, def)
+	tools := append(toolDefs, n.linkTools()...)
+	offered := s.history.offeredTools
+	if !s.history.started() {
+		offered = make([]string, len(tools))
+		for i, def := range tools {
+			offered[i] = def.Name
 		}
+		s.offeredTools = offered
 	}
-	requestTools = append(requestTools, n.linkTools()...)
-	visibleTools := visibleResourceTools(resourceTakingTools, s.resources)
-	requestTools = append(requestTools, visibleTools...)
 
 	newParts := make([]model.MessagePart, 0, len(started)+len(s.toolOutputs))
 	newParts = append(newParts, started...)
@@ -203,20 +191,19 @@ func (s *agentStep) perform(ctx context.Context) error {
 	state = append(state, s.history.parts...)
 	state = append(state, newParts...)
 
-	// A tool that has just become visible is defined at the end of the
-	// history, where it became available.
-	definitions := newToolDefinitions(state, visibleTools)
+	// A tool the agent wasn't offered before in this entry, in the tool list
+	// or the history, is defined at the end of the history, where it became
+	// available.
+	definitions := newToolDefinitions(state, offered, tools)
 	newParts = append(newParts, definitions...)
 	state = append(state, definitions...)
 	s.newParts = newParts
 
 	s.prompt = n.config.buildPrompt(ctx, &promptInput{
 		History:              state,
-		Tools:                requestTools,
+		Tools:                tools,
 		ResponseTools:        n.responseTools(s.cp.ResponseLinks),
 		Resources:            model.NewResources(ctx, s.resources, s.readAsset, 0),
-		ConversationTags:     s.conversationTags,
-		RequestTags:          s.requestTags,
 		SendProgressMessages: n.sendMessagesToUser,
 	})
 
@@ -231,6 +218,16 @@ func (s *agentStep) perform(ctx context.Context) error {
 	trace.AgentEnd(agentCtx, response)
 	s.response = response
 	return nil
+}
+
+// encodeNewParts encodes parts this call adds to the history, after the
+// record of the tools offered when this call is the entry's first.
+func (s *agentStep) encodeNewParts(parts []model.MessagePart) ([]serializable.Value, error) {
+	encoded, err := encodeMessageParts(parts)
+	if err != nil || s.offeredTools == nil {
+		return encoded, err
+	}
+	return append([]serializable.Value{offeredToolsPart(s.offeredTools)}, encoded...), nil
 }
 
 func (s *agentStep) readAsset(_ context.Context, id string) (*resource.Content, error) {
@@ -277,7 +274,7 @@ func (s *agentStep) commitError(ctx context.Context, n *nodeContext) error {
 	retryAt := modelRetryTime(s.err, attempt)
 	log.Info(ctx, "model call failed, retrying", "error", s.err, "attempt", attempt, "retryAt", retryAt)
 
-	parts, err := encodeMessageParts(s.newParts)
+	parts, err := s.encodeNewParts(s.newParts)
 	if err != nil {
 		return err
 	}
@@ -344,7 +341,7 @@ func (s *agentStep) commitResponse(ctx context.Context, n *nodeContext) error {
 		parts = append(parts, part)
 	}
 	parts = append(parts, interp.followUp...)
-	encoded, err := encodeMessageParts(parts)
+	encoded, err := s.encodeNewParts(parts)
 	if err != nil {
 		log.Error(ctx, "failed to encode conversation history", "error", err)
 		return err
@@ -524,7 +521,6 @@ func (n *agentNode) linkTools() []*externaltool.Definition {
 			Name:        l.name,
 			Description: l.description,
 			MessageType: messagetype.MessageTypeFromSerializableType(l.messageType),
-			Enabled:     l.enabledBinding,
 		})
 	}
 	return tools
@@ -542,7 +538,6 @@ func (n *agentNode) responseTools(responseLinks []*checkpoint.ResponseLink) []*e
 			Name:        response.Name,
 			Description: response.Description,
 			MessageType: messagetype.MessageTypeFromSerializableType(response.MessageType),
-			Enabled:     binding.Const(true),
 		})
 	}
 	return tools

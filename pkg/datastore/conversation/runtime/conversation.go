@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -33,6 +34,11 @@ type Conversation struct {
 	ExternalID optional.Optional[string]
 	// RouteID is the route the conversation was started through, if any.
 	RouteID optional.Optional[string]
+
+	// AccessPointID is the access point the conversation was created
+	// through, or empty. Its boundaries apply to everything done in the
+	// conversation, whoever does it.
+	AccessPointID string
 
 	conversationStore *ConversationStore
 }
@@ -448,6 +454,15 @@ func WithTracingDisabled() ConversationOption {
 	}
 }
 
+// BoundaryConversation is the conversation as boundary rules see it.
+func (c *Conversation) BoundaryConversation() boundary.Conversation {
+	return boundary.Conversation{
+		Tags:       boundary.TagMap(c.ConversationTags),
+		ExternalID: c.ExternalID.Value(),
+		Tracing:    c.ConversationTracingEnabled,
+	}
+}
+
 // WithRoute records the route a new conversation is started through.
 func WithRoute(routeID string) ConversationOption {
 	return func(params *convdb.ConversationCreateParams) {
@@ -533,6 +548,7 @@ func (cs *ConversationStore) conversation(c *convdb.Conversation) *Conversation 
 		ConversationTracingEnabled: c.TracingEnabled,
 		ExternalID:                 c.ExternalID,
 		RouteID:                    c.RouteID,
+		AccessPointID:              c.OwnerAccessPointID.Value(),
 		conversationStore:          cs,
 	}
 }

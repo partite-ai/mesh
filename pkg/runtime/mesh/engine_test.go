@@ -15,7 +15,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/asset"
 	merrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
@@ -154,7 +153,6 @@ func toolDef(name string) *externaltool.Definition {
 		URL:         u,
 		Name:        name,
 		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{AdditionalProperties: optional.Of(true)}),
-		Enabled:     binding.Const(true),
 	}
 }
 

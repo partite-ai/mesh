@@ -79,7 +79,7 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
-          $ref: "#/components/responses/PolicyRefused"
+          $ref: "#/components/responses/BoundaryRefused"
         "404":
           $ref: "#/components/responses/NotFound"
         "406":
@@ -112,7 +112,7 @@ paths:
       summary: List the intents a conversation accepts.
       description: >
         The intents of the mesh version the conversation runs on, with the schema of the input each
-        takes and of the responses each gives. An intent the caller's policies don't allow is left out.
+        takes and of the responses each gives. An intent the caller's boundaries don't allow is left out.
       operationId: listIntents
       parameters:
         - $ref: "#/components/parameters/ConversationID"
@@ -174,7 +174,7 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
-          $ref: "#/components/responses/PolicyRefused"
+          $ref: "#/components/responses/BoundaryRefused"
         "404":
           $ref: "#/components/responses/NotFound"
         "406":
@@ -563,15 +563,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
-    PolicyRefused:
+    BoundaryRefused:
       description: >
-        A policy of the mesh, or of the access point the caller came through, refused the action.
+        A boundary of the mesh, or of the access point the caller came through, refused the action.
         The detail is the refusing rule's message, or a generic one. An admin looks the decision up
         by its decision_id.
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/PolicyProblem"
+            $ref: "#/components/schemas/BoundaryProblem"
     PayloadTooLarge:
       description: >
         The body is too large: over 4 MiB for a JSON body, or over 32 MiB for a multipart body,
@@ -1083,8 +1083,8 @@ components:
         param:
           description: The input the problem is with, when it is one.
           type: string
-    PolicyProblem:
-      description: A problem document for an action a policy refused.
+    BoundaryProblem:
+      description: A problem document for an action a boundary refused.
       allOf:
         - $ref: "#/components/schemas/Problem"
         - type: object
@@ -1093,8 +1093,8 @@ components:
             decision_id:
               description: The ID an admin looks the decision up by.
               type: string
-            policy:
-              description: The policy that refused. Left out for a caller through an access point.
+            boundary:
+              description: The boundary that refused. Left out for a caller through an access point.
               type: string
             rule:
               description: The rule that refused. Left out for a caller through an access point.

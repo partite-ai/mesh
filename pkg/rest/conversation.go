@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/policy"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -44,7 +44,7 @@ type ConversationAPI struct {
 	channelQueries convdb.NotificationChannelQueries
 	convoStore     *runtime.ConversationStore
 	assetStore     asset.AssetStore
-	policies       policyChecker
+	boundaries     boundaryChecker
 	router         http.Handler
 }
 
@@ -53,7 +53,7 @@ func NewConversationAPI(
 	meshProvider MeshProvider,
 	convoStore *runtime.ConversationStore,
 	assetStore asset.AssetStore,
-	policies PolicySource,
+	boundaries BoundarySource,
 	decisions DecisionRecorder,
 ) *ConversationAPI {
 	mux := http.NewServeMux()
@@ -62,7 +62,7 @@ func NewConversationAPI(
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		assetStore:     assetStore,
-		policies:       policyChecker{source: policies},
+		boundaries:     boundaryChecker{source: boundaries},
 		channelQueries: convdb.NewNotificationChannelQueries(db),
 		router:         recordDecisions(decisions, mux),
 	}
@@ -232,19 +232,21 @@ func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *htt
 		if resp != nil {
 			return nil, resp
 		}
-		target := policyTarget{meshVersionID: string(meshVersionID)}
+		caller := boundary.CallerFromContext(r.Context())
+		target := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
 		if routeID.HasValue() {
 			target.routeID = string(routeID.Value())
 			convOpts = append(convOpts, runtime.WithRoute(target.routeID))
 		}
-		caller := policy.CallerFromContext(r.Context())
 		newConversation := newConversationAttributes(&body.newConversationSettings)
-		if resp := a.policies.refusalResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
-			func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
-				return policy.CheckConversationCreate(sets, caller, mesh, route, newConversation)
-			}); resp != nil {
+		decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
+			func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+				return boundary.CheckConversationCreate(boundaries, caller, mesh, route, newConversation)
+			})
+		if resp != nil {
 			return nil, resp
 		}
+		convOpts = append(convOpts, runtime.WithTags(decidedConversationTags(decision, body.Tags)))
 
 		convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
 		if err != nil {
@@ -346,13 +348,15 @@ func pickIntent(m *mesh.Mesh, named optional.Optional[string]) (string, response
 // sendMessage ingests a message's attachments and adds the message to the
 // conversation as a request of intentName.
 func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runtime.Conversation, intentName string, input serializable.VMap, attachments []*multipart.FileHeader, tags []*conversation.Tag) (conversation.RequestID, response) {
-	caller := policy.CallerFromContext(r.Context())
-	if resp := a.policies.refusalResponse(r.Context(), decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
-		func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
-			return policy.CheckRequestCreate(sets, caller, mesh, route, conversationAttributes(convo), intentName, requestAttributes(tags))
-		}); resp != nil {
+	caller := boundary.CallerFromContext(r.Context())
+	decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
+		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+			return boundary.CheckRequestCreate(boundaries, caller, mesh, route, convo.BoundaryConversation(), intentName, boundary.NewRequest(tags))
+		})
+	if resp != nil {
 		return "", resp
 	}
+	tags = decidedRequestTags(decision, tags)
 
 	added, resp := a.ingestFiles(r, convo, attachments)
 	if resp != nil {
@@ -445,9 +449,9 @@ func (a *ConversationAPI) handleGetIntents(r *http.Request) response {
 		names = append(names, intent.Name)
 	}
 	// Intents are listed for a request with no tags, since none is being made.
-	listed, err := a.policies.listedIntents(r.Context(), conversationTarget(convo), policy.CallerFromContext(r.Context()), conversationAttributes(convo), requestAttributes(nil), names)
+	listed, err := a.boundaries.listedIntents(r.Context(), conversationTarget(convo), boundary.CallerFromContext(r.Context()), convo.BoundaryConversation(), boundary.NewRequest(nil), names)
 	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error checking policies", slog.Any("error", err))
+		log.LogAttrs(r.Context(), slog.LevelError, "error checking boundaries", slog.Any("error", err))
 		return errorResponse{err}
 	}
 

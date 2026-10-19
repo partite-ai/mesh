@@ -59,7 +59,7 @@ type AccessPointID = common.EntityID[AccessPoint]
 type AccessPointIssuerID = common.EntityID[AccessPointIssuer]
 type AccessPointClientID = common.EntityID[AccessPointClient]
 type AccessPointClientSecretID = common.EntityID[AccessPointClientSecret]
-type PolicyID = common.EntityID[Policy]
+type BoundaryID = common.EntityID[Boundary]
 
 type LinkStableID string
 
@@ -122,7 +122,7 @@ func init() {
 	common.RegisterIDType[AccessPointIssuer]("capi")
 	common.RegisterIDType[AccessPointClient]("capc")
 	common.RegisterIDType[AccessPointClientSecret]("caps")
-	common.RegisterIDType[Policy]("cpol")
+	common.RegisterIDType[Boundary]("cbnd")
 }
 
 type Agent struct {
@@ -1433,11 +1433,11 @@ type accessPointClientSecretQueries interface {
 	TouchAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID, lastUsedAt time.Time) error
 }
 
-// Policy is a YAML document of rules that decide what callers may do with
+// Boundary is a YAML document of rules that decide what callers may do with
 // the meshes and access points it is attached to. Name is the document's,
-// kept in a column so policies can be listed and found by name.
-type Policy struct {
-	ID       PolicyID `modelg:"pk,computed"`
+// kept in a column so boundaries can be listed and found by name.
+type Boundary struct {
+	ID       BoundaryID `modelg:"pk,computed"`
 	Name     string
 	Document string
 
@@ -1445,26 +1445,26 @@ type Policy struct {
 	UpdatedAt time.Time `modelg:"computed"`
 }
 
-type policyQueries interface {
-	CreatePolicy(ctx context.Context, name string, document string) (*Policy, error)
-	UpdatePolicy(ctx context.Context, id PolicyID, name string, document string) (*Policy, error)
-	GetPolicy(ctx context.Context, id PolicyID) (*Policy, error)
-	DeletePolicy(ctx context.Context, id PolicyID) error
-	FindAllPolicies(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Policy, string], error)
-	FindAllPoliciesCount(ctx context.Context, query optional.Optional[string]) (int, error)
+type boundaryQueries interface {
+	CreateBoundary(ctx context.Context, name string, document string) (*Boundary, error)
+	UpdateBoundary(ctx context.Context, id BoundaryID, name string, document string) (*Boundary, error)
+	GetBoundary(ctx context.Context, id BoundaryID) (*Boundary, error)
+	DeleteBoundary(ctx context.Context, id BoundaryID) error
+	FindAllBoundaries(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Boundary, string], error)
+	FindAllBoundariesCount(ctx context.Context, query optional.Optional[string]) (int, error)
 
-	// FindMeshPolicies and FindAccessPointPolicies return the policies
+	// FindMeshBoundaries and FindAccessPointBoundaries return the boundaries
 	// attached to a mesh or an access point, by name.
-	FindMeshPolicies(ctx context.Context, meshID MeshID) ([]*Policy, error)
-	FindAccessPointPolicies(ctx context.Context, accessPointID AccessPointID) ([]*Policy, error)
+	FindMeshBoundaries(ctx context.Context, meshID MeshID) ([]*Boundary, error)
+	FindAccessPointBoundaries(ctx context.Context, accessPointID AccessPointID) ([]*Boundary, error)
 
-	// FindPolicyMeshIDs and FindPolicyAccessPointIDs return what a policy is
+	// FindBoundaryMeshIDs and FindBoundaryAccessPointIDs return what a boundary is
 	// attached to.
-	FindPolicyMeshIDs(ctx context.Context, policyID PolicyID) ([]MeshID, error)
-	FindPolicyAccessPointIDs(ctx context.Context, policyID PolicyID) ([]AccessPointID, error)
+	FindBoundaryMeshIDs(ctx context.Context, boundaryID BoundaryID) ([]MeshID, error)
+	FindBoundaryAccessPointIDs(ctx context.Context, boundaryID BoundaryID) ([]AccessPointID, error)
 
-	DetachMeshPolicies(ctx context.Context, meshID MeshID) error
-	AttachMeshPolicy(ctx context.Context, meshID MeshID, policyID PolicyID) error
-	DetachAccessPointPolicies(ctx context.Context, accessPointID AccessPointID) error
-	AttachAccessPointPolicy(ctx context.Context, accessPointID AccessPointID, policyID PolicyID) error
+	DetachMeshBoundaries(ctx context.Context, meshID MeshID) error
+	AttachMeshBoundary(ctx context.Context, meshID MeshID, boundaryID BoundaryID) error
+	DetachAccessPointBoundaries(ctx context.Context, accessPointID AccessPointID) error
+	AttachAccessPointBoundary(ctx context.Context, accessPointID AccessPointID, boundaryID BoundaryID) error
 }

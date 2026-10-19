@@ -412,7 +412,10 @@ func run(ctx context.Context) error {
 		assetStore,
 	)
 
-	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest, conf.MaxToolFailures, conf.MaxToolFailuresPerTool)
+	// Boundary decisions are kept with the conversations they were made for.
+	boundaries := configProvider.BoundarySource()
+	decisions := convruntime.NewBoundaryDecisionStore(txDB)
+	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest, conf.MaxToolFailures, conf.MaxToolFailuresPerTool, decisions)
 	conversationMeshes := &conversationMeshProvider{
 		meshProvider: meshProvider,
 		convStore:    convoStore,
@@ -442,10 +445,7 @@ func run(ctx context.Context) error {
 	mcpQueueProvider.RegisterMcpQueueAPIs(mux, scopeChecker, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
-	// Policy decisions are kept with the conversations they were made for.
-	policies := configProvider.PolicySource()
-	decisions := convruntime.NewPolicyDecisionStore(txDB)
-	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, policies, decisions)
+	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, boundaries, decisions)
 	notificationChannelAPI := rest.NewNotificationChannelAPI(txDB, txp.ChangeNotifier())
 	webhookDestResolver := configProvider.WebhookDestinationResolver()
 
@@ -464,13 +464,13 @@ func run(ctx context.Context) error {
 	// alone would redirect.
 	mux.Handle("/conversations", conversationsAPI)
 	mux.Handle("/conversations/", conversationsAPI)
-	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore, policies, decisions)
+	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore, boundaries, decisions)
 	mux.Handle("/agui/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		aguiAPI,
 	))
-	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore, policies, decisions)
+	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore, boundaries, decisions)
 	mux.Handle("/mcp/meshes/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,

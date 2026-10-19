@@ -26,9 +26,9 @@ type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
 
-// PolicyDecisionID is internal only: a decision is looked up by its
+// BoundaryDecisionID is internal only: a decision is looked up by its
 // DecisionID.
-type PolicyDecisionID = common.EntityID[PolicyDecision]
+type BoundaryDecisionID = common.EntityID[BoundaryDecision]
 
 // NotificationChannelID is internal only. The type is never registered with
 // RegisterIDType, so ExternalRepresentation panics — a deliberate tripwire
@@ -433,18 +433,18 @@ type notificationChannelQueueQueries interface {
 	FindNotificationChannelOutputs(ctx context.Context, notificationChannelID NotificationChannelID, afterOffset int64, limit int) ([]*NotificationChannelOutput, error)
 }
 
-// PolicyDecision is the trace of a policy decision an admin may need to look
-// up by its ID: a refusal, or what report-only rules would have refused.
-type PolicyDecision struct {
-	ID         PolicyDecisionID `modelg:"pk,computed"`
-	DecisionID string           `modelg:"immutable"`
-	Action     string           `modelg:"immutable"`
-	Outcome    string           `modelg:"immutable"`
-	Trace      json.RawMessage  `modelg:"immutable,converter:json"`
-	DecidedAt  time.Time        `modelg:"immutable"`
+// BoundaryDecision is the trace of a boundary decision an admin may need to
+// look up by its ID: a refusal, or what report-only rules would have refused.
+type BoundaryDecision struct {
+	ID         BoundaryDecisionID `modelg:"pk,computed"`
+	DecisionID string             `modelg:"immutable"`
+	Action     string             `modelg:"immutable"`
+	Outcome    string             `modelg:"immutable"`
+	Trace      json.RawMessage    `modelg:"immutable,converter:json"`
+	DecidedAt  time.Time          `modelg:"immutable"`
 }
 
-type policyDecisionQueries interface {
-	CreatePolicyDecision(ctx context.Context, decisionID string, action string, outcome string, trace json.RawMessage, decidedAt time.Time) error
-	GetPolicyDecision(ctx context.Context, decisionID string) (*PolicyDecision, error)
+type boundaryDecisionQueries interface {
+	CreateBoundaryDecision(ctx context.Context, decisionID string, action string, outcome string, trace json.RawMessage, decidedAt time.Time) error
+	GetBoundaryDecision(ctx context.Context, decisionID string) (*BoundaryDecision, error)
 }

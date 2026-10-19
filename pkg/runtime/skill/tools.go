@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
@@ -34,6 +35,12 @@ func toolURL(agentKey string, toolName string) *url.URL {
 	return &url.URL{Scheme: URLScheme, Host: agentKey, Path: "/" + toolName}
 }
 
+// DescribeTool says what skill tool a skill:// URL calls, as boundary rules
+// see it. The skill it reads is its name argument.
+func DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	return boundary.SkillTool{Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
+}
+
 // ContextProvider gives one agent its skills: a section of the system prompt
 // that lists them, and the tools that load them. Each tool takes the name of
 // one of the agent's skills.
@@ -54,12 +61,28 @@ func NewContextProvider(agentKey string, skills []Skill) ContextProvider {
 	return ContextProvider{agentKey: agentKey, skills: skills, skillNames: names}
 }
 
-func (p ContextProvider) PrepareAgentContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
+func (p ContextProvider) prepareContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
 	var parts []model.MessagePart
 	if part := InstructionsPart(p.skills); part != nil {
 		parts = []model.MessagePart{part}
 	}
 	return agentcontext.Static{Tools: p.toolDefinitions(), Parts: parts}, nil
+}
+
+// PrepareAllowedContext gives the skills allowed reports true for: their list
+// and the tools that load them. What a refused skill would bring, its place in
+// the list and its name in the tools, is left out with it.
+func (p ContextProvider) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
+	var kept []Skill
+	for _, s := range p.skills {
+		if allowed(boundary.Skill{ID: s.ID, Name: s.Name}.Injection()) {
+			kept = append(kept, s)
+		}
+	}
+	if len(kept) == 0 {
+		return agentcontext.Static{}, nil
+	}
+	return NewContextProvider(p.agentKey, kept).prepareContext(ctx, convo, requestID)
 }
 
 func (p ContextProvider) toolDefinitions() []*externaltool.Definition {
@@ -69,14 +92,12 @@ func (p ContextProvider) toolDefinitions() []*externaltool.Definition {
 			Name:        LoadSkillToolName,
 			Description: "Read the instructions of one of your skills, and the list of its files.",
 			MessageType: loadSkillType{skillNames: p.skillNames},
-			Enabled:     binding.Const(true),
 		},
 		{
 			URL:         toolURL(p.agentKey, ReadSkillFileToolName),
 			Name:        ReadSkillFileToolName,
 			Description: "Read one file of one of your skills.",
 			MessageType: readSkillFileType{skillNames: p.skillNames},
-			Enabled:     binding.Const(true),
 		},
 	}
 }
@@ -99,9 +120,8 @@ func (t loadSkillType) EncodeJSONSchema() map[string]any {
 	}
 }
 
-func (loadSkillType) Validate(args serializable.VMap) error {
-	_, err := readStringArgument(args, nameParameter)
-	return err
+func (t loadSkillType) Validate(args serializable.VMap) error {
+	return validateSkillName(args, t.skillNames)
 }
 
 // readSkillFileType is the input of read_skill_file.
@@ -126,12 +146,26 @@ func (t readSkillFileType) EncodeJSONSchema() map[string]any {
 	}
 }
 
-func (readSkillFileType) Validate(args serializable.VMap) error {
-	if _, err := readStringArgument(args, nameParameter); err != nil {
+func (t readSkillFileType) Validate(args serializable.VMap) error {
+	if err := validateSkillName(args, t.skillNames); err != nil {
 		return err
 	}
 	_, err := readStringArgument(args, pathParameter)
 	return err
+}
+
+// validateSkillName checks that args name one of skillNames, the skills the
+// agent was given. A skill the agent wasn't given can't be read, even by
+// name.
+func validateSkillName(args serializable.VMap, skillNames []string) error {
+	name, err := readStringArgument(args, nameParameter)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(skillNames, name) {
+		return fmt.Errorf("you have no skill named %q", name)
+	}
+	return nil
 }
 
 func skillNameSchema(skillNames []string) map[string]any {

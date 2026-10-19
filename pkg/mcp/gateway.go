@@ -109,7 +109,17 @@ func (g *Gateway) prepareConnection(ctx context.Context, connectionID string, co
 }
 
 func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
-	argJSON, err := serializable.AppendJSON(nil, req.Input)
+	input := req.Input
+	if parameters := resourceParametersFromURL(req.ToolURL); len(parameters) > 0 && input != nil {
+		held, err := req.Conversation.Resources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if input, err = resolveResourceArguments(held, parameters, input); err != nil {
+			return nil, err
+		}
+	}
+	argJSON, err := serializable.AppendJSON(nil, input)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal arguments: %w", err)
 	}

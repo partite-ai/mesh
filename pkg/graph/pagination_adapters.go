@@ -874,18 +874,18 @@ func (a *accessPointsPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[config
 	}
 }
 
-type policiesPaginatedQueryAdapter struct {
-	q       configuration.PolicyQueries
+type boundariesPaginatedQueryAdapter struct {
+	q       configuration.BoundaryQueries
 	order   model.Order
-	orderBy model.PolicyOrderBy
+	orderBy model.BoundaryOrderBy
 	query   optional.Optional[string]
 }
 
-func (a *policiesPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
-	return a.q.FindAllPoliciesCount(ctx, a.query)
+func (a *boundariesPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllBoundariesCount(ctx, a.query)
 }
 
-func (a *policiesPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.Policy, string], error) {
+func (a *boundariesPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.Boundary, string], error) {
 	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
 		Cursor: pp.Cursor,
 		Limit:  pp.Limit,
@@ -900,20 +900,20 @@ func (a *policiesPaginatedQueryAdapter) List(ctx context.Context, pp *common.Pag
 	}
 
 	switch a.orderBy {
-	case model.PolicyOrderByCreatedAt:
+	case model.BoundaryOrderByCreatedAt:
 		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
-	case model.PolicyOrderByName:
+	case model.BoundaryOrderByName:
 		op.OrderBy = optional.Of(configuration.SortColumnName)
 	}
-	return a.q.FindAllPolicies(ctx, op)
+	return a.q.FindAllBoundaries(ctx, op)
 }
 
-func (a *policiesPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+func (a *boundariesPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
 	return cursor
 }
 
-func (a *policiesPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.Policy, string]) *model.PolicyEdge {
-	return &model.PolicyEdge{
+func (a *boundariesPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.Boundary, string]) *model.BoundaryEdge {
+	return &model.BoundaryEdge{
 		Node:   &row.Row,
 		Cursor: row.Cursor,
 	}

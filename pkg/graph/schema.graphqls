@@ -182,9 +182,9 @@ scalar AccessPointClientSecretID
   )
   @jsonSchema(schema: { type: "string" })
 
-scalar PolicyID
+scalar BoundaryID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.PolicyID"
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.BoundaryID"
   )
   @jsonSchema(schema: { type: "string" })
 
@@ -637,8 +637,8 @@ type Mesh
   """
   routes: [Route!]!
 
-  "The policies every caller of the mesh is checked against, by name."
-  policies: [Policy!]!
+  "The boundaries every conversation on the mesh is checked against, by name."
+  boundaries: [Boundary!]!
 }
 
 type MeshesConnection {
@@ -2068,37 +2068,37 @@ type Query {
   ): AccessPointsConnection!
   accessPoint(id: AccessPointID!): AccessPoint
 
-  policies(
+  boundaries(
     first: Int! = 10
     after: String
-    order_by: PolicyOrderBy! = NAME
+    order_by: BoundaryOrderBy! = NAME
     order: Order! = ASC
     query: String
-  ): PoliciesConnection!
-  policy(id: PolicyID!): Policy
+  ): BoundariesConnection!
+  boundary(id: BoundaryID!): Boundary
 
   """
-  Checks an action against the policies that would apply to it, without
+  Checks an action against the boundaries that would apply to it, without
   running anything, and returns the trace of the decision.
   """
-  explainPolicyDecision(input: PolicyExplainInput!): JSON!
+  explainBoundaryDecision(input: BoundaryExplainInput!): JSON!
 
   """
-  The trace of a recorded policy decision, by the decision ID a refused caller
+  The trace of a recorded boundary decision, by the decision ID a refused caller
   was given. Refusals are recorded, and so is what report-only rules would
   have refused. Null when no decision has the ID.
   """
-  policyDecision(decisionID: String!): JSON
+  boundaryDecision(decisionID: String!): JSON
 }
 
-input NewPolicyMeshAssociation {
-  "The ID of the policy to attach to the mesh."
-  policyID: PolicyID!
+input NewBoundaryMeshAssociation {
+  "The ID of the boundary to attach to the mesh."
+  boundaryID: BoundaryID!
 }
 
-input NewPolicyAccessPointAssociation {
-  "The ID of the policy to attach to the access point."
-  policyID: PolicyID!
+input NewBoundaryAccessPointAssociation {
+  "The ID of the boundary to attach to the access point."
+  boundaryID: BoundaryID!
 }
 
 input NewMesh {
@@ -2113,8 +2113,8 @@ input NewMesh {
   """
   memoryStoreID: MemoryStoreID
 
-  "The policies attached to the mesh."
-  policies: [NewPolicyMeshAssociation!]
+  "The boundaries attached to the mesh."
+  boundaries: [NewBoundaryMeshAssociation!]
 
   """
   The agents to create with this mesh. The inputs and links below name them,
@@ -2199,8 +2199,8 @@ input UpdateMesh {
   """
   routes: [MeshRouteSettings!]
 
-  "The policies attached to the mesh, as a whole set."
-  policies: [NewPolicyMeshAssociation!]
+  "The boundaries attached to the mesh, as a whole set."
+  boundaries: [NewBoundaryMeshAssociation!]
 }
 
 input MeshRouteSettings {
@@ -3414,12 +3414,12 @@ type Mutation {
   """
   rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
 
-  "Saves a policy from its YAML document. The document's name is the policy's."
-  createPolicy(document: String!): Policy!
-  "Replaces a policy's document."
-  updatePolicy(id: PolicyID!, document: String!): Policy!
-  "Deletes policies, detaching them from their meshes and access points."
-  deletePolicies(policyIDs: [PolicyID!]!): DeleteResults!
+  "Saves a boundary from its YAML document. The document's name is the boundary's."
+  createBoundary(document: String!): Boundary!
+  "Replaces a boundary's document."
+  updateBoundary(id: BoundaryID!, document: String!): Boundary!
+  "Deletes boundaries, detaching them from their meshes and access points."
+  deleteBoundaries(boundaryIDs: [BoundaryID!]!): DeleteResults!
 }
 
 type ParticleArtifact
@@ -5100,8 +5100,8 @@ type AccessPoint
   clientTokenLifetimeSeconds: Int!
   issuers: [AccessPointIssuer!]!
   clients: [AccessPointClient!]!
-  "The policies callers through the access point are checked against, by name."
-  policies: [Policy!]!
+  "The boundaries conversations created through the access point are checked against, by name."
+  boundaries: [Boundary!]!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -5192,10 +5192,10 @@ input NewAccessPoint {
   "Defaults to 3600."
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
-  policies: [NewPolicyAccessPointAssociation!]
+  boundaries: [NewBoundaryAccessPointAssociation!]
 }
 
-"Issuers and policies, when given, replace the access point's whole list."
+"Issuers and boundaries, when given, replace the access point's whole list."
 input UpdateAccessPoint {
   name: String
   description: String
@@ -5203,7 +5203,7 @@ input UpdateAccessPoint {
   authorizationServerUrl: String
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
-  policies: [NewPolicyAccessPointAssociation!]
+  boundaries: [NewBoundaryAccessPointAssociation!]
 }
 
 input NewAccessPointClient {
@@ -5220,23 +5220,25 @@ input UpdateAccessPointClient {
   claims: JSON
 }
 
-enum PolicyOrderBy {
+enum BoundaryOrderBy {
   NAME
   CREATED_AT
 }
 
 """
-A YAML document of rules that decide what callers may do with the meshes and
-access points it is attached to.
+A YAML document of rules that each refuse something in conversations on the
+meshes, or created through the access points, it is attached to: creating a
+conversation or a request, giving an agent a skill, memory profile or tool, or
+a tool call.
 """
-type Policy
+type Boundary
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Policy"
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Boundary"
   ) {
-  id: PolicyID!
+  id: BoundaryID!
   name: String!
   document: String!
-  "What is likely wrong with the policy, such as having no allow rule."
+  "What is likely wrong with the stored boundary, such as a document that no longer parses."
   warnings: [String!]!
   meshes: [Mesh!]!
   accessPoints: [AccessPoint!]!
@@ -5244,23 +5246,25 @@ type Policy
   updatedAt: Time!
 }
 
-type PoliciesConnection {
+type BoundariesConnection {
   totalCount: Int!
   pageInfo: PageInfo!
-  edges: [PolicyEdge!]!
+  edges: [BoundaryEdge!]!
 }
 
-type PolicyEdge {
-  node: Policy!
+type BoundaryEdge {
+  node: Boundary!
   cursor: String!
 }
 
-enum PolicyAction {
+enum BoundaryAction {
   CONVERSATION_CREATE
   REQUEST_CREATE
+  CONTEXT_INJECT
+  TOOL_CALL
 }
 
-enum PolicyCallerKind {
+enum BoundaryCallerKind {
   API_KEY
   USER
   ACCESS_POINT
@@ -5271,8 +5275,8 @@ An action to explain. It names a mesh version, by meshID with exactly one of
 meshVersion, meshVersionLabel and draft, or a route, which picks a version as
 a conversation started on it would.
 """
-input PolicyExplainInput {
-  action: PolicyAction!
+input BoundaryExplainInput {
+  action: BoundaryAction!
   meshID: MeshID
   meshVersion: Int
   meshVersionLabel: String
@@ -5284,17 +5288,80 @@ input PolicyExplainInput {
   conversationExternalID: String
   conversationTracing: Boolean! = true
   requestTags: [Tag!]
-  caller: PolicyCallerInput!
+  "For CONTEXT_INJECT, what an agent could be given."
+  injection: BoundaryInjectionInput
+  "For TOOL_CALL, the tool the agent calls."
+  tool: BoundaryToolInput
+  "For TOOL_CALL, the arguments of the call, a JSON object."
+  arguments: JSON
+  """
+  The access point the conversation is created or was created through. Its
+  boundaries apply to everything in the conversation.
+  """
+  accessPointID: AccessPointID
+  """
+  For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
+  left out. CONTEXT_INJECT and TOOL_CALL happen in the background, with no
+  caller.
+  """
+  caller: BoundaryCallerInput
+}
+
+enum BoundaryInjectionKind {
+  SKILL
+  MEMORY_PROFILE
+  MCP_TOOL
+  PARTICLE_TOOL
+  TASK
+  RESOURCE_READER
+}
+
+"""
+What an agent could be given, for explaining CONTEXT_INJECT. Give what its
+kind has: id and name for a skill or a memory profile, connectionID and name
+for an MCP tool, installedParticleID and name for a particle tool, name for a
+task, and nothing more for read_resource.
+"""
+input BoundaryInjectionInput {
+  kind: BoundaryInjectionKind!
+  id: String
+  name: String
+  connectionID: String
+  installedParticleID: String
+}
+
+enum BoundaryToolKind {
+  MCP_TOOL
+  PARTICLE_TOOL
+  TASK
+  RESOURCE_READER
+  SKILL_TOOL
+  MEMORY_TOOL
+}
+
+"""
+A tool an agent calls, for explaining TOOL_CALL. Give what its kind has:
+connectionID and name for an MCP tool, installedParticleID and name for a
+particle tool, name for a task or a skill tool, profileID, operation and name
+for a memory tool, and nothing more for read_resource.
+"""
+input BoundaryToolInput {
+  kind: BoundaryToolKind!
+  name: String
+  connectionID: String
+  installedParticleID: String
+  profileID: String
+  "For a memory tool, what it does: query, write or expand."
+  operation: String
 }
 
 """
 The caller to explain a decision for. Claims are given directly rather than in
 a signed token, so any caller can be tried.
 """
-input PolicyCallerInput {
-  kind: PolicyCallerKind!
-  "The access point the caller comes through. Required for ACCESS_POINT."
-  accessPointID: AccessPointID
+input BoundaryCallerInput {
+  "ACCESS_POINT needs the input's accessPointID, the access point the caller comes through."
+  kind: BoundaryCallerKind!
   subject: String
   claims: JSON
 }

@@ -2,14 +2,19 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -29,6 +34,47 @@ func (g *Gateway) ResourceReadTool() *ResourceReadTool {
 }
 
 var _ externaltool.ToolExecutor = (*ResourceReadTool)(nil)
+
+// readResourceDefinition is read_resource as an agent is offered it.
+var readResourceDefinition = func() *externaltool.Definition {
+	schema, err := messagetype.MessageTypeFromRawJSONSchema(json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "handle": {"type": "string", "description": "The handle of the resource to read, such as r1."},
+    "offset": {"type": "integer", "minimum": 0, "description": "For text, the character to start at. Leave it out to start at the beginning."},
+    "limit": {"type": "integer", "minimum": 1, "description": "For text, how many characters to read. Leave it out to read to the end."}
+  },
+  "required": ["handle"]
+}`))
+	if err != nil {
+		panic(err)
+	}
+	return &externaltool.Definition{
+		URL:         &url.URL{Scheme: resource.ReadToolScheme, Opaque: resource.ReadToolName},
+		Name:        resource.ReadToolName,
+		Description: "Read a resource of this conversation by its handle. Text over the size shown inline can be read in parts with offset and limit. A resource with nothing to read answers with an error.",
+		MessageType: schema,
+	}
+}()
+
+// DescribeResourceReader says a resource: URL calls read_resource, as
+// boundary rules see it.
+func DescribeResourceReader(*url.URL) (boundary.Tool, error) {
+	return boundary.ResourceReader{}.Tool(), nil
+}
+
+// PrepareAllowedContext offers read_resource once the conversation holds a
+// resource to read, when allowed reports true for it.
+func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
+	if !allowed(boundary.ResourceReader{}.Injection()) {
+		return agentcontext.Static{}, nil
+	}
+	held, err := convo.Resources(ctx)
+	if err != nil || len(held) == 0 {
+		return agentcontext.Static{}, err
+	}
+	return agentcontext.Static{Tools: []*externaltool.Definition{readResourceDefinition}}, nil
+}
 
 func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	handle, _ := serializable.GetMapValue[string](req.Input, "handle")

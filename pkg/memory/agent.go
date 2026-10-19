@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -35,12 +35,28 @@ type requestSnapshot struct {
 func (r requestSnapshot) ID() conversation.RequestID { return r.id }
 func (r requestSnapshot) Tags() []*conversation.Tag  { return r.tags }
 
-func (p *AgentContextProvider) PrepareAgentContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID) (agentcontext.Context, error) {
+func (p *AgentContextProvider) prepareContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID) (agentcontext.Context, error) {
 	tags, err := convo.RequestTags(ctx, requestID)
 	if err != nil {
 		return nil, fmt.Errorf("memory: read the tags of request %s: %w", requestID, err)
 	}
 	return &agentContext{provider: p, convo: convo, request: requestSnapshot{id: requestID, tags: tags}}, nil
+}
+
+// PrepareAllowedContext gives what the profiles allowed reports true for add
+// to the agent's turns: a refused profile adds nothing to the prompt, and none
+// of its tools.
+func (p *AgentContextProvider) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
+	var kept []*InteractionProfile
+	for _, profile := range p.profiles {
+		if profile != nil && allowed(boundary.MemoryProfile{ID: string(profile.ID), Name: profile.Name}.Injection()) {
+			kept = append(kept, profile)
+		}
+	}
+	if len(kept) == 0 {
+		return agentcontext.Static{}, nil
+	}
+	return p.service.AgentContextProvider(p.meshID, kept).prepareContext(ctx, convo, requestID)
 }
 
 type agentContext struct {
@@ -423,7 +439,6 @@ func (p *AgentContextProvider) GetAgentToolDefinitions(
 				Name:        tool.ToolName,
 				Description: tool.Description,
 				MessageType: tool.input(),
-				Enabled:     binding.Const(true),
 			})
 		}
 		for _, tool := range profile.WriteTools {
@@ -436,7 +451,6 @@ func (p *AgentContextProvider) GetAgentToolDefinitions(
 				Name:        tool.ToolName,
 				Description: tool.Description,
 				MessageType: writeToolType{},
-				Enabled:     binding.Const(true),
 			})
 		}
 	}

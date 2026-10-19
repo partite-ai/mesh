@@ -1,0 +1,191 @@
+package mcp
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
+	"github.com/partite-ai/mesh/pkg/serializable"
+)
+
+// resourceQueryKey is the query key of a tool URL that names a parameter
+// taking a resource, as name=type,type. The call reads it back, so it knows
+// which arguments are handles to resolve.
+const resourceQueryKey = "resource"
+
+// canTakeResources reports whether the conversation holds, for each of a
+// tool's resource parameters, a resource a server returned of a media type
+// the parameter takes. A tool that can't take them yet isn't offered.
+func canTakeResources(parameters map[string][]string, held []*resource.Resource) bool {
+	for _, mediaTypes := range parameters {
+		taken := false
+		for _, r := range held {
+			if r.FromServer() && takesMediaType(mediaTypes, r.MimeType) {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			return false
+		}
+	}
+	return true
+}
+
+// addResourceParameters names a tool's resource parameters in the query of
+// its URL.
+func addResourceParameters(query url.Values, parameters map[string][]string) {
+	for name, mediaTypes := range parameters {
+		query.Add(resourceQueryKey, name+"="+strings.Join(mediaTypes, ","))
+	}
+}
+
+// resourceParametersFromURL reads the resource parameters a tool URL names.
+func resourceParametersFromURL(toolURL *url.URL) map[string][]string {
+	values := toolURL.Query()[resourceQueryKey]
+	if len(values) == 0 {
+		return nil
+	}
+	parameters := make(map[string][]string, len(values))
+	for _, value := range values {
+		name, mediaTypes, _ := strings.Cut(value, "=")
+		parameters[name] = strings.Split(mediaTypes, ",")
+	}
+	return parameters
+}
+
+// resolveResourceArguments checks each argument that takes a resource, and
+// replaces the handle the agent passed with the resource's URI. The handle
+// must name a resource of the conversation that a server returned, of a media
+// type the parameter takes. A call that fails is refused with the handles the
+// parameter takes, so the model can correct itself.
+func resolveResourceArguments(held []*resource.Resource, parameters map[string][]string, args serializable.VMap) (serializable.VMap, error) {
+	properties := make([]serializable.ObjectProperty, 0)
+	for name, value := range args.Items() {
+		mediaTypes, takesResource := parameters[name]
+		if !takesResource {
+			properties = append(properties, serializable.ObjectProperty{Key: name, Value: value})
+			continue
+		}
+		handle, _ := value.(serializable.VString)
+		found := heldResource(held, string(handle))
+		if found == nil || !found.FromServer() || !takesMediaType(mediaTypes, found.MimeType) {
+			message := refusedHandle(held, name, string(handle), mediaTypes)
+			return nil, errors.Enhanced(errors.New(message)).WithUserMessage(message)
+		}
+		properties = append(properties, serializable.ObjectProperty{Key: name, Value: serializable.VString(found.URI)})
+	}
+	return serializable.NewMap(properties...), nil
+}
+
+func heldResource(held []*resource.Resource, handle string) *resource.Resource {
+	for _, r := range held {
+		if r.Handle == handle {
+			return r
+		}
+	}
+	return nil
+}
+
+func takesMediaType(declared []string, actual string) bool {
+	for _, mediaType := range declared {
+		if resource.MatchMediaType(mediaType, actual) {
+			return true
+		}
+	}
+	return false
+}
+
+func refusedHandle(held []*resource.Resource, parameter, handle string, mediaTypes []string) string {
+	var valid []string
+	for _, r := range held {
+		if r.FromServer() && takesMediaType(mediaTypes, r.MimeType) {
+			valid = append(valid, r.Handle)
+		}
+	}
+	if len(valid) == 0 {
+		return fmt.Sprintf("%q is not a handle parameter %s takes, and no resource in this conversation is one", handle, parameter)
+	}
+	return fmt.Sprintf("%q is not a handle parameter %s takes. It takes: %s", handle, parameter, strings.Join(valid, ", "))
+}
+
+// notedMessageType is a tool's input type as the model is offered it, with a
+// note on each parameter that takes a resource saying which. The note depends
+// only on the tool, so the schema the model sees is the same whatever
+// resources are in the conversation. Routing hashes the server's own schema,
+// not this one.
+type notedMessageType struct {
+	messagetype.MessageType
+	parameters map[string][]string
+}
+
+func (n notedMessageType) EncodeJSONSchema() map[string]any {
+	encoded := n.MessageType.EncodeJSONSchema()
+	raw, ok := encoded["properties"]
+	if !ok {
+		return encoded
+	}
+	propertiesJSON, err := json.Marshal(raw)
+	if err != nil {
+		return encoded
+	}
+	properties, err := serializable.ReadJSON(strings.NewReader(string(propertiesJSON)))
+	if err != nil {
+		return encoded
+	}
+	propertiesMap, ok := properties.(serializable.VMap)
+	if !ok {
+		return encoded
+	}
+
+	noted := make([]serializable.ObjectProperty, 0)
+	for name, property := range propertiesMap.Items() {
+		if mediaTypes, ok := n.parameters[name]; ok {
+			property = withNote(property, resourceParameterNote(mediaTypes))
+		}
+		noted = append(noted, serializable.ObjectProperty{Key: name, Value: property})
+	}
+	out := make(map[string]any, len(encoded))
+	for key, value := range encoded {
+		out[key] = value
+	}
+	out["properties"] = serializable.JsonMarshaller{Value: serializable.NewMap(noted...)}
+	return out
+}
+
+func resourceParameterNote(mediaTypes []string) string {
+	if len(mediaTypes) == 1 {
+		return "Takes the handle of a resource of type " + mediaTypes[0] + "."
+	}
+	return "Takes the handle of a resource of one of these types: " + strings.Join(mediaTypes, ", ") + "."
+}
+
+// withNote adds a note to the end of a property's description, keeping the
+// order of its keys.
+func withNote(property serializable.Value, note string) serializable.Value {
+	m, ok := property.(serializable.VMap)
+	if !ok {
+		return property
+	}
+	described := false
+	keys := make([]serializable.ObjectProperty, 0)
+	for key, value := range m.Items() {
+		if key == "description" {
+			described = true
+			if text, ok := value.(serializable.VString); ok && text != "" {
+				value = serializable.VString(string(text) + " " + note)
+			} else {
+				value = serializable.VString(note)
+			}
+		}
+		keys = append(keys, serializable.ObjectProperty{Key: key, Value: value})
+	}
+	if !described {
+		keys = append(keys, serializable.ObjectProperty{Key: "description", Value: serializable.VString(note)})
+	}
+	return serializable.NewMap(keys...)
+}

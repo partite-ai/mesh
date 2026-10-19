@@ -1,0 +1,174 @@
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/partite-ai/mesh/pkg/boundary"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/optional"
+)
+
+// oneMeshVersion is a MeshProvider with one mesh version and no intents.
+type oneMeshVersion struct{}
+
+func (oneMeshVersion) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+	return "m1", nil, "v1", nil
+}
+
+func (oneMeshVersion) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+	return nil, nil
+}
+
+// fixedBoundaries is a boundary source with the same boundaries for every target.
+type fixedBoundaries struct {
+	mesh, accessPoint []*boundary.Boundary
+}
+
+func (f fixedBoundaries) ResolveBoundaryTarget(ctx context.Context, meshVersionID, routeID, accessPointID string, caller boundary.Caller) (boundary.Mesh, *boundary.Route, boundary.CallerAttributes, []*boundary.Boundary, error) {
+	boundaries := f.mesh
+	if accessPointID != "" {
+		boundaries = append(slices.Clone(boundaries), f.accessPoint...)
+	}
+	return boundary.Mesh{ID: "m1", Name: "support"}, nil, boundary.NewCallerAttributes(caller, accessPointID, nil), boundaries, nil
+}
+
+func parsedBoundary(t *testing.T, document string) *boundary.Boundary {
+	t.Helper()
+	parsed, err := boundary.Parse("p", document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
+}
+
+func TestBoundaryRefusals(t *testing.T) {
+	noInternalTags := parsedBoundary(t, `name: no-internal-tags
+rules:
+  - name: internal
+    action: conversation.create
+    when: conversation.tags.exists(t, t.startsWith("internal."))
+    effect: deny
+    message: Tags starting with internal. are reserved.
+`)
+	refuseAll := parsedBoundary(t, "name: nothing\nrules:\n  - name: everything\n    action: conversation.create\n    effect: deny\n")
+
+	for name, tc := range map[string]struct {
+		source     fixedBoundaries
+		caller     *boundary.Caller
+		body       string
+		wantStatus int
+		wantDetail string
+		wantRule   bool
+	}{
+		"no boundaries": {
+			body:       `{"mesh":{"id":"m1","draft":true}}`,
+			wantStatus: http.StatusCreated,
+		},
+		"a deny rule": {
+			source:     fixedBoundaries{mesh: []*boundary.Boundary{noInternalTags}},
+			body:       `{"mesh":{"id":"m1","draft":true},"tags":[{"name":"internal.x","value":"1"}]}`,
+			wantStatus: http.StatusForbidden,
+			wantDetail: "Tags starting with internal. are reserved.",
+			wantRule:   true,
+		},
+		"a deny rule through an access point": {
+			source:     fixedBoundaries{mesh: []*boundary.Boundary{noInternalTags}},
+			caller:     &boundary.Caller{Kind: boundary.CallerAccessPoint, AccessPointID: "ap1"},
+			body:       `{"mesh":{"id":"m1","draft":true},"tags":[{"name":"internal.x","value":"1"}]}`,
+			wantStatus: http.StatusForbidden,
+			wantDetail: "Tags starting with internal. are reserved.",
+		},
+		"a rule with no message at the access point": {
+			source:     fixedBoundaries{accessPoint: []*boundary.Boundary{refuseAll}},
+			caller:     &boundary.Caller{Kind: boundary.CallerAccessPoint, AccessPointID: "ap1"},
+			body:       `{"mesh":{"id":"m1","draft":true}}`,
+			wantStatus: http.StatusForbidden,
+			wantDetail: "a boundary does not allow this",
+		},
+		"access point boundaries don't apply to an API key": {
+			source:     fixedBoundaries{accessPoint: []*boundary.Boundary{refuseAll}},
+			body:       `{"mesh":{"id":"m1","draft":true}}`,
+			wantStatus: http.StatusCreated,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, db := setupConversationStore(t)
+			decisions := runtime.NewBoundaryDecisionStore(db)
+			api := NewConversationAPI(db, oneMeshVersion{}, store, nil, tc.source, decisions)
+
+			r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			if tc.caller != nil {
+				r = r.WithContext(boundary.WithCaller(r.Context(), *tc.caller))
+			}
+			w := httptest.NewRecorder()
+			api.ServeHTTP(w, r)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status %d: %s; want %d", w.Code, w.Body, tc.wantStatus)
+			}
+			if w.Code != http.StatusForbidden {
+				return
+			}
+
+			var problem map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &problem); err != nil {
+				t.Fatal(err)
+			}
+			if problem["detail"] != tc.wantDetail {
+				t.Errorf("detail = %v", problem["detail"])
+			}
+			if _, named := problem["rule"]; named != tc.wantRule {
+				t.Errorf("problem %v names the rule: %v, want %v", problem, named, tc.wantRule)
+			}
+			id, _ := problem["decision_id"].(string)
+			trace, err := decisions.GetDecision(context.Background(), id)
+			if err != nil {
+				t.Fatalf("decision %q: %v", id, err)
+			}
+			if !strings.Contains(string(trace), id) {
+				t.Errorf("trace %s lacks its decision ID", trace)
+			}
+		})
+	}
+}
+
+// A conversation is created with the tags the boundaries' modifications
+// made, whatever the client asked for.
+func TestAConversationGetsTheTagsModificationsMake(t *testing.T) {
+	stamp := parsedBoundary(t, `name: stamp
+modifications:
+  - name: team-from-token
+    action: conversation.create
+    set_tags:
+      team: caller.claims.team
+`)
+	store, db := setupConversationStore(t)
+	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{accessPoint: []*boundary.Boundary{stamp}}, runtime.NewBoundaryDecisionStore(db))
+
+	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","draft":true},"tags":[{"name":"team","value":"support"},{"name":"topic","value":"billing"}]}`))
+	r.Header.Set("Content-Type", "application/json")
+	r = r.WithContext(boundary.WithCaller(r.Context(), boundary.Caller{Kind: boundary.CallerAccessPoint, AccessPointID: "ap1", Claims: map[string]any{"team": "sales"}}))
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	var created struct {
+		Tags []common.Tag `json:"tags"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if want := []common.Tag{{Name: "team", Value: "sales"}, {Name: "topic", Value: "billing"}}; !reflect.DeepEqual(created.Tags, want) {
+		t.Errorf("tags = %v, want %v", created.Tags, want)
+	}
+}

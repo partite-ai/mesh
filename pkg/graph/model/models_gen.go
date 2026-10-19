@@ -114,6 +114,83 @@ type BeginParticleOAuthExchangeInput struct {
 	TokenURL graphql.Omittable[*string] `json:"tokenUrl,omitempty"`
 }
 
+type BoundariesConnection struct {
+	TotalCount int             `json:"totalCount"`
+	PageInfo   *PageInfo       `json:"pageInfo"`
+	Edges      []*BoundaryEdge `json:"edges"`
+}
+
+// The caller to explain a decision for. Claims are given directly rather than in
+// a signed token, so any caller can be tried.
+type BoundaryCallerInput struct {
+	// ACCESS_POINT needs the input's accessPointID, the access point the caller comes through.
+	Kind    BoundaryCallerKind         `json:"kind"`
+	Subject graphql.Omittable[*string] `json:"subject,omitempty"`
+	Claims  graphql.Omittable[any]     `json:"claims,omitempty"`
+}
+
+type BoundaryEdge struct {
+	Node   *configuration.Boundary `json:"node"`
+	Cursor string                  `json:"cursor"`
+}
+
+// An action to explain. It names a mesh version, by meshID with exactly one of
+// meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+// a conversation started on it would.
+type BoundaryExplainInput struct {
+	Action           BoundaryAction                                           `json:"action"`
+	MeshID           graphql.Omittable[*common.EntityID[configuration.Mesh]]  `json:"meshID,omitempty"`
+	MeshVersion      graphql.Omittable[*int]                                  `json:"meshVersion,omitempty"`
+	MeshVersionLabel graphql.Omittable[*string]                               `json:"meshVersionLabel,omitempty"`
+	Draft            graphql.Omittable[*bool]                                 `json:"draft,omitempty"`
+	RouteID          graphql.Omittable[*common.EntityID[configuration.Route]] `json:"routeID,omitempty"`
+	// The intent of a request.
+	Intent                 graphql.Omittable[*string]       `json:"intent,omitempty"`
+	ConversationTags       graphql.Omittable[[]*common.Tag] `json:"conversationTags,omitempty"`
+	ConversationExternalID graphql.Omittable[*string]       `json:"conversationExternalID,omitempty"`
+	ConversationTracing    bool                             `json:"conversationTracing"`
+	RequestTags            graphql.Omittable[[]*common.Tag] `json:"requestTags,omitempty"`
+	// For CONTEXT_INJECT, what an agent could be given.
+	Injection graphql.Omittable[*BoundaryInjectionInput] `json:"injection,omitempty"`
+	// For TOOL_CALL, the tool the agent calls.
+	Tool graphql.Omittable[*BoundaryToolInput] `json:"tool,omitempty"`
+	// For TOOL_CALL, the arguments of the call, a JSON object.
+	Arguments graphql.Omittable[any] `json:"arguments,omitempty"`
+	// The access point the conversation is created or was created through. Its
+	// boundaries apply to everything in the conversation.
+	AccessPointID graphql.Omittable[*common.EntityID[configuration.AccessPoint]] `json:"accessPointID,omitempty"`
+	// For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
+	// left out. CONTEXT_INJECT and TOOL_CALL happen in the background, with no
+	// caller.
+	Caller graphql.Omittable[*BoundaryCallerInput] `json:"caller,omitempty"`
+}
+
+// What an agent could be given, for explaining CONTEXT_INJECT. Give what its
+// kind has: id and name for a skill or a memory profile, connectionID and name
+// for an MCP tool, installedParticleID and name for a particle tool, name for a
+// task, and nothing more for read_resource.
+type BoundaryInjectionInput struct {
+	Kind                BoundaryInjectionKind      `json:"kind"`
+	ID                  graphql.Omittable[*string] `json:"id,omitempty"`
+	Name                graphql.Omittable[*string] `json:"name,omitempty"`
+	ConnectionID        graphql.Omittable[*string] `json:"connectionID,omitempty"`
+	InstalledParticleID graphql.Omittable[*string] `json:"installedParticleID,omitempty"`
+}
+
+// A tool an agent calls, for explaining TOOL_CALL. Give what its kind has:
+// connectionID and name for an MCP tool, installedParticleID and name for a
+// particle tool, name for a task or a skill tool, profileID, operation and name
+// for a memory tool, and nothing more for read_resource.
+type BoundaryToolInput struct {
+	Kind                BoundaryToolKind           `json:"kind"`
+	Name                graphql.Omittable[*string] `json:"name,omitempty"`
+	ConnectionID        graphql.Omittable[*string] `json:"connectionID,omitempty"`
+	InstalledParticleID graphql.Omittable[*string] `json:"installedParticleID,omitempty"`
+	ProfileID           graphql.Omittable[*string] `json:"profileID,omitempty"`
+	// For a memory tool, what it does: query, write or expand.
+	Operation graphql.Omittable[*string] `json:"operation,omitempty"`
+}
+
 // The turns of a conversation that were put in the prompt for the agent to read.
 type ConversationHistoryPart struct {
 	Turns []*ConversationTurnPart `json:"turns"`
@@ -1204,9 +1281,9 @@ type NewAccessPoint struct {
 	Tags                   graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
 	AuthorizationServerURL graphql.Omittable[*string]       `json:"authorizationServerUrl,omitempty"`
 	// Defaults to 3600.
-	ClientTokenLifetimeSeconds graphql.Omittable[*int]                               `json:"clientTokenLifetimeSeconds,omitempty"`
-	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]          `json:"issuers,omitempty"`
-	Policies                   graphql.Omittable[[]*NewPolicyAccessPointAssociation] `json:"policies,omitempty"`
+	ClientTokenLifetimeSeconds graphql.Omittable[*int]                                 `json:"clientTokenLifetimeSeconds,omitempty"`
+	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]            `json:"issuers,omitempty"`
+	Boundaries                 graphql.Omittable[[]*NewBoundaryAccessPointAssociation] `json:"boundaries,omitempty"`
 }
 
 type NewAccessPointClient struct {
@@ -1233,6 +1310,16 @@ type NewAgent struct {
 	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+type NewBoundaryAccessPointAssociation struct {
+	// The ID of the boundary to attach to the access point.
+	BoundaryID common.EntityID[configuration.Boundary] `json:"boundaryID"`
+}
+
+type NewBoundaryMeshAssociation struct {
+	// The ID of the boundary to attach to the mesh.
+	BoundaryID common.EntityID[configuration.Boundary] `json:"boundaryID"`
 }
 
 type NewEmbeddingProfile struct {
@@ -1401,8 +1488,8 @@ type NewMesh struct {
 	// The memory this mesh reads and writes. A mesh created without one has no
 	// memory until updateMesh gives it one.
 	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
-	// The policies attached to the mesh.
-	Policies graphql.Omittable[[]*NewPolicyMeshAssociation] `json:"policies,omitempty"`
+	// The boundaries attached to the mesh.
+	Boundaries graphql.Omittable[[]*NewBoundaryMeshAssociation] `json:"boundaries,omitempty"`
 	// The agents to create with this mesh. The inputs and links below name them,
 	// and an agent no input or link names is created and left unused.
 	//
@@ -1500,16 +1587,6 @@ type NewParticleAgentAssociation struct {
 	ToolNames graphql.Omittable[[]string] `json:"toolNames,omitempty"`
 	// A regex matched against tool names. Required when filterType is PATTERN.
 	ToolNamePattern graphql.Omittable[*string] `json:"toolNamePattern,omitempty"`
-}
-
-type NewPolicyAccessPointAssociation struct {
-	// The ID of the policy to attach to the access point.
-	PolicyID common.EntityID[configuration.Policy] `json:"policyID"`
-}
-
-type NewPolicyMeshAssociation struct {
-	// The ID of the policy to attach to the mesh.
-	PolicyID common.EntityID[configuration.Policy] `json:"policyID"`
 }
 
 type NewRoute struct {
@@ -1783,46 +1860,6 @@ type ParticleToolInvocationResult struct {
 	Message *string `json:"message,omitempty"`
 }
 
-type PoliciesConnection struct {
-	TotalCount int           `json:"totalCount"`
-	PageInfo   *PageInfo     `json:"pageInfo"`
-	Edges      []*PolicyEdge `json:"edges"`
-}
-
-// The caller to explain a decision for. Claims are given directly rather than in
-// a signed token, so any caller can be tried.
-type PolicyCallerInput struct {
-	Kind PolicyCallerKind `json:"kind"`
-	// The access point the caller comes through. Required for ACCESS_POINT.
-	AccessPointID graphql.Omittable[*common.EntityID[configuration.AccessPoint]] `json:"accessPointID,omitempty"`
-	Subject       graphql.Omittable[*string]                                     `json:"subject,omitempty"`
-	Claims        graphql.Omittable[any]                                         `json:"claims,omitempty"`
-}
-
-type PolicyEdge struct {
-	Node   *configuration.Policy `json:"node"`
-	Cursor string                `json:"cursor"`
-}
-
-// An action to explain. It names a mesh version, by meshID with exactly one of
-// meshVersion, meshVersionLabel and draft, or a route, which picks a version as
-// a conversation started on it would.
-type PolicyExplainInput struct {
-	Action           PolicyAction                                             `json:"action"`
-	MeshID           graphql.Omittable[*common.EntityID[configuration.Mesh]]  `json:"meshID,omitempty"`
-	MeshVersion      graphql.Omittable[*int]                                  `json:"meshVersion,omitempty"`
-	MeshVersionLabel graphql.Omittable[*string]                               `json:"meshVersionLabel,omitempty"`
-	Draft            graphql.Omittable[*bool]                                 `json:"draft,omitempty"`
-	RouteID          graphql.Omittable[*common.EntityID[configuration.Route]] `json:"routeID,omitempty"`
-	// The intent of a request.
-	Intent                 graphql.Omittable[*string]       `json:"intent,omitempty"`
-	ConversationTags       graphql.Omittable[[]*common.Tag] `json:"conversationTags,omitempty"`
-	ConversationExternalID graphql.Omittable[*string]       `json:"conversationExternalID,omitempty"`
-	ConversationTracing    bool                             `json:"conversationTracing"`
-	RequestTags            graphql.Omittable[[]*common.Tag] `json:"requestTags,omitempty"`
-	Caller                 *PolicyCallerInput               `json:"caller"`
-}
-
 // The provider's answer to probeModelProfile or probeEmbeddingProfile.
 type ProfileProbeResult struct {
 	Outcome ProbeOutcome `json:"outcome"`
@@ -1998,15 +2035,15 @@ type UnsavedModelProviderCredentials struct {
 	ProviderConfig *ModelProviderConfigInput `json:"providerConfig"`
 }
 
-// Issuers and policies, when given, replace the access point's whole list.
+// Issuers and boundaries, when given, replace the access point's whole list.
 type UpdateAccessPoint struct {
-	Name                       graphql.Omittable[*string]                            `json:"name,omitempty"`
-	Description                graphql.Omittable[*string]                            `json:"description,omitempty"`
-	Tags                       graphql.Omittable[[]*common.Tag]                      `json:"tags,omitempty"`
-	AuthorizationServerURL     graphql.Omittable[*string]                            `json:"authorizationServerUrl,omitempty"`
-	ClientTokenLifetimeSeconds graphql.Omittable[*int]                               `json:"clientTokenLifetimeSeconds,omitempty"`
-	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]          `json:"issuers,omitempty"`
-	Policies                   graphql.Omittable[[]*NewPolicyAccessPointAssociation] `json:"policies,omitempty"`
+	Name                       graphql.Omittable[*string]                              `json:"name,omitempty"`
+	Description                graphql.Omittable[*string]                              `json:"description,omitempty"`
+	Tags                       graphql.Omittable[[]*common.Tag]                        `json:"tags,omitempty"`
+	AuthorizationServerURL     graphql.Omittable[*string]                              `json:"authorizationServerUrl,omitempty"`
+	ClientTokenLifetimeSeconds graphql.Omittable[*int]                                 `json:"clientTokenLifetimeSeconds,omitempty"`
+	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]            `json:"issuers,omitempty"`
+	Boundaries                 graphql.Omittable[[]*NewBoundaryAccessPointAssociation] `json:"boundaries,omitempty"`
 }
 
 type UpdateAccessPointClient struct {
@@ -2167,8 +2204,8 @@ type UpdateMesh struct {
 	// Saving them with the mesh makes shifting traffic one call rather than a series
 	// that can half-fail and leave a split that does not add up.
 	Routes graphql.Omittable[[]*MeshRouteSettings] `json:"routes,omitempty"`
-	// The policies attached to the mesh, as a whole set.
-	Policies graphql.Omittable[[]*NewPolicyMeshAssociation] `json:"policies,omitempty"`
+	// The boundaries attached to the mesh, as a whole set.
+	Boundaries graphql.Omittable[[]*NewBoundaryMeshAssociation] `json:"boundaries,omitempty"`
 }
 
 type UpdateMeshAgent struct {
@@ -2486,6 +2523,303 @@ func (e *APIKeyOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e APIKeyOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryAction string
+
+const (
+	BoundaryActionConversationCreate BoundaryAction = "CONVERSATION_CREATE"
+	BoundaryActionRequestCreate      BoundaryAction = "REQUEST_CREATE"
+	BoundaryActionContextInject      BoundaryAction = "CONTEXT_INJECT"
+	BoundaryActionToolCall           BoundaryAction = "TOOL_CALL"
+)
+
+var AllBoundaryAction = []BoundaryAction{
+	BoundaryActionConversationCreate,
+	BoundaryActionRequestCreate,
+	BoundaryActionContextInject,
+	BoundaryActionToolCall,
+}
+
+func (e BoundaryAction) IsValid() bool {
+	switch e {
+	case BoundaryActionConversationCreate, BoundaryActionRequestCreate, BoundaryActionContextInject, BoundaryActionToolCall:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryAction) String() string {
+	return string(e)
+}
+
+func (e *BoundaryAction) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryAction(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryAction", str)
+	}
+	return nil
+}
+
+func (e BoundaryAction) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryAction) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryAction) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryCallerKind string
+
+const (
+	BoundaryCallerKindAPIKey      BoundaryCallerKind = "API_KEY"
+	BoundaryCallerKindUser        BoundaryCallerKind = "USER"
+	BoundaryCallerKindAccessPoint BoundaryCallerKind = "ACCESS_POINT"
+)
+
+var AllBoundaryCallerKind = []BoundaryCallerKind{
+	BoundaryCallerKindAPIKey,
+	BoundaryCallerKindUser,
+	BoundaryCallerKindAccessPoint,
+}
+
+func (e BoundaryCallerKind) IsValid() bool {
+	switch e {
+	case BoundaryCallerKindAPIKey, BoundaryCallerKindUser, BoundaryCallerKindAccessPoint:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryCallerKind) String() string {
+	return string(e)
+}
+
+func (e *BoundaryCallerKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryCallerKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryCallerKind", str)
+	}
+	return nil
+}
+
+func (e BoundaryCallerKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryCallerKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryCallerKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryInjectionKind string
+
+const (
+	BoundaryInjectionKindSkill          BoundaryInjectionKind = "SKILL"
+	BoundaryInjectionKindMemoryProfile  BoundaryInjectionKind = "MEMORY_PROFILE"
+	BoundaryInjectionKindMcpTool        BoundaryInjectionKind = "MCP_TOOL"
+	BoundaryInjectionKindParticleTool   BoundaryInjectionKind = "PARTICLE_TOOL"
+	BoundaryInjectionKindTask           BoundaryInjectionKind = "TASK"
+	BoundaryInjectionKindResourceReader BoundaryInjectionKind = "RESOURCE_READER"
+)
+
+var AllBoundaryInjectionKind = []BoundaryInjectionKind{
+	BoundaryInjectionKindSkill,
+	BoundaryInjectionKindMemoryProfile,
+	BoundaryInjectionKindMcpTool,
+	BoundaryInjectionKindParticleTool,
+	BoundaryInjectionKindTask,
+	BoundaryInjectionKindResourceReader,
+}
+
+func (e BoundaryInjectionKind) IsValid() bool {
+	switch e {
+	case BoundaryInjectionKindSkill, BoundaryInjectionKindMemoryProfile, BoundaryInjectionKindMcpTool, BoundaryInjectionKindParticleTool, BoundaryInjectionKindTask, BoundaryInjectionKindResourceReader:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryInjectionKind) String() string {
+	return string(e)
+}
+
+func (e *BoundaryInjectionKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryInjectionKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryInjectionKind", str)
+	}
+	return nil
+}
+
+func (e BoundaryInjectionKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryInjectionKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryInjectionKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryOrderBy string
+
+const (
+	BoundaryOrderByName      BoundaryOrderBy = "NAME"
+	BoundaryOrderByCreatedAt BoundaryOrderBy = "CREATED_AT"
+)
+
+var AllBoundaryOrderBy = []BoundaryOrderBy{
+	BoundaryOrderByName,
+	BoundaryOrderByCreatedAt,
+}
+
+func (e BoundaryOrderBy) IsValid() bool {
+	switch e {
+	case BoundaryOrderByName, BoundaryOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryOrderBy) String() string {
+	return string(e)
+}
+
+func (e *BoundaryOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryOrderBy", str)
+	}
+	return nil
+}
+
+func (e BoundaryOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryToolKind string
+
+const (
+	BoundaryToolKindMcpTool        BoundaryToolKind = "MCP_TOOL"
+	BoundaryToolKindParticleTool   BoundaryToolKind = "PARTICLE_TOOL"
+	BoundaryToolKindTask           BoundaryToolKind = "TASK"
+	BoundaryToolKindResourceReader BoundaryToolKind = "RESOURCE_READER"
+	BoundaryToolKindSkillTool      BoundaryToolKind = "SKILL_TOOL"
+	BoundaryToolKindMemoryTool     BoundaryToolKind = "MEMORY_TOOL"
+)
+
+var AllBoundaryToolKind = []BoundaryToolKind{
+	BoundaryToolKindMcpTool,
+	BoundaryToolKindParticleTool,
+	BoundaryToolKindTask,
+	BoundaryToolKindResourceReader,
+	BoundaryToolKindSkillTool,
+	BoundaryToolKindMemoryTool,
+}
+
+func (e BoundaryToolKind) IsValid() bool {
+	switch e {
+	case BoundaryToolKindMcpTool, BoundaryToolKindParticleTool, BoundaryToolKindTask, BoundaryToolKindResourceReader, BoundaryToolKindSkillTool, BoundaryToolKindMemoryTool:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryToolKind) String() string {
+	return string(e)
+}
+
+func (e *BoundaryToolKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryToolKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryToolKind", str)
+	}
+	return nil
+}
+
+func (e BoundaryToolKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryToolKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryToolKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -4439,173 +4773,6 @@ func (e *ParticlePingStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e ParticlePingStatus) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type PolicyAction string
-
-const (
-	PolicyActionConversationCreate PolicyAction = "CONVERSATION_CREATE"
-	PolicyActionRequestCreate      PolicyAction = "REQUEST_CREATE"
-)
-
-var AllPolicyAction = []PolicyAction{
-	PolicyActionConversationCreate,
-	PolicyActionRequestCreate,
-}
-
-func (e PolicyAction) IsValid() bool {
-	switch e {
-	case PolicyActionConversationCreate, PolicyActionRequestCreate:
-		return true
-	}
-	return false
-}
-
-func (e PolicyAction) String() string {
-	return string(e)
-}
-
-func (e *PolicyAction) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = PolicyAction(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid PolicyAction", str)
-	}
-	return nil
-}
-
-func (e PolicyAction) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *PolicyAction) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e PolicyAction) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type PolicyCallerKind string
-
-const (
-	PolicyCallerKindAPIKey      PolicyCallerKind = "API_KEY"
-	PolicyCallerKindUser        PolicyCallerKind = "USER"
-	PolicyCallerKindAccessPoint PolicyCallerKind = "ACCESS_POINT"
-)
-
-var AllPolicyCallerKind = []PolicyCallerKind{
-	PolicyCallerKindAPIKey,
-	PolicyCallerKindUser,
-	PolicyCallerKindAccessPoint,
-}
-
-func (e PolicyCallerKind) IsValid() bool {
-	switch e {
-	case PolicyCallerKindAPIKey, PolicyCallerKindUser, PolicyCallerKindAccessPoint:
-		return true
-	}
-	return false
-}
-
-func (e PolicyCallerKind) String() string {
-	return string(e)
-}
-
-func (e *PolicyCallerKind) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = PolicyCallerKind(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid PolicyCallerKind", str)
-	}
-	return nil
-}
-
-func (e PolicyCallerKind) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *PolicyCallerKind) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e PolicyCallerKind) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type PolicyOrderBy string
-
-const (
-	PolicyOrderByName      PolicyOrderBy = "NAME"
-	PolicyOrderByCreatedAt PolicyOrderBy = "CREATED_AT"
-)
-
-var AllPolicyOrderBy = []PolicyOrderBy{
-	PolicyOrderByName,
-	PolicyOrderByCreatedAt,
-}
-
-func (e PolicyOrderBy) IsValid() bool {
-	switch e {
-	case PolicyOrderByName, PolicyOrderByCreatedAt:
-		return true
-	}
-	return false
-}
-
-func (e PolicyOrderBy) String() string {
-	return string(e)
-}
-
-func (e *PolicyOrderBy) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = PolicyOrderBy(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid PolicyOrderBy", str)
-	}
-	return nil
-}
-
-func (e PolicyOrderBy) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *PolicyOrderBy) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e PolicyOrderBy) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

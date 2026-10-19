@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
-	"github.com/partite-ai/mesh/pkg/policy"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -614,24 +614,20 @@ type AccessPointClient struct {
 	TokenLifetimeSeconds int            `json:"token_lifetime_seconds"`
 }
 
-// PolicyTarget is a policy target resolved on the configuration server: the
-// mesh version and route as rules see them, and the policy sets that apply,
-// in the order they are checked. The node compiles the documents.
-type PolicyTarget struct {
-	Mesh  policy.Mesh   `json:"mesh"`
-	Route *policy.Route `json:"route,omitempty"`
-	Sets  []PolicySet   `json:"sets"`
+// BoundaryTarget is a boundary target resolved on the configuration server:
+// the mesh version and route as rules see them, the current tags of the
+// access point the caller came through, and the boundaries that apply. The
+// node compiles the documents.
+type BoundaryTarget struct {
+	Mesh            boundary.Mesh      `json:"mesh"`
+	Route           *boundary.Route    `json:"route,omitempty"`
+	AccessPointTags []*common.Tag      `json:"access_point_tags,omitempty"`
+	Boundaries      []BoundaryDocument `json:"boundaries"`
 }
 
-// PolicySet is a policy set with its policies as they are stored.
-type PolicySet struct {
-	policy.SetRef
-	Policies []PolicyDocument `json:"policies"`
-}
-
-// PolicyDocument is a policy as it is stored. UpdatedAt changes each time it
+// BoundaryDocument is a boundary as it is stored. UpdatedAt changes each time it
 // is saved, so a node compiles it again only then.
-type PolicyDocument struct {
+type BoundaryDocument struct {
 	ID        string    `json:"id"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Document  string    `json:"document"`

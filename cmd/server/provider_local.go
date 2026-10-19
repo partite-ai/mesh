@@ -20,6 +20,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -279,7 +280,7 @@ func (p *localConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.TunnelK
 // authorization-code flow sends it as its redirect_uri, so the two must agree.
 const oauthCallbackPath = "/oauth/callback"
 
-func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) rest.MeshProvider {
+func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int, decisions boundary.DecisionRecorder) meshBuilder {
 	return confruntime.NewMeshProvider(
 		p.db,
 		p.credentials,
@@ -292,6 +293,7 @@ func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.
 		maxToolFailuresPerTool,
 		p.particleService,
 		p.memoryService,
+		decisions,
 	)
 }
 
@@ -299,8 +301,8 @@ func (p *localConfigProvider) AccessPointResolver() accesspoint.Resolver {
 	return confruntime.NewAccessPointResolver(p.db)
 }
 
-func (p *localConfigProvider) PolicySource() rest.PolicySource {
-	return confruntime.NewPolicySource(p.db)
+func (p *localConfigProvider) BoundarySource() rest.BoundarySource {
+	return confruntime.NewBoundarySource(p.db)
 }
 
 func (p *localConfigProvider) Credentials() credential.Service {

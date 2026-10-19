@@ -3,9 +3,10 @@ package task
 import (
 	"context"
 	"net/url"
+	"strings"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 )
@@ -22,13 +23,13 @@ func NewConfiguredToolsProvider(tasks []TaskDefinition) ConfiguredToolsProvider 
 	return ConfiguredToolsProvider{tasks: tasks}
 }
 
-func (p ConfiguredToolsProvider) PrepareAgentContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
-	return agentcontext.Static{Tools: p.toolDefinitions()}, nil
-}
-
-func (p ConfiguredToolsProvider) toolDefinitions() []*externaltool.Definition {
+// PrepareAllowedContext gives the tasks allowed reports true for, as tools.
+func (p ConfiguredToolsProvider) PrepareAllowedContext(_ context.Context, _ conversation.Conversation, _ conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
 	defs := make([]*externaltool.Definition, 0, len(p.tasks))
 	for _, t := range p.tasks {
+		if !allowed(boundary.Task{Name: t.Name}.Injection()) {
+			continue
+		}
 		defs = append(defs, &externaltool.Definition{
 			URL: &url.URL{
 				Scheme:  "task",
@@ -38,8 +39,12 @@ func (p ConfiguredToolsProvider) toolDefinitions() []*externaltool.Definition {
 			Name:        t.Name,
 			Description: t.Description,
 			MessageType: t.InputMessageType,
-			Enabled:     binding.Const(true),
 		})
 	}
-	return defs
+	return agentcontext.Static{Tools: defs}, nil
+}
+
+// DescribeTool says what task a task:// URL starts, as boundary rules see it.
+func DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	return boundary.Task{Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
 }

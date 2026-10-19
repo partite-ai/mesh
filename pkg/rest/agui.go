@@ -11,13 +11,13 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/policy"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -33,18 +33,18 @@ type AGUIAPI struct {
 	meshProvider   MeshProvider
 	convoStore     *runtime.ConversationStore
 	channelQueries convdb.NotificationChannelQueries
-	policies       policyChecker
+	boundaries     boundaryChecker
 	router         http.Handler
 }
 
-func NewAGUIAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore, policies PolicySource, decisions DecisionRecorder) *AGUIAPI {
+func NewAGUIAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore, boundaries BoundarySource, decisions DecisionRecorder) *AGUIAPI {
 	mux := http.NewServeMux()
 	a := &AGUIAPI{
 		db:             db,
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		channelQueries: convdb.NewNotificationChannelQueries(db),
-		policies:       policyChecker{source: policies},
+		boundaries:     boundaryChecker{source: boundaries},
 		router:         recordDecisions(decisions, mux),
 	}
 	// A run names the mesh version or route it runs on, and may bind the run
@@ -423,17 +423,18 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 	if err != nil {
 		return nil, err
 	}
-	caller := policy.CallerFromContext(r.Context())
-	decision, err := a.policies.refusal(ctx, decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
-		func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
-			return policy.CheckRequestCreate(sets, caller, mesh, route, conversationAttributes(convo), intent.Name, requestAttributes(requestTags))
+	caller := boundary.CallerFromContext(r.Context())
+	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
+		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+			return boundary.CheckRequestCreate(boundaries, caller, mesh, route, convo.BoundaryConversation(), intent.Name, boundary.NewRequest(requestTags))
 		})
 	if err != nil {
 		return nil, err
 	}
-	if decision != nil {
-		return nil, &aguiRunError{"policy_denied", refusalText(decision, caller)}
+	if decision.Refused() {
+		return nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
 	}
+	requestTags = decidedRequestTags(decision, requestTags)
 	message, err := aguiInputMessage(intent, props.Input, input.Messages)
 	if err != nil {
 		return nil, err
@@ -712,24 +713,25 @@ func (a *AGUIAPI) threadConversation(r *http.Request, target pathTarget, threadI
 		return nil, nil, &aguiResponseError{resp}
 	}
 	convoOpts = append(convoOpts, runtime.WithExternalID(threadID))
-	policyTarget := policyTarget{meshVersionID: string(meshVersionID)}
+	caller := boundary.CallerFromContext(r.Context())
+	boundaryTarget := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
 	if target.routeID.HasValue() {
-		policyTarget.routeID = string(target.routeID.Value())
-		convoOpts = append(convoOpts, runtime.WithRoute(policyTarget.routeID))
+		boundaryTarget.routeID = string(target.routeID.Value())
+		convoOpts = append(convoOpts, runtime.WithRoute(boundaryTarget.routeID))
 	}
 	attributes := newConversationAttributes(settings)
 	attributes.ExternalID = threadID
-	caller := policy.CallerFromContext(r.Context())
-	decision, err := a.policies.refusal(ctx, decisionRecorderFromContext(r.Context()), policyTarget, caller,
-		func(mesh policy.Mesh, route *policy.Route, sets []policy.Set) *policy.Decision {
-			return policy.CheckConversationCreate(sets, caller, mesh, route, attributes)
+	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), boundaryTarget, caller,
+		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+			return boundary.CheckConversationCreate(boundaries, caller, mesh, route, attributes)
 		})
 	if err != nil {
 		return nil, nil, err
 	}
-	if decision != nil {
-		return nil, nil, &aguiRunError{"policy_denied", refusalText(decision, caller)}
+	if decision.Refused() {
+		return nil, nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
 	}
+	convoOpts = append(convoOpts, runtime.WithTags(decidedConversationTags(decision, settings.Tags)))
 	convo, err := a.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID, convoOpts...)
 	if err != nil {
 		return nil, nil, err

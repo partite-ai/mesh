@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -68,7 +67,6 @@ func expansionTool(
 		Name:        name,
 		Description: description,
 		MessageType: input,
-		Enabled:     binding.Const(true),
 	}
 }
 

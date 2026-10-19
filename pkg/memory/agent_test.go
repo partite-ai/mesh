@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/optional"
@@ -285,5 +286,39 @@ func TestAgentProviderContributesNoTools(t *testing.T) {
 	}
 	if tools != 0 {
 		t.Errorf("%d tools contributed, want none yet", tools)
+	}
+}
+
+// A profile the agent isn't allowed adds nothing; the same profile allowed
+// adds the conversation's history.
+func TestAgentProviderLeavesOutARefusedProfile(t *testing.T) {
+	r, profiles := withHistory(t, 4000, said("request:1", "hello", conversation.SpeakerRoleUser, 1))
+	partsAllowing := func(allowed func(boundary.Injection) bool) int {
+		t.Helper()
+		parts, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) ([]model.MessagePart, error) {
+			c, err := r.svc.AgentContextProvider(r.meshID.ExternalRepresentation(), profiles).
+				PrepareAllowedContext(ctx, fakeConversation{id: "rcnv_one"}, "", allowed)
+			if err != nil {
+				return nil, err
+			}
+			return c.ContextParts(ctx, nil)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(parts)
+	}
+	var asked []boundary.Injection
+	if n := partsAllowing(func(injection boundary.Injection) bool {
+		asked = append(asked, injection)
+		return false
+	}); n != 0 {
+		t.Errorf("%d parts from refused profiles, want none", n)
+	}
+	if len(asked) != len(profiles) || asked[0].Kind != boundary.KindMemoryProfile || asked[0].ID != string(profiles[0].ID) {
+		t.Errorf("asked about %+v", asked)
+	}
+	if n := partsAllowing(func(boundary.Injection) bool { return true }); n == 0 {
+		t.Error("no parts from allowed profiles")
 	}
 }

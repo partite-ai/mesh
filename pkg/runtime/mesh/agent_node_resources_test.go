@@ -2,64 +2,20 @@ package mesh
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-func TestVisibleResourceTools(t *testing.T) {
-	server := resource.MCPSource("conn")
-	held := func(handle, mimeType, source string) *resource.Resource {
-		return &resource.Resource{Handle: handle, Descriptor: resource.Descriptor{Source: source, URI: "x://" + handle, MimeType: mimeType}}
-	}
-	tools := []*externaltool.Definition{
-		{Name: "compare", ResourceParameters: map[string][]string{"left": {"image/*"}, "right": {"application/pdf"}}},
-		{Name: "resize", ResourceParameters: map[string][]string{"image": {"image/png"}}},
-		{Name: "summarize", ResourceParameters: map[string][]string{"report": {"application/pdf"}}},
-		{Name: "transcribe", ResourceParameters: map[string][]string{"audio": {"audio/*"}}},
-	}
-
-	names := func(resources ...*resource.Resource) string {
-		var out []string
-		for _, def := range visibleResourceTools(tools, resources) {
-			out = append(out, def.Name)
-		}
-		return strings.Join(out, ",")
-	}
-
-	if got := names(); got != "" {
-		t.Errorf("with no resources, visible = %q, want none", got)
-	}
-	// A resource mesh made opens no tool, but it can be read.
-	if got := names(held("r1", "image/png", resource.SourceAsset)); got != "read_resource" {
-		t.Errorf("with a resource mesh made, visible = %q, want read_resource", got)
-	}
-
-	png := held("r1", "image/png", server)
-	pdf := held("r2", "application/pdf", server)
-	if got := names(png); got != "resize,read_resource" {
-		t.Errorf("with an image, visible = %q", got)
-	}
-	// compare needs both, so it becomes visible with r2, after resize. What
-	// was visible keeps its place as the conversation grows.
-	if got := names(png, pdf); got != "resize,read_resource,compare,summarize" {
-		t.Errorf("with an image and a PDF, visible = %q", got)
-	}
-	// The other way round, summarize comes first, and compare and resize,
-	// both made visible by r2, keep their listed order.
-	if got := names(held("r1", "application/pdf", server), held("r2", "image/png", server)); got != "summarize,read_resource,compare,resize" {
-		t.Errorf("with a PDF then an image, visible = %q", got)
-	}
-}
-
-// A history defines each visible tool once, at the point it became visible.
+// A tool is defined in the history once, at the point it first appears, and
+// never when it was in the first call's tool list.
 func TestNewToolDefinitions(t *testing.T) {
-	visible := []*externaltool.Definition{{Name: "resize"}, {Name: "read_resource"}}
+	tools := []*externaltool.Definition{{Name: "search"}, {Name: "resize"}, {Name: "read_resource"}}
 	names := func(parts []model.MessagePart) string {
 		var out []string
 		for _, part := range parts {
@@ -67,8 +23,9 @@ func TestNewToolDefinitions(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
+	offered := []string{"search"}
 
-	if got := names(newToolDefinitions(nil, visible)); got != "resize,read_resource" {
+	if got := names(newToolDefinitions(nil, offered, tools)); got != "resize,read_resource" {
 		t.Errorf("first definitions = %q", got)
 	}
 
@@ -76,12 +33,27 @@ func TestNewToolDefinitions(t *testing.T) {
 		model.NewUserMessagePart(serializable.VString("hi")),
 		model.NewToolDefinitionPart("read_resource", "", nil),
 	}
-	added := newToolDefinitions(history, visible)
+	added := newToolDefinitions(history, offered, tools)
 	if got := names(added); got != "resize" {
 		t.Errorf("definitions = %q; want resize alone", got)
 	}
-	if got := newToolDefinitions(append(history, added...), visible); len(got) != 0 {
-		t.Errorf("tools already defined were defined again: %q", names(got))
+	if got := newToolDefinitions(append(history, added...), offered, tools); len(got) != 0 {
+		t.Errorf("tools already offered were defined again: %q", names(got))
+	}
+}
+
+// The names of the tools offered on the first call survive being saved with
+// the history and read back.
+func TestOfferedToolsAreRestored(t *testing.T) {
+	history, err := restoreAgentHistory([]serializable.Value{
+		entryInputPart(serializable.VString("hi")),
+		offeredToolsPart([]string{"search", "respond"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(history.offeredTools, []string{"search", "respond"}) || len(history.parts) != 0 {
+		t.Errorf("offered %v with parts %v", history.offeredTools, history.parts)
 	}
 }
 

@@ -33,6 +33,7 @@ type ResolverRoot interface {
 	Agent() AgentResolver
 	AgentSnapshot() AgentSnapshotResolver
 	AgentVersion() AgentVersionResolver
+	Boundary() BoundaryResolver
 	EmbeddingProfile() EmbeddingProfileResolver
 	EmbeddingProfileSummary() EmbeddingProfileSummaryResolver
 	Input() InputResolver
@@ -61,7 +62,6 @@ type ResolverRoot interface {
 	Mutation() MutationResolver
 	ParticleAgentAssociation() ParticleAgentAssociationResolver
 	ParticleArtifact() ParticleArtifactResolver
-	Policy() PolicyResolver
 	Query() QueryResolver
 	Resource() ResourceResolver
 	Route() RouteResolver
@@ -89,6 +89,7 @@ type DirectiveRoot struct {
 type ComplexityRoot struct {
 	AccessPoint struct {
 		AuthorizationServerURL     func(childComplexity int) int
+		Boundaries                 func(childComplexity int) int
 		ClientTokenLifetimeSeconds func(childComplexity int) int
 		Clients                    func(childComplexity int) int
 		CreatedAt                  func(childComplexity int) int
@@ -96,7 +97,6 @@ type ComplexityRoot struct {
 		ID                         func(childComplexity int) int
 		Issuers                    func(childComplexity int) int
 		Name                       func(childComplexity int) int
-		Policies                   func(childComplexity int) int
 		Tags                       func(childComplexity int) int
 		URL                        func(childComplexity int) int
 		UpdatedAt                  func(childComplexity int) int
@@ -228,6 +228,28 @@ type ComplexityRoot struct {
 		Authenticated func(childComplexity int) int
 		Completed     func(childComplexity int) int
 		Message       func(childComplexity int) int
+	}
+
+	BoundariesConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	Boundary struct {
+		AccessPoints func(childComplexity int) int
+		CreatedAt    func(childComplexity int) int
+		Document     func(childComplexity int) int
+		ID           func(childComplexity int) int
+		Meshes       func(childComplexity int) int
+		Name         func(childComplexity int) int
+		UpdatedAt    func(childComplexity int) int
+		Warnings     func(childComplexity int) int
+	}
+
+	BoundaryEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	ConversationHistoryPart struct {
@@ -856,6 +878,7 @@ type ComplexityRoot struct {
 	}
 
 	Mesh struct {
+		Boundaries   func(childComplexity int) int
 		CreatedAt    func(childComplexity int) int
 		Description  func(childComplexity int) int
 		DraftVersion func(childComplexity int) int
@@ -863,7 +886,6 @@ type ComplexityRoot struct {
 		Labels       func(childComplexity int) int
 		MemoryStore  func(childComplexity int) int
 		Name         func(childComplexity int) int
-		Policies     func(childComplexity int) int
 		Routes       func(childComplexity int) int
 		Tags         func(childComplexity int) int
 		UpdatedAt    func(childComplexity int) int
@@ -1093,6 +1115,7 @@ type ComplexityRoot struct {
 		CreateAccessPointClient          func(childComplexity int, input model.NewAccessPointClient) int
 		CreateAccessPointClientSecret    func(childComplexity int, accessPointClientID common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) int
 		CreateAgent                      func(childComplexity int, input model.NewAgent) int
+		CreateBoundary                   func(childComplexity int, document string) int
 		CreateEmbeddingProfile           func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
 		CreateInstalledParticle          func(childComplexity int, input model.CreateInstalledParticleInput) int
 		CreateMcpConnection              func(childComplexity int, input model.NewMcpConnection) int
@@ -1105,7 +1128,6 @@ type ComplexityRoot struct {
 		CreateModelProfile               func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) int
 		CreateModelProvider              func(childComplexity int, input model.NewModelProvider) int
 		CreateModelSet                   func(childComplexity int, input model.NewModelSet) int
-		CreatePolicy                     func(childComplexity int, document string) int
 		CreateRoute                      func(childComplexity int, input model.NewRoute) int
 		CreateSkill                      func(childComplexity int, input model.NewSkill) int
 		CreateTaskDefinition             func(childComplexity int, input model.NewTaskDefinition) int
@@ -1118,6 +1140,7 @@ type ComplexityRoot struct {
 		DeleteAccessPoints               func(childComplexity int, accessPointIDs []common.EntityID[configuration.AccessPoint]) int
 		DeleteAgentVerions               func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
 		DeleteAgents                     func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
+		DeleteBoundaries                 func(childComplexity int, boundaryIDs []common.EntityID[configuration.Boundary]) int
 		DeleteEmbeddingProfiles          func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
 		DeleteInstalledParticles         func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
 		DeleteMcpConnectionSubscriptions func(childComplexity int, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) int
@@ -1133,7 +1156,6 @@ type ComplexityRoot struct {
 		DeleteModelProfiles              func(childComplexity int, modelProfileIDs []common.EntityID[configuration.ModelProfile]) int
 		DeleteModelProviders             func(childComplexity int, modelProviderIDs []common.EntityID[configuration.ModelProvider]) int
 		DeleteModelSets                  func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
-		DeletePolicies                   func(childComplexity int, policyIDs []common.EntityID[configuration.Policy]) int
 		DeleteRoutes                     func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
 		DeleteSkills                     func(childComplexity int, skillIDs []common.EntityID[configuration.Skill]) int
 		DeleteTaskDefinitions            func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
@@ -1164,6 +1186,7 @@ type ComplexityRoot struct {
 		UpdateAccessPoint                func(childComplexity int, id common.EntityID[configuration.AccessPoint], input model.UpdateAccessPoint) int
 		UpdateAccessPointClient          func(childComplexity int, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) int
 		UpdateAgent                      func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
+		UpdateBoundary                   func(childComplexity int, id common.EntityID[configuration.Boundary], document string) int
 		UpdateEmbeddingProfile           func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
 		UpdateInput                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
 		UpdateInputResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
@@ -1182,7 +1205,6 @@ type ComplexityRoot struct {
 		UpdateModelProfile               func(childComplexity int, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) int
 		UpdateModelProvider              func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
 		UpdateModelSet                   func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
-		UpdatePolicy                     func(childComplexity int, id common.EntityID[configuration.Policy], document string) int
 		UpdateRoute                      func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
 		UpdateSkill                      func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.UpdateSkill) int
 		UpdateTaskDefinition             func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
@@ -1339,28 +1361,6 @@ type ComplexityRoot struct {
 		Output  func(childComplexity int) int
 	}
 
-	PoliciesConnection struct {
-		Edges      func(childComplexity int) int
-		PageInfo   func(childComplexity int) int
-		TotalCount func(childComplexity int) int
-	}
-
-	Policy struct {
-		AccessPoints func(childComplexity int) int
-		CreatedAt    func(childComplexity int) int
-		Document     func(childComplexity int) int
-		ID           func(childComplexity int) int
-		Meshes       func(childComplexity int) int
-		Name         func(childComplexity int) int
-		UpdatedAt    func(childComplexity int) int
-		Warnings     func(childComplexity int) int
-	}
-
-	PolicyEdge struct {
-		Cursor func(childComplexity int) int
-		Node   func(childComplexity int) int
-	}
-
 	ProfileProbeResult struct {
 		Message func(childComplexity int) int
 		Outcome func(childComplexity int) int
@@ -1375,10 +1375,13 @@ type ComplexityRoot struct {
 		AgentMeshCount                    func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
 		AgentVersion                      func(childComplexity int, id common.EntityID[configuration.AgentVersion]) int
 		Agents                            func(childComplexity int, first int, after *string, orderBy model.AgentOrderBy, order model.Order, query *string) int
+		Boundaries                        func(childComplexity int, first int, after *string, orderBy model.BoundaryOrderBy, order model.Order, query *string) int
+		Boundary                          func(childComplexity int, id common.EntityID[configuration.Boundary]) int
+		BoundaryDecision                  func(childComplexity int, decisionID string) int
 		EmbeddingProfile                  func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile]) int
 		EmbeddingProfileByProviderAndName func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], name string) int
 		EmbeddingProfileSummaries         func(childComplexity int, first int, after *string, orderBy model.EmbeddingProfileSummaryOrderBy, order model.Order, query *string) int
-		ExplainPolicyDecision             func(childComplexity int, input model.PolicyExplainInput) int
+		ExplainBoundaryDecision           func(childComplexity int, input model.BoundaryExplainInput) int
 		InstalledParticle                 func(childComplexity int, id common.EntityID[configuration.InstalledParticle]) int
 		InstalledParticles                func(childComplexity int, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) int
 		McpConnection                     func(childComplexity int, id common.EntityID[configuration.McpConnection]) int
@@ -1416,9 +1419,6 @@ type ComplexityRoot struct {
 		ParticleArtifact                  func(childComplexity int, id common.EntityID[configuration.ParticleArtifact]) int
 		ParticleOAuthExchange             func(childComplexity int, id string) int
 		PingInstalledParticle             func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle]) int
-		Policies                          func(childComplexity int, first int, after *string, orderBy model.PolicyOrderBy, order model.Order, query *string) int
-		Policy                            func(childComplexity int, id common.EntityID[configuration.Policy]) int
-		PolicyDecision                    func(childComplexity int, decisionID string) int
 		Route                             func(childComplexity int, id common.EntityID[configuration.Route]) int
 		Routes                            func(childComplexity int, meshID *common.EntityID[configuration.Mesh], first int, after *string, orderBy model.RouteOrderBy, order model.Order, query *string) int
 		Skill                             func(childComplexity int, id common.EntityID[configuration.Skill]) int
@@ -1770,6 +1770,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AccessPoint.AuthorizationServerURL(childComplexity), true
 
+	case "AccessPoint.boundaries":
+		if e.ComplexityRoot.AccessPoint.Boundaries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessPoint.Boundaries(childComplexity), true
+
 	case "AccessPoint.clientTokenLifetimeSeconds":
 		if e.ComplexityRoot.AccessPoint.ClientTokenLifetimeSeconds == nil {
 			break
@@ -1818,13 +1825,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AccessPoint.Name(childComplexity), true
-
-	case "AccessPoint.policies":
-		if e.ComplexityRoot.AccessPoint.Policies == nil {
-			break
-		}
-
-		return e.ComplexityRoot.AccessPoint.Policies(childComplexity), true
 
 	case "AccessPoint.tags":
 		if e.ComplexityRoot.AccessPoint.Tags == nil {
@@ -2411,6 +2411,97 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AuthenticationResult.Message(childComplexity), true
+
+	case "BoundariesConnection.edges":
+		if e.ComplexityRoot.BoundariesConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundariesConnection.Edges(childComplexity), true
+
+	case "BoundariesConnection.pageInfo":
+		if e.ComplexityRoot.BoundariesConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundariesConnection.PageInfo(childComplexity), true
+
+	case "BoundariesConnection.totalCount":
+		if e.ComplexityRoot.BoundariesConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundariesConnection.TotalCount(childComplexity), true
+
+	case "Boundary.accessPoints":
+		if e.ComplexityRoot.Boundary.AccessPoints == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.AccessPoints(childComplexity), true
+
+	case "Boundary.createdAt":
+		if e.ComplexityRoot.Boundary.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.CreatedAt(childComplexity), true
+
+	case "Boundary.document":
+		if e.ComplexityRoot.Boundary.Document == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.Document(childComplexity), true
+
+	case "Boundary.id":
+		if e.ComplexityRoot.Boundary.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.ID(childComplexity), true
+
+	case "Boundary.meshes":
+		if e.ComplexityRoot.Boundary.Meshes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.Meshes(childComplexity), true
+
+	case "Boundary.name":
+		if e.ComplexityRoot.Boundary.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.Name(childComplexity), true
+
+	case "Boundary.updatedAt":
+		if e.ComplexityRoot.Boundary.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.UpdatedAt(childComplexity), true
+
+	case "Boundary.warnings":
+		if e.ComplexityRoot.Boundary.Warnings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.Warnings(childComplexity), true
+
+	case "BoundaryEdge.cursor":
+		if e.ComplexityRoot.BoundaryEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryEdge.Cursor(childComplexity), true
+
+	case "BoundaryEdge.node":
+		if e.ComplexityRoot.BoundaryEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryEdge.Node(childComplexity), true
 
 	case "ConversationHistoryPart.turns":
 		if e.ComplexityRoot.ConversationHistoryPart.Turns == nil {
@@ -5133,6 +5224,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryWriteTool.ToolName(childComplexity), true
 
+	case "Mesh.boundaries":
+		if e.ComplexityRoot.Mesh.Boundaries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mesh.Boundaries(childComplexity), true
+
 	case "Mesh.createdAt":
 		if e.ComplexityRoot.Mesh.CreatedAt == nil {
 			break
@@ -5181,13 +5279,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mesh.Name(childComplexity), true
-
-	case "Mesh.policies":
-		if e.ComplexityRoot.Mesh.Policies == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Mesh.Policies(childComplexity), true
 
 	case "Mesh.routes":
 		if e.ComplexityRoot.Mesh.Routes == nil {
@@ -6253,6 +6344,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateAgent(childComplexity, args["input"].(model.NewAgent)), true
 
+	case "Mutation.createBoundary":
+		if e.ComplexityRoot.Mutation.CreateBoundary == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createBoundary_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateBoundary(childComplexity, args["document"].(string)), true
+
 	case "Mutation.createEmbeddingProfile":
 		if e.ComplexityRoot.Mutation.CreateEmbeddingProfile == nil {
 			break
@@ -6397,18 +6500,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateModelSet(childComplexity, args["input"].(model.NewModelSet)), true
 
-	case "Mutation.createPolicy":
-		if e.ComplexityRoot.Mutation.CreatePolicy == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_createPolicy_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.CreatePolicy(childComplexity, args["document"].(string)), true
-
 	case "Mutation.createRoute":
 		if e.ComplexityRoot.Mutation.CreateRoute == nil {
 			break
@@ -6552,6 +6643,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteAgents(childComplexity, args["agentIDs"].([]common.EntityID[configuration.Agent])), true
+
+	case "Mutation.deleteBoundaries":
+		if e.ComplexityRoot.Mutation.DeleteBoundaries == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteBoundaries_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteBoundaries(childComplexity, args["boundaryIDs"].([]common.EntityID[configuration.Boundary])), true
 
 	case "Mutation.deleteEmbeddingProfiles":
 		if e.ComplexityRoot.Mutation.DeleteEmbeddingProfiles == nil {
@@ -6732,18 +6835,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteModelSets(childComplexity, args["modelSetIDs"].([]common.EntityID[configuration.ModelSet])), true
-
-	case "Mutation.deletePolicies":
-		if e.ComplexityRoot.Mutation.DeletePolicies == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_deletePolicies_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.DeletePolicies(childComplexity, args["policyIDs"].([]common.EntityID[configuration.Policy])), true
 
 	case "Mutation.deleteRoutes":
 		if e.ComplexityRoot.Mutation.DeleteRoutes == nil {
@@ -7105,6 +7196,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UpdateAgent(childComplexity, args["agentID"].(common.EntityID[configuration.Agent]), args["input"].(model.UpdateAgent), args["updateDraftMeshes"].(*bool)), true
 
+	case "Mutation.updateBoundary":
+		if e.ComplexityRoot.Mutation.UpdateBoundary == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateBoundary_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateBoundary(childComplexity, args["id"].(common.EntityID[configuration.Boundary]), args["document"].(string)), true
+
 	case "Mutation.updateEmbeddingProfile":
 		if e.ComplexityRoot.Mutation.UpdateEmbeddingProfile == nil {
 			break
@@ -7320,18 +7423,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateModelSet(childComplexity, args["id"].(common.EntityID[configuration.ModelSet]), args["input"].(model.UpdateModelSet)), true
-
-	case "Mutation.updatePolicy":
-		if e.ComplexityRoot.Mutation.UpdatePolicy == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updatePolicy_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdatePolicy(childComplexity, args["id"].(common.EntityID[configuration.Policy]), args["document"].(string)), true
 
 	case "Mutation.updateRoute":
 		if e.ComplexityRoot.Mutation.UpdateRoute == nil {
@@ -7958,97 +8049,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ParticleToolInvocationResult.Output(childComplexity), true
 
-	case "PoliciesConnection.edges":
-		if e.ComplexityRoot.PoliciesConnection.Edges == nil {
-			break
-		}
-
-		return e.ComplexityRoot.PoliciesConnection.Edges(childComplexity), true
-
-	case "PoliciesConnection.pageInfo":
-		if e.ComplexityRoot.PoliciesConnection.PageInfo == nil {
-			break
-		}
-
-		return e.ComplexityRoot.PoliciesConnection.PageInfo(childComplexity), true
-
-	case "PoliciesConnection.totalCount":
-		if e.ComplexityRoot.PoliciesConnection.TotalCount == nil {
-			break
-		}
-
-		return e.ComplexityRoot.PoliciesConnection.TotalCount(childComplexity), true
-
-	case "Policy.accessPoints":
-		if e.ComplexityRoot.Policy.AccessPoints == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.AccessPoints(childComplexity), true
-
-	case "Policy.createdAt":
-		if e.ComplexityRoot.Policy.CreatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.CreatedAt(childComplexity), true
-
-	case "Policy.document":
-		if e.ComplexityRoot.Policy.Document == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.Document(childComplexity), true
-
-	case "Policy.id":
-		if e.ComplexityRoot.Policy.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.ID(childComplexity), true
-
-	case "Policy.meshes":
-		if e.ComplexityRoot.Policy.Meshes == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.Meshes(childComplexity), true
-
-	case "Policy.name":
-		if e.ComplexityRoot.Policy.Name == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.Name(childComplexity), true
-
-	case "Policy.updatedAt":
-		if e.ComplexityRoot.Policy.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.UpdatedAt(childComplexity), true
-
-	case "Policy.warnings":
-		if e.ComplexityRoot.Policy.Warnings == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Policy.Warnings(childComplexity), true
-
-	case "PolicyEdge.cursor":
-		if e.ComplexityRoot.PolicyEdge.Cursor == nil {
-			break
-		}
-
-		return e.ComplexityRoot.PolicyEdge.Cursor(childComplexity), true
-
-	case "PolicyEdge.node":
-		if e.ComplexityRoot.PolicyEdge.Node == nil {
-			break
-		}
-
-		return e.ComplexityRoot.PolicyEdge.Node(childComplexity), true
-
 	case "ProfileProbeResult.message":
 		if e.ComplexityRoot.ProfileProbeResult.Message == nil {
 			break
@@ -8159,6 +8159,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Agents(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.AgentOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
+	case "Query.boundaries":
+		if e.ComplexityRoot.Query.Boundaries == nil {
+			break
+		}
+
+		args, err := ec.field_Query_boundaries_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Boundaries(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.BoundaryOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
+	case "Query.boundary":
+		if e.ComplexityRoot.Query.Boundary == nil {
+			break
+		}
+
+		args, err := ec.field_Query_boundary_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Boundary(childComplexity, args["id"].(common.EntityID[configuration.Boundary])), true
+
+	case "Query.boundaryDecision":
+		if e.ComplexityRoot.Query.BoundaryDecision == nil {
+			break
+		}
+
+		args, err := ec.field_Query_boundaryDecision_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.BoundaryDecision(childComplexity, args["decisionID"].(string)), true
+
 	case "Query.embeddingProfile":
 		if e.ComplexityRoot.Query.EmbeddingProfile == nil {
 			break
@@ -8195,17 +8231,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.EmbeddingProfileSummaries(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.EmbeddingProfileSummaryOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
-	case "Query.explainPolicyDecision":
-		if e.ComplexityRoot.Query.ExplainPolicyDecision == nil {
+	case "Query.explainBoundaryDecision":
+		if e.ComplexityRoot.Query.ExplainBoundaryDecision == nil {
 			break
 		}
 
-		args, err := ec.field_Query_explainPolicyDecision_args(ctx, rawArgs)
+		args, err := ec.field_Query_explainBoundaryDecision_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.ExplainPolicyDecision(childComplexity, args["input"].(model.PolicyExplainInput)), true
+		return e.ComplexityRoot.Query.ExplainBoundaryDecision(childComplexity, args["input"].(model.BoundaryExplainInput)), true
 
 	case "Query.installedParticle":
 		if e.ComplexityRoot.Query.InstalledParticle == nil {
@@ -8650,42 +8686,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.PingInstalledParticle(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle])), true
-
-	case "Query.policies":
-		if e.ComplexityRoot.Query.Policies == nil {
-			break
-		}
-
-		args, err := ec.field_Query_policies_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.Policies(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.PolicyOrderBy), args["order"].(model.Order), args["query"].(*string)), true
-
-	case "Query.policy":
-		if e.ComplexityRoot.Query.Policy == nil {
-			break
-		}
-
-		args, err := ec.field_Query_policy_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.Policy(childComplexity, args["id"].(common.EntityID[configuration.Policy])), true
-
-	case "Query.policyDecision":
-		if e.ComplexityRoot.Query.PolicyDecision == nil {
-			break
-		}
-
-		args, err := ec.field_Query_policyDecision_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.PolicyDecision(childComplexity, args["decisionID"].(string)), true
 
 	case "Query.route":
 		if e.ComplexityRoot.Query.Route == nil {
@@ -10227,6 +10227,10 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputApiKeyParticleCredentialInput,
 		ec.unmarshalInputBasicParticleCredentialInput,
 		ec.unmarshalInputBeginParticleOAuthExchangeInput,
+		ec.unmarshalInputBoundaryCallerInput,
+		ec.unmarshalInputBoundaryExplainInput,
+		ec.unmarshalInputBoundaryInjectionInput,
+		ec.unmarshalInputBoundaryToolInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
 		ec.unmarshalInputEditSkillFiles,
 		ec.unmarshalInputEmbeddingProfileConfigInput,
@@ -10270,6 +10274,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewAccessPoint,
 		ec.unmarshalInputNewAccessPointClient,
 		ec.unmarshalInputNewAgent,
+		ec.unmarshalInputNewBoundaryAccessPointAssociation,
+		ec.unmarshalInputNewBoundaryMeshAssociation,
 		ec.unmarshalInputNewEmbeddingProfile,
 		ec.unmarshalInputNewInput,
 		ec.unmarshalInputNewInputResponse,
@@ -10292,8 +10298,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewModelProvider,
 		ec.unmarshalInputNewModelSet,
 		ec.unmarshalInputNewParticleAgentAssociation,
-		ec.unmarshalInputNewPolicyAccessPointAssociation,
-		ec.unmarshalInputNewPolicyMeshAssociation,
 		ec.unmarshalInputNewRoute,
 		ec.unmarshalInputNewRouteSegment,
 		ec.unmarshalInputNewSkill,
@@ -10304,8 +10308,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewWorkspace,
 		ec.unmarshalInputOAuth2ClientCredentialsParticleCredentialInput,
 		ec.unmarshalInputParticleCredentialInput,
-		ec.unmarshalInputPolicyCallerInput,
-		ec.unmarshalInputPolicyExplainInput,
 		ec.unmarshalInputRawParticleCredentialInput,
 		ec.unmarshalInputSigningKeyParticleCredentialInput,
 		ec.unmarshalInputSkillSource,
@@ -10596,9 +10598,9 @@ scalar AccessPointClientSecretID
   )
   @jsonSchema(schema: { type: "string" })
 
-scalar PolicyID
+scalar BoundaryID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.PolicyID"
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.BoundaryID"
   )
   @jsonSchema(schema: { type: "string" })
 
@@ -11051,8 +11053,8 @@ type Mesh
   """
   routes: [Route!]!
 
-  "The policies every caller of the mesh is checked against, by name."
-  policies: [Policy!]!
+  "The boundaries every conversation on the mesh is checked against, by name."
+  boundaries: [Boundary!]!
 }
 
 type MeshesConnection {
@@ -12482,37 +12484,37 @@ type Query {
   ): AccessPointsConnection!
   accessPoint(id: AccessPointID!): AccessPoint
 
-  policies(
+  boundaries(
     first: Int! = 10
     after: String
-    order_by: PolicyOrderBy! = NAME
+    order_by: BoundaryOrderBy! = NAME
     order: Order! = ASC
     query: String
-  ): PoliciesConnection!
-  policy(id: PolicyID!): Policy
+  ): BoundariesConnection!
+  boundary(id: BoundaryID!): Boundary
 
   """
-  Checks an action against the policies that would apply to it, without
+  Checks an action against the boundaries that would apply to it, without
   running anything, and returns the trace of the decision.
   """
-  explainPolicyDecision(input: PolicyExplainInput!): JSON!
+  explainBoundaryDecision(input: BoundaryExplainInput!): JSON!
 
   """
-  The trace of a recorded policy decision, by the decision ID a refused caller
+  The trace of a recorded boundary decision, by the decision ID a refused caller
   was given. Refusals are recorded, and so is what report-only rules would
   have refused. Null when no decision has the ID.
   """
-  policyDecision(decisionID: String!): JSON
+  boundaryDecision(decisionID: String!): JSON
 }
 
-input NewPolicyMeshAssociation {
-  "The ID of the policy to attach to the mesh."
-  policyID: PolicyID!
+input NewBoundaryMeshAssociation {
+  "The ID of the boundary to attach to the mesh."
+  boundaryID: BoundaryID!
 }
 
-input NewPolicyAccessPointAssociation {
-  "The ID of the policy to attach to the access point."
-  policyID: PolicyID!
+input NewBoundaryAccessPointAssociation {
+  "The ID of the boundary to attach to the access point."
+  boundaryID: BoundaryID!
 }
 
 input NewMesh {
@@ -12527,8 +12529,8 @@ input NewMesh {
   """
   memoryStoreID: MemoryStoreID
 
-  "The policies attached to the mesh."
-  policies: [NewPolicyMeshAssociation!]
+  "The boundaries attached to the mesh."
+  boundaries: [NewBoundaryMeshAssociation!]
 
   """
   The agents to create with this mesh. The inputs and links below name them,
@@ -12613,8 +12615,8 @@ input UpdateMesh {
   """
   routes: [MeshRouteSettings!]
 
-  "The policies attached to the mesh, as a whole set."
-  policies: [NewPolicyMeshAssociation!]
+  "The boundaries attached to the mesh, as a whole set."
+  boundaries: [NewBoundaryMeshAssociation!]
 }
 
 input MeshRouteSettings {
@@ -13828,12 +13830,12 @@ type Mutation {
   """
   rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
 
-  "Saves a policy from its YAML document. The document's name is the policy's."
-  createPolicy(document: String!): Policy!
-  "Replaces a policy's document."
-  updatePolicy(id: PolicyID!, document: String!): Policy!
-  "Deletes policies, detaching them from their meshes and access points."
-  deletePolicies(policyIDs: [PolicyID!]!): DeleteResults!
+  "Saves a boundary from its YAML document. The document's name is the boundary's."
+  createBoundary(document: String!): Boundary!
+  "Replaces a boundary's document."
+  updateBoundary(id: BoundaryID!, document: String!): Boundary!
+  "Deletes boundaries, detaching them from their meshes and access points."
+  deleteBoundaries(boundaryIDs: [BoundaryID!]!): DeleteResults!
 }
 
 type ParticleArtifact
@@ -15514,8 +15516,8 @@ type AccessPoint
   clientTokenLifetimeSeconds: Int!
   issuers: [AccessPointIssuer!]!
   clients: [AccessPointClient!]!
-  "The policies callers through the access point are checked against, by name."
-  policies: [Policy!]!
+  "The boundaries conversations created through the access point are checked against, by name."
+  boundaries: [Boundary!]!
   createdAt: Time!
   updatedAt: Time!
 }
@@ -15606,10 +15608,10 @@ input NewAccessPoint {
   "Defaults to 3600."
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
-  policies: [NewPolicyAccessPointAssociation!]
+  boundaries: [NewBoundaryAccessPointAssociation!]
 }
 
-"Issuers and policies, when given, replace the access point's whole list."
+"Issuers and boundaries, when given, replace the access point's whole list."
 input UpdateAccessPoint {
   name: String
   description: String
@@ -15617,7 +15619,7 @@ input UpdateAccessPoint {
   authorizationServerUrl: String
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
-  policies: [NewPolicyAccessPointAssociation!]
+  boundaries: [NewBoundaryAccessPointAssociation!]
 }
 
 input NewAccessPointClient {
@@ -15634,23 +15636,25 @@ input UpdateAccessPointClient {
   claims: JSON
 }
 
-enum PolicyOrderBy {
+enum BoundaryOrderBy {
   NAME
   CREATED_AT
 }
 
 """
-A YAML document of rules that decide what callers may do with the meshes and
-access points it is attached to.
+A YAML document of rules that each refuse something in conversations on the
+meshes, or created through the access points, it is attached to: creating a
+conversation or a request, giving an agent a skill, memory profile or tool, or
+a tool call.
 """
-type Policy
+type Boundary
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Policy"
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Boundary"
   ) {
-  id: PolicyID!
+  id: BoundaryID!
   name: String!
   document: String!
-  "What is likely wrong with the policy, such as having no allow rule."
+  "What is likely wrong with the stored boundary, such as a document that no longer parses."
   warnings: [String!]!
   meshes: [Mesh!]!
   accessPoints: [AccessPoint!]!
@@ -15658,23 +15662,25 @@ type Policy
   updatedAt: Time!
 }
 
-type PoliciesConnection {
+type BoundariesConnection {
   totalCount: Int!
   pageInfo: PageInfo!
-  edges: [PolicyEdge!]!
+  edges: [BoundaryEdge!]!
 }
 
-type PolicyEdge {
-  node: Policy!
+type BoundaryEdge {
+  node: Boundary!
   cursor: String!
 }
 
-enum PolicyAction {
+enum BoundaryAction {
   CONVERSATION_CREATE
   REQUEST_CREATE
+  CONTEXT_INJECT
+  TOOL_CALL
 }
 
-enum PolicyCallerKind {
+enum BoundaryCallerKind {
   API_KEY
   USER
   ACCESS_POINT
@@ -15685,8 +15691,8 @@ An action to explain. It names a mesh version, by meshID with exactly one of
 meshVersion, meshVersionLabel and draft, or a route, which picks a version as
 a conversation started on it would.
 """
-input PolicyExplainInput {
-  action: PolicyAction!
+input BoundaryExplainInput {
+  action: BoundaryAction!
   meshID: MeshID
   meshVersion: Int
   meshVersionLabel: String
@@ -15698,17 +15704,80 @@ input PolicyExplainInput {
   conversationExternalID: String
   conversationTracing: Boolean! = true
   requestTags: [Tag!]
-  caller: PolicyCallerInput!
+  "For CONTEXT_INJECT, what an agent could be given."
+  injection: BoundaryInjectionInput
+  "For TOOL_CALL, the tool the agent calls."
+  tool: BoundaryToolInput
+  "For TOOL_CALL, the arguments of the call, a JSON object."
+  arguments: JSON
+  """
+  The access point the conversation is created or was created through. Its
+  boundaries apply to everything in the conversation.
+  """
+  accessPointID: AccessPointID
+  """
+  For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
+  left out. CONTEXT_INJECT and TOOL_CALL happen in the background, with no
+  caller.
+  """
+  caller: BoundaryCallerInput
+}
+
+enum BoundaryInjectionKind {
+  SKILL
+  MEMORY_PROFILE
+  MCP_TOOL
+  PARTICLE_TOOL
+  TASK
+  RESOURCE_READER
+}
+
+"""
+What an agent could be given, for explaining CONTEXT_INJECT. Give what its
+kind has: id and name for a skill or a memory profile, connectionID and name
+for an MCP tool, installedParticleID and name for a particle tool, name for a
+task, and nothing more for read_resource.
+"""
+input BoundaryInjectionInput {
+  kind: BoundaryInjectionKind!
+  id: String
+  name: String
+  connectionID: String
+  installedParticleID: String
+}
+
+enum BoundaryToolKind {
+  MCP_TOOL
+  PARTICLE_TOOL
+  TASK
+  RESOURCE_READER
+  SKILL_TOOL
+  MEMORY_TOOL
+}
+
+"""
+A tool an agent calls, for explaining TOOL_CALL. Give what its kind has:
+connectionID and name for an MCP tool, installedParticleID and name for a
+particle tool, name for a task or a skill tool, profileID, operation and name
+for a memory tool, and nothing more for read_resource.
+"""
+input BoundaryToolInput {
+  kind: BoundaryToolKind!
+  name: String
+  connectionID: String
+  installedParticleID: String
+  profileID: String
+  "For a memory tool, what it does: query, write or expand."
+  operation: String
 }
 
 """
 The caller to explain a decision for. Claims are given directly rather than in
 a signed token, so any caller can be tried.
 """
-input PolicyCallerInput {
-  kind: PolicyCallerKind!
-  "The access point the caller comes through. Required for ACCESS_POINT."
-  accessPointID: AccessPointID
+input BoundaryCallerInput {
+  "ACCESS_POINT needs the input's accessPointID, the access point the caller comes through."
+  kind: BoundaryCallerKind!
   subject: String
   claims: JSON
 }
@@ -15740,8 +15809,8 @@ func (ec *executionContext) childFields_AccessPoint(ctx context.Context, field g
 		return ec.fieldContext_AccessPoint_issuers(ctx, field)
 	case "clients":
 		return ec.fieldContext_AccessPoint_clients(ctx, field)
-	case "policies":
-		return ec.fieldContext_AccessPoint_policies(ctx, field)
+	case "boundaries":
+		return ec.fieldContext_AccessPoint_boundaries(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_AccessPoint_createdAt(ctx, field)
 	case "updatedAt":
@@ -16004,6 +16073,50 @@ func (ec *executionContext) childFields_AuthenticationResult(ctx context.Context
 		return ec.fieldContext_AuthenticationResult_message(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AuthenticationResult", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundariesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_BoundariesConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_BoundariesConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_BoundariesConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundariesConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_Boundary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_Boundary_id(ctx, field)
+	case "name":
+		return ec.fieldContext_Boundary_name(ctx, field)
+	case "document":
+		return ec.fieldContext_Boundary_document(ctx, field)
+	case "warnings":
+		return ec.fieldContext_Boundary_warnings(ctx, field)
+	case "meshes":
+		return ec.fieldContext_Boundary_meshes(ctx, field)
+	case "accessPoints":
+		return ec.fieldContext_Boundary_accessPoints(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_Boundary_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_Boundary_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Boundary", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_BoundaryEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_BoundaryEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_ConversationHistoryPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -17256,8 +17369,8 @@ func (ec *executionContext) childFields_Mesh(ctx context.Context, field graphql.
 		return ec.fieldContext_Mesh_memoryStore(ctx, field)
 	case "routes":
 		return ec.fieldContext_Mesh_routes(ctx, field)
-	case "policies":
-		return ec.fieldContext_Mesh_policies(ctx, field)
+	case "boundaries":
+		return ec.fieldContext_Mesh_boundaries(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Mesh", field.Name)
 }
@@ -17920,50 +18033,6 @@ func (ec *executionContext) childFields_ParticleToolInvocationResult(ctx context
 		return ec.fieldContext_ParticleToolInvocationResult_message(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ParticleToolInvocationResult", field.Name)
-}
-
-func (ec *executionContext) childFields_PoliciesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "totalCount":
-		return ec.fieldContext_PoliciesConnection_totalCount(ctx, field)
-	case "pageInfo":
-		return ec.fieldContext_PoliciesConnection_pageInfo(ctx, field)
-	case "edges":
-		return ec.fieldContext_PoliciesConnection_edges(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type PoliciesConnection", field.Name)
-}
-
-func (ec *executionContext) childFields_Policy(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_Policy_id(ctx, field)
-	case "name":
-		return ec.fieldContext_Policy_name(ctx, field)
-	case "document":
-		return ec.fieldContext_Policy_document(ctx, field)
-	case "warnings":
-		return ec.fieldContext_Policy_warnings(ctx, field)
-	case "meshes":
-		return ec.fieldContext_Policy_meshes(ctx, field)
-	case "accessPoints":
-		return ec.fieldContext_Policy_accessPoints(ctx, field)
-	case "createdAt":
-		return ec.fieldContext_Policy_createdAt(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_Policy_updatedAt(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type Policy", field.Name)
-}
-
-func (ec *executionContext) childFields_PolicyEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "node":
-		return ec.fieldContext_PolicyEdge_node(ctx, field)
-	case "cursor":
-		return ec.fieldContext_PolicyEdge_cursor(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type PolicyEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_ProfileProbeResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
