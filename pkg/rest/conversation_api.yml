@@ -84,6 +84,8 @@ paths:
           $ref: "#/components/responses/NotAcceptable"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
   /conversations/{conversation_id}:
@@ -171,6 +173,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "406":
           $ref: "#/components/responses/NotAcceptable"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
     get:
@@ -309,6 +313,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/cancel:
     post:
       tags: [Requests]
@@ -361,6 +367,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     get:
       tags: [Resources]
       summary: List a conversation's resources.
@@ -545,6 +553,14 @@ components:
             $ref: "#/components/schemas/Problem"
     NotAcceptable:
       description: The Accept header allows none of the formats.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: >
+        The body is too large: over 4 MiB for a JSON body, or over 32 MiB for a multipart body,
+        its files included.
       content:
         application/problem+json:
           schema:

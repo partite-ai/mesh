@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -20,6 +21,23 @@ import (
 // maxMultipartMemory is how much of a multipart body is held in memory; the
 // rest goes to temporary files.
 const maxMultipartMemory = 1024 * 1024
+
+// maxJSONBodyBytes bounds a JSON request body. It matches the MCP SDK's
+// default limit.
+const maxJSONBodyBytes = 4 << 20
+
+// maxMultipartBodyBytes bounds a multipart request body, its files included,
+// which also bounds the temporary files it spills to.
+const maxMultipartBodyBytes = 32 << 20
+
+// bodyReadProblem is the response to a body that could not be read: too large
+// when it went over limit, or else a problem with the body saying message.
+func bodyReadProblem(err error, limit int64, message string) response {
+	if _, ok := errors.AsT[*http.MaxBytesError](err); ok {
+		return tooLargeResponse{limit}
+	}
+	return parameterErrorResponse{"requestBody", message}
+}
 
 // createConversationBody is the body of POST /conversations.
 type createConversationBody struct {
@@ -123,9 +141,9 @@ func readBody(r *http.Request, into any, required bool) ([]*multipart.FileHeader
 
 	switch mediaType {
 	case "application/json":
-		data, err := io.ReadAll(r.Body)
+		data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxJSONBodyBytes))
 		if err != nil {
-			return nil, parameterErrorResponse{"requestBody", "the body could not be read"}
+			return nil, bodyReadProblem(err, maxJSONBodyBytes, "the body could not be read")
 		}
 		if len(bytes.TrimSpace(data)) == 0 {
 			if required {
@@ -135,9 +153,10 @@ func readBody(r *http.Request, into any, required bool) ([]*multipart.FileHeader
 		}
 		return nil, decodeStrict(r, data, into)
 	case "multipart/form-data":
+		r.Body = http.MaxBytesReader(nil, r.Body, maxMultipartBodyBytes)
 		if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
 			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
-			return nil, parameterErrorResponse{"requestBody", "the multipart body could not be read"}
+			return nil, bodyReadProblem(err, maxMultipartBodyBytes, "the multipart body could not be read")
 		}
 		params, resp := multipartParamsPart(r.MultipartForm)
 		if resp != nil {

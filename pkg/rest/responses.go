@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -95,6 +96,19 @@ func (r parameterErrorResponse) CanCommit() bool {
 
 func (r parameterErrorResponse) WriteResponse(w http.ResponseWriter) {
 	writeProblem(w, http.StatusBadRequest, r.message, r.parameter)
+}
+
+// tooLargeResponse refuses a request body over limit bytes.
+type tooLargeResponse struct {
+	limit int64
+}
+
+func (r tooLargeResponse) CanCommit() bool {
+	return false
+}
+
+func (r tooLargeResponse) WriteResponse(w http.ResponseWriter) {
+	writeProblem(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the body is larger than %d bytes", r.limit), "requestBody")
 }
 
 type unsupportedMediaTypeResponse struct{}

@@ -109,3 +109,34 @@ func TestReadBodyRefusesUnknownMeshFields(t *testing.T) {
 		t.Errorf("response = %#v, want a refusal naming lable", resp)
 	}
 }
+
+// A body over its limit is refused as too large: a JSON body over
+// maxJSONBodyBytes, and a multipart body over maxMultipartBodyBytes counting
+// its files.
+func TestReadBodyRefusesATooLargeBody(t *testing.T) {
+	jsonBody := `{"input":"` + strings.Repeat("x", maxJSONBodyBytes) + `"}`
+	r := httptest.NewRequest(http.MethodPost, "/conversations/rcnv_1/requests", strings.NewReader(jsonBody))
+	r.Header.Set("Content-Type", "application/json")
+	var body createRequestBody
+	if _, resp := readBody(r, &body, true); resp != (tooLargeResponse{maxJSONBodyBytes}) {
+		t.Errorf("JSON body: response %#v, want too large", resp)
+	}
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("params", `{"input":{}}`)
+	part, _ := mw.CreateFormFile("attachments", "big.bin")
+	_, _ = part.Write(make([]byte, maxMultipartBodyBytes))
+	_ = mw.Close()
+	r = httptest.NewRequest(http.MethodPost, "/conversations/rcnv_1/requests", &buf)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	if _, resp := readBody(r, &body, true); resp != (tooLargeResponse{maxMultipartBodyBytes}) {
+		t.Errorf("multipart body: response %#v, want too large", resp)
+	}
+
+	w := httptest.NewRecorder()
+	tooLargeResponse{maxJSONBodyBytes}.WriteResponse(w)
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413", w.Code)
+	}
+}

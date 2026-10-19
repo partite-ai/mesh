@@ -140,10 +140,10 @@ type aguiEvent map[string]any
 func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 	// Read the whole body, because the server notices a client disconnect
 	// only after the body is read to the end. A run is cancelled on disconnect.
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelInfo, "error reading run input", slog.Any("error", err))
-		parameterErrorResponse{"requestBody", "error reading run input"}.WriteResponse(w)
+		bodyReadProblem(err, maxJSONBodyBytes, "error reading run input").WriteResponse(w)
 		return
 	}
 	var input aguiRunInput

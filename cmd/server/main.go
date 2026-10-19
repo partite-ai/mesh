@@ -485,8 +485,16 @@ func run(ctx context.Context) error {
 	))
 	mux.Handle("/webhooks/", webhookAPI)
 
+	apiKeyResolver := configProvider.APIKeyResolver()
+	apiKeyHandler := authz.APIKeysMiddleware(
+		apiKeyResolver,
+		mux,
+	)
+
 	// Callers through an access point sign in with a token the access point
-	// checks itself, so the APIs they reach need no scope.
+	// checks itself, so the APIs they reach need no scope, and these routes
+	// sit outside the API key middleware, which would take a client's basic
+	// auth at the token endpoint for an API key.
 	accessPointAPI := http.NewServeMux()
 	accessPointAPI.Handle("/conversations", runtimeAPI)
 	accessPointAPI.Handle("/conversations/", runtimeAPI)
@@ -495,19 +503,16 @@ func run(ctx context.Context) error {
 	accessPointAPI.Handle("/agui/", aguiAPI)
 	credentials := configProvider.Credentials()
 	accessPointResolver := configProvider.AccessPointResolver()
+	outerMux := http.NewServeMux()
 	accesspoint.NewResourceServer(
 		accessPointResolver,
 		accesspoint.NewVerifier(&http.Client{Timeout: 10 * time.Second}, credentials),
 		publicBaseURL,
 		accessPointAPI,
-	).Register(mux)
-	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(mux)
-
-	apiKeyResolver := configProvider.APIKeyResolver()
-	rootHandler := authz.APIKeysMiddleware(
-		apiKeyResolver,
-		mux,
-	)
+	).Register(outerMux)
+	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(outerMux)
+	outerMux.Handle("/", apiKeyHandler)
+	var rootHandler http.Handler = outerMux
 
 	// Add CORS support
 	rootHandler = cors.New(cors.Options{

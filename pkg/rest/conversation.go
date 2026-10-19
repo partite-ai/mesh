@@ -520,10 +520,10 @@ func (a *ConversationAPI) handleCancelRequest(r *http.Request) response {
 
 func (a *ConversationAPI) handleCompleteTask(r *http.Request) response {
 	return a.answerTask(r, func(m *mesh.Mesh, convo *runtime.Conversation, requestID conversation.RequestID, task conversation.RequestOutput) response {
-		output, err := serializable.ReadJSON(r.Body)
+		output, err := serializable.ReadJSON(http.MaxBytesReader(nil, r.Body, maxJSONBodyBytes))
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelInfo, "error decoding task output", slog.Any("error", err))
-			return parameterErrorResponse{"requestBody", "the task output is not JSON"}
+			return bodyReadProblem(err, maxJSONBodyBytes, "the task output is not JSON")
 		}
 		if err := completeTask(r.Context(), m, convo, requestID, task, output); err != nil {
 			if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
@@ -583,9 +583,10 @@ func (a *ConversationAPI) handleAddResources(r *http.Request) response {
 	if resp != nil {
 		return resp
 	}
+	r.Body = http.MaxBytesReader(nil, r.Body, maxMultipartBodyBytes)
 	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
 		log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
-		return parameterErrorResponse{"requestBody", "the body must be a multipart form of files"}
+		return bodyReadProblem(err, maxMultipartBodyBytes, "the body must be a multipart form of files")
 	}
 	var files []*multipart.FileHeader
 	for _, held := range r.MultipartForm.File {
