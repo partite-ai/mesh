@@ -3,20 +3,52 @@ package trace
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
 
+func TestDeferredUserMessageKeepsToolURLs(t *testing.T) {
+	provider := &recordingProvider{}
+	ctx := WithHopID(WithProvider(context.Background(), provider), "hop-1")
+	deferred := Defer(ctx)
+	toolURL := &url.URL{Scheme: "task", Path: "/preferences"}
+	AddUserMessage(deferred.Context(ctx), UserMessage{
+		Parts: []model.MessagePart{model.NewToolDefinitionPart("preferences", "Ask preferences", nil)},
+		Tools: map[string]*externaltool.Definition{"preferences": {URL: toolURL}},
+	})
+	toolURL.Path = "/changed"
+	if len(provider.messages) != 0 {
+		t.Fatal("message saved before flush")
+	}
+	if err := deferred.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.messages) != 1 {
+		t.Fatalf("messages = %d", len(provider.messages))
+	}
+	value, err := serializable.ToDeserializedJSON(provider.messages[0].parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := value.(map[string]any)["tool_definitions"].([]any)[0].(map[string]any)
+	if def["tool_url"] != "task:///preferences" {
+		t.Fatalf("definition = %#v", def)
+	}
+}
+
 type recordedMessage struct {
 	id    EncodedTraceMessageID
 	hopID EncodedTraceHopID
 	role  trace.TraceRole
+	parts serializable.Value
 }
 
 // recordingProvider keeps the messages and model traces written to it.
@@ -26,9 +58,9 @@ type recordingProvider struct {
 	modelRecord *ModelTraceRecord
 }
 
-func (p *recordingProvider) createTraceMessage(_ context.Context, hopID EncodedTraceHopID, role trace.TraceRole, _ serializable.Value, _ bool, _ optional.Optional[string]) (EncodedTraceMessageID, error) {
+func (p *recordingProvider) createTraceMessage(_ context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, _ bool, _ optional.Optional[string]) (EncodedTraceMessageID, error) {
 	id := EncodedTraceMessageID(fmt.Sprintf("msg-%d", len(p.messages)+1))
-	p.messages = append(p.messages, recordedMessage{id: id, hopID: hopID, role: role})
+	p.messages = append(p.messages, recordedMessage{id: id, hopID: hopID, role: role, parts: parts})
 	return id, nil
 }
 
@@ -72,7 +104,7 @@ func TestADeferredModelCallIsWrittenWhenFlushed(t *testing.T) {
 	deferred := Defer(ctx)
 
 	callCtx := AgentStart(deferred.Context(context.Background()))
-	AddUserMessage(callCtx, []model.MessagePart{model.NewUserMessagePart(serializable.VString("hello?"))})
+	AddUserMessage(callCtx, UserMessage{Parts: []model.MessagePart{model.NewUserMessagePart(serializable.VString("hello?"))}})
 	in, out, total := int64(10), int64(2), int64(12)
 	cost := .01
 	SetModelUsage(callCtx, model.ModelUsage{
