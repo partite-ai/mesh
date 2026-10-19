@@ -220,7 +220,7 @@ func (s *agentStep) perform(ctx context.Context) error {
 		SendProgressMessages: n.sendMessagesToUser,
 	})
 
-	trace.AddUserMessage(ctx, s.prompt.parts)
+	trace.AddUserMessage(ctx, trace.UserMessage{Parts: s.prompt.parts, Tools: s.prompt.tools})
 	m := n.mesh.modelSet.ModelFor(ctx, n.config.complexity, n.config.tags)
 	agentCtx := trace.AgentStart(ctx)
 	response, err := m.HandleRequest(agentCtx, model.NewRequest(s.prompt.parts...))

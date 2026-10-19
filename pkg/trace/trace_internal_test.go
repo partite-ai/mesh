@@ -1,9 +1,12 @@
 package trace
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -160,5 +163,61 @@ func TestAnAgentMessageSkipsEmptyThinking(t *testing.T) {
 	thinking, ok := value.(map[string]any)["thinking"].([]any)
 	if !ok || len(thinking) != 1 || thinking[0] != "Count the syllables." {
 		t.Errorf("thinking = %v, want only the block with text", value.(map[string]any)["thinking"])
+	}
+}
+
+func TestUserToolDefinitionsKeepActualURLs(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tools map[string]*externaltool.Definition
+		want  string
+	}{
+		{"task", map[string]*externaltool.Definition{"lookup": {URL: &url.URL{Scheme: "task", Path: "/collect_trip_preferences"}}}, "task:///collect_trip_preferences"},
+		{"ordinary", map[string]*externaltool.Definition{"lookup": {URL: &url.URL{Scheme: "https", Host: "example.test", Path: "/lookup"}}}, "https://example.test/lookup"},
+		{"nil map", nil, ""},
+		{"missing name", map[string]*externaltool.Definition{}, ""},
+		{"nil definition", map[string]*externaltool.Definition{"lookup": nil}, ""},
+		{"nil URL", map[string]*externaltool.Definition{"lookup": {}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			enc := &userPartEncoder{tools: tc.tools}
+			enc.EncodeToolDefinition("lookup", "Find things", messagetype.MessageTypeFromSerializableType(&serializable.TMap{}))
+			value, err := serializable.ToDeserializedJSON(enc.value())
+			if err != nil {
+				t.Fatal(err)
+			}
+			def := value.(map[string]any)["tool_definitions"].([]any)[0].(map[string]any)
+			if def["name"] != "lookup" || def["description"] != "Find things" {
+				t.Fatalf("definition = %#v", def)
+			}
+			if schema, ok := def["schema"].(map[string]any); !ok || schema["type"] != "object" {
+				t.Fatalf("tool schema was not preserved: %#v", def["schema"])
+			}
+			got, present := def["tool_url"]
+			if tc.want == "" {
+				if present {
+					t.Fatalf("unexpected URL: %v", got)
+				}
+			} else if got != tc.want {
+				t.Fatalf("URL = %v, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestToolURLLookupSurvivesEncoderResponseReset(t *testing.T) {
+	enc := &userPartEncoder{tools: map[string]*externaltool.Definition{
+		"preferences": {URL: &url.URL{Scheme: "task", Path: "/preferences"}},
+	}}
+	enc.EncodeToolDefinition("old", "", nil)
+	enc.EncodeModelResponsePart(nil)
+	enc.EncodeToolDefinition("preferences", "", nil)
+	value, err := serializable.ToDeserializedJSON(enc.value())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defs := value.(map[string]any)["tool_definitions"].([]any)
+	if len(defs) != 1 || defs[0].(map[string]any)["tool_url"] != "task:///preferences" {
+		t.Fatalf("definitions = %#v", defs)
 	}
 }

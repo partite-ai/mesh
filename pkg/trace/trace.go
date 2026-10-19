@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -216,10 +217,15 @@ func AddHop(ctx context.Context, parentCheckpointID checkpoint.ID, conversationR
 	return WithHopID(ctx, hopID)
 }
 
-func AddUserMessage(ctx context.Context, parts []model.MessagePart) {
-	enc := &userPartEncoder{}
+// UserMessage contains the model input and runtime metadata saved in its trace.
+type UserMessage struct {
+	Parts []model.MessagePart
+	Tools map[string]*externaltool.Definition
+}
 
-	for _, part := range parts {
+func AddUserMessage(ctx context.Context, message UserMessage) {
+	enc := &userPartEncoder{tools: message.Tools}
+	for _, part := range message.Parts {
 		part.EncodeMessagePart(enc)
 	}
 
@@ -401,6 +407,7 @@ func addTraceMessage(ctx context.Context, role trace.TraceRole, parts serializab
 
 type userPartEncoder struct {
 	model.NullMessagePartEncoder
+	tools              map[string]*externaltool.Definition
 	systemInstructions []serializable.VMap
 
 	// memories holds each block of records that memory put in the prompt, and
@@ -520,6 +527,11 @@ func (e *userPartEncoder) EncodeToolDefinition(name string, description string, 
 		properties = append(properties, schemaProperty)
 	}
 
+	if def := e.tools[name]; def != nil && def.URL != nil {
+		properties = append(properties, serializable.ObjectProperty{
+			Key: "tool_url", Value: serializable.VString(def.URL.String()),
+		})
+	}
 	e.toolDefinitions = append(e.toolDefinitions, serializable.NewMap(properties...))
 }
 
