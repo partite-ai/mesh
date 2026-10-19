@@ -26,7 +26,7 @@ import (
 func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Helper()
 	base, txDB := subscriptionResolver(t)
-	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil), txDB
+	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil), txDB
 }
 
 // inTx runs fn in a transaction that is committed if fn succeeds.

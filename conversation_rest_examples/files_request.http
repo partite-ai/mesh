@@ -1,8 +1,9 @@
-@input_name = Input
+@intent_name = Input
 @mesh_id = cmsh_11BtLpLe9GeqQRzsybMBgsph
+@message = {"request": "describe each attached photo", "photos": [{"$ref": "attachment://cat.jpg"}]}
 
 // @name createConversation
-POST http://localhost:8080/conversations/new?mesh_id={{mesh_id}}
+POST http://localhost:8080/conversations?wait=50
 Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
 
 ------WebKitFormBoundary7MA4YWxkTrZu0gW
@@ -12,15 +13,15 @@ Content-Type: image/jpeg
 < ./cat.jpg
 
 ------WebKitFormBoundary7MA4YWxkTrZu0gW
-Content-Disposition: form-data; name="request"
+Content-Disposition: form-data; name="params"
+Content-Type: application/json
 
-< ./files_request_message.json
+{"mesh": {"id": "{{mesh_id}}", "draft": true}, "intent": "{{intent_name}}", "input": {{message}}}
 ------WebKitFormBoundary7MA4YWxkTrZu0gW--
 
 ###
-@conversationId = {{createConversation.response.body.$.conversation_id}}
-@requestId = {{createConversation.response.body.$.request_id}}
+@conversationId = {{createConversation.response.body.$.id}}
+@requestId = {{createConversation.response.body.$.request.id}}
 
-// @name getConversation
-GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/response
-Content-Type: application/json
+// @name getRequest
+GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}?wait=50

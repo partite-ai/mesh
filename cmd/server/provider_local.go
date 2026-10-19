@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -16,6 +17,7 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/credential"
@@ -89,6 +91,7 @@ type localConfigProvider struct {
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
 	memoryService      *memory.Service
+	publicBaseURL      *url.URL
 }
 
 // newLocalConfigProvider returns the provider of a mesh configured locally.
@@ -107,6 +110,7 @@ func newLocalConfigProvider(
 	filestoreBackend filestore.Backend,
 	downloadLinkTTL time.Duration,
 	memorySettings memorySettings,
+	publicBaseURL *url.URL,
 ) (_ *localConfigProvider, err error) {
 	sealer, err := credentialSealer(credentialKeyProvider)
 	if err != nil {
@@ -153,7 +157,7 @@ func newLocalConfigProvider(
 		return nil, err
 	}
 
-	runLocalSweeps(ctx, db, filestoreBackend)
+	runLocalSweeps(ctx, db, credentials, filestoreBackend)
 
 	return &localConfigProvider{
 		db:                db,
@@ -164,12 +168,13 @@ func newLocalConfigProvider(
 		workspaceRegistry: workspaceRegistry,
 		downloadLinkTTL:   downloadLinkTTL,
 		memoryService:     held,
+		publicBaseURL:     publicBaseURL,
 	}, nil
 }
 
 // runLocalSweeps starts the background work a locally configured mesh does
 // for itself; in cloud mode the control plane does it.
-func runLocalSweeps(ctx context.Context, db *tx.DB, filestoreBackend filestore.Backend) {
+func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Service, filestoreBackend filestore.Backend) {
 	// Background drain for deleted workspaces. Deletion enqueues a
 	// row in workspace_pending_delete and removes the metadata row;
 	// the worker purges the KV namespace + fs subtree on its own
@@ -225,6 +230,30 @@ func runLocalSweeps(ctx context.Context, db *tx.DB, filestoreBackend filestore.B
 			}
 		}
 	}()
+
+	// Give signing key sets a new key when theirs is due, and drop replaced
+	// keys once every token they signed has expired.
+	go func() {
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				keys, err := credentials.ListSigningKeySets(ctx)
+				if err != nil {
+					log.Error(ctx, "signing key sweep failed", "error", err)
+					continue
+				}
+				for _, key := range keys {
+					if err := credentials.RefreshSigningKeys(ctx, key); err != nil {
+						log.Error(ctx, "failed to refresh signing keys", "owner_kind", key.Owner.Kind, "owner_id", key.Owner.ID, "error", err)
+					}
+				}
+			}
+		}
+	}()
 }
 
 func (p *localConfigProvider) MemoryService() *memory.Service {
@@ -264,6 +293,14 @@ func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.
 		p.particleService,
 		p.memoryService,
 	)
+}
+
+func (p *localConfigProvider) AccessPointResolver() accesspoint.Resolver {
+	return confruntime.NewAccessPointResolver(p.db)
+}
+
+func (p *localConfigProvider) Credentials() credential.Service {
+	return p.credentials
 }
 
 func (p *localConfigProvider) APIKeyResolver() authz.APIKeyResolver {
@@ -316,6 +353,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.workspaceRegistry,
 		download.NewIssuer(downloadGrants, p.downloadLinkTTL),
 		p.memoryService,
+		p.publicBaseURL,
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{

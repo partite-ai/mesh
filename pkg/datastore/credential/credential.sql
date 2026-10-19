@@ -60,3 +60,9 @@ WHERE owner_kind = :owner_kind AND owner_id = :owner_id AND name = :name;
 -- name: DeleteOwnerCredentials
 DELETE FROM credential
 WHERE owner_kind = :owner_kind AND owner_id = :owner_id;
+
+-- name: FindCredentialsByMethod
+SELECT *
+FROM credential
+WHERE method = :method
+ORDER BY id;

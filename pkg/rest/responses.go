@@ -41,16 +41,19 @@ func (r jsonResponse) WriteResponse(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(r.data)
 }
 
-type createdJSONResponse struct {
-	data any
+// createdResponse answers that a resource was made at location.
+type createdResponse struct {
+	location string
+	data     any
 }
 
-func (r createdJSONResponse) CanCommit() bool {
+func (r createdResponse) CanCommit() bool {
 	return true
 }
 
-func (r createdJSONResponse) WriteResponse(w http.ResponseWriter) {
+func (r createdResponse) WriteResponse(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Location", r.location)
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(r.data)
 }
@@ -78,7 +81,7 @@ func (r notFoundResponse) CanCommit() bool {
 }
 
 func (r notFoundResponse) WriteResponse(w http.ResponseWriter) {
-	writeJsonError(w, http.StatusNotFound, map[string]string{"error": r.message})
+	writeProblem(w, http.StatusNotFound, r.message, "")
 }
 
 type parameterErrorResponse struct {
@@ -91,7 +94,7 @@ func (r parameterErrorResponse) CanCommit() bool {
 }
 
 func (r parameterErrorResponse) WriteResponse(w http.ResponseWriter) {
-	writeJsonError(w, http.StatusBadRequest, map[string]string{"parameter": r.parameter, "error": r.message})
+	writeProblem(w, http.StatusBadRequest, r.message, r.parameter)
 }
 
 type unsupportedMediaTypeResponse struct{}
@@ -101,7 +104,7 @@ func (r unsupportedMediaTypeResponse) CanCommit() bool {
 }
 
 func (r unsupportedMediaTypeResponse) WriteResponse(w http.ResponseWriter) {
-	writeJsonError(w, http.StatusUnsupportedMediaType, map[string]string{"error": "unsupported media type"})
+	writeProblem(w, http.StatusUnsupportedMediaType, "unsupported media type", "")
 }
 
 type notAcceptableResponse struct{}
@@ -111,7 +114,7 @@ func (r notAcceptableResponse) CanCommit() bool {
 }
 
 func (r notAcceptableResponse) WriteResponse(w http.ResponseWriter) {
-	writeJsonError(w, http.StatusNotAcceptable, map[string]string{"error": "not acceptable"})
+	writeProblem(w, http.StatusNotAcceptable, "not acceptable", "")
 }
 
 // varyAcceptResponse sets Vary: Accept on a response whose format the Accept
@@ -153,22 +156,7 @@ func (r errorResponse) WriteResponse(w http.ResponseWriter) {
 		message = me.ErrorMessage()
 	}
 
-	writeJsonError(w, status, map[string]string{"error": message})
-}
-
-// pollAgainResponse ends a wait for a request's output before there is one.
-// A proxy answers 504 too when a poll outlives its idle timeout, so a client
-// handles both the same way: it polls again. It has no body, since a proxy's
-// 504 has a body of its own that clients can't rely on.
-type pollAgainResponse struct{}
-
-func (r pollAgainResponse) CanCommit() bool {
-	return false
-}
-
-func (r pollAgainResponse) WriteResponse(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "0")
-	w.WriteHeader(http.StatusGatewayTimeout)
+	writeProblem(w, status, message, "")
 }
 
 type funcResponse func(w http.ResponseWriter)
@@ -181,10 +169,21 @@ func (f funcResponse) WriteResponse(w http.ResponseWriter) {
 	f(w)
 }
 
-func writeJsonError(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
+// writeProblem writes an RFC 9457 problem document. param names the input the
+// problem is with, when it is one.
+func writeProblem(w http.ResponseWriter, status int, detail, param string) {
+	problem := map[string]any{
+		"type":   "about:blank",
+		"title":  http.StatusText(status),
+		"status": status,
+		"detail": detail,
+	}
+	if param != "" {
+		problem["param"] = param
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(problem)
 }
 
 type streamEventWriter interface {
@@ -272,7 +271,7 @@ func (ew *sseEventWriter) WriteEvent(id string, event string, data any) error {
 func (ew *sseEventWriter) WriteError(msg string) {
 	ew.mu.Lock()
 	defer ew.mu.Unlock()
-	_, _ = ew.w.Write([]byte("event: error\n"))
+	_, _ = ew.w.Write([]byte("event: server_error\n"))
 	dataBytes, _ := json.Marshal(map[string]string{
 		"type":  "server_error",
 		"error": msg,

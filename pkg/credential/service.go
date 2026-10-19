@@ -95,3 +95,60 @@ func (s *StoreService) Delete(ctx context.Context, key Key) error {
 func (s *StoreService) DeleteOwner(ctx context.Context, owner Owner) error {
 	return s.store.DeleteOwner(ctx, owner)
 }
+
+func (s *StoreService) SigningKeys(ctx context.Context, key Key) (*SigningKeys, error) {
+	stored, err := s.store.Read(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return stored.signingKeys()
+}
+
+func (s *StoreService) CreateSigningKeys(ctx context.Context, key Key, rotation SigningKeyRotation) error {
+	first, err := newSigningKey(time.Now())
+	if err != nil {
+		return err
+	}
+	set := &SigningKeys{Rotation: rotation, Keys: []SigningKey{first}}
+	cred, err := set.credential()
+	if err != nil {
+		return err
+	}
+	return s.store.Put(ctx, key, cred)
+}
+
+func (s *StoreService) RotateSigningKeys(ctx context.Context, key Key, dropPrevious bool) error {
+	return s.updateSigningKeys(ctx, key, func(set *SigningKeys) (*SigningKeys, error) {
+		return set.rotated(time.Now(), dropPrevious)
+	})
+}
+
+func (s *StoreService) RefreshSigningKeys(ctx context.Context, key Key) error {
+	return s.updateSigningKeys(ctx, key, func(set *SigningKeys) (*SigningKeys, error) {
+		now := time.Now()
+		if !set.due(now) {
+			return nil, nil
+		}
+		return set.refreshed(now)
+	})
+}
+
+func (s *StoreService) ListSigningKeySets(ctx context.Context) ([]Key, error) {
+	return s.store.FindKeys(ctx, MethodSigningKeys)
+}
+
+// updateSigningKeys stores what change makes of a signing key set. change
+// returns nil to keep the set as it is.
+func (s *StoreService) updateSigningKeys(ctx context.Context, key Key, change func(set *SigningKeys) (*SigningKeys, error)) error {
+	return s.store.Update(ctx, key, func(current *Stored) (*Credential, error) {
+		set, err := current.signingKeys()
+		if err != nil {
+			return nil, err
+		}
+		changed, err := change(set)
+		if err != nil || changed == nil {
+			return nil, err
+		}
+		return changed.credential()
+	})
+}

@@ -13,6 +13,9 @@ type ConversationCreateParams struct {
 	Tags                  []*common.Tag                            `modelg:"immutable,converter:json"`
 	NotificationChannelID optional.Optional[NotificationChannelID] `modelg:"immutable"`
 	TracingEnabled        bool                                     `modelg:"immutable"`
+	OwnerAccessPointID    optional.Optional[string]                `modelg:"immutable"`
+	OwnerIssuer           optional.Optional[string]                `modelg:"immutable"`
+	OwnerSubject          optional.Optional[string]                `modelg:"immutable"`
 }
 
 func init() {
@@ -36,6 +39,12 @@ func init() {
 		"mesh_version_id", "Mesh Version Id",
 
 		"notification_channel_id", "Notification Channel Id",
+
+		"owner_access_point_id", "Owner Access Point Id",
+
+		"owner_issuer", "Owner Issuer",
+
+		"owner_subject", "Owner Subject",
 
 		"tags", "Tags",
 

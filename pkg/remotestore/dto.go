@@ -8,6 +8,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
 
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/optional"
@@ -579,4 +580,35 @@ type CredentialAccessToken struct {
 // CredentialRejection reports that a server refused an access token.
 type CredentialRejection struct {
 	AccessToken string `json:"access_token"`
+}
+
+// AccessPoint is an access point as a runtime node needs it at request time.
+type AccessPoint struct {
+	ID                     string              `json:"id"`
+	Tags                   []*common.Tag       `json:"tags"`
+	AuthorizationServerURL string              `json:"authorization_server_url,omitempty"`
+	IssuesTokens           bool                `json:"issues_tokens"`
+	Issuers                []AccessPointIssuer `json:"issuers"`
+}
+
+// AccessPointIssuer is an issuer whose tokens an access point accepts.
+type AccessPointIssuer struct {
+	Issuer   string          `json:"issuer"`
+	Audience string          `json:"audience,omitempty"`
+	JwksURL  string          `json:"jwks_url,omitempty"`
+	JWKS     json.RawMessage `json:"jwks,omitempty"`
+}
+
+// AccessPointClientPresentation is a client ID and secret a caller presented,
+// for the configuration server to check.
+type AccessPointClientPresentation struct {
+	ClientID string `json:"client_id"`
+	Secret   string `json:"secret"`
+}
+
+// AccessPointClient is what a presented client ID and secret resolved to.
+type AccessPointClient struct {
+	ClientID             string         `json:"client_id"`
+	Claims               map[string]any `json:"claims"`
+	TokenLifetimeSeconds int            `json:"token_lifetime_seconds"`
 }

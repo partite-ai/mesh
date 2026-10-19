@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -170,6 +171,14 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 		p.particleLoader,
 		p.memoryService,
 	)
+}
+
+func (p *remoteConfigProvider) AccessPointResolver() accesspoint.Resolver {
+	return remoteruntime.NewAccessPointResolver(p.serverURL, p.apiToken)
+}
+
+func (p *remoteConfigProvider) Credentials() credential.Service {
+	return p.credentials
 }
 
 func (p *remoteConfigProvider) APIKeyResolver() authz.APIKeyResolver {

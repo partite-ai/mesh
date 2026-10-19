@@ -21,6 +21,28 @@ type ModelProviderConfig interface {
 	IsModelProviderConfig()
 }
 
+type AccessPointEdge struct {
+	Node   *configuration.AccessPoint `json:"node"`
+	Cursor string                     `json:"cursor"`
+}
+
+type AccessPointIssuerInput struct {
+	Issuer string `json:"issuer"`
+	// Must be in a token's aud. Left out, it is the access point's URL; null means
+	// aud is not checked, which accepts tokens the issuer made for other services
+	// and ID tokens, and skips the audience check MCP clients expect.
+	Audience graphql.Omittable[*string] `json:"audience,omitempty"`
+	// Exactly one of jwksUrl and jwks is set.
+	JwksURL graphql.Omittable[*string] `json:"jwksUrl,omitempty"`
+	Jwks    graphql.Omittable[any]     `json:"jwks,omitempty"`
+}
+
+type AccessPointsConnection struct {
+	TotalCount int                `json:"totalCount"`
+	PageInfo   *PageInfo          `json:"pageInfo"`
+	Edges      []*AccessPointEdge `json:"edges"`
+}
+
 type AgentEdge struct {
 	Node   *configuration.Agent `json:"node"`
 	Cursor string               `json:"cursor"`
@@ -109,6 +131,18 @@ type ConversationTurnPart struct {
 	At   *time.Time `json:"at,omitempty"`
 	// True where the budget covered only part of this turn.
 	Partial bool `json:"partial"`
+}
+
+type CreateAccessPointClientResult struct {
+	Client *configuration.AccessPointClient `json:"client"`
+	// The client's first secret. It is returned only here.
+	Secret string `json:"secret"`
+}
+
+type CreateAccessPointClientSecretResult struct {
+	ClientSecret *configuration.AccessPointClientSecret `json:"clientSecret"`
+	// The secret. It is returned only here.
+	Secret string `json:"secret"`
 }
 
 type CreateAPIKeyResult struct {
@@ -1164,6 +1198,25 @@ type ModelSetsConnection struct {
 	Edges      []*ModelSetEdge `json:"edges"`
 }
 
+type NewAccessPoint struct {
+	Name                   string                           `json:"name"`
+	Description            graphql.Omittable[*string]       `json:"description,omitempty"`
+	Tags                   graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	AuthorizationServerURL graphql.Omittable[*string]       `json:"authorizationServerUrl,omitempty"`
+	// Defaults to 3600.
+	ClientTokenLifetimeSeconds graphql.Omittable[*int]                      `json:"clientTokenLifetimeSeconds,omitempty"`
+	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput] `json:"issuers,omitempty"`
+}
+
+type NewAccessPointClient struct {
+	AccessPointID common.EntityID[configuration.AccessPoint] `json:"accessPointID"`
+	Name          string                                     `json:"name"`
+	// Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti.
+	Claims graphql.Omittable[any] `json:"claims,omitempty"`
+	// When the client's first secret expires.
+	SecretExpiresAt graphql.Omittable[*time.Time] `json:"secretExpiresAt,omitempty"`
+}
+
 type NewAgent struct {
 	Name                      string                                                            `json:"name"`
 	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
@@ -1892,6 +1945,21 @@ type UnsavedModelProviderCredentials struct {
 	ProviderConfig *ModelProviderConfigInput `json:"providerConfig"`
 }
 
+// Issuers, when given, replace the access point's whole list.
+type UpdateAccessPoint struct {
+	Name                       graphql.Omittable[*string]                   `json:"name,omitempty"`
+	Description                graphql.Omittable[*string]                   `json:"description,omitempty"`
+	Tags                       graphql.Omittable[[]*common.Tag]             `json:"tags,omitempty"`
+	AuthorizationServerURL     graphql.Omittable[*string]                   `json:"authorizationServerUrl,omitempty"`
+	ClientTokenLifetimeSeconds graphql.Omittable[*int]                      `json:"clientTokenLifetimeSeconds,omitempty"`
+	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput] `json:"issuers,omitempty"`
+}
+
+type UpdateAccessPointClient struct {
+	Name   graphql.Omittable[*string] `json:"name,omitempty"`
+	Claims graphql.Omittable[any]     `json:"claims,omitempty"`
+}
+
 type UpdateAgent struct {
 	Name        graphql.Omittable[*string] `json:"name,omitempty"`
 	Description graphql.Omittable[*string] `json:"description,omitempty"`
@@ -2200,6 +2268,61 @@ type WorkspacesConnection struct {
 	TotalCount int              `json:"totalCount"`
 	PageInfo   *PageInfo        `json:"pageInfo"`
 	Edges      []*WorkspaceEdge `json:"edges"`
+}
+
+type AccessPointOrderBy string
+
+const (
+	AccessPointOrderByName      AccessPointOrderBy = "NAME"
+	AccessPointOrderByCreatedAt AccessPointOrderBy = "CREATED_AT"
+)
+
+var AllAccessPointOrderBy = []AccessPointOrderBy{
+	AccessPointOrderByName,
+	AccessPointOrderByCreatedAt,
+}
+
+func (e AccessPointOrderBy) IsValid() bool {
+	switch e {
+	case AccessPointOrderByName, AccessPointOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e AccessPointOrderBy) String() string {
+	return string(e)
+}
+
+func (e *AccessPointOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AccessPointOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AccessPointOrderBy", str)
+	}
+	return nil
+}
+
+func (e AccessPointOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AccessPointOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AccessPointOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type AgentOrderBy string

@@ -25,6 +25,20 @@ type CredentialService struct {
 	// tokens are access tokens the cloud handed out, kept until they are
 	// about to expire or a server refuses them.
 	tokens map[credential.Key]*oauth2.Token
+	// signingKeys are signing key sets read from the cloud, kept for
+	// signingKeysTTL.
+	signingKeys map[credential.Key]cachedSigningKeys
+}
+
+// signingKeysTTL bounds how stale a signing key set read from the cloud may
+// be. A set gets a new key rarely and a replaced key keeps checking for a
+// while, so a minute matters only to a key dropped at once, which lingers
+// here that long.
+const signingKeysTTL = time.Minute
+
+type cachedSigningKeys struct {
+	set     *credential.SigningKeys
+	fetched time.Time
 }
 
 var _ credential.Service = (*CredentialService)(nil)
@@ -35,7 +49,8 @@ func NewCredentialService(serverURL *url.URL, apiToken string) *CredentialServic
 			baseURL:  serverURL,
 			apiToken: apiToken,
 		},
-		tokens: map[credential.Key]*oauth2.Token{},
+		tokens:      map[credential.Key]*oauth2.Token{},
+		signingKeys: map[credential.Key]cachedSigningKeys{},
 	}
 }
 
@@ -119,6 +134,46 @@ func (s *CredentialService) Delete(context.Context, credential.Key) error {
 
 func (s *CredentialService) DeleteOwner(context.Context, credential.Owner) error {
 	return credential.ErrReadOnly
+}
+
+func (s *CredentialService) SigningKeys(ctx context.Context, key credential.Key) (*credential.SigningKeys, error) {
+	s.mu.Lock()
+	cached, ok := s.signingKeys[key]
+	s.mu.Unlock()
+	if ok && time.Since(cached.fetched) < signingKeysTTL {
+		return cached.set, nil
+	}
+
+	description, err := s.Describe(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	set, err := credential.ReadSigningKeys(description.Method, description.Metadata, func(role credential.SecretRole) ([]byte, error) {
+		return s.Secret(ctx, key, role)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.signingKeys[key] = cachedSigningKeys{set: set, fetched: time.Now()}
+	s.mu.Unlock()
+	return set, nil
+}
+
+func (s *CredentialService) CreateSigningKeys(context.Context, credential.Key, credential.SigningKeyRotation) error {
+	return credential.ErrReadOnly
+}
+
+func (s *CredentialService) RotateSigningKeys(context.Context, credential.Key, bool) error {
+	return credential.ErrReadOnly
+}
+
+func (s *CredentialService) RefreshSigningKeys(context.Context, credential.Key) error {
+	return credential.ErrReadOnly
+}
+
+func (s *CredentialService) ListSigningKeySets(context.Context) ([]credential.Key, error) {
+	return nil, credential.ErrReadOnly
 }
 
 // credentialError maps the statuses the cloud answers with to the service's

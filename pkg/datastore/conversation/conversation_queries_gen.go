@@ -49,7 +49,7 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
-	sqlText__ += "conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, created_at, updated_at) "
+	sqlText__ += "conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, owner_access_point_id, owner_issuer, owner_subject, created_at, updated_at) "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", params.MeshID)
@@ -72,6 +72,21 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("tracing_enabled", params.TracingEnabled)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("owner_access_point_id", converters.OptionalValuer(params.OwnerAccessPointID, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("owner_issuer", converters.OptionalValuer(params.OwnerIssuer, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("owner_subject", converters.OptionalValuer(params.OwnerSubject, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
 	sqlText__ += " "
 	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
@@ -97,6 +112,18 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
+	})
+
+	cvt__7 := converters.OptionalScanner(&result__.OwnerAccessPointID, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__8 := converters.OptionalScanner(&result__.OwnerIssuer, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__9 := converters.OptionalScanner(&result__.OwnerSubject, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
 	})
 
 	var targets__ []any
@@ -137,6 +164,15 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 
 				case "tracing_enabled":
 					targets__[i__] = &result__.TracingEnabled
+
+				case "owner_access_point_id":
+					targets__[i__] = cvt__7
+
+				case "owner_issuer":
+					targets__[i__] = cvt__8
+
+				case "owner_subject":
+					targets__[i__] = cvt__9
 
 				case "last_turn_sequence":
 					targets__[i__] = &result__.LastTurnSequence
@@ -216,6 +252,18 @@ func (q *generatedConversationQueries) GetConversation(ctx context.Context, id C
 		})
 	})
 
+	cvt__7 := converters.OptionalScanner(&result__.OwnerAccessPointID, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__8 := converters.OptionalScanner(&result__.OwnerIssuer, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__9 := converters.OptionalScanner(&result__.OwnerSubject, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -254,6 +302,15 @@ func (q *generatedConversationQueries) GetConversation(ctx context.Context, id C
 
 				case "tracing_enabled":
 					targets__[i__] = &result__.TracingEnabled
+
+				case "owner_access_point_id":
+					targets__[i__] = cvt__7
+
+				case "owner_issuer":
+					targets__[i__] = cvt__8
+
+				case "owner_subject":
+					targets__[i__] = cvt__9
 
 				case "last_turn_sequence":
 					targets__[i__] = &result__.LastTurnSequence
@@ -333,6 +390,18 @@ func (q *generatedConversationQueries) GetConversationByExternalID(ctx context.C
 		})
 	})
 
+	cvt__7 := converters.OptionalScanner(&result__.OwnerAccessPointID, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__8 := converters.OptionalScanner(&result__.OwnerIssuer, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__9 := converters.OptionalScanner(&result__.OwnerSubject, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -371,6 +440,15 @@ func (q *generatedConversationQueries) GetConversationByExternalID(ctx context.C
 
 				case "tracing_enabled":
 					targets__[i__] = &result__.TracingEnabled
+
+				case "owner_access_point_id":
+					targets__[i__] = cvt__7
+
+				case "owner_issuer":
+					targets__[i__] = cvt__8
+
+				case "owner_subject":
+					targets__[i__] = cvt__9
 
 				case "last_turn_sequence":
 					targets__[i__] = &result__.LastTurnSequence

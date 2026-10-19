@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -71,8 +70,9 @@ func NewMCPAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.Convers
 		channelQueries: convdb.NewNotificationChannelQueries(db),
 		router:         mux,
 	}
-	mux.HandleFunc("/mcp/meshes/{mesh_id}", a.handleMesh)
-	mux.HandleFunc("/mcp/routes/{route_id}", a.handleRoute)
+	for _, target := range pathTargets {
+		mux.HandleFunc("/mcp"+target, a.serve)
+	}
 	return a
 }
 
@@ -80,61 +80,34 @@ func (a *MCPAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.router.ServeHTTP(w, r)
 }
 
-func (a *MCPAPI) handleMesh(w http.ResponseWriter, r *http.Request) {
-	var meshOrdinal optional.Optional[int]
-	if s := r.URL.Query().Get("version_ordinal"); s != "" {
-		n, err := strconv.ParseInt(s, 10, 32)
-		if err != nil {
-			parameterErrorResponse{"version_ordinal", "invalid version_ordinal"}.WriteResponse(w)
-			return
-		}
-		meshOrdinal = optional.Of(int(n))
-	}
-	var meshLabel optional.Optional[string]
-	if s := r.URL.Query().Get("version_label"); s != "" {
-		meshLabel = optional.Of(s)
-	}
-	a.serve(w, r, optional.Of(mesh.ID(r.PathValue("mesh_id"))), meshOrdinal, meshLabel, optional.Nil[mesh.RouteID]())
-}
-
-func (a *MCPAPI) handleRoute(w http.ResponseWriter, r *http.Request) {
-	a.serve(w, r, optional.Nil[mesh.ID](), optional.Nil[int](), optional.Nil[string](), optional.Of(mesh.RouteID(r.PathValue("route_id"))))
-}
-
-// serve resolves the mesh and the conversation options, and hands the HTTP
-// request to an MCP server for that mesh.
-func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) {
-	options, resp := optionSetFromHeaders(r)
+// serve resolves the mesh version the path names and the conversation
+// options, and hands the HTTP request to an MCP server for that mesh version.
+func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
+	target, resp := pathTargetOf(r)
 	if resp != nil {
 		resp.WriteResponse(w)
 		return
 	}
-	// The conversation_id parameter is the external ID of the conversation,
-	// as the header is.
-	if s := r.URL.Query().Get("conversation_id"); s != "" {
-		externalID, resp := mergeOptional(r, options.ExternalID, optional.Of(s), "external ID")
-		if resp != nil {
-			resp.WriteResponse(w)
-			return
-		}
-		options.ExternalID = externalID
+	settings, requestTags, resp := settingsFromHeaders(r)
+	if resp != nil {
+		resp.WriteResponse(w)
+		return
 	}
-
 	type resolved struct {
 		server *mcpMeshServer
 		resp   response
 	}
 	res, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (resolved, error) {
-		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, meshID, meshOrdinal, meshLabel, routeID)
+		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return resolved{resp: notFoundResponse{"mesh not found"}}, nil
+			return resolved{resp: notFoundResponse{"mesh version or route not found"}}, nil
 		}
 		if err != nil {
 			return resolved{}, err
 		}
 		// The tools of an existing conversation are those of its mesh version.
-		if options.ExternalID.HasValue() {
-			convo, err := a.convoStore.GetByExternalID(ctx, options.ExternalID.Value())
+		if settings.ExternalID.HasValue() {
+			convo, err := a.convoStore.GetByExternalID(ctx, settings.ExternalID.Value())
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return resolved{}, err
 			}
@@ -149,11 +122,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request, meshID optional.O
 				meshVersionID = convo.MeshVersionID
 			}
 		}
-		convoOpts, resp := options.conversationOptions(r.WithContext(ctx), a.channelQueries)
-		if resp != nil {
-			return resolved{resp: resp}, nil
-		}
-		requestOpts, resp := options.requestOptions(r)
+		convoOpts, resp := settings.options(ctx, a.channelQueries, headerNotificationChannel)
 		if resp != nil {
 			return resolved{resp: resp}, nil
 		}
@@ -162,9 +131,9 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request, meshID optional.O
 			meshID:        resolvedMeshID,
 			mesh:          m,
 			meshVersionID: meshVersionID,
-			externalID:    options.ExternalID,
+			externalID:    settings.ExternalID,
 			convoOpts:     convoOpts,
-			requestOpts:   requestOpts,
+			requestTags:   requestTags,
 		}}, nil
 	})
 	if err != nil {
@@ -193,7 +162,7 @@ type mcpMeshServer struct {
 	meshVersionID mesh.VersionID
 	externalID    optional.Optional[string]
 	convoOpts     []runtime.ConversationOption
-	requestOpts   []conversation.RequestOption
+	requestTags   []*conversation.Tag
 }
 
 func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
@@ -390,7 +359,7 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		if len(invalidRefs) > 0 {
 			return mcpToolRequest{}, &mcpInputError{"the arguments contain invalid references"}
 		}
-		requestID, err := m.Request(ctx, convo, toolName, message, s.requestOpts...)
+		requestID, err := m.Request(ctx, convo, toolName, message, conversation.WithRequestTags(s.requestTags))
 		if err != nil {
 			if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
 				msg := "the arguments are invalid"

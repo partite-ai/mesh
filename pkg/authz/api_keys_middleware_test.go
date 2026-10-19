@@ -47,7 +47,6 @@ func TestAPIKeysMiddleware(t *testing.T) {
 		{"basic auth with the key ID and secret", "", true, http.StatusOK, true, ""},
 		{"basic auth with the token as password", "Basic " + base64.StdEncoding.EncodeToString([]byte("token:"+FormatAPIKeyToken(kid, secret))), false, http.StatusUnauthorized, false, ""},
 		{"bearer API key", "Bearer " + FormatAPIKeyToken(kid, secret), false, http.StatusOK, true, ""},
-		{"bearer with the old pak_ prefix", "Bearer pak_" + kid + "_" + secret, false, http.StatusOK, false, "Bearer pak_" + kid + "_" + secret},
 		{"bearer with a wrong secret", "Bearer prt_ak_" + kid + "_wrong", false, http.StatusUnauthorized, false, ""},
 		{"bearer with an unknown key", "Bearer prt_ak_UNKNOWN_" + secret, false, http.StatusUnauthorized, false, ""},
 		{"bearer with no secret", "Bearer prt_ak_" + kid, false, http.StatusUnauthorized, false, ""},

@@ -2,6 +2,7 @@ package graph
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -85,6 +86,14 @@ type Resolver struct {
 	workspaceRegistry                               *workspace.Registry
 	workspaceDownloads                              *download.Issuer
 	memoryService                                   *memory.Service
+	accessPointQueries                              configuration.AccessPointQueries
+	accessPointIssuerQueries                        configuration.AccessPointIssuerQueries
+	accessPointClientQueries                        configuration.AccessPointClientQueries
+	accessPointClientSecretQueries                  configuration.AccessPointClientSecretQueries
+
+	// publicBaseURL is the scheme and host access point URLs start with. When
+	// it is nil they are taken from the request.
+	publicBaseURL *url.URL
 }
 
 func NewResolver(
@@ -101,6 +110,7 @@ func NewResolver(
 	workspaceRegistry *workspace.Registry,
 	workspaceDownloads *download.Issuer,
 	memoryService *memory.Service,
+	publicBaseURL *url.URL,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -149,68 +159,73 @@ func NewResolver(
 	taskAgentAssociationQueries := configuration.NewTaskAgentAssociationQueries(db)
 
 	return &Resolver{
-		agentVersionQueries:                  agentVersionQueries,
-		agentQueries:                         agentQueries,
-		inputQueries:                         inputQueries,
-		linkQueries:                          linkQueries,
-		meshVersionQueries:                   meshVersionQueries,
-		meshQueries:                          meshQueries,
-		inputResponseQueries:                 inputResponseQueries,
-		linkResponseQueries:                  linkResponseQueries,
-		mcpConnectionQueries:                 mcpConnectionQueries,
-		mcpConnectionAgentAssociationQueries: mcpConnectionAgentAssociationQueries,
-		mcpConnectionSubscriptionQueries:     configuration.NewMcpConnectionSubscriptionQueries(db),
-		mcpConnectionTunnelKeyQueries:        configuration.NewMcpConnectionTunnelKeyQueries(db),
-		mcpTunnelStore:                       confruntime.NewMcpTunnelStore(db),
-		apiKeyQueries:                        apiKeyQueries,
-		webhookDestinationQueries:            webhookDestinationQueries,
-		webhookHandlerQueries:                webhookHandlerQueries,
-		modelProviderQueries:                 modelProviderQueries,
-		modelProfileQueries:                  modelProfileQueries,
-		embeddingProfileQueries:              embeddingProfileQueries,
-		providers:                            provider.Default,
-		memoryStoreQueries:                   memoryStoreQueries,
-		memoryStoreScopeQueries:              memoryStoreScopeQueries,
-		memoryInteractionProfileQueries:      memoryInteractionProfileQueries,
+		agentVersionQueries:                             agentVersionQueries,
+		agentQueries:                                    agentQueries,
+		inputQueries:                                    inputQueries,
+		linkQueries:                                     linkQueries,
+		meshVersionQueries:                              meshVersionQueries,
+		meshQueries:                                     meshQueries,
+		inputResponseQueries:                            inputResponseQueries,
+		linkResponseQueries:                             linkResponseQueries,
+		mcpConnectionQueries:                            mcpConnectionQueries,
+		mcpConnectionAgentAssociationQueries:            mcpConnectionAgentAssociationQueries,
+		mcpConnectionSubscriptionQueries:                configuration.NewMcpConnectionSubscriptionQueries(db),
+		mcpConnectionTunnelKeyQueries:                   configuration.NewMcpConnectionTunnelKeyQueries(db),
+		mcpTunnelStore:                                  confruntime.NewMcpTunnelStore(db),
+		accessPointQueries:                              configuration.NewAccessPointQueries(db),
+		accessPointIssuerQueries:                        configuration.NewAccessPointIssuerQueries(db),
+		accessPointClientQueries:                        configuration.NewAccessPointClientQueries(db),
+		accessPointClientSecretQueries:                  configuration.NewAccessPointClientSecretQueries(db),
+		publicBaseURL:                                   publicBaseURL,
+		apiKeyQueries:                                   apiKeyQueries,
+		webhookDestinationQueries:                       webhookDestinationQueries,
+		webhookHandlerQueries:                           webhookHandlerQueries,
+		modelProviderQueries:                            modelProviderQueries,
+		modelProfileQueries:                             modelProfileQueries,
+		embeddingProfileQueries:                         embeddingProfileQueries,
+		providers:                                       provider.Default,
+		memoryStoreQueries:                              memoryStoreQueries,
+		memoryStoreScopeQueries:                         memoryStoreScopeQueries,
+		memoryInteractionProfileQueries:                 memoryInteractionProfileQueries,
 		memoryInteractionProfileAgentAssociationQueries: memoryInteractionProfileAgentAssociationQueries,
-		modelSetQueries:                 modelSetQueries,
-		modelSetRuleQueries:             modelSetRuleQueries,
-		traceQueries:                    traceQueries,
-		requestQueries:                  requestQueries,
-		messageQueries:                  messageQueries,
-		hopQueries:                      hopQueries,
-		modelTraceQueries:               modelTraceQueries,
-		snapshotQueries:                 snapshotQueries,
-		conversationResourceQueries:     conversationResourceQueries,
-		conversationQueries:             conversationQueries,
-		conversationRequestQueries:      conversationRequestQueries,
-		requestOutputQueries:            requestOutputQueries,
-		mcpConnectionStore:              mcpConnectionStore,
-		oauthClient:                     oauthClient,
-		gateway:                         gateway,
-		db:                              db,
-		mcpRoundTripper:                 mcpRoundTripper,
-		routeQueries:                    routeQueries,
-		installedParticleQueries:        installedParticleQueries,
-		webhookHandlerArtifactQueries:   webhookHandlerArtifactQueries,
-		particleArtifactQueries:         particleArtifactQueries,
-		credentials:                     credentials,
-		particleAgentAssociationQueries: particleAgentAssociationQueries,
-		workspaceQueries:                workspaceQueries,
-		installedParticleMountQueries:   installedParticleMountQueries,
-		workspacePendingDeleteQueries:   workspacePendingDeleteQueries,
-		particleService:                 particleService,
-		webhookRuntime:                  webhookRuntime,
-		oauthExchangeStore:              oauthExchangeStore,
-		oauthCallbackURL:                oauthCallbackURL,
-		taskDefinitionQueries:           taskDefinitionQueries,
-		taskDefinitionUIFormQueries:     configuration.NewTaskDefinitionUIFormQueries(db),
-		taskAgentAssociationQueries:     taskAgentAssociationQueries,
-		skillQueries:                    configuration.NewSkillQueries(db),
-		skillAgentAssociationQueries:    configuration.NewSkillAgentAssociationQueries(db),
-		skillFileQueries:                configuration.NewSkillFileQueries(db),
-		workspaceRegistry:               workspaceRegistry,
-		workspaceDownloads:              workspaceDownloads,
-		memoryService:                   memoryService,
+		modelSetQueries:                                 modelSetQueries,
+		modelSetRuleQueries:                             modelSetRuleQueries,
+		traceQueries:                                    traceQueries,
+		requestQueries:                                  requestQueries,
+		messageQueries:                                  messageQueries,
+		hopQueries:                                      hopQueries,
+		modelTraceQueries:                               modelTraceQueries,
+		snapshotQueries:                                 snapshotQueries,
+		conversationResourceQueries:                     conversationResourceQueries,
+		conversationQueries:                             conversationQueries,
+		conversationRequestQueries:                      conversationRequestQueries,
+		requestOutputQueries:                            requestOutputQueries,
+		mcpConnectionStore:                              mcpConnectionStore,
+		oauthClient:                                     oauthClient,
+		gateway:                                         gateway,
+		db:                                              db,
+		mcpRoundTripper:                                 mcpRoundTripper,
+		routeQueries:                                    routeQueries,
+		installedParticleQueries:                        installedParticleQueries,
+		webhookHandlerArtifactQueries:                   webhookHandlerArtifactQueries,
+		particleArtifactQueries:                         particleArtifactQueries,
+		credentials:                                     credentials,
+		particleAgentAssociationQueries:                 particleAgentAssociationQueries,
+		workspaceQueries:                                workspaceQueries,
+		installedParticleMountQueries:                   installedParticleMountQueries,
+		workspacePendingDeleteQueries:                   workspacePendingDeleteQueries,
+		particleService:                                 particleService,
+		webhookRuntime:                                  webhookRuntime,
+		oauthExchangeStore:                              oauthExchangeStore,
+		oauthCallbackURL:                                oauthCallbackURL,
+		taskDefinitionQueries:                           taskDefinitionQueries,
+		taskDefinitionUIFormQueries:                     configuration.NewTaskDefinitionUIFormQueries(db),
+		taskAgentAssociationQueries:                     taskAgentAssociationQueries,
+		skillQueries:                                    configuration.NewSkillQueries(db),
+		skillAgentAssociationQueries:                    configuration.NewSkillAgentAssociationQueries(db),
+		skillFileQueries:                                configuration.NewSkillFileQueries(db),
+		workspaceRegistry:                               workspaceRegistry,
+		workspaceDownloads:                              workspaceDownloads,
+		memoryService:                                   memoryService,
 	}
 }

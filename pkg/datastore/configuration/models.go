@@ -55,6 +55,10 @@ type SkillFileID = common.EntityID[SkillFile]
 type WorkspaceID = common.EntityID[Workspace]
 type InstalledParticleMountID = common.EntityID[InstalledParticleMount]
 type WorkspacePendingDeleteID = common.EntityID[WorkspacePendingDelete]
+type AccessPointID = common.EntityID[AccessPoint]
+type AccessPointIssuerID = common.EntityID[AccessPointIssuer]
+type AccessPointClientID = common.EntityID[AccessPointClient]
+type AccessPointClientSecretID = common.EntityID[AccessPointClientSecret]
 
 type LinkStableID string
 
@@ -113,6 +117,10 @@ func init() {
 	common.RegisterIDType[Workspace]("cwsp")
 	common.RegisterIDType[InstalledParticleMount]("cipm")
 	common.RegisterIDType[WorkspacePendingDelete]("cwpd")
+	common.RegisterIDType[AccessPoint]("capt")
+	common.RegisterIDType[AccessPointIssuer]("capi")
+	common.RegisterIDType[AccessPointClient]("capc")
+	common.RegisterIDType[AccessPointClientSecret]("caps")
 }
 
 type Agent struct {
@@ -1311,4 +1319,114 @@ type workspacePendingDeleteQueries interface {
 	EnqueueWorkspacePendingDelete(ctx context.Context, workspaceID WorkspaceID, scope WorkspaceScope) error
 	ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, limit int) ([]*WorkspacePendingDelete, error)
 	MarkWorkspacePendingDeleteFailed(ctx context.Context, id WorkspacePendingDeleteID, lastError string) error
+}
+
+// AccessPoint is a configured way into meshes for callers who sign in with a
+// token rather than an API key. It names the meshes and routes its callers may
+// use, the tags they carry, and the issuers whose tokens it accepts.
+type AccessPoint struct {
+	ID          AccessPointID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+
+	// Tags are carried by every caller through the access point.
+	Tags []*common.Tag `modelg:"converter:json"`
+
+	// AuthorizationServerURL is advertised to MCP clients as where to log in.
+	// It is set on its own rather than taken from a trusted issuer, because a
+	// provider's metadata location and the iss in its tokens often differ.
+	AuthorizationServerURL optional.Optional[string]
+
+	// ClientTokenLifetimeSeconds is how long a token issued to a client lasts.
+	ClientTokenLifetimeSeconds int
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type accessPointQueries interface {
+	CreateAccessPoint(ctx context.Context, params *AccessPointCreateParams) (*AccessPoint, error)
+	UpdateAccessPoint(ctx context.Context, id AccessPointID, params *AccessPointUpdateParams) (*AccessPoint, error)
+	GetAccessPoint(ctx context.Context, id AccessPointID) (*AccessPoint, error)
+	DeleteAccessPoint(ctx context.Context, id AccessPointID) error
+	FindAllAccessPoints(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[AccessPoint, string], error)
+	FindAllAccessPointsCount(ctx context.Context, query optional.Optional[string]) (int, error)
+	FindAccessPointIDs(ctx context.Context) ([]AccessPointID, error)
+
+	// LockAccessPoint takes a write lock on the access point's row, so two
+	// writers that change what belongs to it, such as its signing keys, take
+	// turns. It changes nothing.
+	LockAccessPoint(ctx context.Context, id AccessPointID) error
+}
+
+// AccessPointIssuer is an issuer whose tokens an access point accepts. Exactly
+// one of JwksURL and JWKS is set.
+type AccessPointIssuer struct {
+	ID            AccessPointIssuerID `modelg:"pk,computed"`
+	AccessPointID AccessPointID       `modelg:"immutable"`
+
+	// Issuer is the iss a token from this issuer carries.
+	Issuer string
+
+	// Audience, when set, must be in a token's aud. When it is unset, aud is
+	// not checked.
+	Audience optional.Optional[string]
+
+	// JwksURL is where the issuer publishes its key set.
+	JwksURL optional.Optional[string]
+
+	// JWKS is a key set uploaded for an issuer that publishes none, such as a
+	// backend that signs tokens for its own users.
+	JWKS optional.Optional[json.RawMessage] `modelg:"converter:json"`
+
+	CreatedAt time.Time `modelg:"computed"`
+}
+
+type accessPointIssuerQueries interface {
+	CreateAccessPointIssuer(ctx context.Context, accessPointID AccessPointID, issuer string, audience optional.Optional[string], jwksURL optional.Optional[string], jwks optional.Optional[json.RawMessage]) (*AccessPointIssuer, error)
+	FindAccessPointIssuers(ctx context.Context, accessPointID AccessPointID) ([]*AccessPointIssuer, error)
+	DeleteAccessPointIssuers(ctx context.Context, accessPointID AccessPointID) error
+}
+
+// AccessPointClient is a caller that signs in with a client ID and a secret and
+// gets a token from the access point. A client can hold several secrets, so a
+// secret can be replaced without changing the client ID or its claims.
+type AccessPointClient struct {
+	ID            AccessPointClientID `modelg:"pk,computed"`
+	AccessPointID AccessPointID       `modelg:"immutable"`
+	ClientID      string              `modelg:"immutable"`
+	Name          string
+
+	// Claims are copied into every token the client gets.
+	Claims json.RawMessage `modelg:"converter:json"`
+
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
+}
+
+type accessPointClientQueries interface {
+	createAccessPointClient(ctx context.Context, accessPointID AccessPointID, clientID string, name string, claims json.RawMessage) (*AccessPointClient, error)
+	UpdateAccessPointClient(ctx context.Context, id AccessPointClientID, name optional.Optional[string], claims optional.Optional[json.RawMessage]) (*AccessPointClient, error)
+	GetAccessPointClient(ctx context.Context, id AccessPointClientID) (*AccessPointClient, error)
+	GetAccessPointClientByClientID(ctx context.Context, accessPointID AccessPointID, clientID string) (*AccessPointClient, error)
+	FindAccessPointClients(ctx context.Context, accessPointID AccessPointID) ([]*AccessPointClient, error)
+	DeleteAccessPointClient(ctx context.Context, id AccessPointClientID) error
+}
+
+// AccessPointClientSecret is one secret of a client. Only its hash is stored.
+type AccessPointClientSecret struct {
+	ID                  AccessPointClientSecretID `modelg:"pk,computed"`
+	AccessPointClientID AccessPointClientID       `modelg:"immutable"`
+	SecretHash          []byte                    `modelg:"immutable"`
+	ExpiresAt           optional.Optional[time.Time]
+	LastUsedAt          optional.Optional[time.Time]
+	CreatedAt           time.Time `modelg:"computed"`
+}
+
+type accessPointClientSecretQueries interface {
+	createAccessPointClientSecret(ctx context.Context, accessPointClientID AccessPointClientID, secretHash []byte, expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, error)
+	GetAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID) (*AccessPointClientSecret, error)
+	FindAccessPointClientSecrets(ctx context.Context, accessPointClientID AccessPointClientID) ([]*AccessPointClientSecret, error)
+	DeleteAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID) error
+	TouchAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID, lastUsedAt time.Time) error
 }

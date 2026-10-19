@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -29,6 +30,10 @@ type DBStore struct {
 	sealer      Sealer
 	credentials credentialdb.CredentialQueries
 	secrets     credentialdb.CredentialSecretQueries
+
+	// updateMu keeps this process's updates from overlapping, since it is the
+	// only process using the database.
+	updateMu sync.Mutex
 }
 
 var _ Store = (*DBStore)(nil)
@@ -286,6 +291,90 @@ func (s *DBStore) DeleteOwner(ctx context.Context, owner Owner) error {
 		return struct{}{}, s.credentials.DeleteOwnerCredentials(ctx, string(owner.Kind), owner.ID)
 	})
 	return err
+}
+
+func (s *DBStore) Read(ctx context.Context, key Key) (*Stored, error) {
+	return tx.DoTx(ctx, s.db, readTransaction, func(ctx context.Context) (*Stored, error) {
+		return s.ReadIn(ctx, key, credentialdb.LockModeNone)
+	})
+}
+
+func (s *DBStore) Update(ctx context.Context, key Key, change func(current *Stored) (*Credential, error)) error {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	_, err := tx.DoTx(ctx, s.db, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, s.UpdateIn(ctx, key, credentialdb.LockModeNone, change)
+	})
+	return err
+}
+
+// ReadIn reads a credential with every secret but its access token, reading
+// its row with lockMode. It runs in the transaction of ctx.
+func (s *DBStore) ReadIn(ctx context.Context, key Key, lockMode credentialdb.LockMode) (*Stored, error) {
+	row, err := s.row(ctx, key, lockMode)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := s.secrets.FindCredentialSecrets(ctx, row.ID)
+	if err != nil {
+		return nil, err
+	}
+	stored := &Stored{Method: row.Method, Metadata: json.RawMessage(row.Metadata), Secrets: map[SecretRole][]byte{}}
+	for _, secret := range sealed {
+		role := SecretRole(secret.Role)
+		if role == SecretRoleAccessToken {
+			continue
+		}
+		value, err := s.sealer.Open(secret.Value)
+		if err != nil {
+			return nil, fmt.Errorf("open the %s secret: %w", role, err)
+		}
+		stored.Secrets[role] = value
+	}
+	return stored, nil
+}
+
+// UpdateIn is Update, reading the credential's row with lockMode. It runs in
+// the transaction of ctx.
+func (s *DBStore) UpdateIn(ctx context.Context, key Key, lockMode credentialdb.LockMode, change func(current *Stored) (*Credential, error)) error {
+	current, err := s.ReadIn(ctx, key, lockMode)
+	if err != nil {
+		return err
+	}
+	next, err := change(current)
+	if err != nil || next == nil {
+		return err
+	}
+	if err := s.Put(ctx, key, next); err != nil {
+		return err
+	}
+	row, err := s.row(ctx, key, credentialdb.LockModeNone)
+	if err != nil {
+		return err
+	}
+	for role := range current.Secrets {
+		if _, ok := next.Secrets[role]; ok {
+			continue
+		}
+		if err := s.secrets.DeleteCredentialSecret(ctx, row.ID, string(role)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *DBStore) FindKeys(ctx context.Context, method string) ([]Key, error) {
+	return tx.DoTx(ctx, s.db, readTransaction, func(ctx context.Context) ([]Key, error) {
+		rows, err := s.credentials.FindCredentialsByMethod(ctx, method)
+		if err != nil {
+			return nil, err
+		}
+		keys := make([]Key, 0, len(rows))
+		for _, row := range rows {
+			keys = append(keys, Key{Owner: Owner{Kind: OwnerKind(row.OwnerKind), ID: row.OwnerID}, Name: row.Name})
+		}
+		return keys, nil
+	})
 }
 
 func (s *DBStore) row(ctx context.Context, key Key, lockMode credentialdb.LockMode) (*credentialdb.Credential, error) {

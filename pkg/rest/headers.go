@@ -43,50 +43,32 @@ func (e *headerError) Error() string {
 	return e.Header + ": " + e.Message
 }
 
-// optionSetFromHeaders reads the conversation/request headers (external ID, conversation tags, request tags, notification channel, and tracing).
-func optionSetFromHeaders(r *http.Request) (*optionSet, response) {
-	var os optionSet
-
-	externalID, herr := externalIDHeader(r.Header)
-	if herr != nil {
+// settingsFromHeaders reads the headers MCP and AG-UI callers set a new
+// conversation with, and the tags of their requests.
+func settingsFromHeaders(r *http.Request) (*newConversationSettings, []*conversation.Tag, response) {
+	invalid := func(herr *headerError) response {
 		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
+		return &parameterErrorResponse{herr.Header, herr.Message}
 	}
-	os.ExternalID = externalID
-
-	convTags, herr := tagsHeader(r.Header, headerConversationTags)
+	var settings newConversationSettings
+	var herr *headerError
+	if settings.ExternalID, herr = externalIDHeader(r.Header); herr != nil {
+		return nil, nil, invalid(herr)
+	}
+	if settings.Tags, herr = tagsHeader(r.Header, headerConversationTags); herr != nil {
+		return nil, nil, invalid(herr)
+	}
+	if settings.NotificationChannel, herr = notificationChannelHeader(r.Header); herr != nil {
+		return nil, nil, invalid(herr)
+	}
+	if settings.Tracing, herr = tracingHeader(r.Header); herr != nil {
+		return nil, nil, invalid(herr)
+	}
+	requestTags, herr := tagsHeader(r.Header, headerRequestTags)
 	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
+		return nil, nil, invalid(herr)
 	}
-	os.ConversationTags = convTags
-
-	channelID, herr := notificationChannelHeader(r.Header)
-	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
-	}
-	os.NotificationChannel = channelID
-
-	tracingEnabled, herr := tracingHeader(r.Header)
-	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
-	}
-	os.Tracing = tracingEnabled
-
-	reqTags, herr := tagsHeader(r.Header, headerRequestTags)
-	if herr != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid header", slog.String("header", herr.Header), slog.String("error", herr.Message))
-		return nil, &parameterErrorResponse{herr.Header, herr.Message}
-	}
-	for _, t := range reqTags {
-		os.RequestTags = append(os.RequestTags, &conversation.Tag{
-			Name:  t.Name,
-			Value: t.Value,
-		})
-	}
-	return &os, nil
+	return &settings, commonToConversationTags(requestTags), nil
 }
 
 // externalIDHeader reads the Partite-Conversation-External-Id header: its raw

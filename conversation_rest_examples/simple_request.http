@@ -5,50 +5,40 @@
 
 
 // @name createConversation
-POST http://localhost:8080/conversations/new/intents/{{intent_name}}?mesh_id={{mesh_id}}
+POST http://localhost:8080/conversations?wait=50
 Content-Type: application/json
 Authorization: Bearer {{apiToken}}
 
-{{message}}
+{"mesh": {"id": "{{mesh_id}}", "draft": true}, "intent": "{{intent_name}}", "input": {{message}}}
 
 
 ###
-@conversationId = {{createConversation.response.body.$.conversation_id}}
-@requestId = {{createConversation.response.body.$.request_id}}
+@conversationId = {{createConversation.response.body.$.id}}
+@requestId = {{createConversation.response.body.$.request.id}}
 
-// @name getResponse
+// @name getEvents
 GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/events
 Authorization: Bearer {{apiToken}}
 
 ###
-// @name getTask
-GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/task
-Content-Type: application/json
-//Accept: text/event-stream
-#Authorization: Bearer {{apiToken}}
+// @name getRequest
+GET http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}?wait=30
+Authorization: Bearer {{apiToken}}
 
 ###
-@replyTaskId = {{getTask.response.body.$.task_id}}
+@replyTaskId = {{getRequest.response.body.$.tasks[0].id}}
 
 POST http://localhost:8080/conversations/{{conversationId}}/requests/{{requestId}}/tasks/{{replyTaskId}}/complete
 Content-Type: application/json
-//Accept: text/event-stream
-#Authorization: Bearer {{apiToken}}
+Authorization: Bearer {{apiToken}}
 
-"I am doing well, thank you!"
+{"answer": "I am doing well, thank you!"}
 
 ###
 // @name createFollowup
-POST http://localhost:8080/conversations/{{conversationId}}/intents/{{intent_name}}
-Content-Type: application/json
-//Authorization: Bearer {{apiToken}}
-
-{"user_request": "what is my favorite color?"}
-
-###
-@followupRequestId = {{createFollowup.response.body.$.request_id}}
-
-GET http://localhost:8080/conversations/{{conversationId}}/requests/{{followupRequestId}}/response
+POST http://localhost:8080/conversations/{{conversationId}}/requests
 Content-Type: application/json
 Accept: text/event-stream
-//Authorization: Bearer {{apiToken}}
+Authorization: Bearer {{apiToken}}
+
+{"intent": "{{intent_name}}", "input": {"user_request": "what is my favorite color?"}}

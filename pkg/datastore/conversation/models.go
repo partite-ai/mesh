@@ -60,6 +60,13 @@ type Conversation struct {
 	// client sets it when it starts the conversation.
 	TracingEnabled bool `modelg:"immutable"`
 
+	// OwnerAccessPointID, OwnerIssuer and OwnerSubject name the caller that
+	// created the conversation through an access point. They are unset for a
+	// conversation created any other way.
+	OwnerAccessPointID optional.Optional[string] `modelg:"immutable"`
+	OwnerIssuer        optional.Optional[string] `modelg:"immutable"`
+	OwnerSubject       optional.Optional[string] `modelg:"immutable"`
+
 	// LastTurnSequence is the sequence of the turn this conversation recorded
 	// last. A recorder allocates the next one from it, so the turns of a
 	// conversation are numbered from one with no gap between them.

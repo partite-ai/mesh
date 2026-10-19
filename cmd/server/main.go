@@ -16,6 +16,7 @@ import (
 	"github.com/rs/cors"
 	"zombiezen.com/go/sqlite/sqlitex"
 
+	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -49,6 +50,7 @@ type config struct {
 	ServerPort          string `env:"SERVER_PORT" default:"8080"`
 	CloudBaseUrl        string `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
 	CloudApiToken       string `env:"CLOUD_API_TOKEN" default:""`
+	PublicBaseURL       string `env:"PUBLIC_BASE_URL" default:""`
 	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`     // Deprecated: use CLOUD_API_TOKEN.
 	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""` // Deprecated: use CLOUD_API_TOKEN.
 	ConfigurationMode   string `env:"CONFIGURATION_MODE" default:"cloud"`
@@ -323,11 +325,19 @@ func run(ctx context.Context) error {
 		filestoreBackend,
 	)
 
+	var publicBaseURL *url.URL
+	if conf.PublicBaseURL != "" {
+		publicBaseURL, err = url.Parse(conf.PublicBaseURL)
+		if err != nil {
+			return fmt.Errorf("failed to parse PUBLIC_BASE_URL: %w", err)
+		}
+	}
+
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
 			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, workspaceReg, filestoreBackend,
-			conf.DownloadLinkTTL, memorySettings)
+			conf.DownloadLinkTTL, memorySettings, publicBaseURL)
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
@@ -432,7 +442,7 @@ func run(ctx context.Context) error {
 	mcpQueueProvider.RegisterMcpQueueAPIs(mux, scopeChecker, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
-	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, conversation.NewConversationQueries(txDB))
+	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore)
 	notificationChannelAPI := rest.NewNotificationChannelAPI(txDB, txp.ChangeNotifier())
 	webhookDestResolver := configProvider.WebhookDestinationResolver()
 
@@ -442,15 +452,20 @@ func run(ctx context.Context) error {
 		convoStore,
 	)
 
-	mux.Handle("/conversations/", authz.RequireScopeMiddleware(
+	conversationsAPI := authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		runtimeAPI,
-	))
+	)
+	// POST /conversations has no trailing slash, which the subtree pattern
+	// alone would redirect.
+	mux.Handle("/conversations", conversationsAPI)
+	mux.Handle("/conversations/", conversationsAPI)
+	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore)
 	mux.Handle("/agui/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
-		rest.NewAGUIAPI(txDB, meshProvider, convoStore),
+		aguiAPI,
 	))
 	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore)
 	mux.Handle("/mcp/meshes/", authz.RequireScopeMiddleware(
@@ -469,6 +484,24 @@ func run(ctx context.Context) error {
 		notificationChannelAPI,
 	))
 	mux.Handle("/webhooks/", webhookAPI)
+
+	// Callers through an access point sign in with a token the access point
+	// checks itself, so the APIs they reach need no scope.
+	accessPointAPI := http.NewServeMux()
+	accessPointAPI.Handle("/conversations", runtimeAPI)
+	accessPointAPI.Handle("/conversations/", runtimeAPI)
+	accessPointAPI.Handle("/mcp/meshes/", mcpAPI)
+	accessPointAPI.Handle("/mcp/routes/", mcpAPI)
+	accessPointAPI.Handle("/agui/", aguiAPI)
+	credentials := configProvider.Credentials()
+	accessPointResolver := configProvider.AccessPointResolver()
+	accesspoint.NewResourceServer(
+		accessPointResolver,
+		accesspoint.NewVerifier(&http.Client{Timeout: 10 * time.Second}, credentials),
+		publicBaseURL,
+		accessPointAPI,
+	).Register(mux)
+	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(mux)
 
 	apiKeyResolver := configProvider.APIKeyResolver()
 	rootHandler := authz.APIKeysMiddleware(

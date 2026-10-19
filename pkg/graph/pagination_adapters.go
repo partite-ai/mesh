@@ -828,3 +828,48 @@ func (a *memoryInteractionProfilePaginatedQueryAdapter) MakeEdge(row *common.Pag
 		Cursor: row.Cursor,
 	}
 }
+
+type accessPointsPaginatedQueryAdapter struct {
+	q       configuration.AccessPointQueries
+	order   model.Order
+	orderBy model.AccessPointOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *accessPointsPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllAccessPointsCount(ctx, a.query)
+}
+
+func (a *accessPointsPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.AccessPoint, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.AccessPointOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.AccessPointOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllAccessPoints(ctx, op)
+}
+
+func (a *accessPointsPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *accessPointsPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.AccessPoint, string]) *model.AccessPointEdge {
+	return &model.AccessPointEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}

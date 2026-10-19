@@ -164,6 +164,24 @@ scalar RouteID
   )
   @jsonSchema(schema: { type: "string" })
 
+scalar AccessPointID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar AccessPointClientID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar AccessPointClientSecretID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientSecretID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
 scalar TaskDefinitionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionID"
@@ -2031,6 +2049,15 @@ type Query {
     id: MemoryInteractionProfileID!
   ): MemoryInteractionProfile
   memoryInteractionProfileByName(name: String!): MemoryInteractionProfile
+
+  accessPoints(
+    first: Int! = 10
+    after: String
+    order_by: AccessPointOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): AccessPointsConnection!
+  accessPoint(id: AccessPointID!): AccessPoint
 }
 
 input NewMesh {
@@ -3313,6 +3340,32 @@ type Mutation {
   deleteMemoryInteractionProfiles(
     memoryInteractionProfileIDs: [MemoryInteractionProfileID!]!
   ): DeleteResults!
+
+  createAccessPoint(input: NewAccessPoint!): AccessPoint!
+  updateAccessPoint(id: AccessPointID!, input: UpdateAccessPoint!): AccessPoint!
+  "Delete access points with their clients, secrets and signing keys."
+  deleteAccessPoints(accessPointIDs: [AccessPointID!]!): DeleteResults!
+
+  "Adds a client that signs in with a secret. The client's first secret is in the result and is never readable again."
+  createAccessPointClient(input: NewAccessPointClient!): CreateAccessPointClientResult!
+  updateAccessPointClient(id: AccessPointClientID!, input: UpdateAccessPointClient!): AccessPointClient!
+  deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
+
+  """
+  Adds a secret to a client, so the client's secret can be replaced without
+  changing its client ID. The secret is in the result and is never readable
+  again.
+  """
+  createAccessPointClientSecret(accessPointClientID: AccessPointClientID!, expiresAt: Time): CreateAccessPointClientSecretResult!
+  deleteAccessPointClientSecrets(accessPointClientSecretIDs: [AccessPointClientSecretID!]!): DeleteResults!
+
+  """
+  Replaces the key that signs the tokens an access point issues to its clients.
+  Keys rotate on their own once a year. The old key keeps checking the tokens
+  it signed until they expire, unless dropPrevious is set, in which case they
+  stop working at once.
+  """
+  rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
 }
 
 type ParticleArtifact
@@ -4961,4 +5014,150 @@ input UpdateMemoryInteractionProfile {
 input NewMemoryInteractionProfileAgentAssociation {
   "The ID of the memory interaction profile to give this agent version."
   memoryInteractionProfileID: MemoryInteractionProfileID!
+}
+
+enum AccessPointOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"""
+A configured way into meshes for callers who sign in with a token rather than
+an API key. It names the tags its callers carry and the issuers whose tokens it
+accepts.
+"""
+type AccessPoint
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPoint"
+  ) {
+  id: AccessPointID!
+  name: String!
+  description: String
+  """
+  Where callers reach the access point. Tokens it issues to its clients carry
+  it as their iss and aud.
+  """
+  url: String!
+  "Carried by every caller through the access point."
+  tags: [Tag!]! @goField(name: "Tags")
+  "Advertised to MCP clients as where to log in."
+  authorizationServerUrl: String @goField(name: "AuthorizationServerURL")
+  "How long a token issued to a client lasts, from 300 to 86400 seconds."
+  clientTokenLifetimeSeconds: Int!
+  issuers: [AccessPointIssuer!]!
+  clients: [AccessPointClient!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"An issuer whose tokens an access point accepts."
+type AccessPointIssuer
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointIssuer"
+  ) {
+  "The iss a token from this issuer carries."
+  issuer: String!
+  "Must be in a token's aud. When it is unset, aud is not checked."
+  audience: String
+  "Where the issuer publishes its key set. Exactly one of jwksUrl and jwks is set."
+  jwksUrl: String @goField(name: "JwksURL")
+  "A key set uploaded for an issuer that publishes none."
+  jwks: JSON @goField(name: "JWKS")
+}
+
+"A caller that signs in with a client ID and a secret and gets a token from the access point."
+type AccessPointClient
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClient"
+  ) {
+  id: AccessPointClientID!
+  clientId: String! @goField(name: "ClientID")
+  name: String!
+  "Copied into every token the client gets."
+  claims: JSON!
+  secrets: [AccessPointClientSecret!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"One secret of a client. Only its hash is stored."
+type AccessPointClientSecret
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientSecret"
+  ) {
+  id: AccessPointClientSecretID!
+  expiresAt: Time
+  "When the secret last signed in. A secret that stopped being used is safe to delete."
+  lastUsedAt: Time
+  createdAt: Time!
+}
+
+type AccessPointsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [AccessPointEdge!]!
+}
+
+type AccessPointEdge {
+  node: AccessPoint!
+  cursor: String!
+}
+
+type CreateAccessPointClientResult {
+  client: AccessPointClient!
+  "The client's first secret. It is returned only here."
+  secret: String!
+}
+
+type CreateAccessPointClientSecretResult {
+  clientSecret: AccessPointClientSecret!
+  "The secret. It is returned only here."
+  secret: String!
+}
+
+input AccessPointIssuerInput {
+  issuer: String!
+  """
+  Must be in a token's aud. Left out, it is the access point's URL; null means
+  aud is not checked, which accepts tokens the issuer made for other services
+  and ID tokens, and skips the audience check MCP clients expect.
+  """
+  audience: String
+  "Exactly one of jwksUrl and jwks is set."
+  jwksUrl: String
+  jwks: JSON
+}
+
+input NewAccessPoint {
+  name: String!
+  description: String
+  tags: [Tag!]
+  authorizationServerUrl: String
+  "Defaults to 3600."
+  clientTokenLifetimeSeconds: Int
+  issuers: [AccessPointIssuerInput!]
+}
+
+"Issuers, when given, replace the access point's whole list."
+input UpdateAccessPoint {
+  name: String
+  description: String
+  tags: [Tag!]
+  authorizationServerUrl: String
+  clientTokenLifetimeSeconds: Int
+  issuers: [AccessPointIssuerInput!]
+}
+
+input NewAccessPointClient {
+  accessPointID: AccessPointID!
+  name: String!
+  "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
+  claims: JSON
+  "When the client's first secret expires."
+  secretExpiresAt: Time
+}
+
+input UpdateAccessPointClient {
+  name: String
+  claims: JSON
 }

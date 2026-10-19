@@ -224,6 +224,129 @@ func (q *generatedCredentialQueries) FindCredentials(ctx context.Context, ownerK
 
 }
 
+func (q *generatedCredentialQueries) FindCredentialsByMethod(ctx context.Context, method string) ([]*Credential, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * "
+	sqlText__ += "FROM credential "
+	sqlText__ += "WHERE method = "
+	sqlText__ += vars__.CreatePlaceholder("method", method)
+	sqlText__ += " "
+	sqlText__ += "ORDER BY id; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*Credential
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ Credential
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__6 := converters.OptionalScanner(&result__.TokenGrant, func(dst__ *[]byte) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__7 := converters.OptionalScanner(&result__.AccessTokenType, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__8 := converters.OptionalScanner(&result__.AccessTokenExpiry, func(dst__ *time.Time) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "owner_kind":
+				targets__[i__] = &result__.OwnerKind
+
+			case "owner_id":
+				targets__[i__] = &result__.OwnerID
+
+			case "name":
+				targets__[i__] = &result__.Name
+
+			case "method":
+				targets__[i__] = &result__.Method
+
+			case "metadata":
+				targets__[i__] = &result__.Metadata
+
+			case "token_grant":
+				targets__[i__] = cvt__6
+
+			case "access_token_type":
+				targets__[i__] = cvt__7
+
+			case "access_token_expiry":
+				targets__[i__] = cvt__8
+
+			case "version":
+				targets__[i__] = &result__.Version
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "updated_at":
+				targets__[i__] = &result__.UpdatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedCredentialQueries) GetCredential(ctx context.Context, ownerKind string, ownerID string, name string, lockMode LockMode) (*Credential, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

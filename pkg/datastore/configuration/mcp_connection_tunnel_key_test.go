@@ -66,7 +66,7 @@ func TestUnattachedTunnelKeyAuthenticatesNothing(t *testing.T) {
 		t.Fatalf("CreateTunnelKey: %v", err)
 	}
 
-	kid, secret, err := mcp.ParseTunnelKey(credential)
+	kid, secret, _, err := mcp.ParseTunnelKey(credential)
 	if err != nil {
 		t.Fatalf("ParseTunnelKey: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAttachingATunnelKeyMakesItWork(t *testing.T) {
 		t.Fatalf("AttachTunnelKeys: %v", err)
 	}
 
-	kid, secret, err := mcp.ParseTunnelKey(credential)
+	kid, secret, _, err := mcp.ParseTunnelKey(credential)
 	if err != nil {
 		t.Fatalf("ParseTunnelKey: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestDeletingASubscriptionRemovesItsKeys(t *testing.T) {
 		t.Fatalf("DeleteMcpConnectionSubscription: %v", err)
 	}
 
-	kid, secret, err := mcp.ParseTunnelKey(credential)
+	kid, secret, _, err := mcp.ParseTunnelKey(credential)
 	if err != nil {
 		t.Fatalf("ParseTunnelKey: %v", err)
 	}

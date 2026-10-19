@@ -3,13 +3,12 @@ package rest
 import (
 	"context"
 	"database/sql"
-	"strconv"
-	"time"
-	"unicode/utf8"
-
 	"log/slog"
-	"mime"
+	"mime/multipart"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -33,10 +32,13 @@ type MeshProvider interface {
 	GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error)
 }
 
+// extIDPrefix starts a conversation path segment that names a conversation by
+// its external ID rather than its ID.
+const extIDPrefix = "extid="
+
 type ConversationAPI struct {
 	db             *tx.DB
 	meshProvider   MeshProvider
-	convoQueries   convdb.ConversationQueries
 	channelQueries convdb.NotificationChannelQueries
 	convoStore     *runtime.ConversationStore
 	assetStore     asset.AssetStore
@@ -48,7 +50,6 @@ func NewConversationAPI(
 	meshProvider MeshProvider,
 	convoStore *runtime.ConversationStore,
 	assetStore asset.AssetStore,
-	convoQueries convdb.ConversationQueries,
 ) *ConversationAPI {
 	mux := http.NewServeMux()
 	a := &ConversationAPI{
@@ -56,29 +57,24 @@ func NewConversationAPI(
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		assetStore:     assetStore,
-		convoQueries:   convoQueries,
 		channelQueries: convdb.NewNotificationChannelQueries(db),
 		router:         mux,
 	}
 
+	mux.HandleFunc("POST /conversations", a.handleCreateConversation)
 	mux.Handle("GET /conversations/{conversation_id}", a.txHandler(a.handleGetConversation, true))
-	mux.Handle("GET /conversations/lookup/external-id/{external_id}", a.txHandler(a.handleGetConversationByExternalID, true))
-	mux.Handle("POST /conversations/new", a.txHandler(a.handleNewConversationNoRequest, false))
-	mux.Handle("GET /conversations/new/intents", a.txHandler(a.handleGetNewConversationIntents, true))
-	mux.Handle("POST /conversations/new/intents/{intent_name}", a.txHandler(a.handleNewConversationWithRequest, false))
+	mux.Handle("GET /conversations/{conversation_id}/intents", a.txHandler(a.handleGetIntents, true))
 
-	mux.Handle("GET /conversations/{conversation_id}/intents", a.txHandler(a.handleGetConversationIntents, true))
-	mux.Handle("POST /conversations/{conversation_id}/intents/{intent_name}", a.txHandler(a.handleNewConversationRequest, false))
-
-	mux.Handle("GET /conversations/{conversation_id}/requests", a.txHandler(a.handleGetConversationRequests, true))
+	mux.HandleFunc("POST /conversations/{conversation_id}/requests", a.handleCreateRequest)
+	mux.Handle("GET /conversations/{conversation_id}/requests", a.txHandler(a.handleListRequests, true))
+	mux.HandleFunc("GET /conversations/{conversation_id}/requests/{request_id}", a.handleGetRequest)
+	mux.HandleFunc("GET /conversations/{conversation_id}/requests/{request_id}/events", a.handleGetRequestEvents)
 	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/cancel", a.txHandler(a.handleCancelRequest, false))
-	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete", a.txHandler(a.handleCompleteRequestTask, false))
+	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete", a.txHandler(a.handleCompleteTask, false))
+	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/cancel", a.txHandler(a.handleCancelTask, false))
 
-	mux.Handle("POST /conversations/{conversation_id}/assets", a.txHandler(a.handleAttachArtifactForm, false))
-
-	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/events", a.conversationStreamHandler(a.handleGetResponseEvents))
-	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/response", a.conversationStreamHandler(a.handleGetFinalResponse))
-	mux.Handle("GET /conversations/{conversation_id}/requests/{request_id}/task", a.conversationStreamHandler(a.handleGetTask))
+	mux.Handle("POST /conversations/{conversation_id}/resources", a.txHandler(a.handleAddResources, false))
+	mux.Handle("GET /conversations/{conversation_id}/resources", a.txHandler(a.handleListResources, true))
 	return a
 }
 
@@ -118,943 +114,530 @@ func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly boo
 	}
 }
 
-// conversationStreamHandler resolves the conversation in a short-lived read transaction, then runs f with
-// the conversation and no ambient transaction. Use it for handlers that stream or block for a long time.
-func (a *ConversationAPI) conversationStreamHandler(f func(*http.Request, *runtime.Conversation) response) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var resolveResp response
-		convo, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*runtime.Conversation, error) {
-			convo, resp := a.resolveConversation(r.WithContext(ctx))
-			resolveResp = resp
-			return convo, nil
-		})
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error starting transaction", slog.Any("error", err))
-			resp := &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error starting transaction"),
-			}
+// created is what a POST that made a request hands to the step after its
+// transaction: the response to send as is, or the conversation and request to
+// wait on or stream.
+type created struct {
+	location  string
+	body      map[string]any
+	convo     *runtime.Conversation
+	requestID conversation.RequestID
+}
+
+// handleCreated runs create in a write transaction, then answers in the form the
+// Accept header and wait parameter ask for: the created resource as JSON, the same
+// once its request leaves running, or the request's events.
+func (a *ConversationAPI) handleCreated(w http.ResponseWriter, r *http.Request, create func(r *http.Request) (*created, response)) {
+	mediaType, ok := negotiateMediaType(r, []string{"application/json", "text/event-stream", "application/jsonl", "application/x-ndjson"})
+	if !ok {
+		varyAcceptResponse{notAcceptableResponse{}}.WriteResponse(w)
+		return
+	}
+	wait, waitResp := requestWait(r)
+	if waitResp != nil {
+		waitResp.WriteResponse(w)
+		return
+	}
+
+	var failed response
+	made, err := tx.DoTx(r.Context(), a.db, nil, func(ctx context.Context) (*created, error) {
+		made, resp := create(r.WithContext(ctx))
+		if resp != nil {
+			failed = resp
+			return nil, errors.New("not created")
+		}
+		return made, nil
+	})
+	if failed != nil {
+		failed.WriteResponse(w)
+		return
+	}
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error creating", slog.Any("error", err))
+		errorResponse{err}.WriteResponse(w)
+		return
+	}
+
+	if mediaType != "application/json" {
+		if made.requestID == "" {
+			varyAcceptResponse{notAcceptableResponse{}}.WriteResponse(w)
+			return
+		}
+		w.Header().Set("Location", made.location)
+		a.streamRequestEvents(w, r, made.convo, made.requestID, mediaType, http.StatusCreated, optional.Optional[conversation.RequestOutputID]{})
+		return
+	}
+
+	if made.requestID != "" && wait > 0 {
+		requestBody, resp := a.waitForRequest(r.Context(), made.convo, made.requestID, wait)
+		if resp != nil {
 			resp.WriteResponse(w)
 			return
 		}
-		if resolveResp != nil {
-			resolveResp.WriteResponse(w)
-			return
-		}
-		f(r, convo).WriteResponse(w)
-	}
-}
-
-// handleNewConversationNoRequest handles creating a new conversation without an initial request.
-func (a *ConversationAPI) handleNewConversationNoRequest(r *http.Request) response {
-	var meshOrdinal optional.Optional[int]
-	var meshLabel optional.Optional[string]
-	var routeID optional.Optional[mesh.RouteID]
-	var meshID optional.Optional[mesh.ID]
-
-	if meshIDStr := mesh.ID(r.URL.Query().Get("mesh_id")); meshIDStr != "" {
-		meshID = optional.Of(mesh.ID(meshIDStr))
-	}
-
-	if versionOrdinalStr := r.URL.Query().Get("version_ordinal"); versionOrdinalStr != "" {
-		meshOrdinalInt, err := strconv.ParseInt(versionOrdinalStr, 10, 32)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing version_ordinal", slog.Any("error", err))
-			return &parameterErrorResponse{"version_ordinal", "invalid version_ordinal"}
-		}
-		meshOrdinal = optional.Of(int(meshOrdinalInt))
-	}
-
-	if versionLabelStr := r.URL.Query().Get("version_label"); versionLabelStr != "" {
-		meshLabel = optional.Of(versionLabelStr)
-	}
-
-	if routeIDStr := r.URL.Query().Get("route_id"); routeIDStr != "" {
-		routeID = optional.Of(mesh.RouteID(routeIDStr))
-	}
-
-	_, opts, respErr := parseConversationRequest[newEmptyConversationRequest](r, false)
-	if respErr != nil {
-		return respErr
-	}
-
-	convOpts, respErr := opts.conversationOptions(r, a.channelQueries)
-	if respErr != nil {
-		return respErr
-	}
-
-	resolvedMeshID, mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(r.Context(), "Mesh not found", "meshID", meshID, "meshVersionOrdinal", meshOrdinal, "meshVersionLabel", meshLabel)
-			return &notFoundResponse{"Mesh not found"}
-		}
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error getting mesh"),
-		}
-	}
-
-	convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error creating conversation"),
-		}
-	}
-	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(meshVersionID))
-
-	var intents []map[string]any
-	for _, intent := range mesh.Intents() {
-		var responses []map[string]any
-		for _, resp := range intent.Responses {
-			responses = append(responses, map[string]any{
-				"name":        resp.Name,
-				"description": resp.Description,
-				"schema":      serializable.JsonSchemaFromType(resp.MessageType),
-			})
-		}
-		intents = append(intents, map[string]any{
-			"name":        intent.Name,
-			"description": intent.Description,
-			"schema":      serializable.JsonSchemaFromType(intent.InputMessageType),
-			"responses":   responses,
-		})
-	}
-
-	return &jsonResponse{data: map[string]any{
-		"conversation_id": string(convo.ID()),
-		"intents":         intents,
-	}}
-}
-
-// handleNewConversationWithRequest handles creating a new conversation with an initial request.
-func (a *ConversationAPI) handleNewConversationWithRequest(r *http.Request) response {
-	var meshID optional.Optional[mesh.ID]
-	var meshOrdinal optional.Optional[int]
-	var meshLabel optional.Optional[string]
-	var routeID optional.Optional[mesh.RouteID]
-
-	if meshIDStr := r.URL.Query().Get("mesh_id"); meshIDStr != "" {
-		meshID = optional.Of(mesh.ID(meshIDStr))
-	}
-
-	if versionOrdinalStr := r.URL.Query().Get("version_ordinal"); versionOrdinalStr != "" {
-		meshOrdinalInt, err := strconv.ParseInt(versionOrdinalStr, 10, 32)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing version_ordinal", slog.Any("error", err))
-			return &parameterErrorResponse{"version_ordinal", "invalid version_ordinal"}
-		}
-		meshOrdinal = optional.Of(int(meshOrdinalInt))
-	}
-
-	if versionLabelStr := r.URL.Query().Get("version_label"); versionLabelStr != "" {
-		meshLabel = optional.Of(versionLabelStr)
-	}
-
-	if routeIDStr := r.URL.Query().Get("route_id"); routeIDStr != "" {
-		routeID = optional.Of(mesh.RouteID(routeIDStr))
-	}
-
-	resolvedMeshID, mesh, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(r.Context(), "Mesh not found", "meshID", meshID, "meshVersionOrdinal", meshOrdinal, "meshVersionLabel", meshLabel)
-			return &notFoundResponse{"Mesh not found"}
-		}
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-		return &errorResponse{err}
-	}
-
-	inputName := r.PathValue("intent_name")
-	if inputName == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "missing intent_name")
-		return &parameterErrorResponse{"intent_name", "intent_name is required"}
-	}
-
-	intentFound := false
-	for _, intent := range mesh.Intents() {
-		if intent.Name == inputName {
-			intentFound = true
-			break
-		}
-	}
-
-	if !intentFound {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "intent not found", slog.Any("intent_name", inputName))
-		return &parameterErrorResponse{"intent_name", "intent_name is invalid"}
-	}
-
-	createReq, opts, respErr := parseConversationRequest[newConversationWithInitialRequest](r, true)
-	if respErr != nil {
-		return respErr
-	}
-
-	convOpts, errResp := opts.conversationOptions(r, a.channelQueries)
-	if errResp != nil {
-		return errResp
-	}
-
-	reqOpts, errResp := opts.requestOptions(r)
-	if errResp != nil {
-		return errResp
-	}
-
-	convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error creating conversation"),
-		}
-	}
-	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(meshVersionID))
-
-	attachmentMap := make(map[string]string)
-	for _, file := range createReq.Attachments {
-		contentType := file.Header.Get("content-type")
-		ast, err := func() (asset.Asset, error) {
-			f, err := file.Open()
-			if err != nil {
-				return nil, err
-			}
-			defer f.Close()
-			return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
-				Filename:      file.Filename,
-				ContentType:   contentType,
-				ExposeToModel: true,
-				Size:          file.Size,
-				Body:          f,
-			})
-		}()
-
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-			}
-		}
-
-		added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-			}
-		}
-
-		attachmentMap[file.Filename] = added.Handle
-	}
-
-	return a.addRequestToConversation(r, mesh, convo, inputName, createReq.Body, attachmentMap, reqOpts)
-}
-
-// handleGetConversationByExternalID handles looking up a conversation by external_id.
-func (a *ConversationAPI) handleGetConversationByExternalID(r *http.Request) response {
-	externalID, respErr := externalIDParam(r)
-	if respErr != nil {
-		return respErr
-	}
-	c, err := a.convoQueries.GetConversationByExternalID(r.Context(), externalID.Value())
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "conversation not found")
-			return notFoundResponse{"conversation not found"}
-		}
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting conversation", slog.Any("error", err))
-		return errorResponse{err}
-	}
-	return &jsonResponse{data: conversationJSON(c)}
-}
-
-// handleGetConversation returns a conversation by ID.
-func (a *ConversationAPI) handleGetConversation(r *http.Request) response {
-	convoID, err := common.ParseID[convdb.Conversation](r.PathValue("conversation_id"))
-	if err != nil {
-		return errorResponse{err: errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation)}
-	}
-	c, err := a.convoQueries.GetConversation(r.Context(), convoID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "conversation not found")
-			return notFoundResponse{"conversation not found"}
-		}
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting conversation", slog.Any("error", err))
-		return errorResponse{err}
-	}
-	return &jsonResponse{data: conversationJSON(c)}
-}
-
-// handleGetIntents handles getting the intents associated with a mesh.
-func (a *ConversationAPI) handleGetNewConversationIntents(r *http.Request) response {
-	var meshID optional.Optional[mesh.ID]
-	var meshOrdinal optional.Optional[int]
-	var meshLabel optional.Optional[string]
-
-	if meshIDStr := mesh.ID(r.URL.Query().Get("mesh_id")); meshIDStr != "" {
-		meshID = optional.Of(mesh.ID(meshIDStr))
-	}
-
-	if versionOrdinalStr := r.URL.Query().Get("version_ordinal"); versionOrdinalStr != "" {
-		meshOrdinalInt, err := strconv.ParseInt(versionOrdinalStr, 10, 32)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing version_ordinal", slog.Any("error", err))
-			return &parameterErrorResponse{"version_ordinal", "invalid version_ordinal"}
-		}
-		meshOrdinal = optional.Of(int(meshOrdinalInt))
-	}
-
-	if versionLabelStr := r.URL.Query().Get("version_label"); versionLabelStr != "" {
-		meshLabel = optional.Of(versionLabelStr)
-	}
-
-	_, mesh, _, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, optional.Nil[mesh.RouteID]())
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Warn(r.Context(), "Mesh not found", "meshID", meshID, "meshVersionOrdinal", meshOrdinal, "meshVersionLabel", meshLabel)
-			return &notFoundResponse{"Mesh not found"}
-		}
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error getting mesh"),
-		}
-	}
-
-	var intents []map[string]any
-	for _, intent := range mesh.Intents() {
-		var responses []map[string]any
-		for _, resp := range intent.Responses {
-			responses = append(responses, map[string]any{
-				"name":        resp.Name,
-				"description": resp.Description,
-				"schema":      serializable.JsonSchemaFromType(resp.MessageType),
-			})
-		}
-		intents = append(intents, map[string]any{
-			"name":        intent.Name,
-			"description": intent.Description,
-			"schema":      serializable.JsonSchemaFromType(intent.InputMessageType),
-			"responses":   responses,
-		})
-	}
-
-	return &jsonResponse{data: map[string]any{
-		"intents": intents,
-	}}
-}
-
-// handleGetConversationIntents handles getting the intents associated with a conversation.
-func (a *ConversationAPI) handleGetConversationIntents(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
-	mesh, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-		return errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error getting mesh"),
-		}
-	}
-
-	var intents []map[string]any
-	for _, intent := range mesh.Intents() {
-		var responses []map[string]any
-		for _, resp := range intent.Responses {
-			responses = append(responses, map[string]any{
-				"name":        resp.Name,
-				"description": resp.Description,
-				"schema":      serializable.JsonSchemaFromType(resp.MessageType),
-			})
-		}
-		intents = append(intents, map[string]any{
-			"name":        intent.Name,
-			"description": intent.Description,
-			"schema":      serializable.JsonSchemaFromType(intent.InputMessageType),
-			"responses":   responses,
-		})
-	}
-
-	return &jsonResponse{data: map[string]any{
-		"intents": intents,
-	}}
-}
-
-// handleNewConversationRequest handles creating a new request in an existing conversation.
-func (a *ConversationAPI) handleNewConversationRequest(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
-	mesh, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-		return errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error getting mesh"),
-		}
-	}
-
-	inputName := r.PathValue("intent_name")
-	if inputName == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "missing intent_name")
-		return &parameterErrorResponse{"intent_name", "intent_name is required"}
-	}
-
-	intentFound := false
-	for _, intent := range mesh.Intents() {
-		if intent.Name == inputName {
-			intentFound = true
-			break
-		}
-	}
-
-	if !intentFound {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "intent not found", slog.Any("intent_name", inputName))
-		return &parameterErrorResponse{"intent_name", "intent_name is invalid"}
-	}
-
-	createReq, opts, errResp := parseConversationRequest[newRequestForExistingConversation](r, true)
-	if errResp != nil {
-		return errResp
-	}
-
-	reqOpts, errResp := opts.requestOptions(r)
-	if errResp != nil {
-		return errResp
-	}
-
-	attachmentMap := make(map[string]string)
-	for _, file := range createReq.Attachments {
-		contentType := file.Header.Get("content-type")
-		ast, err := func() (asset.Asset, error) {
-			f, err := file.Open()
-			if err != nil {
-				return nil, err
-			}
-			defer f.Close()
-			return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
-				Filename:      file.Filename,
-				ContentType:   contentType,
-				ExposeToModel: true,
-				Size:          file.Size,
-				Body:          f,
-			})
-		}()
-
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-			}
-		}
-
-		added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-			}
-		}
-
-		attachmentMap[file.Filename] = added.Handle
-	}
-
-	return a.addRequestToConversation(r, mesh, convo, inputName, createReq.Body, attachmentMap, reqOpts)
-}
-
-func (a *ConversationAPI) handleGetConversationRequests(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
-	requests, err := convo.GetRequests(r.Context())
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting conversation requests", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error getting conversation requests"),
-		}
-	}
-
-	translatedRequests := make([]map[string]any, 0, len(requests))
-	for _, req := range requests {
-		var status string
-		switch req.Status {
-		case convdb.ConversationRequestStatusActive:
-			status = "active"
-		case convdb.ConversationRequestStatusCancelled:
-			status = "cancelled"
-		case convdb.ConversationRequestComplete:
-			status = "complete"
-		}
-
-		events := make([]map[string]any, 0)
-		outputs := convo.GetRequestOutputs(r.Context(), conversation.RequestID(req.ID.ExternalRepresentation()), conversation.GetRequestOutputsOptionNonBlocking{})
-		for output, err := range outputs {
-			if err != nil {
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error getting request outputs"),
-				}
-			}
-
-			events = append(events, requestOutputJSON(output))
-		}
-		translatedRequests = append(translatedRequests, map[string]any{
-			"request_id":    req.ID.ExternalRepresentation(),
-			"input_message": serializable.JsonMarshaller{Value: req.Request},
-			"status":        status,
-			"tags":          tagsJSON(req.Tags),
-			"events":        events,
-		})
-	}
-
-	return jsonResponse{
-		data: map[string]any{
-			"requests": translatedRequests,
-		},
-	}
-}
-
-// handleCancelRequest handles cancelling an ongoing request in a conversation.
-func (a *ConversationAPI) handleCancelRequest(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
-	reqID := conversation.RequestID(r.PathValue("request_id"))
-
-	err := convo.CancelRequest(r.Context(), reqID)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error cancelling request", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error cancelling request"),
-		}
-	}
-
-	return acceptedResponse{}
-}
-
-// handleCompleteRequestTask handles completing a task within a conversation request.
-func (a *ConversationAPI) handleCompleteRequestTask(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
-	reqID := conversation.RequestID(r.PathValue("request_id"))
-	taskID := r.PathValue("task_id")
-
-	mesh, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-		return errorResponse{err}
-	}
-
-	replyToOutputID, err := common.ParseID[conversation.RequestOutput](taskID)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing task_id", slog.Any("error", err))
-		return &parameterErrorResponse{"task_id", "invalid task_id"}
-	}
-
-	task, err := openTask(r.Context(), convo, reqID, replyToOutputID)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "task is not open", slog.String("taskID", taskID), slog.Any("error", err))
-		return errorResponse{err}
-	}
-
-	output, err := serializable.ReadJSON(r.Body)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "error decoding output", slog.Any("error", err))
-		return &parameterErrorResponse{"requestBody", "invalid output"}
-	}
-
-	if err := completeTask(r.Context(), mesh, convo, reqID, task, output); err != nil {
-		if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "task output failed schema validation", slog.Any("error", err))
-			return &parameterErrorResponse{"requestBody", err.Error()}
-		}
-		log.LogAttrs(r.Context(), slog.LevelError, "error completing task", slog.Any("error", err))
-		return &errorResponse{
-			err: errors.Enhanced(err).WithUserMessage("error completing task"),
-		}
-	}
-
-	return acceptedResponse{}
-}
-
-func (a *ConversationAPI) handleAttachArtifactForm(r *http.Request) response {
-	convo, resp := a.resolveConversation(r)
-	if resp != nil {
-		return resp
-	}
-
-	ct := r.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
-
-	mt, _, err := mime.ParseMediaType(ct)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing content type", slog.Any("error", err))
-		return unsupportedMediaTypeResponse{}
-	}
-
-	switch mt {
-	case "multipart/form-data":
-		err = r.ParseMultipartForm(1024 * 1024)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
-			return &parameterErrorResponse{
-				parameter: "requestBody",
-				message:   "error parsing multipart form",
-			}
-		}
-
-		files := r.MultipartForm.File["attachments"]
-		if len(files) == 0 {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "missing attachments")
-			return &parameterErrorResponse{
-				parameter: "attachments",
-				message:   "at least one attachment is required",
-			}
-		}
-
-		createdAttachments := make([]serializable.Value, 0, len(files))
-		for _, file := range files {
-			contentType := file.Header.Get("content-type")
-			ast, err := func() (asset.Asset, error) {
-				f, err := file.Open()
-				if err != nil {
-					return nil, err
-				}
-				defer f.Close()
-				return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
-					Filename:      file.Filename,
-					ContentType:   contentType,
-					ExposeToModel: true,
-					Size:          file.Size,
-					Body:          f,
-				})
-			}()
-
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-				}
-			}
-
-			added, err := convo.AddResource(r.Context(), new(asset.ResourceOf(ast)))
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-				return &errorResponse{
-					err: errors.Enhanced(err).WithUserMessage("error ingesting file"),
-				}
-			}
-
-			createdAttachments = append(createdAttachments, serializable.NewMap(
-				serializable.ObjectProperty{
-					Key:   "reference_url",
-					Value: resource.Reference(added.Handle),
-				},
-				serializable.ObjectProperty{
-					Key:   "filename",
-					Value: serializable.VString(ast.Filename()),
-				},
-			))
-		}
-
-		return serializableResponse{
-			data: serializable.NewMap(
-				serializable.ObjectProperty{
-					Key:   "attachments",
-					Value: serializable.NewList(createdAttachments...),
-				},
-			),
-		}
-	default:
-		return unsupportedMediaTypeResponse{}
-	}
-}
-
-func (a *ConversationAPI) handleGetResponseEvents(r *http.Request, convo *runtime.Conversation) response {
-	ct, ok := negotiateMediaType(r, []string{"text/event-stream", "application/x-ndjson", "application/jsonl"})
-	if !ok {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "no acceptable media type", slog.String("accept", r.Header.Get("Accept")))
-		return varyAcceptResponse{notAcceptableResponse{}}
-	}
-	jsonLines := ct != "text/event-stream"
-
-	opts := []conversation.GetRequestOutputsOption{runtime.LoadInNewTx(a.db)}
-	lastEventID := r.Header.Get("Last-Event-ID")
-	if lastEventID != "" {
-		after, err := common.ParseID[conversation.RequestOutput](lastEventID)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing Last-Event-ID", slog.Any("error", err))
-			return &parameterErrorResponse{"Last-Event-ID", "error parsing Last-Event-ID"}
-		}
-		opts = append(opts, conversation.GetRequestOutputsOptionAfter{After: after})
-	}
-
-	return funcResponse(func(w http.ResponseWriter) {
-		rc := http.NewResponseController(w)
-		w.Header().Set("Content-Type", ct)
-		w.Header().Add("Vary", "Accept")
-		w.WriteHeader(http.StatusOK)
-
-		var ew streamEventWriter
-		if jsonLines {
-			ew = newJSONLEventWriter(w, rc)
+		if _, ok := made.body["request"]; ok {
+			made.body["request"] = requestBody
 		} else {
-			ew = newSSEEventWriter(r.Context(), w, rc)
+			made.body = requestBody
 		}
-		defer ew.Close()
+	}
+	createdResponse{location: made.location, data: made.body}.WriteResponse(w)
+}
 
-		for output, err := range convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), opts...) {
-			if err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error sending response stream", slog.Any("error", err))
-				ew.WriteError("error reading stream")
-				return
-			}
-
-			if err := ew.WriteEvent(output.ID.ExternalRepresentation(), "message", requestOutputJSON(output)); err != nil {
-				// Debug because this is likely a client disconnect.
-				log.LogAttrs(r.Context(), slog.LevelDebug, "error writing event", slog.Any("error", err))
-				return
-			}
-			ew.Flush()
+func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *http.Request) {
+	a.handleCreated(w, r, func(r *http.Request) (*created, response) {
+		var body createConversationBody
+		attachments, resp := readBody(r, &body, true)
+		if resp != nil {
+			return nil, resp
 		}
+
+		meshID, meshOrdinal, meshLabel, routeID, resp := body.target()
+		if resp != nil {
+			return nil, resp
+		}
+		input, resp := body.input()
+		if resp != nil {
+			return nil, resp
+		}
+		if input == nil && (len(attachments) > 0 || body.Intent.HasValue()) {
+			return nil, parameterErrorResponse{"input", "input is required with intent or attachments"}
+		}
+
+		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
+		if err != nil {
+			// An ID that does not parse names no mesh or route either.
+			ce, invalid := errors.AsT[errors.CategorizedError](err)
+			if errors.Is(err, sql.ErrNoRows) || (invalid && ce.ErrorCategory() == errors.ErrorCategoryValidation) {
+				log.LogAttrs(r.Context(), slog.LevelInfo, "mesh not found", slog.Any("error", err))
+				return nil, notFoundResponse{"mesh or route not found"}
+			}
+			log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
+			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+		}
+
+		var intentName string
+		if input != nil {
+			if intentName, resp = pickIntent(m, body.Intent); resp != nil {
+				return nil, resp
+			}
+		}
+
+		convOpts, resp := body.options(r.Context(), a.channelQueries, "notification_channel")
+		if resp != nil {
+			return nil, resp
+		}
+
+		convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
+			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error creating conversation")}
+		}
+		trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(meshVersionID))
+
+		// Locations are relative, so they hold under any prefix the API is
+		// served at, such as an access point's.
+		made := &created{location: "conversations/" + convo.ID(), convo: convo}
+		record, err := a.convoStore.GetRecord(r.Context(), convo.ID())
+		if err != nil {
+			return nil, errorResponse{err}
+		}
+		made.body = conversationJSON(record)
+
+		if input != nil {
+			requestID, resp := a.sendMessage(r, m, convo, intentName, input, attachments, nil)
+			if resp != nil {
+				return nil, resp
+			}
+			made.requestID = requestID
+			request, resp := a.requestJSON(r.Context(), convo, requestID)
+			if resp != nil {
+				return nil, resp
+			}
+			made.body["request"] = request
+		}
+		return made, nil
 	})
 }
 
-// requestOutputJSON serializes one request output. The per-request events
-// endpoint and the notification channel endpoint both use this shape.
-func requestOutputJSON(output conversation.RequestOutput) map[string]any {
-	m := map[string]any{
-		"id":   output.ID.ExternalRepresentation(),
-		"type": output.OutputType,
-		"data": serializable.JsonMarshaller{Value: output.Data},
-	}
-	if output.InReplyTo.HasValue() {
-		m["in_reply_to"] = output.InReplyTo.Value().ExternalRepresentation()
-	}
-	return m
+func (a *ConversationAPI) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
+	a.handleCreated(w, r, func(r *http.Request) (*created, response) {
+		convo, resp := a.resolveConversation(r)
+		if resp != nil {
+			return nil, resp
+		}
+
+		var body createRequestBody
+		attachments, resp := readBody(r, &body, true)
+		if resp != nil {
+			return nil, resp
+		}
+		input, resp := parseInput(body.Input)
+		if resp != nil {
+			return nil, resp
+		}
+		if input == nil {
+			return nil, parameterErrorResponse{"input", "input is required"}
+		}
+
+		m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
+			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+		}
+		intentName, resp := pickIntent(m, body.Intent)
+		if resp != nil {
+			return nil, resp
+		}
+
+		requestID, resp := a.sendMessage(r, m, convo, intentName, input, attachments, commonToConversationTags(body.Tags))
+		if resp != nil {
+			return nil, resp
+		}
+		request, resp := a.requestJSON(r.Context(), convo, requestID)
+		if resp != nil {
+			return nil, resp
+		}
+		return &created{
+			location:  "requests/" + string(requestID),
+			body:      request,
+			convo:     convo,
+			requestID: requestID,
+		}, nil
+	})
 }
 
-// How long the response and task endpoints wait before answering 504, poll
-// again. A proxy gives up on a connection that stays silent too long, and the
-// cloud's load balancer does after 60 seconds, so the cap stays under that.
-const (
-	defaultOutputWait = 30 * time.Second
-	maxOutputWait     = 50 * time.Second
-)
-
-// readOutputWait reads wait_ms, how long the caller is willing to wait. A wait
-// past the cap is shortened to it.
-func readOutputWait(r *http.Request) (time.Duration, response) {
-	param := r.URL.Query().Get("wait_ms")
-	if param == "" {
-		return defaultOutputWait, nil
+// pickIntent returns the intent a message is for: the one named, or the
+// mesh's only intent when none is named.
+func pickIntent(m *mesh.Mesh, named optional.Optional[string]) (string, response) {
+	intents := m.Intents()
+	if !named.HasValue() {
+		if len(intents) == 1 {
+			return intents[0].Name, nil
+		}
+		return "", parameterErrorResponse{"intent", "intent is required: the mesh has more than one"}
 	}
-	ms, err := strconv.ParseInt(param, 10, 64)
-	if err != nil || ms < 0 {
-		return 0, &parameterErrorResponse{parameter: "wait_ms", message: "wait_ms must be a whole number of milliseconds, and not negative"}
+	for _, intent := range intents {
+		if intent.Name == named.Value() {
+			return intent.Name, nil
+		}
 	}
-	return min(time.Duration(ms)*time.Millisecond, maxOutputWait), nil
+	return "", parameterErrorResponse{"intent", "the mesh has no intent named " + named.Value()}
 }
 
-func (a *ConversationAPI) handleGetFinalResponse(r *http.Request, convo *runtime.Conversation) response {
-	wait, resp := readOutputWait(r)
+// sendMessage ingests a message's attachments and adds the message to the
+// conversation as a request of intentName.
+func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runtime.Conversation, intentName string, input serializable.VMap, attachments []*multipart.FileHeader, tags []*conversation.Tag) (conversation.RequestID, response) {
+	added, resp := a.ingestFiles(r, convo, attachments)
 	if resp != nil {
-		return resp
+		return "", resp
 	}
-	waitCtx, cancel := context.WithTimeout(r.Context(), wait)
-	defer cancel()
-
-	respItr := convo.GetRequestOutputs(waitCtx, conversation.RequestID(r.PathValue("request_id")), runtime.LoadInNewTx(a.db))
-	for output, err := range respItr {
-		if err != nil {
-			if waitCtx.Err() != nil && r.Context().Err() == nil {
-				return pollAgainResponse{}
-			}
-			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error getting response"),
-			}
-		}
-
-		// The reason a request failed is what its error output holds.
-		if output.OutputType == conversation.RequestOutputTypeError {
-			reason, ok := output.Data.(serializable.VString)
-			message := string(reason)
-			if !ok {
-				errorJSON, _ := serializable.AppendJSON(nil, output.Data)
-				message = string(errorJSON)
-			}
-			return &errorResponse{
-				err: errors.Enhanced(
-					errors.New(message),
-				).WithCategory(errors.ErrorCategoryConflict).WithUserMessage(message),
-			}
-		}
-
-		if output.OutputType == conversation.RequestOutputTypeCancelled {
-			return &errorResponse{
-				err: errors.Enhanced(
-					errors.New("request was cancelled"),
-				).WithCategory(errors.ErrorCategoryConflict).WithUserMessage("request was cancelled"),
-			}
-		}
-
-		if output.OutputType == conversation.RequestOutputTypeResponse {
-			return serializableResponse{data: output.Data}
-		}
+	attachmentHandles := make(map[string]string, len(added))
+	for i, file := range attachments {
+		attachmentHandles[file.Filename] = added[i].Handle
 	}
 
-	return &errorResponse{
-		err: errors.Enhanced(
-			errors.New("no final response found for request"),
-		).WithUserMessage("no final response found for request"),
-	}
-}
-
-func (a *ConversationAPI) handleGetTask(r *http.Request, convo *runtime.Conversation) response {
-	wait, resp := readOutputWait(r)
-	if resp != nil {
-		return resp
-	}
-	waitCtx, cancel := context.WithTimeout(r.Context(), wait)
-	defer cancel()
-
-	// First scan for already stored tasks, and return the last one if it exists.
-	respItr := convo.GetRequestOutputs(r.Context(), conversation.RequestID(r.PathValue("request_id")), conversation.GetRequestOutputsOptionNonBlocking{}, runtime.LoadInNewTx(a.db))
-	var lastTask conversation.RequestOutput
-	var lastSeen optional.Optional[conversation.RequestOutputID]
-	isDone := false
-	for output, err := range respItr {
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error getting response"),
-			}
-		}
-		lastSeen = optional.Of(output.ID)
-		switch output.OutputType {
-		case conversation.RequestOutputTypeResponse, conversation.RequestOutputTypeError, conversation.RequestOutputTypeCancelled:
-			isDone = true
-		case conversation.RequestOutputTypeTask:
-			lastTask = output
-		case conversation.RequestOutputTypeTaskResponse:
-			if output.InReplyTo.HasValue() && lastTask.ID == output.InReplyTo.Value() {
-				lastTask = conversation.RequestOutput{}
-			}
-		}
-	}
-
-	if !isDone && lastTask.OutputType == conversation.RequestOutputTypeTask {
-		responseData := serializable.NewMap(
-			serializable.ObjectProperty{
-				Key:   "data",
-				Value: lastTask.Data,
-			},
-			serializable.ObjectProperty{
-				Key:   "task_id",
-				Value: serializable.VString(lastTask.ID.ExternalRepresentation()),
-			},
-		)
-		return serializableResponse{data: responseData}
-	}
-
-	if isDone {
-		return errorResponse{
-			err: errors.Enhanced(errors.New("request is already completed")).WithCategory(errors.ErrorCategoryConflict),
-		}
-	}
-
-	// No task is open, and the request is not done, so wait for the next task.
-	// It comes after everything already read, which holds only tasks that
-	// have been answered.
-	opts := []conversation.GetRequestOutputsOption{runtime.LoadInNewTx(a.db)}
-	if lastSeen.HasValue() {
-		opts = append(opts, conversation.GetRequestOutputsOptionAfter{After: lastSeen.Value()})
-	}
-	respItr = convo.GetRequestOutputs(waitCtx, conversation.RequestID(r.PathValue("request_id")), opts...)
-	for output, err := range respItr {
-		if err != nil {
-			if waitCtx.Err() != nil && r.Context().Err() == nil {
-				return pollAgainResponse{}
-			}
-			log.LogAttrs(r.Context(), slog.LevelError, "error getting response", slog.Any("error", err))
-			return &errorResponse{
-				err: errors.Enhanced(err).WithUserMessage("error getting response"),
-			}
-		}
-		switch output.OutputType {
-		case conversation.RequestOutputTypeTask:
-			responseData := serializable.NewMap(
-				serializable.ObjectProperty{
-					Key:   "data",
-					Value: output.Data,
-				},
-				serializable.ObjectProperty{
-					Key:   "task_id",
-					Value: serializable.VString(output.ID.ExternalRepresentation()),
-				},
-			)
-			return serializableResponse{data: responseData}
-		}
-	}
-
-	// If we reach here, it means the request is already completed and no task was created.
-	return errorResponse{
-		err: errors.Enhanced(errors.New("request is already completed")).WithCategory(errors.ErrorCategoryConflict),
-	}
-}
-
-func (a *ConversationAPI) addRequestToConversation(
-	r *http.Request,
-	mesh *mesh.Mesh,
-	convo conversation.Conversation,
-	inputName string,
-	message serializable.Value,
-	attachmentMap map[string]string,
-	opts []conversation.RequestOption,
-) response {
-
-	mm, ok := message.(serializable.VMap)
-	if !ok {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "message must be a map")
-		return &parameterErrorResponse{parameter: "input_message", message: "input message must be a map"}
-	}
-
-	mm, invalidRefs, err := resolveInputReferences(r.Context(), convo, mm, attachmentMap)
+	input, invalidRefs, err := resolveInputReferences(r.Context(), convo, input, attachmentHandles)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
-		return &errorResponse{err: err}
+		return "", errorResponse{err}
 	}
 	if len(invalidRefs) > 0 {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid references in message", slog.Any("invalid_refs", invalidRefs))
-		return &parameterErrorResponse{
-			parameter: "input_message",
-			message:   "message contains invalid references",
-		}
+		log.LogAttrs(r.Context(), slog.LevelInfo, "invalid references in input", slog.Any("invalid_refs", invalidRefs))
+		return "", parameterErrorResponse{"input", "input refers to an attachment or resource that is not there"}
 	}
 
-	requestID, err := mesh.Request(r.Context(), convo, inputName, mm, opts...)
+	var opts []conversation.RequestOption
+	if len(tags) > 0 {
+		opts = append(opts, conversation.WithRequestTags(tags))
+	}
+	requestID, err := m.Request(r.Context(), convo, intentName, input, opts...)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error processing mesh request", slog.Any("error", err))
-		return errorResponse{err}
+		return "", errorResponse{err}
 	}
-
-	return &jsonResponse{data: map[string]string{"conversation_id": string(convo.ID()), "request_id": string(requestID)}}
+	return requestID, nil
 }
 
-// resolveInputReferences resolves the references in an input message. A
-// message may refer to a file attached with it, by its name, and to a resource
-// of this conversation, by its handle. A handle is a capability, so one that
-// names no resource of this conversation is returned as invalid.
-func resolveInputReferences(ctx context.Context, convo conversation.Conversation, mm serializable.VMap, attachmentMap map[string]string) (serializable.VMap, []serializable.VReference, error) {
+// ingestFiles stores files and adds each to the conversation as a resource.
+func (a *ConversationAPI) ingestFiles(r *http.Request, convo *runtime.Conversation, files []*multipart.FileHeader) ([]*resource.Resource, response) {
+	added := make([]*resource.Resource, 0, len(files))
+	for _, file := range files {
+		stored, err := func() (asset.Asset, error) {
+			f, err := file.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
+				Filename:      file.Filename,
+				ContentType:   file.Header.Get("Content-Type"),
+				ExposeToModel: true,
+				Size:          file.Size,
+				Body:          f,
+			})
+		}()
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
+			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
+		}
+		held, err := convo.AddResource(r.Context(), new(asset.ResourceOf(stored)))
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
+			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
+		}
+		added = append(added, held)
+	}
+	return added, nil
+}
+
+func (a *ConversationAPI) handleGetConversation(r *http.Request) response {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return resp
+	}
+	record, err := a.convoStore.GetRecord(r.Context(), convo.ID())
+	if err != nil {
+		return errorResponse{err}
+	}
+	return jsonResponse{data: conversationJSON(record)}
+}
+
+func (a *ConversationAPI) handleGetIntents(r *http.Request) response {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return resp
+	}
+	m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+	}
+
+	intents := make([]map[string]any, 0)
+	for _, intent := range m.Intents() {
+		responses := make([]map[string]any, 0, len(intent.Responses))
+		for _, resp := range intent.Responses {
+			responses = append(responses, map[string]any{
+				"name":        resp.Name,
+				"description": resp.Description,
+				"schema":      serializable.JsonSchemaFromType(resp.MessageType),
+			})
+		}
+		intents = append(intents, map[string]any{
+			"name":        intent.Name,
+			"description": intent.Description,
+			"schema":      serializable.JsonSchemaFromType(intent.InputMessageType),
+			"responses":   responses,
+		})
+	}
+	return jsonResponse{data: map[string]any{"intents": intents}}
+}
+
+func (a *ConversationAPI) handleListRequests(r *http.Request) response {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return resp
+	}
+	requests, err := convo.GetRequests(r.Context())
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting conversation requests", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting conversation requests")}
+	}
+	listed := make([]map[string]any, 0, len(requests))
+	for _, req := range requests {
+		outputs, err := readOutputs(r.Context(), convo, conversation.RequestID(req.ID.ExternalRepresentation()))
+		if err != nil {
+			return errorResponse{errors.Enhanced(err).WithUserMessage("error getting request outputs")}
+		}
+		listed = append(listed, requestRepresentation(req, outputs))
+	}
+	return jsonResponse{data: map[string]any{"requests": listed}}
+}
+
+// handleGetRequest answers with the request's state, waiting first when the
+// caller prefers to, for as long as the request runs.
+func (a *ConversationAPI) handleGetRequest(w http.ResponseWriter, r *http.Request) {
+	if _, ok := negotiateMediaType(r, []string{"application/json"}); !ok {
+		varyAcceptResponse{notAcceptableResponse{}}.WriteResponse(w)
+		return
+	}
+	wait, resp := requestWait(r)
+	if resp != nil {
+		resp.WriteResponse(w)
+		return
+	}
+	convo, requestID, resp := a.resolveRequestInNewTx(r)
+	if resp != nil {
+		resp.WriteResponse(w)
+		return
+	}
+	request, resp := a.waitForRequest(r.Context(), convo, requestID, wait)
+	if resp != nil {
+		resp.WriteResponse(w)
+		return
+	}
+	jsonResponse{data: request}.WriteResponse(w)
+}
+
+func (a *ConversationAPI) handleGetRequestEvents(w http.ResponseWriter, r *http.Request) {
+	mediaType, ok := negotiateMediaType(r, []string{"text/event-stream", "application/jsonl", "application/x-ndjson"})
+	if !ok {
+		varyAcceptResponse{notAcceptableResponse{}}.WriteResponse(w)
+		return
+	}
+	var after optional.Optional[conversation.RequestOutputID]
+	if lastEventID := r.Header.Get("Last-Event-ID"); lastEventID != "" {
+		parsed, err := common.ParseID[conversation.RequestOutput](lastEventID)
+		if err != nil {
+			parameterErrorResponse{"Last-Event-ID", "Last-Event-ID is not an event ID"}.WriteResponse(w)
+			return
+		}
+		after = optional.Of(parsed)
+	}
+	convo, requestID, resp := a.resolveRequestInNewTx(r)
+	if resp != nil {
+		resp.WriteResponse(w)
+		return
+	}
+	a.streamRequestEvents(w, r, convo, requestID, mediaType, http.StatusOK, after)
+}
+
+func (a *ConversationAPI) handleCancelRequest(r *http.Request) response {
+	convo, requestID, resp := a.resolveRequest(r)
+	if resp != nil {
+		return resp
+	}
+	if err := convo.CancelRequest(r.Context(), requestID); err != nil && !errors.Is(err, conversation.ErrRequestNotActive) {
+		log.LogAttrs(r.Context(), slog.LevelError, "error cancelling request", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error cancelling request")}
+	}
+	request, resp := a.requestJSON(r.Context(), convo, requestID)
+	if resp != nil {
+		return resp
+	}
+	return jsonResponse{data: request}
+}
+
+func (a *ConversationAPI) handleCompleteTask(r *http.Request) response {
+	return a.answerTask(r, func(m *mesh.Mesh, convo *runtime.Conversation, requestID conversation.RequestID, task conversation.RequestOutput) response {
+		output, err := serializable.ReadJSON(r.Body)
+		if err != nil {
+			log.LogAttrs(r.Context(), slog.LevelInfo, "error decoding task output", slog.Any("error", err))
+			return parameterErrorResponse{"requestBody", "the task output is not JSON"}
+		}
+		if err := completeTask(r.Context(), m, convo, requestID, task, output); err != nil {
+			if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
+				log.LogAttrs(r.Context(), slog.LevelInfo, "task output failed schema validation", slog.Any("error", err))
+				return parameterErrorResponse{"requestBody", err.Error()}
+			}
+			log.LogAttrs(r.Context(), slog.LevelError, "error completing task", slog.Any("error", err))
+			return errorResponse{errors.Enhanced(err).WithUserMessage("error completing task")}
+		}
+		return nil
+	})
+}
+
+func (a *ConversationAPI) handleCancelTask(r *http.Request) response {
+	return a.answerTask(r, func(m *mesh.Mesh, convo *runtime.Conversation, requestID conversation.RequestID, task conversation.RequestOutput) response {
+		if err := cancelTask(r.Context(), m, convo, requestID, task); err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error cancelling task", slog.Any("error", err))
+			return errorResponse{errors.Enhanced(err).WithUserMessage("error cancelling task")}
+		}
+		return nil
+	})
+}
+
+// answerTask runs answer on an open task of a request, then answers with the
+// request's state.
+func (a *ConversationAPI) answerTask(r *http.Request, answer func(m *mesh.Mesh, convo *runtime.Conversation, requestID conversation.RequestID, task conversation.RequestOutput) response) response {
+	convo, requestID, resp := a.resolveRequest(r)
+	if resp != nil {
+		return resp
+	}
+	taskID, err := common.ParseID[conversation.RequestOutput](r.PathValue("task_id"))
+	if err != nil {
+		return notFoundResponse{"task not found"}
+	}
+	task, err := openTask(r.Context(), convo, requestID, taskID)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "task is not open", slog.String("task_id", r.PathValue("task_id")), slog.Any("error", err))
+		return errorResponse{err}
+	}
+	m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+	}
+	if resp := answer(m, convo, requestID, task); resp != nil {
+		return resp
+	}
+	request, resp := a.requestJSON(r.Context(), convo, requestID)
+	if resp != nil {
+		return resp
+	}
+	return jsonResponse{data: request}
+}
+
+func (a *ConversationAPI) handleAddResources(r *http.Request) response {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return resp
+	}
+	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
+		log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
+		return parameterErrorResponse{"requestBody", "the body must be a multipart form of files"}
+	}
+	var files []*multipart.FileHeader
+	for _, held := range r.MultipartForm.File {
+		files = append(files, held...)
+	}
+	if len(files) == 0 {
+		return parameterErrorResponse{"requestBody", "at least one file is required"}
+	}
+	added, resp := a.ingestFiles(r, convo, files)
+	if resp != nil {
+		return resp
+	}
+	entries := make([]map[string]any, 0, len(added))
+	for _, held := range added {
+		entries = append(entries, resourceJSON(held))
+	}
+	return createdResponse{data: map[string]any{"resources": entries}}
+}
+
+func (a *ConversationAPI) handleListResources(r *http.Request) response {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return resp
+	}
+	held, err := convo.Resources(r.Context())
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading conversation resources")}
+	}
+	entries := make([]map[string]any, 0, len(held))
+	for _, r := range held {
+		entries = append(entries, resourceJSON(r))
+	}
+	return jsonResponse{data: map[string]any{"resources": entries}}
+}
+
+// resourceJSON is one resource of a conversation. Its reference is the value an
+// input puts wherever it refers to the resource.
+func resourceJSON(held *resource.Resource) map[string]any {
+	return map[string]any{
+		"reference":   serializable.JsonMarshaller{Value: resource.Reference(held.Handle)},
+		"name":        held.Name,
+		"description": held.Description,
+		"mime_type":   held.MimeType,
+	}
+}
+
+// resolveInputReferences resolves the references in an input. An input may
+// refer to a file attached with it, by its name, and to a resource of this
+// conversation, by its handle. A handle is a capability, so one that names no
+// resource of this conversation is returned as invalid.
+func resolveInputReferences(ctx context.Context, convo conversation.Conversation, mm serializable.VMap, attachmentHandles map[string]string) (serializable.VMap, []serializable.VReference, error) {
 	resources, err := convo.Resources(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -1069,7 +652,7 @@ func resolveInputReferences(ctx context.Context, convo conversation.Conversation
 		TransformReference: func(ref serializable.VReference) serializable.Value {
 			switch ref.Type() {
 			case "attachment":
-				if handle, ok := attachmentMap[ref.ID()]; ok {
+				if handle, ok := attachmentHandles[ref.ID()]; ok {
 					return resource.Reference(handle)
 				}
 				invalidRefs = append(invalidRefs, ref)
@@ -1087,33 +670,72 @@ func resolveInputReferences(ctx context.Context, convo conversation.Conversation
 	return transform.Result.(serializable.VMap), invalidRefs, nil
 }
 
+// resolveConversation finds the conversation the path names, by its ID or by
+// extid= and its external ID.
 func (a *ConversationAPI) resolveConversation(r *http.Request) (*runtime.Conversation, response) {
-	convo, err := a.convoStore.Get(r.Context(), r.PathValue("conversation_id"))
+	named := r.PathValue("conversation_id")
+	var convo *runtime.Conversation
+	var err error
+	if externalID, ok := strings.CutPrefix(named, extIDPrefix); ok {
+		if problem := externalIDProblem(externalID); problem != "" {
+			return nil, parameterErrorResponse{"conversation_id", "the external ID " + problem}
+		}
+		convo, err = a.convoStore.GetByExternalID(r.Context(), externalID)
+	} else {
+		convo, err = a.convoStore.Get(r.Context(), strings.TrimPrefix(named, "id="))
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			log.LogAttrs(r.Context(), slog.LevelInfo, "conversation not found")
+		// An ID that does not parse names no conversation either.
+		ce, invalid := errors.AsT[errors.CategorizedError](err)
+		if errors.Is(err, sql.ErrNoRows) || (invalid && ce.ErrorCategory() == errors.ErrorCategoryValidation) {
 			return nil, notFoundResponse{"conversation not found"}
 		}
 		log.LogAttrs(r.Context(), slog.LevelError, "error loading conversation", slog.Any("error", err))
 		return nil, errorResponse{err}
 	}
-
-	if convo == nil {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "conversation not found")
-		return nil, notFoundResponse{"conversation not found"}
-	}
-
 	return convo, nil
+}
+
+// resolveRequest finds the conversation and the request of it the path names.
+func (a *ConversationAPI) resolveRequest(r *http.Request) (*runtime.Conversation, conversation.RequestID, response) {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return nil, "", resp
+	}
+	requestID := conversation.RequestID(r.PathValue("request_id"))
+	if _, err := convo.GetRequest(r.Context(), requestID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, "", notFoundResponse{"request not found"}
+		}
+		return nil, "", errorResponse{err}
+	}
+	return convo, requestID, nil
+}
+
+// resolveRequestInNewTx is resolveRequest in a short read transaction, for a
+// handler that then waits or streams with none open.
+func (a *ConversationAPI) resolveRequestInNewTx(r *http.Request) (*runtime.Conversation, conversation.RequestID, response) {
+	var convo *runtime.Conversation
+	var requestID conversation.RequestID
+	var resp response
+	_, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (struct{}, error) {
+		convo, requestID, resp = a.resolveRequest(r.WithContext(ctx))
+		return struct{}{}, nil
+	})
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error starting transaction", slog.Any("error", err))
+		return nil, "", errorResponse{errors.Enhanced(err).WithUserMessage("error starting transaction")}
+	}
+	return convo, requestID, resp
 }
 
 func conversationJSON(c *convdb.Conversation) map[string]any {
 	m := map[string]any{
-		"conversation_id": c.ID.ExternalRepresentation(),
-		"mesh_id":         c.MeshID,
-		"mesh_version_id": c.MeshVersionID,
-		"tags":            tagsJSON(c.Tags),
-		"created_at":      c.CreatedAt,
-		"updated_at":      c.UpdatedAt,
+		"id":         c.ID.ExternalRepresentation(),
+		"mesh":       map[string]any{"id": c.MeshID, "version_id": c.MeshVersionID},
+		"tags":       tagsJSON(c.Tags),
+		"created_at": c.CreatedAt,
+		"updated_at": c.UpdatedAt,
 	}
 	if c.ExternalID.HasValue() {
 		m["external_id"] = c.ExternalID.Value()
@@ -1128,19 +750,21 @@ func tagsJSON(tags []*common.Tag) []*common.Tag {
 	return tags
 }
 
-func externalIDParam(r *http.Request) (optional.Optional[string], response) {
-	externalID := r.PathValue("external_id")
-	if externalID == "" {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "empty external_id")
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must not be empty"}
+// How long a caller may wait for a request to leave running. The cloud's load
+// balancer closes a connection that stays silent for 60 seconds, so the cap
+// stays under that.
+const maxRequestWait = 50 * time.Second
+
+// requestWait reads the wait query parameter, in seconds. A longer wait is
+// shortened to maxRequestWait. No wait is zero.
+func requestWait(r *http.Request) (time.Duration, response) {
+	value := r.URL.Query().Get("wait")
+	if value == "" {
+		return 0, nil
 	}
-	if len(externalID) > 255 {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "external_id too long", slog.Int("bytes", len(externalID)))
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be at most 255 bytes"}
+	seconds, err := strconv.Atoi(value)
+	if err != nil || seconds < 0 {
+		return 0, parameterErrorResponse{"wait", "wait must be a whole number of seconds, and not negative"}
 	}
-	if !utf8.ValidString(externalID) {
-		log.LogAttrs(r.Context(), slog.LevelInfo, "external_id is not valid UTF-8")
-		return optional.Uninitialized[string](), &parameterErrorResponse{"external_id", "external_id must be valid UTF-8"}
-	}
-	return optional.Of(externalID), nil
+	return min(time.Duration(seconds)*time.Second, maxRequestWait), nil
 }
