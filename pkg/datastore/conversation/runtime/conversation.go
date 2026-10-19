@@ -447,6 +447,13 @@ func WithNotificationChannel(id convdb.NotificationChannelID) ConversationOption
 	}
 }
 
+// WithTracing sets whether the runtime traces a new conversation.
+func WithTracing(enabled bool) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.TracingEnabled = enabled
+	}
+}
+
 // WithTracingDisabled stops the runtime from tracing a new conversation.
 func WithTracingDisabled() ConversationOption {
 	return func(params *convdb.ConversationCreateParams) {

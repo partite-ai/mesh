@@ -200,6 +200,21 @@ func (m *MeshProvider) meshVersionInfo(ctx context.Context, meshVersionID mesh.V
 func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInfo *remotestore.MeshVersionInfo, scope *boundary.ConversationScope) (*mesh.Mesh, error) {
 	var builder mesh.Builder
 
+	// Each kind of tool says what its definitions and calls are, as
+	// boundary rules see them.
+	toolDescribers := map[string]boundary.ToolDescriber{
+		"mcp":                   mcp.DescribeTool,
+		resource.ReadToolScheme: mcp.DescribeResourceReader,
+		"task":                  task.DescribeTool,
+		"particle":              particle.DescribeTool,
+		skill.URLScheme:         skill.DescribeTool,
+	}
+	if m.memoryService != nil {
+		for scheme := range m.memoryService.ToolExecutors() {
+			toolDescribers[scheme] = memory.DescribeTool
+		}
+	}
+
 	agentVersionsByID := make(map[string]*remotestore.AgentVersionInfo, len(meshVersionInfo.Agents))
 	for _, agentVersionInfo := range meshVersionInfo.Agents {
 		agentVersionsByID[agentVersionInfo.AgentVersionID] = agentVersionInfo
@@ -265,7 +280,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInf
 			return nil, fmt.Errorf("agent input message type must be a map, got %T", aimt)
 		}
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agentVersionInfo.Identity, agentVersionInfo.TaskInstructions, agentVersionInfo.Tags, agentVersionInfo.ModelComplexity.ToModelComplexity(), scope.ContextProvider(append(sources, m.mcpGateway.ResourceReadTool())...))
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agentVersionInfo.Identity, agentVersionInfo.TaskInstructions, agentVersionInfo.Tags, agentVersionInfo.ModelComplexity.ToModelComplexity(), scope.ContextProvider(toolDescribers, append(sources, m.mcpGateway.ResourceReadTool())...))
 		b.SetSendThinkingToUser(agentVersionInfo.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(agentVersionInfo.SendMessagesToUser.Value())
 		agentNodeBuilders[agentVersionInfo.AgentVersionID] = b
@@ -359,20 +374,8 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInf
 	if m.particleService != nil {
 		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService, m.db)
 	}
-	// Each kind of tool says what its calls are to, as boundary rules see
-	// them.
-	toolDescribers := map[string]boundary.ToolDescriber{
-		"mcp":                   mcp.DescribeTool,
-		resource.ReadToolScheme: mcp.DescribeResourceReader,
-		"task":                  task.DescribeTool,
-		"particle":              particle.DescribeTool,
-		skill.URLScheme:         skill.DescribeTool,
-	}
 	if m.memoryService != nil {
 		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
-		for scheme := range m.memoryService.ToolExecutors() {
-			toolDescribers[scheme] = memory.DescribeTool
-		}
 	}
 	toolHandler := scope.ToolExecutor(externaltool.NewSchemeToolExecutor(toolExecutors), toolDescribers)
 

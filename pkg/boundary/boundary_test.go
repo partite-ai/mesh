@@ -61,7 +61,7 @@ modifications:
 	}
 	for _, want := range []string{
 		"name is required",
-		`modification "m": action must be conversation.create or request.create`,
+		`modification "m": action must be conversation.create, request.create or tool.call`,
 		`rule "a": action must be one of conversation.create, request.create, context.inject, tool.call`,
 		`rule "a": another rule has this name`,
 		`rule "a": match: 1:5: undefined field 'nmae'`,
@@ -592,7 +592,7 @@ rules:
     effect: deny
 modifications:
   - name: same
-    action: tool.call
+    action: context.inject
     set_tags: {a: '"x"'}
   - name: empty
     action: request.create
@@ -609,8 +609,8 @@ modifications:
 	}
 	for _, want := range []string{
 		`modification "same": a rule or another modification has this name`,
-		`modification "same": action must be conversation.create or request.create`,
-		`modification "empty": set_tags needs at least one tag`,
+		`modification "same": action must be conversation.create, request.create or tool.call`,
+		`modification "empty": set at least one of set_tags, set_tracing and set_arguments`,
 		`modification "values": set_tags a: must be a string or a list of strings, not int`,
 		`modification "values": set_tags: a tag name is empty`,
 		`modification "values": set_tags b: is required`,
@@ -618,5 +618,136 @@ modifications:
 		if !slices.Contains(parseErr.Problems, want) {
 			t.Errorf("problems %q lack %q", parseErr.Problems, want)
 		}
+	}
+}
+
+// A modification sets whether a new conversation is traced. Rules judge what
+// the caller asked for.
+func TestAModificationSetsTracing(t *testing.T) {
+	boundary := mustParse(t, `
+name: tracing
+modifications:
+  - name: trace-the-portal
+    action: conversation.create
+    set_tracing: caller.kind == "access_point"
+rules:
+  - name: no-untraced
+    action: conversation.create
+    when: '!conversation.tracing'
+    effect: deny
+`)
+	input := supportInput(ConversationCreate)
+	input.Conversation.Tracing = true
+	d := input.check([]*Boundary{boundary})
+	if d.Outcome != Allowed || d.Tracing == nil || !*d.Tracing {
+		t.Errorf("through an access point: %s, tracing %v; want allow, traced", d.Outcome, d.Tracing)
+	}
+	input.Caller = Caller{Kind: CallerAPIKey}
+	if d := input.check([]*Boundary{boundary}); d.Tracing == nil || *d.Tracing {
+		t.Errorf("with an API key: tracing %v, want untraced", d.Tracing)
+	}
+}
+
+// Rules judge the arguments the agent gave, and a modification's fixed ones
+// are set after.
+func TestToolCallRulesReadTheAgentsArguments(t *testing.T) {
+	boundary := mustParse(t, `
+name: currency
+modifications:
+  - name: euros
+    action: tool.call
+    match: tool.name == "refund"
+    set_arguments:
+      currency: '"EUR"'
+rules:
+  - name: no-dollars
+    action: tool.call
+    when: has(arguments.currency) && arguments.currency == "USD"
+    effect: deny
+`)
+	input := supportInput(ToolCall)
+	input.Tool = Task{Name: "refund"}.Tool()
+	input.Arguments = map[string]any{"amount": 5.0}
+	d := input.check([]*Boundary{boundary})
+	if d.Outcome != Allowed || d.Arguments["currency"] != "EUR" || d.Arguments["amount"] != 5.0 {
+		t.Errorf("decision %s with %v", d.Outcome, d.Arguments)
+	}
+	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, input.Tool); !slices.Equal(fixed, []string{"currency"}) {
+		t.Errorf("fixed %v, want currency", fixed)
+	}
+	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, Task{Name: "lookup"}.Tool()); len(fixed) != 0 {
+		t.Errorf("another tool has fixed %v", fixed)
+	}
+}
+
+func TestParseChecksWhatEachModificationSets(t *testing.T) {
+	_, err := Parse("b", `
+name: x
+modifications:
+  - name: tags-on-a-call
+    action: tool.call
+    set_tags: {a: '"x"'}
+  - name: tracing-on-a-request
+    action: request.create
+    set_tracing: 'true'
+  - name: arguments-on-a-conversation
+    action: conversation.create
+    set_arguments: {a: '1'}
+  - name: reads-arguments
+    action: tool.call
+    when: has(arguments.a)
+    set_arguments: {b: '1'}
+  - name: tracing-not-bool
+    action: conversation.create
+    set_tracing: '"yes"'
+`)
+	var parseErr *ParseError
+	if !errors.As(err, &parseErr) {
+		t.Fatalf("err = %v, want a ParseError", err)
+	}
+	for _, want := range []string{
+		`modification "tags-on-a-call": set_tags is for conversation.create and request.create`,
+		`modification "tracing-on-a-request": set_tracing is for conversation.create`,
+		`modification "arguments-on-a-conversation": set_arguments is for tool.call`,
+		`modification "reads-arguments": when: 1:5: undeclared reference to 'arguments'`,
+		`modification "tracing-not-bool": set_tracing: must be true or false`,
+	} {
+		if !slices.ContainsFunc(parseErr.Problems, func(p string) bool { return strings.HasPrefix(p, want) }) {
+			t.Errorf("problems %q lack %q", parseErr.Problems, want)
+		}
+	}
+}
+
+// A fixed argument can be any JSON value, and only a JSON value.
+func TestFixedArgumentsAreJSON(t *testing.T) {
+	boundary := mustParse(t, `
+name: values
+modifications:
+  - name: every-kind
+    action: tool.call
+    set_arguments:
+      text: '"x"'
+      whole: '2'
+      fraction: '1.5'
+      flag: 'true'
+      nothing: 'null'
+      list: '[1, "two", [3]]'
+      empty: '[]'
+      object: '{"a": {"b": false}}'
+`)
+	input := supportInput(ToolCall)
+	input.Tool = Task{Name: "t"}.Tool()
+	d := input.check([]*Boundary{boundary})
+	encoded, err := json.Marshal(d.Arguments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"empty":[],"flag":true,"fraction":1.5,"list":[1,"two",[3]],"nothing":null,"object":{"a":{"b":false}},"text":"x","whole":2}`; string(encoded) != want {
+		t.Errorf("arguments %s\nwant %s", encoded, want)
+	}
+
+	notJSON := mustParse(t, "name: keys\nmodifications:\n  - name: int-keys\n    action: tool.call\n    set_arguments:\n      m: '{1: 2}'\n")
+	if d := input.check([]*Boundary{notJSON}); d.Outcome != Denied || !strings.Contains(d.Modifications[0].Error, "must be a string") {
+		t.Errorf("a map with an int key: %s, %+v", d.Outcome, d.Modifications)
 	}
 }

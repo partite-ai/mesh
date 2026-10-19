@@ -731,7 +731,7 @@ func (a *AGUIAPI) threadConversation(r *http.Request, target pathTarget, threadI
 	if decision.Refused() {
 		return nil, nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
 	}
-	convoOpts = append(convoOpts, runtime.WithTags(decidedConversationTags(decision, settings.Tags)))
+	convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
 	convo, err := a.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID, convoOpts...)
 	if err != nil {
 		return nil, nil, err

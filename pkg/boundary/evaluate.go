@@ -9,6 +9,10 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/common/types/traits"
 )
 
 // Outcome is what a decision came to.
@@ -52,6 +56,13 @@ type Decision struct {
 	// theirs. They are set only when a modification applied. Rules read the
 	// tags the caller gave, not these.
 	Tags Tags `json:"tags,omitempty"`
+	// Tracing is whether a new conversation is traced, when a modification
+	// set it. Rules read what the caller asked for.
+	Tracing *bool `json:"tracing,omitempty"`
+	// Arguments are the arguments of a tool call once modifications set
+	// theirs. They are set only when a modification applied. Rules read the
+	// arguments the agent gave.
+	Arguments map[string]any `json:"arguments,omitempty"`
 
 	Boundaries    []BoundaryRef       `json:"boundaries"`
 	Modifications []ModificationTrace `json:"modifications,omitempty"`
@@ -204,10 +215,6 @@ func decideOutcome(decision *Decision, evaluated []evaluatedRule) {
 // set. A report-only boundary makes none. It returns the trace of a
 // modification that failed, which refuses the action.
 func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *ModificationTrace {
-	target, ok := modifiedTags[decision.Action]
-	if !ok {
-		return nil
-	}
 	for _, boundary := range boundaries {
 		if boundary.ReportOnly {
 			continue
@@ -224,13 +231,10 @@ func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *Mo
 				when, failed = modification.when.eval(vars)
 				trace.When = when
 				if !failed && when == true {
-					tags, err := modification.apply(tagsOf(vars[target]), vars)
-					if err != nil {
+					if err := modification.apply(decision, vars); err != nil {
 						trace.Error = err.Error()
 						failed = true
 					} else {
-						vars[target] = withTags(vars[target], tags)
-						decision.Tags = tags
 						trace.Applied = true
 					}
 				}
@@ -244,26 +248,160 @@ func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *Mo
 	return nil
 }
 
-// apply sets the modification's tags on a copy of tags. Each expression
-// reads vars as they were before any was set. A tag set to no values is
-// removed.
-func (m *Modification) apply(tags Tags, vars map[string]any) (Tags, error) {
-	changed := maps.Clone(tags)
-	if changed == nil {
-		changed = Tags{}
-	}
-	for _, name := range slices.Sorted(maps.Keys(m.setTags)) {
-		values, err := m.setTags[name].tagValues(vars)
-		if err != nil {
-			return nil, fmt.Errorf("set_tags %s: %w", name, err)
+// apply makes the modification's changes to decision and to vars, which the
+// next modification reads. Each expression reads vars as they were before
+// any change. A tag set to no values is removed.
+func (m *Modification) apply(decision *Decision, vars map[string]any) error {
+	target, setsTags := modifiedTags[m.Action]
+	var tags Tags
+	if setsTags && len(m.setTags) > 0 {
+		tags = maps.Clone(tagsOf(vars[target]))
+		if tags == nil {
+			tags = Tags{}
 		}
-		if len(values) == 0 {
-			delete(changed, name)
-		} else {
-			changed[name] = values
+		for _, name := range slices.Sorted(maps.Keys(m.setTags)) {
+			values, err := m.setTags[name].tagValues(vars)
+			if err != nil {
+				return fmt.Errorf("set_tags %s: %w", name, err)
+			}
+			if len(values) == 0 {
+				delete(tags, name)
+			} else {
+				tags[name] = values
+			}
 		}
 	}
-	return changed, nil
+	var tracing any
+	if m.setTracing != nil {
+		value, failed := m.setTracing.eval(vars)
+		if failed {
+			return fmt.Errorf("set_tracing: %v", value)
+		}
+		tracing = value
+	}
+	var arguments map[string]any
+	if len(m.setArguments) > 0 {
+		given, _ := vars["arguments"].(JSONObject)
+		arguments = maps.Clone(given.values)
+		if arguments == nil {
+			arguments = map[string]any{}
+		}
+		for _, name := range slices.Sorted(maps.Keys(m.setArguments)) {
+			value, err := m.setArguments[name].jsonValue(vars)
+			if err != nil {
+				return fmt.Errorf("set_arguments %s: %w", name, err)
+			}
+			arguments[name] = value
+		}
+	}
+
+	if tags != nil {
+		vars[target] = withTags(vars[target], tags)
+		decision.Tags = tags
+	}
+	if traced, ok := tracing.(bool); ok {
+		conversation := vars["conversation"].(Conversation)
+		conversation.Tracing = traced
+		vars["conversation"] = conversation
+		decision.Tracing = &traced
+	}
+	if arguments != nil {
+		vars["arguments"] = NewJSONObject(arguments)
+		decision.Arguments = arguments
+	}
+	return nil
+}
+
+// jsonValue evaluates an expression that gives any JSON value.
+func (e *expression) jsonValue(vars map[string]any) (any, error) {
+	out, _, err := e.program.Eval(vars)
+	if err != nil {
+		return nil, err
+	}
+	return jsonOf(out)
+}
+
+// jsonOf is a CEL value as the Go value encoding/json writes the same JSON
+// for: a string, a number, a bool, nil, a list or an object with string keys.
+func jsonOf(value ref.Val) (any, error) {
+	switch v := value.(type) {
+	case types.String:
+		return string(v), nil
+	case types.Int:
+		return int64(v), nil
+	case types.Uint:
+		return uint64(v), nil
+	case types.Double:
+		return float64(v), nil
+	case types.Bool:
+		return bool(v), nil
+	case types.Null:
+		return nil, nil
+	case traits.Lister:
+		var list []any
+		for it := v.Iterator(); it.HasNext() == types.True; {
+			item, err := jsonOf(it.Next())
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, item)
+		}
+		if list == nil {
+			list = []any{}
+		}
+		return list, nil
+	case traits.Mapper:
+		object := map[string]any{}
+		for it := v.Iterator(); it.HasNext() == types.True; {
+			key := it.Next()
+			name, ok := key.(types.String)
+			if !ok {
+				return nil, fmt.Errorf("an object key must be a string, not %s", key.Type().TypeName())
+			}
+			item, err := jsonOf(v.Get(key))
+			if err != nil {
+				return nil, err
+			}
+			object[string(name)] = item
+		}
+		return object, nil
+	}
+	return nil, fmt.Errorf("%s is not a JSON value", value.Type().TypeName())
+}
+
+// FixedArguments are the names of the arguments that tool.call
+// modifications set on tool, in conversation answering request on mesh,
+// through route when there is one. They are taken out of the tool when it is
+// offered, and set when it is called.
+func FixedArguments(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, tool Tool) []string {
+	vars := map[string]any{
+		"mesh":         mesh,
+		"route":        routeVariable(route),
+		"tool":         tool,
+		"conversation": conversation,
+		"request":      request,
+	}
+	fixed := map[string]bool{}
+	for _, boundary := range boundaries {
+		if boundary.ReportOnly {
+			continue
+		}
+		for _, modification := range boundary.Modifications {
+			if modification.Action != ToolCall {
+				continue
+			}
+			if matched, failed := modification.match.eval(vars); failed || matched != true {
+				continue
+			}
+			if when, failed := modification.when.eval(vars); failed || when != true {
+				continue
+			}
+			for name := range modification.setArguments {
+				fixed[name] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(fixed))
 }
 
 // tagValues evaluates an expression that gives a string or a list of

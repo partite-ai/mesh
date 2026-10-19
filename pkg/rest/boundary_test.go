@@ -13,6 +13,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/optional"
 )
@@ -141,8 +142,8 @@ rules:
 	}
 }
 
-// A conversation is created with the tags the boundaries' modifications
-// made, whatever the client asked for.
+// A conversation is created with the tags and tracing the boundaries'
+// modifications set, whatever the client asked for.
 func TestAConversationGetsTheTagsModificationsMake(t *testing.T) {
 	stamp := parsedBoundary(t, `name: stamp
 modifications:
@@ -150,6 +151,7 @@ modifications:
     action: conversation.create
     set_tags:
       team: caller.claims.team
+    set_tracing: 'false'
 `)
 	store, db := setupConversationStore(t)
 	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{accessPoint: []*boundary.Boundary{stamp}}, runtime.NewBoundaryDecisionStore(db))
@@ -163,6 +165,7 @@ modifications:
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 	var created struct {
+		ID   string       `json:"id"`
 		Tags []common.Tag `json:"tags"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
@@ -170,5 +173,14 @@ modifications:
 	}
 	if want := []common.Tag{{Name: "team", Value: "sales"}, {Name: "topic", Value: "billing"}}; !reflect.DeepEqual(created.Tags, want) {
 		t.Errorf("tags = %v, want %v", created.Tags, want)
+	}
+	stored, err := tx.DoTx(context.Background(), db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*runtime.Conversation, error) {
+		return store.Get(ctx, created.ID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ConversationTracingEnabled {
+		t.Error("the conversation is traced, want tracing off as the modification set")
 	}
 }

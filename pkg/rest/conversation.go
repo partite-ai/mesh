@@ -246,7 +246,7 @@ func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *htt
 		if resp != nil {
 			return nil, resp
 		}
-		convOpts = append(convOpts, runtime.WithTags(decidedConversationTags(decision, body.Tags)))
+		convOpts = append(convOpts, decidedConversationOptions(decision, body.Tags)...)
 
 		convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
 		if err != nil {

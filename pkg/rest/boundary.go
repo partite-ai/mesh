@@ -130,13 +130,19 @@ func (c boundaryChecker) listedIntents(ctx context.Context, target boundaryTarge
 	return boundary.ListedIntents(boundaries, attributes, mesh, route, conversation, request, intents), nil
 }
 
-// decidedConversationTags are the tags a conversation is created with: those
-// decision's modifications made, or given when none applied.
-func decidedConversationTags(decision *boundary.Decision, given []*common.Tag) []*common.Tag {
-	if decision.Tags == nil {
-		return given
+// decidedConversationOptions are what a conversation is created with that
+// decision's modifications set: its tags, given when none set them, and
+// whether it is traced, when one set that.
+func decidedConversationOptions(decision *boundary.Decision, givenTags []*common.Tag) []runtime.ConversationOption {
+	tags := givenTags
+	if decision.Tags != nil {
+		tags = decision.Tags.List()
 	}
-	return decision.Tags.List()
+	opts := []runtime.ConversationOption{runtime.WithTags(tags)}
+	if decision.Tracing != nil {
+		opts = append(opts, runtime.WithTracing(*decision.Tracing))
+	}
+	return opts
 }
 
 // decidedRequestTags are the tags a request is created with: those decision's

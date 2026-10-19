@@ -280,6 +280,21 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 
 	var builder mesh.Builder
 
+	// Each kind of tool says what its definitions and calls are, as
+	// boundary rules see them.
+	toolDescribers := map[string]boundary.ToolDescriber{
+		"mcp":                   mcp.DescribeTool,
+		resource.ReadToolScheme: mcp.DescribeResourceReader,
+		"task":                  task.DescribeTool,
+		"particle":              particle.DescribeTool,
+		skill.URLScheme:         skill.DescribeTool,
+	}
+	if m.memoryService != nil {
+		for scheme := range m.memoryService.ToolExecutors() {
+			toolDescribers[scheme] = memory.DescribeTool
+		}
+	}
+
 	agentNodeBuilders := make(map[configuration.AgentVersionID]*mesh.AgentNodeBuilder)
 	taskDefUnion := make(map[string]task.TaskDefinition)
 	skillsByAgent := make(map[string][]skill.Skill)
@@ -376,7 +391,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			tags[tag.Name] = tag.Value
 		}
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, av.Identity.Value(), av.TaskInstructions, tags, av.ModelComplexity, scope.ContextProvider(append(sources, m.mcpGateway.ResourceReadTool())...))
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, av.Identity.Value(), av.TaskInstructions, tags, av.ModelComplexity, scope.ContextProvider(toolDescribers, append(sources, m.mcpGateway.ResourceReadTool())...))
 		b.SetSendThinkingToUser(av.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(av.SendMessagesToUser.Value())
 
@@ -485,20 +500,8 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		"particle":              particle.NewToolExecutor(m.particleService, m.db),
 		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, localSkillFileReader{m.skillFileQueries}),
 	}
-	// Each kind of tool says what its calls are to, as boundary rules see
-	// them.
-	toolDescribers := map[string]boundary.ToolDescriber{
-		"mcp":                   mcp.DescribeTool,
-		resource.ReadToolScheme: mcp.DescribeResourceReader,
-		"task":                  task.DescribeTool,
-		"particle":              particle.DescribeTool,
-		skill.URLScheme:         skill.DescribeTool,
-	}
 	if m.memoryService != nil {
 		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
-		for scheme := range m.memoryService.ToolExecutors() {
-			toolDescribers[scheme] = memory.DescribeTool
-		}
 	}
 	var toolHandler externaltool.ToolExecutor = externaltool.NewSchemeToolExecutor(toolExecutors)
 	if m.wrapToolExecutor != nil {

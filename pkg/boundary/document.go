@@ -49,6 +49,12 @@ type documentModification struct {
 	When   string `yaml:"when"`
 	// SetTags are tag names, each with an expression that gives its values.
 	SetTags map[string]string `yaml:"set_tags"`
+	// SetTracing is an expression that gives whether a new conversation is
+	// traced.
+	SetTracing string `yaml:"set_tracing"`
+	// SetArguments are argument names of a tool, each with an expression
+	// that gives its value.
+	SetArguments map[string]string `yaml:"set_arguments"`
 }
 
 // Boundary is a compiled boundary.
@@ -61,8 +67,8 @@ type Boundary struct {
 	Modifications []*Modification
 }
 
-// Modification is a compiled modification: tags set on what an action
-// creates, once the action's rules allowed it.
+// Modification is a compiled modification: what the system sets on an
+// action, once the action's rules allowed it. No rule refuses what it sets.
 type Modification struct {
 	Name   string
 	Action Action
@@ -73,14 +79,22 @@ type Modification struct {
 	// setTags are the tag names set, each with an expression that gives a
 	// string or a list of strings.
 	setTags map[string]*expression
+	// setTracing gives whether a new conversation is traced, or is nil.
+	setTracing *expression
+	// setArguments are the arguments of a tool call set, each with an
+	// expression that gives its value.
+	setArguments map[string]*expression
 }
 
-// modifiedTags are the actions modifications can be made at, each with the
-// variable whose tags they change.
+// modifiedTags are the actions whose tags modifications set, each with the
+// variable that holds the tags.
 var modifiedTags = map[Action]string{
 	ConversationCreate: "conversation",
 	RequestCreate:      "request",
 }
+
+// modifiedActions are the actions modifications can be made at.
+var modifiedActions = []Action{ConversationCreate, RequestCreate, ToolCall}
 
 // Rule is a compiled rule.
 type Rule struct {
@@ -186,8 +200,8 @@ func Parse(id, source string) (*Boundary, error) {
 		}
 		seen[written.Name] = true
 
-		if _, ok := modifiedTags[written.Action]; !ok {
-			problem("action must be %s or %s", ConversationCreate, RequestCreate)
+		if !slices.Contains(modifiedActions, written.Action) {
+			problem("action must be %s, %s or %s", ConversationCreate, RequestCreate, ToolCall)
 			continue
 		}
 		envs := environments[written.Action]
@@ -198,13 +212,25 @@ func Parse(id, source string) (*Boundary, error) {
 				problem("match: %v", err)
 			}
 		}
+		// A tool's fixed arguments are taken out of it when it is offered,
+		// before there are any arguments, so whether they apply can't read
+		// them.
 		if written.When != "" {
-			if modification.when, err = compile(envs.when, written.When); err != nil {
+			if modification.when, err = compile(envs.modificationWhen, written.When); err != nil {
 				problem("when: %v", err)
 			}
 		}
-		if len(written.SetTags) == 0 {
-			problem("set_tags needs at least one tag")
+
+		_, setsTags := modifiedTags[written.Action]
+		switch {
+		case len(written.SetTags) > 0 && !setsTags:
+			problem("set_tags is for %s and %s", ConversationCreate, RequestCreate)
+		case written.SetTracing != "" && written.Action != ConversationCreate:
+			problem("set_tracing is for %s", ConversationCreate)
+		case len(written.SetArguments) > 0 && written.Action != ToolCall:
+			problem("set_arguments is for %s", ToolCall)
+		case len(written.SetTags) == 0 && written.SetTracing == "" && len(written.SetArguments) == 0:
+			problem("set at least one of set_tags, set_tracing and set_arguments")
 		}
 		modification.setTags = make(map[string]*expression, len(written.SetTags))
 		for _, name := range slices.Sorted(maps.Keys(written.SetTags)) {
@@ -214,6 +240,21 @@ func Parse(id, source string) (*Boundary, error) {
 			}
 			if modification.setTags[name], err = compileTagValue(envs.when, written.SetTags[name]); err != nil {
 				problem("set_tags %s: %v", name, err)
+			}
+		}
+		if written.SetTracing != "" {
+			if modification.setTracing, err = compile(envs.when, written.SetTracing); err != nil {
+				problem("set_tracing: %v", err)
+			}
+		}
+		modification.setArguments = make(map[string]*expression, len(written.SetArguments))
+		for _, name := range slices.Sorted(maps.Keys(written.SetArguments)) {
+			if name == "" {
+				problem("set_arguments: an argument name is empty")
+				continue
+			}
+			if modification.setArguments[name], err = compileValue(envs.when, written.SetArguments[name]); err != nil {
+				problem("set_arguments %s: %v", name, err)
 			}
 		}
 		boundary.Modifications = append(boundary.Modifications, modification)
@@ -243,6 +284,9 @@ type actionEnvironments struct {
 	match *cel.Env
 	// when also reads the conversation, the request and the caller.
 	when *cel.Env
+	// modificationWhen is when without a tool call's arguments, which a
+	// modification can't read.
+	modificationWhen *cel.Env
 }
 
 var environments = func() map[Action]actionEnvironments {
@@ -260,7 +304,8 @@ var environments = func() map[Action]actionEnvironments {
 	}
 	environments := map[Action]actionEnvironments{}
 	for action, parts := range actionVariables {
-		environments[action] = actionEnvironments{match: env(parts[ExpressionMatch]), when: env(parts[ExpressionWhen])}
+		withoutArguments := slices.DeleteFunc(slices.Clone(parts[ExpressionWhen]), func(name string) bool { return name == "arguments" })
+		environments[action] = actionEnvironments{match: env(parts[ExpressionMatch]), when: env(parts[ExpressionWhen]), modificationWhen: env(withoutArguments)}
 	}
 	return environments
 }()
@@ -295,6 +340,23 @@ func compileTagValue(env *cel.Env, source string) (*expression, error) {
 	case cel.StringType.String(), cel.ListType(cel.StringType).String(), cel.DynType.String(), cel.ListType(cel.DynType).String():
 	default:
 		return nil, fmt.Errorf("must be a string or a list of strings, not %s", checked.OutputType())
+	}
+	program, err := env.Program(checked, cel.CostLimit(costLimit))
+	if err != nil {
+		return nil, err
+	}
+	return &expression{source: source, program: program}, nil
+}
+
+// compileValue type-checks an expression that gives any JSON value and plans
+// it.
+func compileValue(env *cel.Env, source string) (*expression, error) {
+	if source == "" {
+		return nil, errors.New("is required")
+	}
+	checked, issues := env.Compile(source)
+	if issues != nil && issues.Err() != nil {
+		return nil, errors.New(oneLine(issues.String()))
 	}
 	program, err := env.Program(checked, cel.CostLimit(costLimit))
 	if err != nil {

@@ -1,16 +1,19 @@
 package boundary
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -75,14 +78,17 @@ func NewRequest(tags []*conversation.Tag) Request {
 }
 
 // ContextProvider is the provider of an agent's context made of sources. For
-// each step it gives the agent only what the scope's boundaries allow it.
-func (s *ConversationScope) ContextProvider(sources ...ContextSource) agentcontext.Provider {
-	return contextProvider{scope: s, sources: sources}
+// each step it gives the agent only what the scope's boundaries allow it, and
+// takes out of each tool the arguments modifications fix. describers say, by
+// URL scheme, what tool a definition is.
+func (s *ConversationScope) ContextProvider(describers map[string]ToolDescriber, sources ...ContextSource) agentcontext.Provider {
+	return contextProvider{scope: s, describers: describers, sources: sources}
 }
 
 type contextProvider struct {
-	scope   *ConversationScope
-	sources []ContextSource
+	scope      *ConversationScope
+	describers map[string]ToolDescriber
+	sources    []ContextSource
 }
 
 func (p contextProvider) PrepareAgentContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID) (agentcontext.Context, error) {
@@ -105,7 +111,100 @@ func (p contextProvider) PrepareAgentContext(ctx context.Context, convo conversa
 		}
 		contexts = append(contexts, c)
 	}
-	return contexts, nil
+	return fixedArgumentsContext{Context: contexts, scope: p.scope, request: req, describers: p.describers}, nil
+}
+
+// fixedArgumentsContext is a context whose tools are offered without the
+// arguments modifications fix: the call sets them, so the agent isn't asked
+// for them.
+type fixedArgumentsContext struct {
+	agentcontext.Context
+	scope      *ConversationScope
+	request    Request
+	describers map[string]ToolDescriber
+}
+
+func (c fixedArgumentsContext) ToolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
+	defs, err := c.Context.ToolDefinitions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	offered := make([]*externaltool.Definition, 0, len(defs))
+	for _, def := range defs {
+		describe, ok := c.describers[def.URL.Scheme]
+		if !ok || def.MessageType == nil {
+			offered = append(offered, def)
+			continue
+		}
+		tool, err := describe(def.URL)
+		if err != nil {
+			return nil, err
+		}
+		s := c.scope
+		fixed := FixedArguments(s.boundaries, s.mesh, s.route, s.conversation, c.request, tool)
+		if len(fixed) == 0 {
+			offered = append(offered, def)
+			continue
+		}
+		narrowed := *def
+		if narrowed.MessageType, err = withoutArguments(def.MessageType, fixed); err != nil {
+			return nil, fmt.Errorf("tool %s: %w", def.Name, err)
+		}
+		offered = append(offered, &narrowed)
+	}
+	return offered, nil
+}
+
+// withoutArguments is messageType without the named arguments: they are
+// taken out of its properties, and of those it requires.
+func withoutArguments(messageType messagetype.MessageType, names []string) (messagetype.MessageType, error) {
+	encoded, err := json.Marshal(messageType.EncodeJSONSchema())
+	if err != nil {
+		return nil, err
+	}
+	schema, err := serializable.ReadJSON(bytes.NewReader(encoded))
+	if err != nil {
+		return nil, err
+	}
+	schemaMap, ok := schema.(serializable.VMap)
+	if !ok {
+		return nil, errors.New("its schema is not an object")
+	}
+	var properties []serializable.ObjectProperty
+	for key, value := range schemaMap.Items() {
+		switch key {
+		case "properties":
+			if kept, ok := value.(serializable.VMap); ok {
+				var keptProperties []serializable.ObjectProperty
+				for name, property := range kept.Items() {
+					if !slices.Contains(names, name) {
+						keptProperties = append(keptProperties, serializable.ObjectProperty{Key: name, Value: property})
+					}
+				}
+				value = serializable.NewMap(keptProperties...)
+			}
+		case "required":
+			if required, ok := value.(serializable.VList); ok {
+				var keptRequired []serializable.Value
+				var iterErr error
+				for _, name := range required.Items(&iterErr) {
+					if text, ok := name.(serializable.VString); !ok || !slices.Contains(names, string(text)) {
+						keptRequired = append(keptRequired, name)
+					}
+				}
+				if iterErr != nil {
+					return nil, iterErr
+				}
+				value = serializable.NewList(keptRequired...)
+			}
+		}
+		properties = append(properties, serializable.ObjectProperty{Key: key, Value: value})
+	}
+	narrowed, err := serializable.AppendJSON(nil, serializable.NewMap(properties...))
+	if err != nil {
+		return nil, err
+	}
+	return messagetype.MessageTypeFromRawJSONSchema(narrowed)
 }
 
 // ToolExecutor is executor with each call checked first. describers say,
@@ -144,11 +243,19 @@ func (e toolExecutor) PrepareToolRequest(ctx context.Context, call *externaltool
 		return nil, err
 	}
 	decision := CheckToolCall(s.boundaries, s.mesh, s.route, s.conversation, req, tool, arguments)
-	switch decision.Outcome {
-	case Allowed:
-		return e.executor.PrepareToolRequest(ctx, call)
-	case Denied:
+	if decision.Outcome == Denied {
 		return refusedCall{recorder: s.decisions, decision: decision}, nil
+	}
+	// Modifications set the arguments they fix, whatever the agent passed.
+	if decision.Arguments != nil {
+		modified := *call
+		if modified.Input, err = callInput(decision.Arguments); err != nil {
+			return nil, err
+		}
+		call = &modified
+	}
+	if decision.Outcome == Allowed {
+		return e.executor.PrepareToolRequest(ctx, call)
 	}
 	prepared, err := e.executor.PrepareToolRequest(ctx, call)
 	if err != nil {
@@ -171,6 +278,23 @@ func callArguments(input serializable.VMap) (JSONObject, error) {
 		return JSONObject{}, err
 	}
 	return NewJSONObject(arguments), nil
+}
+
+// callInput is arguments as a call's input.
+func callInput(arguments map[string]any) (serializable.VMap, error) {
+	encoded, err := json.Marshal(arguments)
+	if err != nil {
+		return nil, err
+	}
+	input, err := serializable.ReadJSON(bytes.NewReader(encoded))
+	if err != nil {
+		return nil, err
+	}
+	inputMap, ok := input.(serializable.VMap)
+	if !ok {
+		return nil, errors.New("the arguments are not an object")
+	}
+	return inputMap, nil
 }
 
 // refusedCall is a call a boundary refused. Performing it records the

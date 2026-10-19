@@ -2,6 +2,7 @@ package boundary_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"reflect"
 	"slices"
@@ -92,7 +93,7 @@ rules:
     effect: deny
 `)
 	skills := []skill.Skill{{ID: "s1", Name: "refunds", Description: "Refunds."}, {ID: "s2", Name: "billing", Description: "Billing."}}
-	provider := scope.ContextProvider(
+	provider := scope.ContextProvider(nil,
 		task.NewConfiguredToolsProvider([]task.TaskDefinition{taskNamed("lookup"), taskNamed("internal_audit")}),
 		skill.NewContextProvider("a1", skills),
 	)
@@ -126,7 +127,7 @@ rules:
 // runs no step and makes no call.
 func TestAScopeWithNoBoundariesAllowsEverything(t *testing.T) {
 	lookup := task.NewConfiguredToolsProvider([]task.TaskDefinition{taskNamed("lookup")})
-	c, err := (&boundary.ConversationScope{}).ContextProvider(lookup).PrepareAgentContext(context.Background(), testConversation{}, "r1")
+	c, err := (&boundary.ConversationScope{}).ContextProvider(nil, lookup).PrepareAgentContext(context.Background(), testConversation{}, "r1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestAScopeWithNoBoundariesAllowsEverything(t *testing.T) {
 	}
 
 	var none *boundary.ConversationScope
-	if _, err := none.ContextProvider(lookup).PrepareAgentContext(context.Background(), testConversation{}, "r1"); err == nil {
+	if _, err := none.ContextProvider(nil, lookup).PrepareAgentContext(context.Background(), testConversation{}, "r1"); err == nil {
 		t.Error("a step ran with no scope")
 	}
 	if _, err := none.ToolExecutor(&countingExecutor{}, describers).PrepareToolRequest(context.Background(), &externaltool.CallRequest{Conversation: testConversation{}}); err == nil {
@@ -237,4 +238,89 @@ rules:
 	if last := (*decisions)[len(*decisions)-1]; last.Outcome != boundary.Denied || !strings.Contains(err.Error(), last.ID) {
 		t.Errorf("recorded %+v for %v", last, err)
 	}
+}
+
+// taskDescribers say what the tests' task:// URLs start.
+var taskDescribers = map[string]boundary.ToolDescriber{
+	"task": func(toolURL *url.URL) (boundary.Tool, error) {
+		return boundary.Task{Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
+	},
+}
+
+// A fixed argument is taken out of the tool the agent is offered, and set on
+// the call to whatever its expression gives, whatever the agent passed.
+func TestAFixedArgumentIsHiddenAndSet(t *testing.T) {
+	scope, decisions := newScope(t, `
+name: fixed
+modifications:
+  - name: portal-refunds
+    action: tool.call
+    match: tool.kind == "task" && tool.name == "refund"
+    when: '"portal" in conversation.tags["source"]'
+    set_arguments:
+      currency: '"EUR"'
+      reason: '"portal: " + arguments.note'
+`)
+	schema, err := messagetype.MessageTypeFromRawJSONSchema([]byte(`{"type":"object","properties":{"amount":{"type":"number"},"currency":{"type":"string"},"note":{"type":"string"},"reason":{"type":"string"}},"required":["amount","currency"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refund := task.TaskDefinition{Name: "refund", InputMessageType: schema}
+	c, err := scope.ContextProvider(taskDescribers, task.NewConfiguredToolsProvider([]task.TaskDefinition{refund, taskNamed("lookup")})).
+		PrepareAgentContext(context.Background(), testConversation{}, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := c.ToolDefinitions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered, err := json.Marshal(tools[0].MessageType.EncodeJSONSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"properties":{"amount":{"type":"number"},"note":{"type":"string"}},"required":["amount"],"type":"object"}`; string(offered) != want {
+		t.Errorf("refund offered as %s\nwant %s", offered, want)
+	}
+	if len(tools) != 2 || tools[1].Name != "lookup" {
+		t.Errorf("tools = %v, want refund and lookup", tools)
+	}
+
+	var sent serializable.VMap
+	executor := recordingExecutor(func(input serializable.VMap) { sent = input })
+	req, err := scope.ToolExecutor(executor, taskDescribers).PrepareToolRequest(context.Background(), &externaltool.CallRequest{
+		Conversation: testConversation{},
+		RequestID:    "r1",
+		ToolURL:      &url.URL{Scheme: "task", Path: "/refund"},
+		Input: serializable.NewMap(
+			serializable.ObjectProperty{Key: "amount", Value: serializable.VInt(20)},
+			serializable.ObjectProperty{Key: "currency", Value: serializable.VString("USD")},
+			serializable.ObjectProperty{Key: "note", Value: serializable.VString("damaged")},
+		),
+	})
+	if err != nil || req == nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	encoded, err := serializable.AppendJSON(nil, sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"amount": 20.0, "currency": "EUR", "note": "damaged", "reason": "portal: damaged"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the call got %v, want %v", got, want)
+	}
+	if len(*decisions) != 0 {
+		t.Errorf("an allowed call recorded %v", *decisions)
+	}
+}
+
+// recordingExecutor prepares calls, keeping each one's input.
+type recordingExecutor func(serializable.VMap)
+
+func (e recordingExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
+	e(req.Input)
+	return countingRequest{&countingExecutor{}}, nil
 }

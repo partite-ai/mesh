@@ -155,7 +155,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 			if resp != nil {
 				return resolved{resp: resp}, nil
 			}
-			convoOpts = append(convoOpts, runtime.WithTags(decidedConversationTags(decision, settings.Tags)))
+			convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
 		}
 		names := make([]string, 0)
 		for _, intent := range m.Intents() {
