@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/log"
@@ -414,8 +415,10 @@ func (s *agentStep) sendProgress(ctx context.Context, n *nodeContext, part model
 			return n.req.AddMessage(ctx, serializable.VString(v.GetText()))
 		}
 	case model.ModelResponsePartThinking:
-		if s.node.sendThinkingToUser {
-			return n.req.AddThinking(ctx, serializable.VString(v.GetThoughts()))
+		// A thinking block can have no text, such as an OpenAI reasoning item
+		// with no summary. It has nothing to show.
+		if thoughts := v.GetThoughts(); s.node.sendThinkingToUser && strings.TrimSpace(thoughts) != "" {
+			return n.req.AddThinking(ctx, serializable.VString(thoughts))
 		}
 	}
 	return nil

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -118,7 +119,7 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 		respond(answer("Trip budget is 2000")),
 	)
 	var b mesh.Builder
-	oneAgent(&b, task.NewConfiguredToolsProvider(defs))
+	oneAgent(&b, (&boundary.ConversationScope{}).ContextProvider(nil, task.NewConfiguredToolsProvider(defs)))
 	dispatcher := inmemory.NewDispatcher()
 	m, err := b.Build(script, externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{"task": task.NewToolHandler(defs)}), inmemory.NewCheckpointer(), dispatcher, nil, 0, 0, 0)
 	if err != nil {
@@ -137,7 +138,7 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := &externaltool.CallResponse{Output: []any{serializable.NewMap(serializable.ObjectProperty{Key: "budget", Value: serializable.VInt(2000)})}}
+	response := externaltool.ResumeResponse{Value: serializable.NewMap(serializable.ObjectProperty{Key: "budget", Value: serializable.VInt(2000)})}
 	if err := m.Resume(ctx, convo, token, response); err != nil {
 		t.Fatal(err)
 	}
