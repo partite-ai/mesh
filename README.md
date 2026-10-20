@@ -451,6 +451,8 @@ When running the server locally, the following environment variables are used fo
 | `CREDENTIALS_DB_URL`     | Only has an effect in `local` mode. The SQLite URL to use for credentials: MCP connection, particle and model provider secrets.                                                                | `file:$HOME/.partite/credentials.db` |
 | `CREDENTIAL_KEY_PROVIDER` | Only has an effect in `local` mode. Where the key that seals stored credentials is kept: `keychain`, the operating system's, or `none` to store them unsealed. The server does not start when the keychain cannot be reached. | `keychain`                        |
 | `REQUIRE_AUTH`           | Whether authentication via API Keys is required to invoke the API.                                                                                                                             | `false`                           |
+| `CORS_ALLOWED_ORIGINS`   | Only has an effect while `REQUIRE_AUTH` is off. Comma-separated origins, besides loopback ones and `PUBLIC_BASE_URL`, whose pages may call the server from a browser, such as `https://app.example.com`. One `*` may stand for any text. Requests from other origins are refused. | (none)                            |
+| `ALLOWED_HOSTS`          | Only has an effect while `REQUIRE_AUTH` is off. Comma-separated host names, besides `localhost`, IP addresses and the host of `PUBLIC_BASE_URL`, the server may be reached at, such as `mesh` from another container. Requests to other names are refused. | (none)                            |
 
 Variables with (none) as default must be supplied when their mode/conditions apply.
 

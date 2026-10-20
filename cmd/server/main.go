@@ -10,10 +10,10 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"time"
 
 	"github.com/codingconcepts/env"
-	"github.com/rs/cors"
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
@@ -89,6 +89,11 @@ type config struct {
 	// every check.
 	BoundaryCacheTTL time.Duration `env:"BOUNDARY_CACHE_TTL" default:"5s"`
 	RequireAuth      bool          `env:"REQUIRE_AUTH" default:"false"`
+	// CORSAllowedOrigins and AllowedHosts only matter while REQUIRE_AUTH is
+	// off. Pages on loopback origins may always call the server, and loopback
+	// names and IP addresses are always accepted as the Host.
+	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS"`
+	AllowedHosts       []string `env:"ALLOWED_HOSTS"`
 	// McpTransportIdleTimeout is how long an open transport to an MCP server is
 	// kept between uses. The environment variable keeps its old name so a
 	// deployment setting it does not silently fall back to the default.
@@ -521,13 +526,20 @@ func run(ctx context.Context) error {
 	outerMux.Handle("/", apiKeyHandler)
 	var rootHandler http.Handler = outerMux
 
-	// Add CORS support
-	rootHandler = cors.New(cors.Options{
-		AllowedOrigins:   []string{"*"}, // Allow all origins, adjust as needed
-		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
-		AllowedHeaders:   []string{"*"},
-		AllowCredentials: true,
-	}).Handler(rootHandler)
+	if conf.RequireAuth {
+		rootHandler = middleware.CORS([]string{"*"})(rootHandler)
+	} else {
+		// Without auth any page the user visits could drive the server, so
+		// only pages on allowed origins may.
+		allowedOrigins := append(slices.Clone(middleware.LoopbackOrigins), conf.CORSAllowedOrigins...)
+		allowedHosts := conf.AllowedHosts
+		if publicBaseURL != nil {
+			allowedOrigins = append(allowedOrigins, publicBaseURL.Scheme+"://"+publicBaseURL.Host)
+			allowedHosts = append(allowedHosts, publicBaseURL.Hostname())
+		}
+		rootHandler = middleware.CORS(allowedOrigins)(rootHandler)
+		rootHandler = middleware.RefuseOtherSites(allowedOrigins, allowedHosts)(rootHandler)
+	}
 
 	rootHandler = middleware.Logger(logger)(rootHandler)
 
