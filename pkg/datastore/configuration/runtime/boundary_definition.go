@@ -5,7 +5,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -18,7 +18,7 @@ type BoundaryDefinitions struct {
 	setArguments  configuration.BoundaryModificationSetArgumentQueries
 }
 
-func NewBoundaryDefinitions(db *tx.DB) *BoundaryDefinitions {
+func NewBoundaryDefinitions(db modelg.DB) *BoundaryDefinitions {
 	return &BoundaryDefinitions{
 		rules:         configuration.NewBoundaryRuleQueries(db),
 		modifications: configuration.NewBoundaryModificationQueries(db),
