@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -43,6 +44,9 @@ func Run(t *testing.T, open Open) {
 		{"a grant without a refresh token has to be authorized again", testNoRefreshToken},
 		{"a client credentials token is minted and reused", testClientCredentials},
 		{"callers waiting on one renewal share it", testSharedRenewal},
+		{"signing keys get a new key on schedule and drop old ones", testSigningKeysOnSchedule},
+		{"signing keys rotate on demand, keeping or dropping the old key", testSigningKeysRotated},
+		{"signing key sets are listed", testSigningKeySetsListed},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -451,4 +455,121 @@ func (e *tokenEndpoint) lastClientSecret() string {
 		return secret
 	}
 	return ""
+}
+
+var (
+	signingKey = credential.Key{Owner: connection, Name: "signing_keys"}
+	rotation   = credential.SigningKeyRotation{SignFor: 48 * time.Hour, CheckFor: 24 * time.Hour}
+)
+
+func (c *check) signingKeys() *credential.SigningKeys {
+	c.t.Helper()
+	keys, err := c.service.SigningKeys(c.ctx, signingKey)
+	if err != nil {
+		c.t.Fatalf("SigningKeys: %v", err)
+	}
+	return keys
+}
+
+func (c *check) currentKeyID() string {
+	c.t.Helper()
+	key, ok := c.signingKeys().Current()
+	if !ok {
+		c.t.Fatal("no current signing key")
+	}
+	return key.ID
+}
+
+func (c *check) storedRoles() int {
+	c.t.Helper()
+	d, err := c.service.Describe(c.ctx, signingKey)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return len(d.Roles)
+}
+
+func testSigningKeysOnSchedule(t *testing.T, c *check) {
+	if err := c.service.CreateSigningKeys(c.ctx, signingKey, rotation); err != nil {
+		t.Fatal(err)
+	}
+	first := c.currentKeyID()
+	if keys := c.signingKeys(); keys.Rotation != rotation || len(keys.Keys) != 1 || len(keys.Keys[0].Secret) != 32 {
+		t.Fatalf("keys = %+v", keys)
+	}
+
+	if err := c.service.RefreshSigningKeys(c.ctx, signingKey); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.currentKeyID(); got != first {
+		t.Errorf("a refresh before the key is due replaced it: %s, was %s", got, first)
+	}
+
+	time.Sleep(rotation.SignFor)
+	if err := c.service.RefreshSigningKeys(c.ctx, signingKey); err != nil {
+		t.Fatal(err)
+	}
+	second := c.currentKeyID()
+	if second == first {
+		t.Fatal("a refresh after SignFor kept the old key")
+	}
+	if checking := c.signingKeys().Checking(time.Now()); len(checking) != 2 {
+		t.Errorf("%d keys check after the rotation, want the new and the old", len(checking))
+	}
+
+	time.Sleep(rotation.CheckFor)
+	if err := c.service.RefreshSigningKeys(c.ctx, signingKey); err != nil {
+		t.Fatal(err)
+	}
+	keys := c.signingKeys()
+	if len(keys.Keys) != 1 || keys.Keys[0].ID != second {
+		t.Errorf("keys after CheckFor = %+v, want just %s", keys.Keys, second)
+	}
+	if roles := c.storedRoles(); roles != 1 {
+		t.Errorf("%d secrets stored, want the old key's gone", roles)
+	}
+}
+
+func testSigningKeysRotated(t *testing.T, c *check) {
+	if err := c.service.CreateSigningKeys(c.ctx, signingKey, rotation); err != nil {
+		t.Fatal(err)
+	}
+	first := c.currentKeyID()
+
+	if err := c.service.RotateSigningKeys(c.ctx, signingKey, false); err != nil {
+		t.Fatal(err)
+	}
+	second := c.currentKeyID()
+	checking := c.signingKeys().Checking(time.Now())
+	if second == first || len(checking) != 2 {
+		t.Errorf("after a rotation the current key is %s (was %s) and %d keys check", second, first, len(checking))
+	}
+
+	if err := c.service.RotateSigningKeys(c.ctx, signingKey, true); err != nil {
+		t.Fatal(err)
+	}
+	keys := c.signingKeys()
+	if len(keys.Keys) != 1 || keys.Keys[0].ID == second {
+		t.Errorf("keys after dropping the previous = %+v", keys.Keys)
+	}
+	if roles := c.storedRoles(); roles != 1 {
+		t.Errorf("%d secrets stored, want only the current key's", roles)
+	}
+}
+
+func testSigningKeySetsListed(t *testing.T, c *check) {
+	other := credential.Key{Owner: other, Name: "signing_keys"}
+	for _, key := range []credential.Key{signingKey, other} {
+		if err := c.service.CreateSigningKeys(c.ctx, key, rotation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.put(basicKey, basic("pw"))
+	keys, err := c.service.ListSigningKeySets(c.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 || !slices.Contains(keys, signingKey) || !slices.Contains(keys, other) {
+		t.Errorf("listed %v", keys)
+	}
 }

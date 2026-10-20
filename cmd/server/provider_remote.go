@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -26,11 +28,14 @@ import (
 )
 
 type remoteConfigProvider struct {
-	db           *tx.DB
-	credentials  credential.Service
-	serverURL    *url.URL
-	apiKeyID     string
-	apiKeySecret string
+	db          *tx.DB
+	credentials credential.Service
+	serverURL   *url.URL
+	apiToken    string
+	// boundarySource fetches the boundaries that apply, for both the checks
+	// of the conversation API and the meshes conversations run, so they share
+	// one cache.
+	boundarySource *remoteruntime.BoundarySource
 
 	// mcpConnectionStore reads connections and their subscriptions over HTTP, and
 	// tunnelKeyStore has the configuration server check the credentials relays
@@ -49,13 +54,13 @@ type remoteConfigProvider struct {
 }
 
 // newRemoteConfigProvider returns the provider of a mesh configured from the
-// cloud at cloudBaseURL, which it reaches with the API key apiKeyID and
-// apiKeySecret. Particle code is cached in blobCacheDir, or in the default
+// cloud at cloudBaseURL, which it reaches with the API key token
+// apiToken. Particle code is cached in blobCacheDir, or in the default
 // data directory when it is empty.
 func newRemoteConfigProvider(
 	ctx context.Context,
 	cloudBaseURL string,
-	apiKeyID, apiKeySecret string,
+	apiToken string,
 	blobCacheDir string,
 	db *tx.DB,
 	engine *wacogo.Engine,
@@ -63,13 +68,14 @@ func newRemoteConfigProvider(
 	webhookRuntime *webhook.Runtime,
 	filestoreBackend filestore.Backend,
 	memorySettings memorySettings,
+	boundaryCacheTTL time.Duration,
 ) (_ *remoteConfigProvider, err error) {
 	cloudURL, err := url.Parse(cloudBaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse CLOUD_BASE_URL: %w", err)
 	}
 	serverURL := cloudURL.JoinPath("/remotestore/configuration/")
-	credentials := remoteruntime.NewCredentialService(cloudURL.JoinPath("/remotestore/credentials/"), apiKeyID, apiKeySecret)
+	credentials := remoteruntime.NewCredentialService(cloudURL.JoinPath("/remotestore/credentials/"), apiToken)
 
 	if blobCacheDir == "" {
 		blobCacheDir, err = defaultDataDir(filepath.Join("particles", "blobs"))
@@ -86,13 +92,13 @@ func newRemoteConfigProvider(
 		blobCache = disk
 	}
 
-	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiKeyID, apiKeySecret, blobCache)
+	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiToken, blobCache)
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:      engine,
 		Credentials: credentials,
 		// Workspace configuration lives in the cloud; the data stays on
 		// this mesh.
-		InstalledParticleMountsResolver: remoteruntime.NewRemoteInstalledParticleMountsResolver(serverURL, apiKeyID, apiKeySecret,
+		InstalledParticleMountsResolver: remoteruntime.NewRemoteInstalledParticleMountsResolver(serverURL, apiToken,
 			filestoreBackend, conversation.NewWorkspaceKVQueries(db)),
 		Loader:          particleLoader,
 		ToolCallTimeout: particleToolCallTimeout,
@@ -107,7 +113,7 @@ func newRemoteConfigProvider(
 	}()
 
 	held, err := memorySettings.openMemory(ctx,
-		remoteruntime.NewMemoryConfiguration(serverURL, apiKeyID, apiKeySecret, credentials))
+		remoteruntime.NewMemoryConfiguration(serverURL, apiToken, credentials))
 	if err != nil {
 		return nil, err
 	}
@@ -115,8 +121,8 @@ func newRemoteConfigProvider(
 		db:              db,
 		credentials:     credentials,
 		serverURL:       serverURL,
-		apiKeyID:        apiKeyID,
-		apiKeySecret:    apiKeySecret,
+		apiToken:        apiToken,
+		boundarySource:  remoteruntime.NewBoundarySource(serverURL, apiToken, boundaryCacheTTL),
 		particleService: particleService,
 		particleLoader:  particleLoader,
 		memoryService:   held,
@@ -132,8 +138,7 @@ func (p *remoteConfigProvider) MemoryService() *memory.Service {
 func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueRequestStore, relaySessionStore mcp.RelaySessionStore) mcp.ConnectionStore {
 	p.mcpConnectionStore = remoteruntime.NewMcpConnectionStore(
 		p.serverURL,
-		p.apiKeyID,
-		p.apiKeySecret,
+		p.apiToken,
 		p.credentials,
 		mcpRequestStore,
 		relaySessionStore,
@@ -151,16 +156,15 @@ func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueReque
 // never by copying it here.
 func (p *remoteConfigProvider) TunnelStores() (mcp.SubscriptionStore, mcp.TunnelKeyStore) {
 	if p.tunnelKeyStore == nil {
-		p.tunnelKeyStore = remoteruntime.NewMcpTunnelKeyStore(p.serverURL, p.apiKeyID, p.apiKeySecret)
+		p.tunnelKeyStore = remoteruntime.NewMcpTunnelKeyStore(p.serverURL, p.apiToken)
 	}
 	return p.mcpConnectionStore, p.tunnelKeyStore
 }
 
-func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int) rest.MeshProvider {
+func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.Gateway, checkpointer mesh.Checkpointer, dispatcher mesh.Dispatcher, eventHooks []eventhooks.EventHook, maxIterations int, maxToolFailures int, maxToolFailuresPerTool int, decisions boundary.DecisionRecorder) meshBuilder {
 	return remoteruntime.NewMeshProvider(
 		p.serverURL,
-		p.apiKeyID,
-		p.apiKeySecret,
+		p.apiToken,
 		mcpGateway,
 		p.db,
 		p.credentials,
@@ -173,22 +177,34 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 		p.particleService,
 		p.particleLoader,
 		p.memoryService,
+		p.boundarySource,
+		decisions,
 	)
+}
+
+func (p *remoteConfigProvider) AccessPointResolver() accesspoint.Resolver {
+	return remoteruntime.NewAccessPointResolver(p.serverURL, p.apiToken)
+}
+
+func (p *remoteConfigProvider) BoundarySource() rest.BoundarySource {
+	return p.boundarySource
+}
+
+func (p *remoteConfigProvider) Credentials() credential.Service {
+	return p.credentials
 }
 
 func (p *remoteConfigProvider) APIKeyResolver() authz.APIKeyResolver {
 	return remoteruntime.NewAPIKeyResolver(
 		p.serverURL,
-		p.apiKeyID,
-		p.apiKeySecret,
+		p.apiToken,
 	)
 }
 
 func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinationResolver {
 	return remoteruntime.NewWebhookDestinationResolver(
 		p.serverURL,
-		p.apiKeyID,
-		p.apiKeySecret,
+		p.apiToken,
 		p.db,
 		p.blobCache,
 		p.webhookRuntime,

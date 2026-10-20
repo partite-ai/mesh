@@ -83,7 +83,7 @@ func (a *NotificationChannelAPI) handlePutChannel(r *http.Request) response {
 	}
 	data := map[string]any{"id": channelID}
 	if rows == 1 {
-		return createdJSONResponse{data: data}
+		return createdResponse{location: r.URL.Path, data: data}
 	}
 	return &jsonResponse{data: data}
 }
@@ -102,7 +102,7 @@ func (a *NotificationChannelAPI) handleGetEvents(r *http.Request) response {
 		return respErr
 	}
 
-	ct, ok := negotiateMediaType(r, []string{"text/event-stream", "application/x-ndjson", "application/jsonl", "application/json"})
+	ct, ok := negotiateMediaType(r, []string{"text/event-stream", "application/jsonl", "application/x-ndjson", "application/json"})
 	if !ok {
 		log.LogAttrs(r.Context(), slog.LevelInfo, "no acceptable media type", slog.String("accept", r.Header.Get("Accept")))
 		return varyAcceptResponse{notAcceptableResponse{}}
@@ -110,7 +110,7 @@ func (a *NotificationChannelAPI) handleGetEvents(r *http.Request) response {
 	switch ct {
 	case "text/event-stream":
 		return varyAcceptResponse{a.streamEvents(r, nChannel.ID, after, false, ct)}
-	case "application/x-ndjson", "application/jsonl":
+	case "application/jsonl", "application/x-ndjson":
 		return varyAcceptResponse{a.streamEvents(r, nChannel.ID, after, true, ct)}
 	default:
 		return varyAcceptResponse{a.fetchEvents(r, nChannel.ID, after)}
@@ -233,7 +233,7 @@ func notificationChannelOutputJSON(o *convdb.NotificationChannelOutput) map[stri
 		"id":              eventIDToken(o.NotificationChannelOffset),
 		"conversation_id": o.ConversationID.ExternalRepresentation(),
 		"request_id":      o.RequestID.ExternalRepresentation(),
-		"output": requestOutputJSON(conversation.RequestOutput{
+		"event": requestOutputJSON(conversation.RequestOutput{
 			ID:         conversation.RequestOutputID(o.OutputID),
 			OutputType: o.ItemType,
 			Data:       o.Data,

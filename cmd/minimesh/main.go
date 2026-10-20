@@ -15,6 +15,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -110,13 +111,16 @@ func run(ctx context.Context) error {
 
 	var builder mesh.Builder
 
+	// minimesh has no boundaries, and a scope with none allows everything.
+	scope := &boundary.ConversationScope{}
+
 	agentsByID := make(map[string]*mesh.AgentNodeBuilder)
 	for _, a := range defs.Agents {
 		selectors := make([]mcp.ConnectionToolSelector, 0, len(a.McpServers))
 		for _, serverID := range a.McpServers {
 			selectors = append(selectors, mcp.ConnectionIDConnectionToolSelector(serverID))
 		}
-		toolProvider := mcp.NewAgentToolsProvider(mcpGateway, selectors)
+		toolProvider := scope.ContextProvider(nil, mcp.NewAgentToolsProvider(mcpGateway, selectors, nil))
 		ab := builder.AddAgentNode(a.ID, a.InputMessage.toSchema(), a.Identity, a.TaskInstructions, a.Tags, a.Complexity.toModelComplexity(), toolProvider)
 		agentsByID[a.ID] = ab
 	}

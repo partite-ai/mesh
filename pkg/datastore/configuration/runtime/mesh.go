@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/memory"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -17,7 +19,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -56,6 +57,11 @@ type MeshProvider struct {
 	maxToolFailuresPerTool int
 	mcpGateway             *mcp.Gateway
 
+	// boundarySource resolves the boundaries of a conversation's mesh, and
+	// decisions keeps the tool calls they refuse.
+	boundarySource *BoundarySource
+	decisions      boundary.DecisionRecorder
+
 	// wrapToolExecutor, when set, is given the tool executor of each mesh and
 	// returns the one the mesh uses.
 	wrapToolExecutor func(externaltool.ToolExecutor) externaltool.ToolExecutor
@@ -63,6 +69,7 @@ type MeshProvider struct {
 	particleService                 *particle.Service
 	particleLoader                  particle.Loader
 	particleAgentAssociationQueries configuration.ParticleAgentAssociationQueries
+	installedParticleQueries        configuration.InstalledParticleQueries
 
 	routeProvider *RouteProvider
 
@@ -87,6 +94,11 @@ type AgentMemoryProvider interface {
 	// ToolExecutors answer the memory tools that the providers above offer, by
 	// the URL scheme of each one.
 	ToolExecutors() map[string]externaltool.ToolExecutor
+
+	// ToolDescriber says what those tools are as boundary rules see them, and
+	// what input each takes. profileNames are the names of the profiles, by
+	// ID, filled in as the mesh is built.
+	ToolDescriber(profileNames map[string]string) boundary.ToolDescriber
 }
 
 // A MeshProviderOption changes how a MeshProvider builds its meshes.
@@ -112,6 +124,7 @@ func NewMeshProvider(
 	maxToolFailuresPerTool int,
 	particleService *particle.Service,
 	memoryService AgentMemoryProvider,
+	decisions boundary.DecisionRecorder,
 	opts ...MeshProviderOption,
 ) *MeshProvider {
 	meshVersionQueries := configuration.NewMeshVersionQueries(db)
@@ -141,11 +154,13 @@ func NewMeshProvider(
 		inputResponseQueries: inputResponseQueries,
 		linkResponseQueries:  linkResponseQueries,
 
-		mcpGateway:    mcpGateway,
-		checkpointer:  checkpointer,
-		dispatcher:    dispatcher,
-		eventHooks:    eventHooks,
-		maxIterations: maxIterations,
+		mcpGateway:     mcpGateway,
+		boundarySource: NewBoundarySource(db),
+		decisions:      decisions,
+		checkpointer:   checkpointer,
+		dispatcher:     dispatcher,
+		eventHooks:     eventHooks,
+		maxIterations:  maxIterations,
 
 		maxToolFailures:        maxToolFailures,
 		maxToolFailuresPerTool: maxToolFailuresPerTool,
@@ -156,6 +171,7 @@ func NewMeshProvider(
 			configuration.NewParticleArtifactQueries(db),
 		),
 		particleAgentAssociationQueries: configuration.NewParticleAgentAssociationQueries(db),
+		installedParticleQueries:        configuration.NewInstalledParticleQueries(db),
 		routeProvider:                   routeProvider,
 
 		taskDefinitionQueries:       configuration.NewTaskDefinitionQueries(db),
@@ -213,7 +229,7 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[
 		return "", nil, "", fmt.Errorf("invalid request, mesh_id or route_id are required.")
 	}
 
-	m2, err := m.createMeshFromVersion(ctx, resolvedVersion)
+	m2, err := m.createMeshFromVersion(ctx, resolvedVersion, nil)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -221,7 +237,35 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[
 	return mesh.ID(resolvedVersion.MeshID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
 }
 
-func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh.VersionID) (*mesh.Mesh, error) {
+// GetMeshVersion builds a mesh version for queueing requests. Its agents run
+// no steps and make no tool calls: those run on the mesh GetConversationMesh
+// builds, with the conversation's boundaries.
+func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+	mv, err := m.meshVersion(ctx, meshVersionID)
+	if err != nil {
+		return nil, err
+	}
+	return m.createMeshFromVersion(ctx, mv, nil)
+}
+
+// GetConversationMesh builds the mesh convo runs on, with the boundaries of
+// its mesh and of the access point it was created through applied to what
+// its agents are given and the tools they call.
+func (m *MeshProvider) GetConversationMesh(ctx context.Context, convo *convruntime.Conversation) (*mesh.Mesh, error) {
+	mv, err := m.meshVersion(ctx, convo.MeshVersionID)
+	if err != nil {
+		return nil, err
+	}
+	boundaryMesh, route, _, boundaries, err := m.boundarySource.ResolveBoundaryTarget(ctx, string(convo.MeshVersionID), convo.RouteID.Value(), convo.AccessPointID, boundary.Caller{})
+	if err != nil {
+		return nil, err
+	}
+	scope := boundary.NewConversationScope(boundaries, boundaryMesh, route, convo.BoundaryConversation(), m.decisions)
+	return m.createMeshFromVersion(ctx, mv, scope)
+}
+
+// meshVersion reads a mesh version, or mesh.ErrVersionNotFound.
+func (m *MeshProvider) meshVersion(ctx context.Context, meshVersionIDStr mesh.VersionID) (*configuration.MeshVersion, error) {
 	meshVersionID, err := common.ParseID[configuration.MeshVersion](string(meshVersionIDStr))
 	if err != nil {
 		return nil, fmt.Errorf("invalid mesh_version_id %q: %w", meshVersionIDStr, err)
@@ -230,13 +274,12 @@ func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionIDStr mesh
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", mesh.ErrVersionNotFound, meshVersionIDStr)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return m.createMeshFromVersion(ctx, mv)
+	return mv, err
 }
 
-func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *configuration.MeshVersion) (*mesh.Mesh, error) {
+// createMeshFromVersion builds meshVersion with scope applied to its agents
+// and tool calls. A nil scope runs no step or call.
+func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *configuration.MeshVersion, scope *boundary.ConversationScope) (*mesh.Mesh, error) {
 	inputs, err := m.inputQueries.FindInputsForMeshVersion(ctx, meshVersion.ID)
 	if err != nil {
 		return nil, err
@@ -244,9 +287,28 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 
 	var builder mesh.Builder
 
-	agentNodeBuilders := make(map[configuration.AgentVersionID]*mesh.AgentNodeBuilder)
+	// Each kind of tool says what its definitions and calls are, as
+	// boundary rules see them, with the names of the connections, particles
+	// and memory profiles the agents have, filled in as the agents are added.
+	connectionNames := map[string]string{}
+	particleNames := map[string]string{}
+	profileNames := map[string]string{}
 	taskDefUnion := make(map[string]task.TaskDefinition)
 	skillsByAgent := make(map[string][]skill.Skill)
+	toolDescribers := map[string]boundary.ToolDescriber{
+		"mcp":                   mcp.ToolDescriber(m.mcpGateway, connectionNames),
+		resource.ReadToolScheme: mcp.ResourceReaderDescriber,
+		"task":                  task.ToolDescriber(taskDefUnion),
+		"particle":              particle.ToolDescriber(m.particleLoader, particleNames),
+		skill.URLScheme:         skill.ToolDescriber(skillsByAgent),
+	}
+	if m.memoryService != nil {
+		for scheme := range m.memoryService.ToolExecutors() {
+			toolDescribers[scheme] = m.memoryService.ToolDescriber(profileNames)
+		}
+	}
+
+	agentNodeBuilders := make(map[configuration.AgentVersionID]*mesh.AgentNodeBuilder)
 	addAgentVersion := func(agentVersionID configuration.AgentVersionID) (*mesh.AgentNodeBuilder, error) {
 		if b, ok := agentNodeBuilders[agentVersionID]; ok {
 			return b, nil
@@ -265,18 +327,36 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		selectors := make([]mcp.ConnectionToolSelector, 0, len(connectionAssocs))
 		for _, connectionAssoc := range connectionAssocs {
 			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: connectionAssoc})
+			id := connectionAssoc.McpConnectionID.ExternalRepresentation()
+			if _, named := connectionNames[id]; !named {
+				connection, err := m.mcpConnectionQueries.GetMcpConnectionByID(ctx, connectionAssoc.McpConnectionID)
+				if err != nil {
+					return nil, err
+				}
+				connectionNames[id] = connection.Name
+			}
 		}
 
-		contextProvider := agentcontext.Multi{
-			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
+		sources := []boundary.ContextSource{
+			mcp.NewAgentToolsProvider(m.mcpGateway, selectors, connectionNames),
 		}
 
 		particleAssocs, err := m.particleAgentAssociationQueries.FindParticleAgentAssociationsForAgentVersion(ctx, agentVersionID)
 		if err != nil {
 			return nil, err
 		}
+		for _, particleAssoc := range particleAssocs {
+			id := particleAssoc.InstalledParticleID.ExternalRepresentation()
+			if _, named := particleNames[id]; !named {
+				installed, err := m.installedParticleQueries.GetInstalledParticle(ctx, particleAssoc.InstalledParticleID)
+				if err != nil {
+					return nil, err
+				}
+				particleNames[id] = installed.Name
+			}
+		}
 		if len(particleAssocs) > 0 {
-			contextProvider = append(contextProvider, particle.NewAgentToolsProvider(m.particleLoader, localParticleAssociations(particleAssocs)))
+			sources = append(sources, particle.NewAgentToolsProvider(m.particleLoader, localParticleAssociations(particleAssocs), particleNames))
 		}
 
 		if m.memoryService != nil {
@@ -285,8 +365,11 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			if err != nil {
 				return nil, err
 			}
+			for _, profile := range profiles {
+				profileNames[profile.ID.ExternalRepresentation()] = profile.Name
+			}
 			if len(profiles) > 0 {
-				contextProvider = append(contextProvider, m.memoryService.AgentContextProvider(
+				sources = append(sources, m.memoryService.AgentContextProvider(
 					meshVersion.MeshID.ExternalRepresentation(), memoryProfilesOf(profiles)))
 			}
 		}
@@ -307,7 +390,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		}
 
 		if len(taskDefs) > 0 {
-			contextProvider = append(contextProvider, task.NewConfiguredToolsProvider(taskDefs))
+			sources = append(sources, task.NewConfiguredToolsProvider(taskDefs))
 		}
 
 		skillRows, err := m.skillQueries.FindSkillsForAgentVersion(ctx, agentVersionID)
@@ -332,7 +415,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 		if len(skills) > 0 {
 			agentKey := agentVersionID.ExternalRepresentation()
 			skillsByAgent[agentKey] = skills
-			contextProvider = append(contextProvider, skill.NewContextProvider(agentKey, skills))
+			sources = append(sources, skill.NewContextProvider(agentKey, skills))
 		}
 
 		tags := make(map[string]string, len(av.Tags))
@@ -340,7 +423,7 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 			tags[tag.Name] = tag.Value
 		}
 
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, av.Identity.Value(), av.TaskInstructions, tags, av.ModelComplexity, contextProvider)
+		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", agentVersionID.ExternalRepresentation()), av.InputMessageType, av.Identity.Value(), av.TaskInstructions, tags, av.ModelComplexity, scope.ContextProvider(toolDescribers, append(sources, m.mcpGateway.ResourceReadTool())...))
 		b.SetSendThinkingToUser(av.SendThinkingToUser.Value())
 		b.SetSendMessagesToUser(av.SendMessagesToUser.Value())
 
@@ -456,6 +539,8 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *c
 	if m.wrapToolExecutor != nil {
 		toolHandler = m.wrapToolExecutor(toolHandler)
 	}
+	// A call is checked before anything else sees it.
+	toolHandler = scope.ToolExecutor(toolHandler, toolDescribers)
 
 	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations, m.maxToolFailures, m.maxToolFailuresPerTool)
 	if err != nil {

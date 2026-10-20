@@ -253,7 +253,7 @@ A mesh consists of several types of contained entities:
 
 #### API Key
 
-An API Key allows programmatic interaction with the Partite Mesh system via the API. API Keys consist of a Key ID and a Key Secret. The secret is shown only on key creation, and a hash of the secret is stored in the data store. Keys may have different permissions attached:
+An API Key allows programmatic interaction with the Partite Mesh system via the API. Creating a key returns a token of the form `prt_ak_<key ID>_<secret>`, which callers send as `Authorization: Bearer <token>`. The token is shown only on key creation, and a hash of the secret is stored in the data store. Sending the key ID and secret as basic authentication still works but is deprecated. Keys may have different permissions attached:
 
 | Permission            | Description                                                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -336,58 +336,52 @@ See [the specification in this repository](server_initiated_http.md) for details
 
 ## Inference API
 
-The Inference API is a REST API used by clients to initiate Conversations and submit requests to the conversation. It consists of several operation (see OpenAPI [docs](https://docs.partite.ai/conversation-api/index.html) for parameter specifications and response formats):
+The Inference API is a REST API clients use to start Conversations with a Mesh and send them messages. The OpenAPI description is [`pkg/rest/conversation_api.yml`](pkg/rest/conversation_api.yml) (also published at [docs](https://docs.partite.ai/conversation-api/index.html)).
 
-- Initiate a new conversation - `POST /conversations/new`  
-  To initiate a new Conversation, POST a request to this endpoint with information about the first request in the conversation. The endpoint will return information about the created Conversation and Request. Optional `Partite-Conversation-External-Id` (raw string) and `Partite-Conversation-Tags` (comma-separated `key=value` pairs; percent-encode `,`, `%`, and non-ASCII characters in values) headers set an immutable client-chosen external ID and tags on the new conversation; `Partite-Request-Tags` sets tags on the first request. `Partite-Conversation-Tracing: false` turns off tracing for the conversation; it is on by default.
+`{conversation_id}` in a path is a conversation ID, or `extid=` followed by the percent-encoded external ID the conversation was created with.
+
+- Start a conversation - `POST /conversations`  
+  The body names the target: `route_id`, or `mesh` with its `id` and exactly one of `version`, `version_label` or `draft: true`. It may also set `external_id`, `tags`, `notification_channel` and `tracing`, and send the first message as `intent` and `input`.
 - Get a conversation - `GET /conversations/{conversation_id}`
-  Returns the conversation.
-- Get a conversation by external ID - `GET /conversations/lookup/external-id/{external_id}`
-  Returns the conversation by external ID.
-- Add a new Request to an existing Conversation - `POST /conversations/{conversation_id}/intents/{intent_name}`  
-  To add a new Request to an existing Conversation, POST a request to this endpoint with information about the request. An optional `Partite-Request-Tags` header sets tags on the new request.
-- Cancel a Request - `POST /conversations/{conversation_id}/requests/{request_id}/cancel`  
-  Cancel execution of an existing Request
-- Complete a Task - `POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete`  
-  Completes a task requested by the agent
-- Add an asset to a Conversation - `POST /conversations/{conversation_id}/assets`  
-  Adds assets to an existing Conversation
-- Get Response Events - `GET /conversations/{conversation_id}/requests/{request_id}/events`  
-  Gets the response for a given request as a SSE stream of events associated with the request such as thinking, progress and tasks to execute.
-- Get Response - `GET /conversations/{conversation_id}/requests/{request_id}/response`  
-  Gets the final response for a given request, waiting until the request is complete. If the request is still running when the wait ends, it returns 504; poll again.
-- Get Task - `GET /conversations/{conversation_id}/requests/{request_id}/task`  
-  Gets an available task associated with this request, waiting until a task is available or the Request is complete. If no task comes before the wait ends, it returns 504; poll again.
+- List the intents it accepts - `GET /conversations/{conversation_id}/intents`
+- Send a message - `POST /conversations/{conversation_id}/requests`  
+  The body is `{"intent": ..., "input": {...}, "tags": [...]}`. `intent` can be left out when the mesh has one intent.
+- List its requests - `GET /conversations/{conversation_id}/requests`
+- Get a request - `GET /conversations/{conversation_id}/requests/{request_id}`
+- Stream a request's events - `GET /conversations/{conversation_id}/requests/{request_id}/events`
+- Cancel a request - `POST /conversations/{conversation_id}/requests/{request_id}/cancel`
+- Complete or cancel a task - `POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete` and `.../cancel`
+- Add files, or list what the conversation holds - `POST` and `GET /conversations/{conversation_id}/resources`
 
-  Both take `wait_ms`, how long to wait in milliseconds. It defaults to 30 seconds, and a longer wait is shortened to 50 seconds, so a proxy in front never sees a silent connection for a minute. A proxy that does give up answers 504 too, so treat any 504 from these two calls as "poll again".
+To attach files to a message, send `multipart/form-data` with the JSON body in a part named `params` and each file in a part named `attachments`. The input refers to a file as `{"$ref": "attachment://<filename>"}`.
 
-Typical flow:
+The two POSTs that send a message, and getting a request, answer in the form the client asks for:
 
-1. `POST /conversations/new` - Start a conversation
-2. `GET /conversations/{conversation_id}/requests/{request_id}/events` - Get the events associated with the first request
-3. `POST /conversations/{conversation_id}/intents/{intent_name}` - Submit a new request to the conversation
-4. `GET /conversations/{conversation_id}/requests/{request_id}/events` - Get the events associated with the second request
+- By default, the answer is the request as JSON, at once. Its `status` is `running`, `waiting` (on a task in `tasks`), `completed` (with `response`), `failed` (with `error`) or `cancelled`.
+- With `?wait=N`, the answer waits until the request leaves `running`, for up to N seconds (at most 50).
+- With `Accept: text/event-stream` or `Accept: application/jsonl`, a POST answers with the new request's events. A stream that drops is resumed with `GET .../requests/{request_id}/events` and `Last-Event-ID`.
 
-Event types during processing:
+Every stream starts with a `started` event that names the conversation and the request. The events that follow are:
 
-- `task` - a Task event indicates that the Agent wishes the user to perform a task. The event's data carries the `task_type` (the name of the Task Definition, e.g. the built-in `ask_question`, `pick_one`, `multi_select` or `confirmation`, or an author-defined definition), the `input` the Agent supplied, and an `output_schema` — the JSON Schema the object submitted via the complete-task endpoint must conform to.
-- `task_response` - a copy of a response submitted using the complete task endpoint. This is included as an event to allow clients to easily understand whether a Task has been responded to or still requires a response.
-- `message` - a progress message from the Agent that should be shown to the user
-- `thinking` - thoughts from the Agent that should be shown to the user or logged as appropriate
-- `response` - the final response to this Request
-- `error` - an indication that an error occurred while processing this request
-- `cancelled` - an indication that processing of this request was cancelled
+- `task` - the Agent wants the user to do a task. Its data carries the `type` (the name of the Task Definition, such as the built-in `ask_question`, `pick_one`, `multi_select` or `confirmation`), the `input` the Agent supplied, an `output_schema`, the JSON Schema of the output that completes the task, and `presentations`, ways a client can show the task, such as an A2UI form. The event's `id` is the task's ID.
+- `task_response` - a task was completed or cancelled.
+- `message` - a progress message from the Agent to show the user.
+- `thinking` - the Agent's thinking, to show or log.
+- `response` - the final response to the request.
+- `error` - the request failed. In SSE its event name is `request_error`, because a browser's `EventSource` also fires `error` when the connection drops.
+- `cancelled` - the request was cancelled.
 
-The `response`, `error` and `cancelled` events are terminal, and the response stream will be closed after they are transmitted. Subsequent requests may then be submitted and processed in the same manner.
+`response`, `error` and `cancelled` end the request and its stream.
 
-Alternative non-streaming flow:
+For example, to ask and wait for the answer:
 
-1. `POST /conversations/new` - Start a conversation
-2. `GET /conversations/{conversation_id}/requests/{request_id}/response` - Get the result of processing the first request
-3. `POST /conversations/{conversation_id}/intents/{intent_name}` - Submit a new request to the conversation
-4. `GET /conversations/{conversation_id}/requests/{request_id}/response` - Get the result of processing the second request
+```
+curl -H 'Authorization: Bearer <api key>' -H 'Content-Type: application/json' \
+  -d '{"mesh": {"id": "cmsh_...", "version_label": "prod"}, "input": {"question": "hi"}}' \
+  'https://api.partite.ai/conversations?wait=50'
+```
 
-Which flow is most appropriate will depend on your use case and runtime environment. Typically, the streaming flow is preferable, but for simple use cases that don't involve any progress, thinking or user tasks the non-streaming approach might be simpler for some technology stacks where SSE is not well supported.
+Errors are `application/problem+json` documents; `param` names the input a problem is with.
 
 ---
 
@@ -406,13 +400,13 @@ Use the hosted UI available at https://app.partite.ai to create your configurati
 #### Go
 
 ```shell
-CLOUD_API_KEY_ID="<your cloud API key>" CLOUD_API_KEY_SECRET="<your cloud API secret>" go run ./cmd/server
+CLOUD_API_TOKEN="<your cloud API key token>" go run ./cmd/server
 ```
 
 #### Docker
 
 ```shell
-docker run -e "CLOUD_API_KEY_ID=<your cloud API key>" -e "CLOUD_API_KEY_SECRET=<your cloud API secret>" -p 8080:8080 ghcr.io/partite-ai/mesh:latest
+docker run -e "CLOUD_API_TOKEN=<your cloud API key token>" -p 8080:8080 ghcr.io/partite-ai/mesh:latest
 ```
 
 The engine will connect to your cloud account and fetch all configuration, but all runtime data will be stored locally in a SQLite database and not transmitted to the cloud server. In this mode, the trace UI is not currently available, but we plan to offer an option to transmit trace data to the cloud for analysis in the near future.
@@ -444,10 +438,12 @@ When running the server locally, the following environment variables are used fo
 | Variable                 | Description                                                                                                                                                                                    | Default                           |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `SERVER_PORT`            | The port the server listens on.                                                                                                                                                                | `8080`                            |
-| `CONFIGURATION_MODE`     | Either `cloud` or `local`. Controls whether configuration is loaded from the cloud or from the local database. In `cloud` mode, `CLOUD_API_KEY_ID` and `CLOUD_API_KEY_SECRET` must be defined. | `cloud`                           |
-| `CLOUD_API_KEY_ID`       | Only has an effect in `cloud` mode. Defines the API Key used to connect to the cloud server. The key needs the `configuration:read` and `credentials:use` scopes.                              | (none)                            |
-| `CLOUD_API_KEY_SECRET`   | Only has an effect in `cloud` mode. Defines the API Key Secret used to connect to the cloud server.                                                                                            | (none)                            |
+| `CONFIGURATION_MODE`     | Either `cloud` or `local`. Controls whether configuration is loaded from the cloud or from the local database. In `cloud` mode, `CLOUD_API_TOKEN` must be defined. | `cloud`                           |
+| `CLOUD_API_TOKEN`        | Only has an effect in `cloud` mode. The API key token used to connect to the cloud server. The key needs the `configuration:read` and `credentials:use` scopes. | (none)                            |
+| `CLOUD_API_KEY_ID`       | Deprecated: use `CLOUD_API_TOKEN`. The API key ID, used with `CLOUD_API_KEY_SECRET` when `CLOUD_API_TOKEN` is not set. | (none)                            |
+| `CLOUD_API_KEY_SECRET`   | Deprecated: use `CLOUD_API_TOKEN`. The API key secret, used with `CLOUD_API_KEY_ID` when `CLOUD_API_TOKEN` is not set. | (none)                            |
 | `CLOUD_BASE_URL`         | The base URL used to connect to a cloud server. Rarely needs to be set.                                                                                                                        | `https://api.partite.ai`          |
+| `PUBLIC_BASE_URL`        | The scheme and host callers reach this server at, such as `https://mesh.example.com`. Access point URLs start with it, and are the `iss` and `aud` of the tokens access points issue. Unset, they are taken from each request. | (none)                            |
 | `DB_URL`                 | The SQLite URL to use for configuration and runtime data.                                                                                                                                      | `file:$HOME/.partite/mesh.db`     |
 | `DB_POOL_SIZE`           | The SQLite pool size to use.                                                                                                                                                                   | `10`                              |
 | `MCP_QUEUE_DB_URL`       | The SQLite URL to use for MCP queued messages.                                                                                                                                                 | `file:$HOME/.partite/mcpqueue.db` |

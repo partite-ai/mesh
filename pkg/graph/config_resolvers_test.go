@@ -26,7 +26,7 @@ import (
 func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Helper()
 	base, txDB := subscriptionResolver(t)
-	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil), txDB
+	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil), txDB
 }
 
 // inTx runs fn in a transaction that is committed if fn succeeds.
@@ -63,7 +63,7 @@ func TestGettersOfMissingRecordsReturnNull(t *testing.T) {
 			return q.Route(ctx, common.EntityID[configuration.Route](missing))
 		},
 		"taskDefinition": func(ctx context.Context) (any, error) {
-			return q.TaskDefinition(ctx, common.EntityID[configuration.TaskDefinition](missing))
+			return q.ClientTaskDefinition(ctx, common.EntityID[configuration.TaskDefinition](missing))
 		},
 		"skill": func(ctx context.Context) (any, error) {
 			return q.Skill(ctx, common.EntityID[configuration.Skill](missing))

@@ -6,14 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 // A tool the history defines is offered where the history defines it, as it
-// is defined now, and not at all while it is disabled.
+// is defined now, and not at all while the agent isn't given it.
 func TestAToolTheHistoryDefinesIsOfferedThere(t *testing.T) {
 	prompt := model.NewUserMessagePart(serializable.VString("hello"))
 	built := (&agentConfig{identity: "a"}).buildPrompt(context.Background(), &promptInput{
@@ -23,12 +22,11 @@ func TestAToolTheHistoryDefinesIsOfferedThere(t *testing.T) {
 			model.NewToolDefinitionPart("crop", "as it was", nil),
 		},
 		Tools: []*externaltool.Definition{
-			{Name: "search", Description: "search", URL: makeUrl("mcp://c/search"), Enabled: binding.Const(true)},
-			{Name: "resize", Description: "as it is", URL: makeUrl("mcp://c/resize"), Enabled: binding.Const(true)},
-			{Name: "crop", Description: "as it is", URL: makeUrl("mcp://c/crop"), Enabled: binding.Const(false)},
+			{Name: "search", Description: "search", URL: makeUrl("mcp://c/search")},
+			{Name: "resize", Description: "as it is", URL: makeUrl("mcp://c/resize")},
 		},
 		ResponseTools: []*externaltool.Definition{
-			{Name: "done", URL: makeUrl("response-link:///done"), Enabled: binding.Const(true)},
+			{Name: "done", URL: makeUrl("response-link:///done")},
 		},
 	})
 

@@ -74,6 +74,38 @@ models:
   - name: WorkspacePendingDelete
     skip_create_parameters: true
     skip_update_parameters: true
+  - name: AccessPoint
+  - name: AccessPointIssuer
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Access Point Issuer
+  - name: AccessPointClient
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Access Point Client
+  - name: AccessPointClientSecret
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Access Point Client Secret
+  - name: Boundary
+    skip_create_parameters: true
+    skip_update_parameters: true
+  - name: BoundaryRule
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Rule
+  - name: BoundaryModification
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Modification
+  - name: BoundaryModificationSetTag
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Modification Set Tag
+  - name: BoundaryModificationSetArgument
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Modification Set Argument
 converters:
   - name: json
     database: sqlite

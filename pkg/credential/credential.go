@@ -1,6 +1,7 @@
 // Package credential keeps the secrets mesh uses to reach other systems. It
 // stores them sealed, and it keeps OAuth access tokens current, so nothing
-// else ever sees a refresh token.
+// else ever sees a refresh token. It also keeps signing key sets, giving them
+// new keys on a schedule.
 //
 // A credential belongs to an owner, such as one MCP connection, and has a name
 // that is unique for that owner.
@@ -137,6 +138,22 @@ type Service interface {
 	Put(ctx context.Context, key Key, credential *Credential) error
 	Delete(ctx context.Context, key Key) error
 	DeleteOwner(ctx context.Context, owner Owner) error
+
+	// SigningKeys returns a signing key set.
+	SigningKeys(ctx context.Context, key Key) (*SigningKeys, error)
+	// CreateSigningKeys stores a new signing key set with its first key.
+	CreateSigningKeys(ctx context.Context, key Key, rotation SigningKeyRotation) error
+	// RotateSigningKeys gives a signing key set a new current key. The key it
+	// replaces keeps checking for the rotation's CheckFor, unless
+	// dropPrevious is set, in which case tokens it signed stop working at
+	// once.
+	RotateSigningKeys(ctx context.Context, key Key, dropPrevious bool) error
+	// RefreshSigningKeys gives a signing key set a new key when its current
+	// key has signed for the rotation's SignFor, and drops replaced keys past
+	// CheckFor. It is called on a schedule.
+	RefreshSigningKeys(ctx context.Context, key Key) error
+	// ListSigningKeySets returns the key of every signing key set.
+	ListSigningKeySets(ctx context.Context) ([]Key, error)
 }
 
 // Store keeps credentials. It never calls another system.
@@ -164,6 +181,27 @@ type Store interface {
 	Put(ctx context.Context, key Key, credential *Credential) error
 	Delete(ctx context.Context, key Key) error
 	DeleteOwner(ctx context.Context, owner Owner) error
+
+	// Read returns a credential with every secret but its access token.
+	Read(ctx context.Context, key Key) (*Stored, error)
+	// Update calls change with the credential as stored, and stores what
+	// change returns in its place: a secret change leaves out is removed.
+	// change returns nil to keep the credential as it is. Update runs in the
+	// transaction of its context when the store's database has one open.
+	//
+	// A store whose storage other processes share keeps their updates of one
+	// credential from overlapping, so an update sees what the one before it
+	// stored.
+	Update(ctx context.Context, key Key, change func(current *Stored) (*Credential, error)) error
+	// FindKeys returns the key of every credential whose method is method.
+	FindKeys(ctx context.Context, method string) ([]Key, error)
+}
+
+// Stored is a credential with its secrets, other than its access token.
+type Stored struct {
+	Method   string
+	Metadata json.RawMessage
+	Secrets  map[SecretRole][]byte
 }
 
 // Renewal is what renewing a credential's access token needs.

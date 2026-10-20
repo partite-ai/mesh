@@ -2,7 +2,6 @@ package mesh
 
 import (
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -75,7 +74,6 @@ func (b *Builder) Build(modelSet model.Set, toolExecutor externaltool.ToolExecut
 				description:      lb.description,
 				node:             nodesByBuilder[lb.to],
 				messageType:      lb.to.getMessageType(),
-				enabledBinding:   lb.enabledBinding,
 				transfersControl: lb.transfersControl,
 				responses:        lb.responseMap(),
 			}
@@ -88,11 +86,10 @@ func (b *Builder) Build(modelSet model.Set, toolExecutor externaltool.ToolExecut
 	inputLinksByName := make(map[string]*link)
 	for _, il := range b.inputLinks {
 		l := &link{
-			id:             LinkID(il.id),
-			node:           nodesByBuilder[il.node],
-			messageType:    il.node.getMessageType(),
-			responses:      il.responseMap(),
-			enabledBinding: binding.Const(true),
+			id:          LinkID(il.id),
+			node:        nodesByBuilder[il.node],
+			messageType: il.node.getMessageType(),
+			responses:   il.responseMap(),
 		}
 		linksByID[l.id] = l
 		inputLinksByName[il.name] = l
@@ -155,7 +152,6 @@ func (b *AgentNodeBuilder) AddTransferLink(id, name, description string, to *Age
 		description:      description,
 		to:               to,
 		transfersControl: true,
-		enabledBinding:   binding.Const(true),
 	}
 	b.links = append(b.links, lb)
 
@@ -164,12 +160,11 @@ func (b *AgentNodeBuilder) AddTransferLink(id, name, description string, to *Age
 
 func (b *AgentNodeBuilder) AddResponseLink(id, name, description string, to *AgentNodeBuilder, resp *ResponseDescription) *LinkBuilder {
 	lb := &LinkBuilder{
-		id:             id,
-		name:           name,
-		description:    description,
-		to:             to,
-		responses:      []*ResponseDescription{resp},
-		enabledBinding: binding.Const(true),
+		id:          id,
+		name:        name,
+		description: description,
+		to:          to,
+		responses:   []*ResponseDescription{resp},
 	}
 	b.links = append(b.links, lb)
 
@@ -195,11 +190,6 @@ type LinkBuilder struct {
 	to               NodeBuilder
 	transfersControl bool
 	responses        []*ResponseDescription
-	enabledBinding   binding.Binding[bool]
-}
-
-func (b *LinkBuilder) SetEnabledBinding(binding binding.Binding[bool]) {
-	b.enabledBinding = binding
 }
 
 func (b *LinkBuilder) AddResponse(id string, resp *ResponseDescription) *LinkBuilder {

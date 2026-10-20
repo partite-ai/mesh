@@ -21,6 +21,39 @@ type ModelProviderConfig interface {
 	IsModelProviderConfig()
 }
 
+// A change to one client of the access point updated.
+type AccessPointClientEdit struct {
+	ID     common.EntityID[configuration.AccessPointClient] `json:"id"`
+	Name   graphql.Omittable[*string]                       `json:"name,omitempty"`
+	Claims graphql.Omittable[any]                           `json:"claims,omitempty"`
+	// Secrets of the client to delete.
+	DeleteSecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"deleteSecretIDs,omitempty"`
+	// Unattached secrets, from createAccessPointClientSecret, for the client to take.
+	AddSecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"addSecretIDs,omitempty"`
+}
+
+type AccessPointEdge struct {
+	Node   *configuration.AccessPoint `json:"node"`
+	Cursor string                     `json:"cursor"`
+}
+
+type AccessPointIssuerInput struct {
+	Issuer string `json:"issuer"`
+	// Must be in a token's aud. Left out, it is the access point's URL; null means
+	// aud is not checked, which accepts tokens the issuer made for other services
+	// and ID tokens, and skips the audience check MCP clients expect.
+	Audience graphql.Omittable[*string] `json:"audience,omitempty"`
+	// Exactly one of jwksUrl and jwks is set.
+	JwksURL graphql.Omittable[*string] `json:"jwksUrl,omitempty"`
+	Jwks    graphql.Omittable[any]     `json:"jwks,omitempty"`
+}
+
+type AccessPointsConnection struct {
+	TotalCount int                `json:"totalCount"`
+	PageInfo   *PageInfo          `json:"pageInfo"`
+	Edges      []*AccessPointEdge `json:"edges"`
+}
+
 type AgentEdge struct {
 	Node   *configuration.Agent `json:"node"`
 	Cursor string               `json:"cursor"`
@@ -92,6 +125,226 @@ type BeginParticleOAuthExchangeInput struct {
 	TokenURL graphql.Omittable[*string] `json:"tokenUrl,omitempty"`
 }
 
+type BoundariesConnection struct {
+	TotalCount int             `json:"totalCount"`
+	PageInfo   *PageInfo       `json:"pageInfo"`
+	Edges      []*BoundaryEdge `json:"edges"`
+}
+
+// The caller to explain a decision for. Claims are given directly rather than in
+// a signed token, so any caller can be tried.
+type BoundaryCallerInput struct {
+	// ACCESS_POINT needs the input's accessPointID, the access point the caller comes through.
+	Kind    BoundaryCallerKind         `json:"kind"`
+	Subject graphql.Omittable[*string] `json:"subject,omitempty"`
+	Claims  graphql.Omittable[any]     `json:"claims,omitempty"`
+}
+
+// What checking an action against the boundaries that apply to it came to, with
+// how each rule and modification evaluated.
+type BoundaryDecision struct {
+	// The decision ID a refused caller is given.
+	ID      string                  `json:"id"`
+	Action  BoundaryAction          `json:"action"`
+	Outcome BoundaryDecisionOutcome `json:"outcome"`
+	// Why the decision refused, or would have. Null when it allowed.
+	Reason *BoundaryDecisionReason `json:"reason,omitempty"`
+	// The boundary and rule or modification that decided: the first rule that
+	// refused, by boundary name, then by the rule's place in its boundary, or a
+	// modification that failed. Null when none did.
+	Boundary *string `json:"boundary,omitempty"`
+	Rule     *string `json:"rule,omitempty"`
+	// The message of the rule that decided. Null for an expression that failed.
+	Message *string `json:"message,omitempty"`
+	// The tags of what CONVERSATION_CREATE or REQUEST_CREATE creates, once
+	// modifications set theirs. Null when no modification applied. Rules read the
+	// tags the caller gave, not these.
+	Tags []*common.Tag `json:"tags,omitempty"`
+	// Whether a new conversation is traced, when a modification set it.
+	Tracing *bool `json:"tracing,omitempty"`
+	// The arguments of a tool call, once modifications set theirs. Null when no
+	// modification applied. Rules read the arguments the agent gave.
+	Arguments any `json:"arguments,omitempty"`
+	// The boundaries checked, by name.
+	Boundaries []*BoundaryDecisionBoundary `json:"boundaries"`
+	// Every rule for the action, in the order they were checked.
+	Rules []*BoundaryRuleEvaluation `json:"rules"`
+	// The modifications for the action, in the order they were made, up to one that failed.
+	Modifications []*BoundaryModificationEvaluation `json:"modifications"`
+	// The values the expressions read. See boundaryExpressionVariables for their fields.
+	Variables any       `json:"variables"`
+	DecidedAt time.Time `json:"decidedAt"`
+}
+
+// A boundary a decision checked, as it was then. The boundary may since have
+// been renamed or deleted.
+type BoundaryDecisionBoundary struct {
+	ID   common.EntityID[configuration.Boundary] `json:"id"`
+	Name string                                  `json:"name"`
+}
+
+type BoundaryEdge struct {
+	Node   *configuration.Boundary `json:"node"`
+	Cursor string                  `json:"cursor"`
+}
+
+// An action to explain. It names a mesh version, by meshID with exactly one of
+// meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+// a conversation started on it would.
+type BoundaryExplainInput struct {
+	Action           BoundaryAction                                           `json:"action"`
+	MeshID           graphql.Omittable[*common.EntityID[configuration.Mesh]]  `json:"meshID,omitempty"`
+	MeshVersion      graphql.Omittable[*int]                                  `json:"meshVersion,omitempty"`
+	MeshVersionLabel graphql.Omittable[*string]                               `json:"meshVersionLabel,omitempty"`
+	Draft            graphql.Omittable[*bool]                                 `json:"draft,omitempty"`
+	RouteID          graphql.Omittable[*common.EntityID[configuration.Route]] `json:"routeID,omitempty"`
+	// The intent of a request.
+	Intent                 graphql.Omittable[*string]       `json:"intent,omitempty"`
+	ConversationTags       graphql.Omittable[[]*common.Tag] `json:"conversationTags,omitempty"`
+	ConversationExternalID graphql.Omittable[*string]       `json:"conversationExternalID,omitempty"`
+	ConversationTracing    bool                             `json:"conversationTracing"`
+	RequestTags            graphql.Omittable[[]*common.Tag] `json:"requestTags,omitempty"`
+	// For SKILL_PROVIDE, the skill. Its name is looked up.
+	SkillID graphql.Omittable[*common.EntityID[configuration.Skill]] `json:"skillID,omitempty"`
+	// For TOOL_PROVIDE and TOOL_CALL, the tool.
+	Tool graphql.Omittable[*BoundaryToolInput] `json:"tool,omitempty"`
+	// For MEMORY_SEARCH_PROVIDE and CONVERSATION_HISTORY_PROVIDE, the memory
+	// interaction profile. Its name is looked up.
+	MemoryProfileID graphql.Omittable[*common.EntityID[configuration.MemoryInteractionProfile]] `json:"memoryProfileID,omitempty"`
+	// For MEMORY_SEARCH_PROVIDE, the search's name.
+	MemorySearchName graphql.Omittable[*string] `json:"memorySearchName,omitempty"`
+	// For TOOL_CALL, the arguments of the call, a JSON object.
+	Arguments graphql.Omittable[any] `json:"arguments,omitempty"`
+	// The access point the conversation is created or was created through. Its
+	// boundaries apply to everything in the conversation.
+	AccessPointID graphql.Omittable[*common.EntityID[configuration.AccessPoint]] `json:"accessPointID,omitempty"`
+	// For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
+	// left out. The other actions happen in the background, with no caller.
+	Caller graphql.Omittable[*BoundaryCallerInput] `json:"caller,omitempty"`
+}
+
+// A modification of a boundary: what the system sets on an action its rules
+// allowed. when is a CEL expression that decides whether the modification
+// applies, and can't read a tool call's arguments; a modification that leaves it
+// out applies to every action of its kind. Each set expression is CEL.
+type BoundaryModification struct {
+	Name string `json:"name"`
+	// CONVERSATION_CREATE, REQUEST_CREATE or TOOL_CALL.
+	Action BoundaryAction `json:"action"`
+	When   *string        `json:"when,omitempty"`
+	// Tags set on what CONVERSATION_CREATE or REQUEST_CREATE creates, each with an expression that gives its values.
+	SetTags []*BoundaryNamedExpression `json:"setTags"`
+	// For CONVERSATION_CREATE: an expression that gives whether the conversation is traced.
+	SetTracing *string `json:"setTracing,omitempty"`
+	// For TOOL_CALL: arguments set on the call, each with an expression that gives its value.
+	SetArguments []*BoundaryNamedExpression `json:"setArguments"`
+}
+
+// How one modification evaluated.
+type BoundaryModificationEvaluation struct {
+	// The name of the modification's boundary.
+	Boundary string `json:"boundary"`
+	Name     string `json:"name"`
+	// Whether the modification set its values.
+	Applied bool `json:"applied"`
+	// The error its when or one of its expressions failed with. A modification that fails refuses.
+	Error *string `json:"error,omitempty"`
+}
+
+type BoundaryModificationInput struct {
+	Name         string                                             `json:"name"`
+	Action       BoundaryAction                                     `json:"action"`
+	When         graphql.Omittable[*string]                         `json:"when,omitempty"`
+	SetTags      graphql.Omittable[[]*BoundaryNamedExpressionInput] `json:"setTags,omitempty"`
+	SetTracing   graphql.Omittable[*string]                         `json:"setTracing,omitempty"`
+	SetArguments graphql.Omittable[[]*BoundaryNamedExpressionInput] `json:"setArguments,omitempty"`
+}
+
+type BoundaryNamedExpression struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
+type BoundaryNamedExpressionInput struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
+// A rule of a boundary. when is a CEL expression that decides whether the rule
+// applies; a rule that leaves it out applies to every action of its kind.
+type BoundaryRule struct {
+	Name   string         `json:"name"`
+	Action BoundaryAction `json:"action"`
+	When   *string        `json:"when,omitempty"`
+	Effect BoundaryEffect `json:"effect"`
+	// Told to whoever the rule refuses, or asks to approve. It can embed CEL
+	// expressions as ${...}, which read what the rule's when reads, such as
+	// "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+	// A string value is put in as it is, anything else as JSON, and an expression
+	// that fails as ?.
+	Message *string `json:"message,omitempty"`
+	// The rule reports what it would refuse rather than refusing it.
+	ReportOnly bool `json:"reportOnly"`
+}
+
+// How one rule evaluated.
+type BoundaryRuleEvaluation struct {
+	// The name of the rule's boundary.
+	Boundary string         `json:"boundary"`
+	Name     string         `json:"name"`
+	Effect   BoundaryEffect `json:"effect"`
+	// Whether the rule's when was true.
+	Applies bool `json:"applies"`
+	// The error the rule's when failed with. A rule that fails refuses.
+	Error *string `json:"error,omitempty"`
+	// The rule, or its boundary, only reports what it would refuse.
+	ReportOnly bool `json:"reportOnly"`
+}
+
+type BoundaryRuleInput struct {
+	Name   string                     `json:"name"`
+	Action BoundaryAction             `json:"action"`
+	When   graphql.Omittable[*string] `json:"when,omitempty"`
+	Effect BoundaryEffect             `json:"effect"`
+	// Told to whoever the rule refuses, or asks to approve. It can embed CEL
+	// expressions as ${...}, which read what the rule's when reads, such as
+	// "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+	// A string value is put in as it is, anything else as JSON, and an expression
+	// that fails as ?.
+	Message    graphql.Omittable[*string] `json:"message,omitempty"`
+	ReportOnly graphql.Omittable[*bool]   `json:"reportOnly,omitempty"`
+}
+
+// A tool, for explaining TOOL_PROVIDE and TOOL_CALL. sourceID is the ID of what
+// the tool comes from: an MCP connection, an installed particle, or a memory
+// interaction profile. It is left out for the other kinds and for a memory
+// expand tool. Its name is looked up, as it is when a conversation runs.
+type BoundaryToolInput struct {
+	// The tool's name, as the agent sees it. Left out for RESOURCE_READER.
+	Name       graphql.Omittable[*string] `json:"name,omitempty"`
+	SourceKind BoundaryToolSourceKind     `json:"sourceKind"`
+	SourceID   graphql.Omittable[*string] `json:"sourceID,omitempty"`
+	// Required for a MEMORY tool.
+	MemoryOperation graphql.Omittable[*BoundaryMemoryOperation] `json:"memoryOperation,omitempty"`
+}
+
+type ClientTaskDefinitionConnection struct {
+	TotalCount int                         `json:"totalCount"`
+	PageInfo   *PageInfo                   `json:"pageInfo"`
+	Edges      []*ClientTaskDefinitionEdge `json:"edges"`
+}
+
+type ClientTaskDefinitionEdge struct {
+	Node   *configuration.TaskDefinition `json:"node"`
+	Cursor string                        `json:"cursor"`
+}
+
+type ClientTaskUIFormInput struct {
+	Type ClientTaskUIFormType `json:"type"`
+	// The form's source, in the shape its type defines.
+	Definition string `json:"definition"`
+}
+
 // The turns of a conversation that were put in the prompt for the agent to read.
 type ConversationHistoryPart struct {
 	Turns []*ConversationTurnPart `json:"turns"`
@@ -111,9 +364,17 @@ type ConversationTurnPart struct {
 	Partial bool `json:"partial"`
 }
 
+type CreateAccessPointClientSecretResult struct {
+	ClientSecret *configuration.AccessPointClientSecret `json:"clientSecret"`
+	// The secret. It is returned only here.
+	Secret string `json:"secret"`
+}
+
 type CreateAPIKeyResult struct {
 	APIKey *configuration.ApiKey `json:"apiKey"`
-	Secret string                `json:"secret"`
+	// The token to send as `Authorization: Bearer <token>`. It is returned only here, when the key is created.
+	Token  string `json:"token"`
+	Secret string `json:"secret"`
 }
 
 type CreateInstalledParticleInput struct {
@@ -1162,6 +1423,35 @@ type ModelSetsConnection struct {
 	Edges      []*ModelSetEdge `json:"edges"`
 }
 
+type NewAccessPoint struct {
+	Name                   string                           `json:"name"`
+	Description            graphql.Omittable[*string]       `json:"description,omitempty"`
+	Tags                   graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	AuthorizationServerURL graphql.Omittable[*string]       `json:"authorizationServerUrl,omitempty"`
+	// Defaults to 3600.
+	ClientTokenLifetimeSeconds graphql.Omittable[*int]                                 `json:"clientTokenLifetimeSeconds,omitempty"`
+	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]            `json:"issuers,omitempty"`
+	Boundaries                 graphql.Omittable[[]*NewBoundaryAccessPointAssociation] `json:"boundaries,omitempty"`
+	// Clients to create with the access point.
+	Clients graphql.Omittable[[]*NewAccessPointClientSettings] `json:"clients,omitempty"`
+}
+
+type NewAccessPointClient struct {
+	AccessPointID common.EntityID[configuration.AccessPoint] `json:"accessPointID"`
+	Name          string                                     `json:"name"`
+	// Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti.
+	Claims graphql.Omittable[any] `json:"claims,omitempty"`
+}
+
+// A client created with its access point, or with an update of it.
+type NewAccessPointClientSettings struct {
+	Name string `json:"name"`
+	// Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti.
+	Claims graphql.Omittable[any] `json:"claims,omitempty"`
+	// Unattached secrets, from createAccessPointClientSecret, for the client to take.
+	SecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"secretIDs,omitempty"`
+}
+
 type NewAgent struct {
 	Name                      string                                                            `json:"name"`
 	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
@@ -1174,9 +1464,49 @@ type NewAgent struct {
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+type NewBoundary struct {
+	Name          string                                          `json:"name"`
+	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
+	ReportOnly    graphql.Omittable[*bool]                        `json:"reportOnly,omitempty"`
+	Rules         graphql.Omittable[[]*BoundaryRuleInput]         `json:"rules,omitempty"`
+	Modifications graphql.Omittable[[]*BoundaryModificationInput] `json:"modifications,omitempty"`
+}
+
+type NewBoundaryAccessPointAssociation struct {
+	// The ID of the boundary to attach to the access point.
+	BoundaryID common.EntityID[configuration.Boundary] `json:"boundaryID"`
+}
+
+type NewBoundaryMeshAssociation struct {
+	// The ID of the boundary to attach to the mesh.
+	BoundaryID common.EntityID[configuration.Boundary] `json:"boundaryID"`
+}
+
+type NewClientTaskAgentAssociation struct {
+	// The ID of the client task definition to expose to this agent version as a tool.
+	ClientTaskDefinitionID common.EntityID[configuration.TaskDefinition] `json:"clientTaskDefinitionID"`
+}
+
+type NewClientTaskDefinition struct {
+	// Tool name exposed to the LLM. Must be unique across client task definitions.
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// JSON Schema the agent must satisfy when invoking the task.
+	InputMessageType *serializable.TMap `json:"inputMessageType"`
+	// JSON Schema the user must satisfy when completing the task.
+	OutputMessageType *serializable.TMap `json:"outputMessageType"`
+	// UIs a client can show to complete the task. At most one of each type.
+	UIForms graphql.Omittable[[]*ClientTaskUIFormInput] `json:"uiForms,omitempty"`
+	// When true and a ClientTaskDefinition with this name already exists, overwrite its
+	// description and schemas and return it instead of failing on the duplicate
+	// name. Lets the same configuration be applied to a database that already has
+	// the definition, such as one seeded with the built-in tasks.
+	OverwriteExisting graphql.Omittable[*bool] `json:"overwriteExisting,omitempty"`
 }
 
 type NewEmbeddingProfile struct {
@@ -1345,6 +1675,8 @@ type NewMesh struct {
 	// The memory this mesh reads and writes. A mesh created without one has no
 	// memory until updateMesh gives it one.
 	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
+	// The boundaries attached to the mesh.
+	Boundaries graphql.Omittable[[]*NewBoundaryMeshAssociation] `json:"boundaries,omitempty"`
 	// The agents to create with this mesh. The inputs and links below name them,
 	// and an agent no input or link names is created and left unused.
 	//
@@ -1472,28 +1804,6 @@ type NewSkill struct {
 type NewSkillAgentAssociation struct {
 	// The ID of the skill this agent version can load.
 	SkillID common.EntityID[configuration.Skill] `json:"skillID"`
-}
-
-type NewTaskAgentAssociation struct {
-	// The ID of the task definition to expose to this agent version as a tool.
-	TaskDefinitionID common.EntityID[configuration.TaskDefinition] `json:"taskDefinitionID"`
-}
-
-type NewTaskDefinition struct {
-	// Tool name exposed to the LLM. Must be unique across task definitions.
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	// JSON Schema the agent must satisfy when invoking the task.
-	InputMessageType *serializable.TMap `json:"inputMessageType"`
-	// JSON Schema the user must satisfy when completing the task.
-	OutputMessageType *serializable.TMap `json:"outputMessageType"`
-	// UIs a client can show to complete the task. At most one of each type.
-	UIForms graphql.Omittable[[]*TaskUIFormInput] `json:"uiForms,omitempty"`
-	// When true and a TaskDefinition with this name already exists, overwrite its
-	// description and schemas and return it instead of failing on the duplicate
-	// name. Lets the same configuration be applied to a database that already has
-	// the definition, such as one seeded with the built-in tasks.
-	OverwriteExisting graphql.Omittable[*bool] `json:"overwriteExisting,omitempty"`
 }
 
 type NewWebhookDestination struct {
@@ -1793,23 +2103,6 @@ type SkillSourceFile struct {
 	Upload graphql.Omittable[*graphql.Upload] `json:"upload,omitempty"`
 }
 
-type TaskDefinitionConnection struct {
-	TotalCount int                   `json:"totalCount"`
-	PageInfo   *PageInfo             `json:"pageInfo"`
-	Edges      []*TaskDefinitionEdge `json:"edges"`
-}
-
-type TaskDefinitionEdge struct {
-	Node   *configuration.TaskDefinition `json:"node"`
-	Cursor string                        `json:"cursor"`
-}
-
-type TaskUIFormInput struct {
-	Type TaskUIFormType `json:"type"`
-	// The form's source, in the shape its type defines.
-	Definition string `json:"definition"`
-}
-
 type ToolDefinitionPart struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -1890,6 +2183,28 @@ type UnsavedModelProviderCredentials struct {
 	ProviderConfig *ModelProviderConfigInput `json:"providerConfig"`
 }
 
+// Issuers and boundaries, when given, replace the access point's whole list.
+type UpdateAccessPoint struct {
+	Name                       graphql.Omittable[*string]                              `json:"name,omitempty"`
+	Description                graphql.Omittable[*string]                              `json:"description,omitempty"`
+	Tags                       graphql.Omittable[[]*common.Tag]                        `json:"tags,omitempty"`
+	AuthorizationServerURL     graphql.Omittable[*string]                              `json:"authorizationServerUrl,omitempty"`
+	ClientTokenLifetimeSeconds graphql.Omittable[*int]                                 `json:"clientTokenLifetimeSeconds,omitempty"`
+	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]            `json:"issuers,omitempty"`
+	Boundaries                 graphql.Omittable[[]*NewBoundaryAccessPointAssociation] `json:"boundaries,omitempty"`
+	// Clients to delete with this update, with their secrets.
+	DeleteClientIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClient]] `json:"deleteClientIDs,omitempty"`
+	// Clients to change with this update.
+	UpdateClients graphql.Omittable[[]*AccessPointClientEdit] `json:"updateClients,omitempty"`
+	// Clients to create with this update.
+	CreateClients graphql.Omittable[[]*NewAccessPointClientSettings] `json:"createClients,omitempty"`
+}
+
+type UpdateAccessPointClient struct {
+	Name   graphql.Omittable[*string] `json:"name,omitempty"`
+	Claims graphql.Omittable[any]     `json:"claims,omitempty"`
+}
+
 type UpdateAgent struct {
 	Name        graphql.Omittable[*string] `json:"name,omitempty"`
 	Description graphql.Omittable[*string] `json:"description,omitempty"`
@@ -1904,9 +2219,27 @@ type UpdateAgent struct {
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+// Rules and modifications, when given, replace the boundary's whole list.
+type UpdateBoundary struct {
+	Name          graphql.Omittable[*string]                      `json:"name,omitempty"`
+	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
+	ReportOnly    graphql.Omittable[*bool]                        `json:"reportOnly,omitempty"`
+	Rules         graphql.Omittable[[]*BoundaryRuleInput]         `json:"rules,omitempty"`
+	Modifications graphql.Omittable[[]*BoundaryModificationInput] `json:"modifications,omitempty"`
+}
+
+type UpdateClientTaskDefinition struct {
+	Name              graphql.Omittable[*string]            `json:"name,omitempty"`
+	Description       graphql.Omittable[*string]            `json:"description,omitempty"`
+	InputMessageType  graphql.Omittable[*serializable.TMap] `json:"inputMessageType,omitempty"`
+	OutputMessageType graphql.Omittable[*serializable.TMap] `json:"outputMessageType,omitempty"`
+	// Replaces all of the task's UI forms when given.
+	UIForms graphql.Omittable[[]*ClientTaskUIFormInput] `json:"uiForms,omitempty"`
 }
 
 type UpdateEmbeddingProfile struct {
@@ -2043,6 +2376,8 @@ type UpdateMesh struct {
 	// Saving them with the mesh makes shifting traffic one call rather than a series
 	// that can half-fail and leave a split that does not add up.
 	Routes graphql.Omittable[[]*MeshRouteSettings] `json:"routes,omitempty"`
+	// The boundaries attached to the mesh, as a whole set.
+	Boundaries graphql.Omittable[[]*NewBoundaryMeshAssociation] `json:"boundaries,omitempty"`
 }
 
 type UpdateMeshAgent struct {
@@ -2057,7 +2392,7 @@ type UpdateMeshAgent struct {
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
@@ -2115,15 +2450,6 @@ type UpdateSkill struct {
 	Name graphql.Omittable[*string] `json:"name,omitempty"`
 	// A new skill folder to replace the skill's content with.
 	Source graphql.Omittable[*SkillSource] `json:"source,omitempty"`
-}
-
-type UpdateTaskDefinition struct {
-	Name              graphql.Omittable[*string]            `json:"name,omitempty"`
-	Description       graphql.Omittable[*string]            `json:"description,omitempty"`
-	InputMessageType  graphql.Omittable[*serializable.TMap] `json:"inputMessageType,omitempty"`
-	OutputMessageType graphql.Omittable[*serializable.TMap] `json:"outputMessageType,omitempty"`
-	// Replaces all of the task's UI forms when given.
-	UIForms graphql.Omittable[[]*TaskUIFormInput] `json:"uiForms,omitempty"`
 }
 
 type UpdateWebhookDestination struct {
@@ -2198,6 +2524,61 @@ type WorkspacesConnection struct {
 	TotalCount int              `json:"totalCount"`
 	PageInfo   *PageInfo        `json:"pageInfo"`
 	Edges      []*WorkspaceEdge `json:"edges"`
+}
+
+type AccessPointOrderBy string
+
+const (
+	AccessPointOrderByName      AccessPointOrderBy = "NAME"
+	AccessPointOrderByCreatedAt AccessPointOrderBy = "CREATED_AT"
+)
+
+var AllAccessPointOrderBy = []AccessPointOrderBy{
+	AccessPointOrderByName,
+	AccessPointOrderByCreatedAt,
+}
+
+func (e AccessPointOrderBy) IsValid() bool {
+	switch e {
+	case AccessPointOrderByName, AccessPointOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e AccessPointOrderBy) String() string {
+	return string(e)
+}
+
+func (e *AccessPointOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AccessPointOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AccessPointOrderBy", str)
+	}
+	return nil
+}
+
+func (e AccessPointOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AccessPointOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AccessPointOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type AgentOrderBy string
@@ -2305,6 +2686,623 @@ func (e *APIKeyOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e APIKeyOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryAction string
+
+const (
+	BoundaryActionConversationCreate BoundaryAction = "CONVERSATION_CREATE"
+	BoundaryActionRequestCreate      BoundaryAction = "REQUEST_CREATE"
+	// Runs for each skill an agent could be provided for a step.
+	BoundaryActionSkillProvide BoundaryAction = "SKILL_PROVIDE"
+	// Runs for each tool an agent could be provided for a step.
+	BoundaryActionToolProvide BoundaryAction = "TOOL_PROVIDE"
+	// Runs for each memory search whose results an agent could be provided for a step.
+	BoundaryActionMemorySearchProvide BoundaryAction = "MEMORY_SEARCH_PROVIDE"
+	// Runs for the conversation's history, when an agent could be provided it for a step.
+	BoundaryActionConversationHistoryProvide BoundaryAction = "CONVERSATION_HISTORY_PROVIDE"
+	BoundaryActionToolCall                   BoundaryAction = "TOOL_CALL"
+)
+
+var AllBoundaryAction = []BoundaryAction{
+	BoundaryActionConversationCreate,
+	BoundaryActionRequestCreate,
+	BoundaryActionSkillProvide,
+	BoundaryActionToolProvide,
+	BoundaryActionMemorySearchProvide,
+	BoundaryActionConversationHistoryProvide,
+	BoundaryActionToolCall,
+}
+
+func (e BoundaryAction) IsValid() bool {
+	switch e {
+	case BoundaryActionConversationCreate, BoundaryActionRequestCreate, BoundaryActionSkillProvide, BoundaryActionToolProvide, BoundaryActionMemorySearchProvide, BoundaryActionConversationHistoryProvide, BoundaryActionToolCall:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryAction) String() string {
+	return string(e)
+}
+
+func (e *BoundaryAction) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryAction(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryAction", str)
+	}
+	return nil
+}
+
+func (e BoundaryAction) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryAction) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryAction) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryCallerKind string
+
+const (
+	BoundaryCallerKindAPIKey      BoundaryCallerKind = "API_KEY"
+	BoundaryCallerKindUser        BoundaryCallerKind = "USER"
+	BoundaryCallerKindAccessPoint BoundaryCallerKind = "ACCESS_POINT"
+)
+
+var AllBoundaryCallerKind = []BoundaryCallerKind{
+	BoundaryCallerKindAPIKey,
+	BoundaryCallerKindUser,
+	BoundaryCallerKindAccessPoint,
+}
+
+func (e BoundaryCallerKind) IsValid() bool {
+	switch e {
+	case BoundaryCallerKindAPIKey, BoundaryCallerKindUser, BoundaryCallerKindAccessPoint:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryCallerKind) String() string {
+	return string(e)
+}
+
+func (e *BoundaryCallerKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryCallerKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryCallerKind", str)
+	}
+	return nil
+}
+
+func (e BoundaryCallerKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryCallerKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryCallerKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryDecisionOutcome string
+
+const (
+	BoundaryDecisionOutcomeAllow BoundaryDecisionOutcome = "ALLOW"
+	BoundaryDecisionOutcomeDeny  BoundaryDecisionOutcome = "DENY"
+	// Allowed, but a report-only rule or boundary would have denied it.
+	BoundaryDecisionOutcomeWouldDeny BoundaryDecisionOutcome = "WOULD_DENY"
+	// A tool call that waits for the user to approve it.
+	BoundaryDecisionOutcomeAsk BoundaryDecisionOutcome = "ASK"
+	// An allowed tool call that a report-only rule would have made wait for approval.
+	BoundaryDecisionOutcomeWouldAsk BoundaryDecisionOutcome = "WOULD_ASK"
+)
+
+var AllBoundaryDecisionOutcome = []BoundaryDecisionOutcome{
+	BoundaryDecisionOutcomeAllow,
+	BoundaryDecisionOutcomeDeny,
+	BoundaryDecisionOutcomeWouldDeny,
+	BoundaryDecisionOutcomeAsk,
+	BoundaryDecisionOutcomeWouldAsk,
+}
+
+func (e BoundaryDecisionOutcome) IsValid() bool {
+	switch e {
+	case BoundaryDecisionOutcomeAllow, BoundaryDecisionOutcomeDeny, BoundaryDecisionOutcomeWouldDeny, BoundaryDecisionOutcomeAsk, BoundaryDecisionOutcomeWouldAsk:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryDecisionOutcome) String() string {
+	return string(e)
+}
+
+func (e *BoundaryDecisionOutcome) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryDecisionOutcome(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryDecisionOutcome", str)
+	}
+	return nil
+}
+
+func (e BoundaryDecisionOutcome) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryDecisionOutcome) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryDecisionOutcome) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryDecisionReason string
+
+const (
+	// A rule applied.
+	BoundaryDecisionReasonRule BoundaryDecisionReason = "RULE"
+	// An expression or a modification failed, which refuses like a rule that applies.
+	BoundaryDecisionReasonError BoundaryDecisionReason = "ERROR"
+)
+
+var AllBoundaryDecisionReason = []BoundaryDecisionReason{
+	BoundaryDecisionReasonRule,
+	BoundaryDecisionReasonError,
+}
+
+func (e BoundaryDecisionReason) IsValid() bool {
+	switch e {
+	case BoundaryDecisionReasonRule, BoundaryDecisionReasonError:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryDecisionReason) String() string {
+	return string(e)
+}
+
+func (e *BoundaryDecisionReason) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryDecisionReason(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryDecisionReason", str)
+	}
+	return nil
+}
+
+func (e BoundaryDecisionReason) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryDecisionReason) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryDecisionReason) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryEffect string
+
+const (
+	// Refuses the action.
+	BoundaryEffectDeny BoundaryEffect = "DENY"
+	// Makes a tool call wait for the user to approve it. Only for TOOL_CALL.
+	BoundaryEffectAsk BoundaryEffect = "ASK"
+)
+
+var AllBoundaryEffect = []BoundaryEffect{
+	BoundaryEffectDeny,
+	BoundaryEffectAsk,
+}
+
+func (e BoundaryEffect) IsValid() bool {
+	switch e {
+	case BoundaryEffectDeny, BoundaryEffectAsk:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryEffect) String() string {
+	return string(e)
+}
+
+func (e *BoundaryEffect) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryEffect(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryEffect", str)
+	}
+	return nil
+}
+
+func (e BoundaryEffect) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryEffect) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryEffect) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryMemoryOperation string
+
+const (
+	BoundaryMemoryOperationQuery  BoundaryMemoryOperation = "QUERY"
+	BoundaryMemoryOperationWrite  BoundaryMemoryOperation = "WRITE"
+	BoundaryMemoryOperationExpand BoundaryMemoryOperation = "EXPAND"
+)
+
+var AllBoundaryMemoryOperation = []BoundaryMemoryOperation{
+	BoundaryMemoryOperationQuery,
+	BoundaryMemoryOperationWrite,
+	BoundaryMemoryOperationExpand,
+}
+
+func (e BoundaryMemoryOperation) IsValid() bool {
+	switch e {
+	case BoundaryMemoryOperationQuery, BoundaryMemoryOperationWrite, BoundaryMemoryOperationExpand:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryMemoryOperation) String() string {
+	return string(e)
+}
+
+func (e *BoundaryMemoryOperation) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryMemoryOperation(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryMemoryOperation", str)
+	}
+	return nil
+}
+
+func (e BoundaryMemoryOperation) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryMemoryOperation) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryMemoryOperation) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryOrderBy string
+
+const (
+	BoundaryOrderByName      BoundaryOrderBy = "NAME"
+	BoundaryOrderByCreatedAt BoundaryOrderBy = "CREATED_AT"
+)
+
+var AllBoundaryOrderBy = []BoundaryOrderBy{
+	BoundaryOrderByName,
+	BoundaryOrderByCreatedAt,
+}
+
+func (e BoundaryOrderBy) IsValid() bool {
+	switch e {
+	case BoundaryOrderByName, BoundaryOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryOrderBy) String() string {
+	return string(e)
+}
+
+func (e *BoundaryOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryOrderBy", str)
+	}
+	return nil
+}
+
+func (e BoundaryOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Where a tool comes from.
+type BoundaryToolSourceKind string
+
+const (
+	BoundaryToolSourceKindMcp            BoundaryToolSourceKind = "MCP"
+	BoundaryToolSourceKindParticle       BoundaryToolSourceKind = "PARTICLE"
+	BoundaryToolSourceKindClientTask     BoundaryToolSourceKind = "CLIENT_TASK"
+	BoundaryToolSourceKindResourceReader BoundaryToolSourceKind = "RESOURCE_READER"
+	BoundaryToolSourceKindSkill          BoundaryToolSourceKind = "SKILL"
+	BoundaryToolSourceKindMemory         BoundaryToolSourceKind = "MEMORY"
+)
+
+var AllBoundaryToolSourceKind = []BoundaryToolSourceKind{
+	BoundaryToolSourceKindMcp,
+	BoundaryToolSourceKindParticle,
+	BoundaryToolSourceKindClientTask,
+	BoundaryToolSourceKindResourceReader,
+	BoundaryToolSourceKindSkill,
+	BoundaryToolSourceKindMemory,
+}
+
+func (e BoundaryToolSourceKind) IsValid() bool {
+	switch e {
+	case BoundaryToolSourceKindMcp, BoundaryToolSourceKindParticle, BoundaryToolSourceKindClientTask, BoundaryToolSourceKindResourceReader, BoundaryToolSourceKindSkill, BoundaryToolSourceKindMemory:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryToolSourceKind) String() string {
+	return string(e)
+}
+
+func (e *BoundaryToolSourceKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryToolSourceKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryToolSourceKind", str)
+	}
+	return nil
+}
+
+func (e BoundaryToolSourceKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryToolSourceKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryToolSourceKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type ClientTaskDefinitionOrderBy string
+
+const (
+	ClientTaskDefinitionOrderByName      ClientTaskDefinitionOrderBy = "NAME"
+	ClientTaskDefinitionOrderByCreatedAt ClientTaskDefinitionOrderBy = "CREATED_AT"
+)
+
+var AllClientTaskDefinitionOrderBy = []ClientTaskDefinitionOrderBy{
+	ClientTaskDefinitionOrderByName,
+	ClientTaskDefinitionOrderByCreatedAt,
+}
+
+func (e ClientTaskDefinitionOrderBy) IsValid() bool {
+	switch e {
+	case ClientTaskDefinitionOrderByName, ClientTaskDefinitionOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e ClientTaskDefinitionOrderBy) String() string {
+	return string(e)
+}
+
+func (e *ClientTaskDefinitionOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ClientTaskDefinitionOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ClientTaskDefinitionOrderBy", str)
+	}
+	return nil
+}
+
+func (e ClientTaskDefinitionOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ClientTaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ClientTaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The kind of a task's UI form.
+type ClientTaskUIFormType string
+
+const (
+	// An A2UI v0.9 surface for each state of the task. The definition is JSON:
+	// {"catalog": {...}, "open": {"components": [...]},
+	// "completed": {"components": [...]}}. The catalog is optional: if set, it is a
+	// full A2UI catalog definition, and its catalogId is the catalog clients render
+	// the surface with. It must stand alone, with every $ref pointing into it.
+	// Without it, the components come from the A2UI basic catalog. Each component
+	// must fit its schema in the catalog as written.
+	//
+	// The open surface shows while the task is open. Its data model starts as the
+	// task input, and every event action completes the task with its context as
+	// the output, so each action's context must match the task's output schema.
+	//
+	// The completed surface is optional. Once the task is completed, it replaces
+	// the open surface, with the task output as its data model. It has no event
+	// actions. Without it, the surface is removed once the task is completed, as is
+	// a cancelled task's surface.
+	//
+	// Each surface can have "overlays" that set values of its components from the
+	// task input when the task starts, so the components stay plain A2UI:
+	// {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
+	// 'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
+	// into the component, and each value is a CEL expression that sees the task
+	// input as input. It is checked against the input schema when the form is
+	// saved, and its type against what the catalog allows at its pointer. An
+	// expression whose value is an empty optional, such as input.?subtitle, removes
+	// the value at its pointer, so it cannot set a value the catalog requires. When
+	// the task starts, the components overlays set are checked against the catalog
+	// again, and the task fails with an error to the agent if one does not fit.
+	ClientTaskUIFormTypeA2ui ClientTaskUIFormType = "A2UI"
+)
+
+var AllClientTaskUIFormType = []ClientTaskUIFormType{
+	ClientTaskUIFormTypeA2ui,
+}
+
+func (e ClientTaskUIFormType) IsValid() bool {
+	switch e {
+	case ClientTaskUIFormTypeA2ui:
+		return true
+	}
+	return false
+}
+
+func (e ClientTaskUIFormType) String() string {
+	return string(e)
+}
+
+func (e *ClientTaskUIFormType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ClientTaskUIFormType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ClientTaskUIFormType", str)
+	}
+	return nil
+}
+
+func (e ClientTaskUIFormType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ClientTaskUIFormType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ClientTaskUIFormType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -4674,143 +5672,6 @@ func (e *SkillOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e SkillOrderBy) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type TaskDefinitionOrderBy string
-
-const (
-	TaskDefinitionOrderByName      TaskDefinitionOrderBy = "NAME"
-	TaskDefinitionOrderByCreatedAt TaskDefinitionOrderBy = "CREATED_AT"
-)
-
-var AllTaskDefinitionOrderBy = []TaskDefinitionOrderBy{
-	TaskDefinitionOrderByName,
-	TaskDefinitionOrderByCreatedAt,
-}
-
-func (e TaskDefinitionOrderBy) IsValid() bool {
-	switch e {
-	case TaskDefinitionOrderByName, TaskDefinitionOrderByCreatedAt:
-		return true
-	}
-	return false
-}
-
-func (e TaskDefinitionOrderBy) String() string {
-	return string(e)
-}
-
-func (e *TaskDefinitionOrderBy) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = TaskDefinitionOrderBy(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid TaskDefinitionOrderBy", str)
-	}
-	return nil
-}
-
-func (e TaskDefinitionOrderBy) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *TaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e TaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-// The kind of a task's UI form.
-type TaskUIFormType string
-
-const (
-	// An A2UI v0.9 surface for each state of the task. The definition is JSON:
-	// {"catalog": {...}, "open": {"components": [...]},
-	// "completed": {"components": [...]}}. The catalog is optional: if set, it is a
-	// full A2UI catalog definition, and its catalogId is the catalog clients render
-	// the surface with. It must stand alone, with every $ref pointing into it.
-	// Without it, the components come from the A2UI basic catalog. Each component
-	// must fit its schema in the catalog as written.
-	//
-	// The open surface shows while the task is open. Its data model starts as the
-	// task input, and every event action completes the task with its context as
-	// the output, so each action's context must match the task's output schema.
-	//
-	// The completed surface is optional. Once the task is completed, it replaces
-	// the open surface, with the task output as its data model. It has no event
-	// actions. Without it, the surface is removed once the task is completed, as is
-	// a cancelled task's surface.
-	//
-	// Each surface can have "overlays" that set values of its components from the
-	// task input when the task starts, so the components stay plain A2UI:
-	// {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
-	// 'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
-	// into the component, and each value is a CEL expression that sees the task
-	// input as input. It is checked against the input schema when the form is
-	// saved, and its type against what the catalog allows at its pointer. An
-	// expression whose value is an empty optional, such as input.?subtitle, removes
-	// the value at its pointer, so it cannot set a value the catalog requires. When
-	// the task starts, the components overlays set are checked against the catalog
-	// again, and the task fails with an error to the agent if one does not fit.
-	TaskUIFormTypeA2ui TaskUIFormType = "A2UI"
-)
-
-var AllTaskUIFormType = []TaskUIFormType{
-	TaskUIFormTypeA2ui,
-}
-
-func (e TaskUIFormType) IsValid() bool {
-	switch e {
-	case TaskUIFormTypeA2ui:
-		return true
-	}
-	return false
-}
-
-func (e TaskUIFormType) String() string {
-	return string(e)
-}
-
-func (e *TaskUIFormType) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = TaskUIFormType(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid TaskUIFormType", str)
-	}
-	return nil
-}
-
-func (e TaskUIFormType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *TaskUIFormType) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e TaskUIFormType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

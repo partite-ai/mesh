@@ -117,6 +117,21 @@ func entryInputPart(input serializable.Value) serializable.Value {
 	)
 }
 
+// offeredToolsPart holds the names of the tools the agent was offered in the
+// tool list on its first call. The list never grows after that call, so the
+// prompt keeps the same start from one call to the next; a tool that appears
+// later is defined in the history instead, where it appeared.
+func offeredToolsPart(names []string) serializable.Value {
+	values := make([]serializable.Value, len(names))
+	for i, name := range names {
+		values[i] = serializable.VString(name)
+	}
+	return serializable.NewMap(
+		serializable.ObjectProperty{Key: "type", Value: serializable.VString("offered_tools")},
+		serializable.ObjectProperty{Key: "data", Value: serializable.NewList(values...)},
+	)
+}
+
 // agentHistory is the history of an agent's node entry, read back.
 type agentHistory struct {
 	// input is what the agent was entered with.
@@ -126,6 +141,10 @@ type agentHistory struct {
 	// call has been recorded; that call puts the context parts and the input in
 	// front.
 	parts []model.MessagePart
+
+	// offeredTools are the names of the tools in the tool list of the first
+	// call. They are empty until it has been recorded.
+	offeredTools []string
 }
 
 func (h *agentHistory) started() bool {
@@ -136,8 +155,21 @@ func restoreAgentHistory(values []serializable.Value) (*agentHistory, error) {
 	var h agentHistory
 	rest := make([]serializable.Value, 0, len(values))
 	for _, v := range values {
-		if kind, _ := serializable.GetMapValue[string](v, "type"); kind == "entry_input" {
+		switch kind, _ := serializable.GetMapValue[string](v, "type"); kind {
+		case "entry_input":
 			h.input, _ = serializable.GetMapValue[serializable.Value](v, "data")
+			continue
+		case "offered_tools":
+			names, _ := serializable.GetMapValue[serializable.VList](v, "data")
+			var err error
+			for _, name := range names.Items(&err) {
+				if text, ok := name.(serializable.VString); ok {
+					h.offeredTools = append(h.offeredTools, string(text))
+				}
+			}
+			if err != nil {
+				return nil, err
+			}
 			continue
 		}
 		rest = append(rest, v)

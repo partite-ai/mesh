@@ -222,7 +222,7 @@ func (f *tunnelFixture) createSession(t *testing.T, body string) string {
 func (f *tunnelFixture) postSession(t *testing.T, body string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, f.server.URL+"/mcp/tunnel/sessions", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer ptk_KID_secret")
+	req.Header.Set("Authorization", "Bearer prt_tk_KID_secret")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("creating a session: %v", err)
@@ -301,7 +301,7 @@ func TestTunnelEndpointsRecordTheAttachment(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, f.server.URL+"/mcp/tunnel/sessions",
 		strings.NewReader(`{"tools":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]},`+
 			`"client_info":{"name":"partite-mcp-relay","version":"0.1.0"}}`))
-	req.Header.Set("Authorization", "Bearer ptk_KID_secret")
+	req.Header.Set("Authorization", "Bearer prt_tk_KID_secret")
 	// Two hops, as a relay behind a CDN and a load balancer would have.
 	req.Header.Set("X-Forwarded-For", "203.0.113.7, 198.51.100.4")
 
@@ -345,10 +345,21 @@ func TestTunnelEndpointsRecordTheAttachment(t *testing.T) {
 	}
 }
 
+// A key with the deprecated ptk_ prefix still creates a session.
+func TestTunnelEndpointsAcceptTheLegacyPrefix(t *testing.T) {
+	f := newTunnelEndpoints(t)
+
+	resp := f.do(t, http.MethodPost, "/mcp/tunnel/sessions", "Bearer ptk_KID_secret", declaration)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("returned %d, want 200", resp.StatusCode)
+	}
+}
+
 func TestTunnelEndpointsRejectABadCredential(t *testing.T) {
 	f := newTunnelEndpoints(t)
 
-	for _, header := range []string{"", "Bearer", "Bearer nonsense", "Bearer ptk_WRONG_secret", "Basic a2lkOnNlY3JldA==", "Session ptk_KID_secret"} {
+	for _, header := range []string{"", "Bearer", "Bearer nonsense", "Bearer prt_tk_WRONG_secret", "Basic a2lkOnNlY3JldA==", "Session prt_tk_KID_secret"} {
 		resp := f.do(t, http.MethodPost, "/mcp/tunnel/sessions", header, declaration)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -363,7 +374,7 @@ func TestTunnelEndpointsRequireASessionToken(t *testing.T) {
 	f := newTunnelEndpoints(t)
 	token := f.createSession(t, declaration)
 
-	for _, header := range []string{"", "Bearer ptk_KID_secret", "Session pts_WRONG_secret", "Session " + token + "x"} {
+	for _, header := range []string{"", "Bearer prt_tk_KID_secret", "Session pts_WRONG_secret", "Session " + token + "x"} {
 		resp := f.do(t, http.MethodPost, "/mcp/tunnel/work?wait_ms=50", header, "")
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -667,7 +678,7 @@ func TestTunnelEndpointsRefuseAStaleReceipt(t *testing.T) {
 		{http.MethodDelete, "/mcp/tunnel/leases", ""},
 	}
 	for _, tc := range cases {
-		for _, receipt := range []string{"Receipt stale", "", "Bearer ptk_KID_secret", "Receipt " + strings.Repeat("a", maxReceiptBytes+1)} {
+		for _, receipt := range []string{"Receipt stale", "", "Bearer prt_tk_KID_secret", "Receipt " + strings.Repeat("a", maxReceiptBytes+1)} {
 			resp := f.do(t, tc.method, tc.path, receipt, tc.body)
 			resp.Body.Close()
 			if resp.StatusCode != http.StatusConflict {
@@ -692,7 +703,7 @@ func TestTunnelEndpointsRefuseAnOversizedBody(t *testing.T) {
 		{
 			name:          "declaration",
 			path:          "/mcp/tunnel/sessions",
-			authorization: "Bearer ptk_KID_secret",
+			authorization: "Bearer prt_tk_KID_secret",
 			body:          `{"tools":{"tools":[{"name":"echo","description":"` + strings.Repeat("a", maxDeclarationBytes) + `","inputSchema":{"type":"object"}}]}}`,
 		},
 		{

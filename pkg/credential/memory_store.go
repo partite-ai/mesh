@@ -14,6 +14,9 @@ import (
 type MemoryStore struct {
 	mu     sync.Mutex
 	stored map[Key]*memoryCredential
+
+	// updateMu keeps updates from overlapping.
+	updateMu sync.Mutex
 }
 
 var _ Store = (*MemoryStore)(nil)
@@ -216,4 +219,61 @@ func (c *memoryCredential) describe(key Key) *Description {
 		OAuth:    grant,
 		Roles:    roles,
 	}
+}
+
+func (s *MemoryStore) Read(_ context.Context, key Key) (*Stored, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, ok := s.stored[key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return stored.read(), nil
+}
+
+func (s *MemoryStore) Update(ctx context.Context, key Key, change func(current *Stored) (*Credential, error)) error {
+	// The lock is held while change runs, so updates of a credential take
+	// turns.
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+
+	current, err := s.Read(ctx, key)
+	if err != nil {
+		return err
+	}
+	next, err := change(current)
+	if err != nil || next == nil {
+		return err
+	}
+	if err := s.Put(ctx, key, next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for role := range current.Secrets {
+		if _, ok := next.Secrets[role]; !ok {
+			delete(s.stored[key].secrets, role)
+		}
+	}
+	return nil
+}
+
+func (s *MemoryStore) FindKeys(_ context.Context, method string) ([]Key, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var keys []Key
+	for key, stored := range s.stored {
+		if stored.method == method {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
+func (c *memoryCredential) read() *Stored {
+	secrets := map[SecretRole][]byte{}
+	for role, value := range c.secrets {
+		secrets[role] = slices.Clone(value)
+	}
+	return &Stored{Method: c.method, Metadata: slices.Clone(c.metadata), Secrets: secrets}
 }

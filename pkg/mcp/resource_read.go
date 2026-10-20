@@ -2,14 +2,19 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -29,6 +34,64 @@ func (g *Gateway) ResourceReadTool() *ResourceReadTool {
 }
 
 var _ externaltool.ToolExecutor = (*ResourceReadTool)(nil)
+
+// readResourceDefinition is read_resource as an agent is offered it.
+var readResourceDefinition = func() *externaltool.Definition {
+	schema, err := messagetype.MessageTypeFromRawJSONSchema(json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "handle": {"type": "string", "description": "The handle of the resource to read, such as r1."},
+    "offset": {"type": "integer", "minimum": 0, "description": "For text, the character to start at. Leave it out to start at the beginning."},
+    "limit": {"type": "integer", "minimum": 1, "description": "For text, how many characters to read. Leave it out to read to the end."}
+  },
+  "required": ["handle"]
+}`))
+	if err != nil {
+		panic(err)
+	}
+	return &externaltool.Definition{
+		URL:         &url.URL{Scheme: resource.ReadToolScheme, Opaque: resource.ReadToolName},
+		Name:        resource.ReadToolName,
+		Description: "Read a resource of this conversation by its handle. Text over the size shown inline can be read in parts with offset and limit. A resource with nothing to read answers with an error.",
+		MessageType: schema,
+	}
+}()
+
+// ResourceReaderDescriber says a resource: URL calls read_resource, as
+// boundary rules see it, and what input it takes.
+var ResourceReaderDescriber boundary.ToolDescriber = resourceReaderDescriber{}
+
+type resourceReaderDescriber struct{}
+
+func (resourceReaderDescriber) DescribeTool(*url.URL) (boundary.Tool, error) {
+	return boundary.ResourceReaderTool(), nil
+}
+
+func (resourceReaderDescriber) PrepareToolInput(context.Context, conversation.Conversation, *url.URL) (boundary.ToolInputFetch, error) {
+	return boundary.FixedToolInput(readResourceDefinition.MessageType), nil
+}
+
+// PrepareAllowedContext offers read_resource once the conversation holds a
+// resource to read, when allowed reports true for it.
+func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
+	if !allowed(boundary.ResourceReaderTool()) {
+		return agentcontext.Static{}, nil
+	}
+	held, err := convo.Resources(ctx)
+	if err != nil || len(held) == 0 {
+		return agentcontext.Static{}, err
+	}
+	return agentcontext.Static{Tools: []*externaltool.Definition{readResourceDefinition}}, nil
+}
+
+// ResumeToolRequest makes a queued read's reply its result, with the part of
+// the resource the read saved when it was queued.
+func (t *ResourceReadTool) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	handle, _ := serializable.GetMapValue[string](resume.State, "handle")
+	offset, _ := serializable.GetMapValue[int](resume.State, "offset")
+	limit, _ := serializable.GetMapValue[int](resume.State, "limit")
+	return &queuedReplyRequest{gateway: t.gateway, read: &queuedRead{Handle: handle, Offset: offset, Limit: limit}, reply: resume.Response}, nil
+}
 
 func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	handle, _ := serializable.GetMapValue[string](req.Input, "handle")
@@ -128,8 +191,12 @@ func (r *resourceReadRequest) Perform(ctx context.Context) error {
 func (r *resourceReadRequest) Commit(ctx context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
 	if r.async != nil {
 		defer r.release()
-		token, result := suspend()
-		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token, r.read)
+		token, result := suspend(replyWaitName, serializable.NewMap(
+			serializable.ObjectProperty{Key: "handle", Value: serializable.VString(r.read.Handle)},
+			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(r.read.Offset)},
+			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(r.read.Limit)},
+		))
+		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token)
 		if err := r.async.readResourceAsync(ctx, r.uri, key); err != nil {
 			return nil, fmt.Errorf("resource %s could not be queued: %w", r.read.Handle, err)
 		}

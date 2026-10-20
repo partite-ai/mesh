@@ -13,7 +13,6 @@ import (
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -34,7 +33,7 @@ const overlayCostLimit = 100_000
 // overlayCheckEnv returns the CEL environment to check overlay expressions
 // in: input has the task's input type.
 func overlayCheckEnv(input *serializable.TMap) (*cel.Env, error) {
-	return binding.NewCELEnv(&serializable.TMap{Properties: serializable.TProperties{
+	return newCELEnv(&serializable.TMap{Properties: serializable.TProperties{
 		{Name: "input", Type: input, Required: true},
 	}}, cel.OptionalTypes())
 }
@@ -43,7 +42,7 @@ func overlayCheckEnv(input *serializable.TMap) (*cel.Env, error) {
 // The expressions were checked against the input type when the form was
 // saved, so input is dyn here.
 var overlayRunEnv = sync.OnceValues(func() (*cel.Env, error) {
-	return binding.NewCELEnv(&serializable.TMap{Properties: serializable.TProperties{
+	return newCELEnv(&serializable.TMap{Properties: serializable.TProperties{
 		{Name: "input", Required: true},
 	}}, cel.OptionalTypes())
 })

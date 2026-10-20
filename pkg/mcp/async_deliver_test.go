@@ -175,7 +175,7 @@ func newDeliveryTest(t *testing.T, queueFirst ...func(ctx context.Context, d *de
 		if err != nil {
 			return struct{}{}, err
 		}
-		if err := checkpointer.AddSuspension(ctx, convo, d.cp, "call-1"); err != nil {
+		if err := checkpointer.AddSuspension(ctx, convo, d.cp, "call-1", "mcp.reply", nil); err != nil {
 			return struct{}{}, err
 		}
 		for _, queue := range queueFirst {
@@ -263,15 +263,15 @@ func (d *deliveryTest) replyWaiting() bool {
 }
 
 func (d *deliveryTest) startDelivery() {
-	h := mcp.NewAsyncDeliveryHandler(d.db, d.queueDB, d.queue, d.provider, &mcp.Gateway{})
+	h := mcp.NewAsyncDeliveryHandler(d.db, d.queueDB, d.queue, d.provider)
 	d.t.Cleanup(func() {
 		h.Close()
 		synctest.Wait()
 	})
 }
 
-// A reply resumes the call it answers: the result is recorded, the agent's
-// next step is scheduled, and the reply is consumed, all in one commit.
+// A reply resumes the call it is for: the call is scheduled to resume with
+// the reply, and the reply is consumed, all in one commit.
 func TestAsyncReplyResumesTheWaitingCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDeliveryTest(t)
@@ -280,16 +280,15 @@ func TestAsyncReplyResumesTheWaitingCall(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 
-		st := d.state()
-		result, ok := st.Results["call-1"]
-		if !ok || !result.IsError {
-			t.Fatalf("result of the call: %+v", result)
+		r := d.state().Resumptions["call-1"]
+		if text, _ := r.Response.Value.(serializable.VString); r == nil || !strings.Contains(string(text), "the tool broke") {
+			t.Fatalf("the call resumes with %+v, want the reply", r)
 		}
 		items, err := tx.DoTx(t.Context(), d.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*convdb.WorkItem, error) {
 			return d.store.WorkItems().ListWorkItems(ctx, 10)
 		})
 		if err != nil || len(items) != 1 {
-			t.Errorf("the agent's next step was not scheduled: %d items, %v", len(items), err)
+			t.Errorf("the call was not scheduled to resume: %d items, %v", len(items), err)
 		}
 		if d.replyWaiting() {
 			t.Error("the reply is still waiting after it was delivered")
@@ -308,14 +307,14 @@ func TestAsyncReplyThatFailsToResumeIsKept(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 
-		if _, ok := d.state().Results["call-1"]; ok {
-			t.Fatal("a result was recorded although resuming failed")
+		if _, ok := d.state().Resumptions["call-1"]; ok {
+			t.Fatal("the reply was recorded although resuming failed")
 		}
 
 		d.provider.setFailing(false)
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
-		if _, ok := d.state().Results["call-1"]; !ok {
+		if _, ok := d.state().Resumptions["call-1"]; !ok {
 			t.Fatal("the reply was not delivered once resuming worked")
 		}
 		if d.replyWaiting() {
@@ -344,8 +343,8 @@ func TestAsyncReplyForAFinishedCallIsConsumed(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 
-		if r := d.state().Results["call-1"]; r.IsError {
-			t.Errorf("the late reply replaced the first result: %+v", r)
+		if st := d.state(); st.Results["call-1"].IsError || st.Resumptions["call-1"] != nil {
+			t.Errorf("the late reply changed the call: result %+v, resumption %+v", st.Results["call-1"], st.Resumptions["call-1"])
 		}
 		if d.replyWaiting() {
 			t.Error("the late reply was not consumed")
@@ -374,7 +373,7 @@ func TestAnUndeliverableReplyDoesNotHoldUpTheOthers(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 
-		if _, ok := d.state().Results["call-1"]; !ok {
+		if _, ok := d.state().Resumptions["call-1"]; !ok {
 			t.Fatal("the deliverable reply was held up")
 		}
 		if d.replyWaiting() {
@@ -394,7 +393,7 @@ func TestAReplyThatKeepsFailingDoesNotHoldUpTheOthers(t *testing.T) {
 		d.startDelivery()
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
-		if _, ok := d.state().Results["call-1"]; !ok {
+		if _, ok := d.state().Resumptions["call-1"]; !ok {
 			t.Fatal("the reply behind the failing one was held up")
 		}
 
@@ -439,7 +438,7 @@ func TestAReplyForAConversationThatIsGoneIsDropped(t *testing.T) {
 		d.startDelivery()
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
-		if _, ok := d.state().Results["call-1"]; !ok {
+		if _, ok := d.state().Resumptions["call-1"]; !ok {
 			t.Fatal("the deliverable reply was held up")
 		}
 		if d.replyWaiting() {
@@ -448,8 +447,9 @@ func TestAReplyForAConversationThatIsGoneIsDropped(t *testing.T) {
 	})
 }
 
-// A reply that cannot be read fails the call it answers, so the run goes on.
-func TestAnUnreadableReplyFailsTheCall(t *testing.T) {
+// A reply that cannot be read still resumes the call it is for, which then
+// fails, so the run goes on.
+func TestAnUnreadableReplyStillResumesTheCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDeliveryTest(t)
 		d.startDelivery()
@@ -457,12 +457,8 @@ func TestAnUnreadableReplyFailsTheCall(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 
-		result, ok := d.state().Results["call-1"]
-		if !ok || !result.IsError {
-			t.Fatalf("result of the call: %+v", result)
-		}
-		if len(result.Results) == 0 || !strings.Contains(fmt.Sprint(result.Results[0]), "could not be read") {
-			t.Errorf("the failed call says %v, want that the reply could not be read", result.Results)
+		if _, ok := d.state().Resumptions["call-1"]; !ok {
+			t.Fatal("the call wasn't resumed with the reply")
 		}
 		if d.replyWaiting() {
 			t.Error("the unreadable reply is still waiting")

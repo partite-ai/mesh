@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-test/deep"
 
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -40,12 +39,10 @@ var testTools = []*externaltool.Definition{
 		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{
 			AdditionalProperties: optional.Of(true),
 		}),
-		Enabled: binding.Const(true),
 	},
 	{
-		Name:    "link-transfer",
-		URL:     makeUrl("link:///link-transfer"),
-		Enabled: binding.Const(true),
+		Name: "link-transfer",
+		URL:  makeUrl("link:///link-transfer"),
 		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{
 			Properties: serializable.TProperties{
 				{
@@ -61,7 +58,6 @@ var doneTool = []*externaltool.Definition{
 	{
 		Name:        "done",
 		URL:         makeUrl("response-link:///done"),
-		Enabled:     binding.Const(true),
 		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{}),
 	},
 }

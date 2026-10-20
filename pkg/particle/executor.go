@@ -37,6 +37,10 @@ func NewToolExecutor(svc *Service, db *tx.DB) *ToolExecutor {
 	return &ToolExecutor{svc: svc, db: db}
 }
 
+func (e *ToolExecutor) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return nil, externaltool.ErrNeverSuspends
+}
+
 func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	if req.ToolURL == nil || req.ToolURL.Scheme != URLScheme {
 		return nil, fmt.Errorf("particle executor: unexpected scheme %q", schemeOrEmpty(req.ToolURL))

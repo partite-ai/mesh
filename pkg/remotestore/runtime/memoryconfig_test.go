@@ -103,7 +103,7 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 	})
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := r.BasicAuth(); !ok {
+		if r.Header.Get("Authorization") != "Bearer prt_ak_KID_secret" {
 			http.Error(w, "no credentials", http.StatusUnauthorized)
 			return
 		}
@@ -116,7 +116,7 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 	if err != nil {
 		t.Fatalf("parse the server url: %v", err)
 	}
-	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "kid", "secret", credential.NewStoreService(credential.NewMemoryStore(), nil)), &asked
+	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "prt_ak_KID_secret", credential.NewStoreService(credential.NewMemoryStore(), nil)), &asked
 }
 
 // A mesh configured from the cloud reads one store over HTTP, and reads it as

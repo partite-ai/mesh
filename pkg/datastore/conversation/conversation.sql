@@ -1,8 +1,8 @@
 -- name: CreateConversation
 INSERT INTO
-    conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, created_at, updated_at)
+    conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, owner_access_point_id, owner_issuer, owner_subject, route_id, created_at, updated_at)
 VALUES
-    (:mesh_id, :mesh_version_id, :external_id, :tags, :notification_channel_id, :tracing_enabled, NOW(), NOW()) RETURNING *;
+    (:mesh_id, :mesh_version_id, :external_id, :tags, :notification_channel_id, :tracing_enabled, :owner_access_point_id, :owner_issuer, :owner_subject, :route_id, NOW(), NOW()) RETURNING *;
 
 -- name: GetConversation
 SELECT * FROM conversation WHERE id = :id;

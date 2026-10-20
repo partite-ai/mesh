@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/memory"
 
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/optional"
@@ -238,10 +240,12 @@ func (m *ModelComplexityType) UnmarshalJSON(data []byte) error {
 }
 
 type McpConnectionAssociationInfo struct {
-	McpConnectionID string                                    `json:"mcp_connection_id"`
-	FilterType      configuration.McpConnectionToolFilterType `json:"tool_filter_type"`
-	ToolNames       []string                                  `json:"tool_names,omitempty"`
-	ToolNamePattern string                                    `json:"tool_name_pattern,omitempty"`
+	McpConnectionID string `json:"mcp_connection_id"`
+	// McpConnectionName is the connection's name, as boundary rules see it.
+	McpConnectionName string                                    `json:"mcp_connection_name"`
+	FilterType        configuration.McpConnectionToolFilterType `json:"tool_filter_type"`
+	ToolNames         []string                                  `json:"tool_names,omitempty"`
+	ToolNamePattern   string                                    `json:"tool_name_pattern,omitempty"`
 }
 
 // ParticleArtifactInfo is the wire metadata for a particle artifact. The
@@ -278,10 +282,13 @@ type InstalledParticleInfo struct {
 // which installed particles an agent version uses, with tool-level
 // selection.
 type ParticleAgentAssociationInfo struct {
-	InstalledParticleID string                                        `json:"installed_particle_id"`
-	FilterType          configuration.InstalledParticleToolFilterType `json:"tool_filter_type"`
-	ToolNames           []string                                      `json:"tool_names,omitempty"`
-	ToolNamePattern     string                                        `json:"tool_name_pattern,omitempty"`
+	InstalledParticleID string `json:"installed_particle_id"`
+	// InstalledParticleName is the installed particle's name, as boundary
+	// rules see it.
+	InstalledParticleName string                                        `json:"installed_particle_name"`
+	FilterType            configuration.InstalledParticleToolFilterType `json:"tool_filter_type"`
+	ToolNames             []string                                      `json:"tool_names,omitempty"`
+	ToolNamePattern       string                                        `json:"tool_name_pattern,omitempty"`
 }
 
 // InstalledParticleMountInfo is one mount entry in the cloud DTO.
@@ -579,4 +586,54 @@ type CredentialAccessToken struct {
 // CredentialRejection reports that a server refused an access token.
 type CredentialRejection struct {
 	AccessToken string `json:"access_token"`
+}
+
+// AccessPoint is an access point as a runtime node needs it at request time.
+type AccessPoint struct {
+	ID                     string              `json:"id"`
+	Tags                   []*common.Tag       `json:"tags"`
+	AuthorizationServerURL string              `json:"authorization_server_url,omitempty"`
+	IssuesTokens           bool                `json:"issues_tokens"`
+	Issuers                []AccessPointIssuer `json:"issuers"`
+}
+
+// AccessPointIssuer is an issuer whose tokens an access point accepts.
+type AccessPointIssuer struct {
+	Issuer   string          `json:"issuer"`
+	Audience string          `json:"audience,omitempty"`
+	JwksURL  string          `json:"jwks_url,omitempty"`
+	JWKS     json.RawMessage `json:"jwks,omitempty"`
+}
+
+// AccessPointClientPresentation is a client ID and secret a caller presented,
+// for the configuration server to check.
+type AccessPointClientPresentation struct {
+	ClientID string `json:"client_id"`
+	Secret   string `json:"secret"`
+}
+
+// AccessPointClient is what a presented client ID and secret resolved to.
+type AccessPointClient struct {
+	ClientID             string         `json:"client_id"`
+	Claims               map[string]any `json:"claims"`
+	TokenLifetimeSeconds int            `json:"token_lifetime_seconds"`
+}
+
+// BoundaryTarget is a boundary target resolved on the configuration server:
+// the mesh version and route as rules see them, the current tags of the
+// access point the caller came through, and the boundaries that apply. The
+// node compiles the documents.
+type BoundaryTarget struct {
+	Mesh            boundary.Mesh        `json:"mesh"`
+	Route           *boundary.Route      `json:"route,omitempty"`
+	AccessPointTags []*common.Tag        `json:"access_point_tags,omitempty"`
+	Boundaries      []BoundaryDefinition `json:"boundaries"`
+}
+
+// BoundaryDefinition is a boundary as it is stored. UpdatedAt changes each
+// time it is saved, so a node compiles it again only then.
+type BoundaryDefinition struct {
+	ID         string               `json:"id"`
+	UpdatedAt  time.Time            `json:"updated_at"`
+	Definition *boundary.Definition `json:"definition"`
 }

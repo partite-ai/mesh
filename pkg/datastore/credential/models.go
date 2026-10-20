@@ -68,6 +68,7 @@ type credentialQueries interface {
 	UpsertCredential(ctx context.Context, params *UpsertCredentialParams) (*Credential, error)
 	GetCredential(ctx context.Context, ownerKind, ownerID, name string, lockMode LockMode) (*Credential, error)
 	FindCredentials(ctx context.Context, ownerKind, ownerID string) ([]*Credential, error)
+	FindCredentialsByMethod(ctx context.Context, method string) ([]*Credential, error)
 	SetCredentialAccessToken(ctx context.Context, params *SetCredentialAccessTokenParams) (*Credential, error)
 	DeleteCredential(ctx context.Context, ownerKind, ownerID, name string) error
 	DeleteOwnerCredentials(ctx context.Context, ownerKind, ownerID string) error

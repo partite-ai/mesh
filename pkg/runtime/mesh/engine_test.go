@@ -15,7 +15,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/asset"
 	merrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
@@ -92,11 +91,19 @@ func (t *testTools) PrepareToolRequest(_ context.Context, req *externaltool.Call
 	return nil, fmt.Errorf("no tool %s", req.ToolURL)
 }
 
+// ResumeToolRequest resumes a "wait" call with its reply as its result.
+func (t *testTools) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{Output: []any{resume.Response.Value}, IsError: resume.Response.IsError}), nil
+}
+
 func (t *testTools) tokens() []serializable.Value {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return append([]serializable.Value(nil), t.suspended...)
 }
+
+// replyWaitName is the wait of the "wait" tool for its reply.
+const replyWaitName = "test.reply"
 
 type waitRequest struct {
 	tools *testTools
@@ -105,7 +112,7 @@ type waitRequest struct {
 func (r *waitRequest) Perform(context.Context) error { return nil }
 
 func (r *waitRequest) Commit(_ context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
-	token, result := suspend()
+	token, result := suspend(replyWaitName, nil)
 	r.tools.mu.Lock()
 	r.tools.suspended = append(r.tools.suspended, token)
 	r.tools.mu.Unlock()
@@ -138,7 +145,7 @@ type twoFacedRequest struct{}
 func (twoFacedRequest) Perform(context.Context) error { return nil }
 
 func (twoFacedRequest) Commit(_ context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
-	suspend()
+	suspend(replyWaitName, nil)
 	return externaltool.ToolCallResultOf(&externaltool.CallResponse{Output: []any{serializable.VString("also a reply")}}), nil
 }
 
@@ -154,7 +161,6 @@ func toolDef(name string) *externaltool.Definition {
 		URL:         u,
 		Name:        name,
 		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{AdditionalProperties: optional.Of(true)}),
-		Enabled:     binding.Const(true),
 	}
 }
 
@@ -289,8 +295,8 @@ func TestAToolThatFailsIsReportedToTheAgent(t *testing.T) {
 	}
 }
 
-// A tool that suspends waits until its reply is resumed, and a second reply
-// resumes nothing.
+// A tool that suspends waits until it is resumed, then goes on with the
+// response, and a second response does nothing.
 func TestASuspendedToolCallIsResumedOnce(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, 0,
@@ -312,7 +318,7 @@ func TestASuspendedToolCallIsResumedOnce(t *testing.T) {
 		t.Fatalf("ResumeTokenFrom: %v", err)
 	}
 
-	err = e.mesh.Resume(ctx, e.convo, token, &externaltool.CallResponse{Output: []any{serializable.VString("reply")}})
+	err = e.mesh.Resume(ctx, e.convo, token, externaltool.ResumeResponse{Value: serializable.VString("reply")})
 	if err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
@@ -321,7 +327,7 @@ func TestASuspendedToolCallIsResumedOnce(t *testing.T) {
 		t.Fatalf("response = %s", got)
 	}
 
-	err = e.mesh.Resume(ctx, e.convo, token, &externaltool.CallResponse{Output: []any{serializable.VString("again")}})
+	err = e.mesh.Resume(ctx, e.convo, token, externaltool.ResumeResponse{Value: serializable.VString("again")})
 	if !errors.Is(err, checkpoint.ErrNotDue) {
 		t.Fatalf("a second Resume = %v, want ErrNotDue", err)
 	}
@@ -596,7 +602,7 @@ func TestAJoinWaitsForASuspendedCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResumeTokenFrom: %v", err)
 	}
-	if err := e.mesh.Resume(ctx, e.convo, token, &externaltool.CallResponse{Output: []any{serializable.VString("late")}}); err != nil {
+	if err := e.mesh.Resume(ctx, e.convo, token, externaltool.ResumeResponse{Value: serializable.VString("late")}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	e.runner.Drain(ctx)
@@ -629,7 +635,7 @@ func TestATokenOfAnotherConversationIsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResumeTokenFrom: %v", err)
 	}
-	if err := e.mesh.Resume(ctx, other, token, &externaltool.CallResponse{}); err == nil {
+	if err := e.mesh.Resume(ctx, other, token, externaltool.ResumeResponse{Value: serializable.VString("reply")}); err == nil {
 		t.Error("another conversation resumed the call")
 	}
 }

@@ -19,14 +19,12 @@ type APIKeyResolver struct {
 
 func NewAPIKeyResolver(
 	serverURL *url.URL,
-	apiKeyID string,
-	apiKeySecret string,
+	apiToken string,
 ) *APIKeyResolver {
 	return &APIKeyResolver{
 		rsc: &remoteStoreClient{
-			baseURL:      serverURL,
-			apiKeyID:     apiKeyID,
-			apiKeySecret: apiKeySecret,
+			baseURL:  serverURL,
+			apiToken: apiToken,
 		},
 	}
 }

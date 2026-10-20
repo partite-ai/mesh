@@ -28,7 +28,7 @@ func TestRemoteModelUsageParity(t *testing.T) {
 	}))
 	defer srv.Close()
 	base, _ := url.Parse(srv.URL + "/remotestore/trace/")
-	client := NewTraceRemoteClient(base, "id", "secret")
+	client := NewTraceRemoteClient(base, "prt_ak_ID_secret")
 	record := &tracesvc.ModelTraceRecord{TraceMessageID: "message", ProviderType: model.ProviderTypeCerebras, TokensIn: optional.Of(160), TokensOut: optional.Of(30), TokensTotal: optional.Of(190), TokensUncachedIn: optional.Of(100), TokensCacheRead: optional.Of(40), TokensCacheWrite: optional.Of(20), TokensReasoning: optional.Of(10), CostTotal: optional.Of(0.0), Metadata: optional.Of(json.RawMessage(`{"version":1}`)), CostBreakdown: optional.Of(json.RawMessage(`{"version":1,"currency":"USD","status":"complete","total_usd":0}`))}
 	if err := client.CreateModelTrace(t.Context(), record); err != nil {
 		t.Fatal(err)

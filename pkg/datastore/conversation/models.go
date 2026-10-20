@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -24,6 +25,10 @@ type CheckpointActionID = common.EntityID[CheckpointAction]
 type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
+
+// BoundaryDecisionID is internal only: a decision is looked up by its
+// DecisionID.
+type BoundaryDecisionID = common.EntityID[BoundaryDecision]
 
 // NotificationChannelID is internal only. The type is never registered with
 // RegisterIDType, so ExternalRepresentation panics — a deliberate tripwire
@@ -59,6 +64,16 @@ type Conversation struct {
 	// TracingEnabled is whether the runtime traces this conversation. The
 	// client sets it when it starts the conversation.
 	TracingEnabled bool `modelg:"immutable"`
+
+	// OwnerAccessPointID, OwnerIssuer and OwnerSubject name the caller that
+	// created the conversation through an access point. They are unset for a
+	// conversation created any other way.
+	OwnerAccessPointID optional.Optional[string] `modelg:"immutable"`
+	OwnerIssuer        optional.Optional[string] `modelg:"immutable"`
+	OwnerSubject       optional.Optional[string] `modelg:"immutable"`
+
+	// RouteID is the route the conversation was started through, if any.
+	RouteID optional.Optional[string] `modelg:"immutable"`
 
 	// LastTurnSequence is the sequence of the turn this conversation recorded
 	// last. A recorder allocates the next one from it, so the turns of a
@@ -291,19 +306,43 @@ type checkpointActionResultQueries interface {
 	findCheckpointActionResults(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionResult, error)
 }
 
-// A CheckpointActionSuspension records that an action waits for a reply that
-// arrives later. An action has at most one.
+// A CheckpointActionSuspension records that an action waits for a response
+// that arrives later. A resumed action can suspend again, so Seq numbers its
+// suspensions, and it resumes from the latest. WaitName says what it waits
+// for, and State is what the tool that suspended needs to resume.
 type CheckpointActionSuspension struct {
-	CheckpointID CheckpointID `modelg:"immutable"`
-	ActionID     string       `modelg:"immutable"`
-	CreatedAt    time.Time    `modelg:"computed"`
+	CheckpointID CheckpointID       `modelg:"immutable"`
+	ActionID     string             `modelg:"immutable"`
+	Seq          int                `modelg:"immutable"`
+	WaitName     string             `modelg:"immutable"`
+	State        serializable.Value `modelg:"immutable"`
+	CreatedAt    time.Time          `modelg:"computed"`
 }
 
 type checkpointActionSuspensionQueries interface {
 	// insertCheckpointActionSuspension returns sql.ErrNoRows when the action
-	// is already suspended.
-	insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string) (*CheckpointActionSuspension, error)
+	// already has a suspension seq.
+	insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, waitName string, state serializable.Value) (*CheckpointActionSuspension, error)
 	findCheckpointActionSuspensions(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionSuspension, error)
+}
+
+// A CheckpointActionResumeResponse is the response a suspension of an action is
+// resumed with, such as a user's reply to a task. An error response holds
+// what the model is told. A suspension has at most one.
+type CheckpointActionResumeResponse struct {
+	CheckpointID CheckpointID       `modelg:"immutable"`
+	ActionID     string             `modelg:"immutable"`
+	Seq          int                `modelg:"immutable"`
+	Response     serializable.Value `modelg:"immutable"`
+	IsError      bool               `modelg:"immutable"`
+	CreatedAt    time.Time          `modelg:"computed"`
+}
+
+type checkpointActionResumeResponseQueries interface {
+	// insertCheckpointActionResumeResponse returns sql.ErrNoRows when the
+	// suspension already has its response.
+	insertCheckpointActionResumeResponse(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, response serializable.Value, isError bool) (*CheckpointActionResumeResponse, error)
+	findCheckpointActionResumeResponses(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionResumeResponse, error)
 }
 
 // A WorkItem is work scheduled on this mesh, waiting for a worker to take it.
@@ -416,4 +455,20 @@ type NotificationChannelOutput struct {
 type notificationChannelQueueQueries interface {
 	CreateNotificationChannelQueueEntry(ctx context.Context, notificationChannelID NotificationChannelID, notificationChannelOffset int64, requestOutputID ConversationRequestOutputID) error
 	FindNotificationChannelOutputs(ctx context.Context, notificationChannelID NotificationChannelID, afterOffset int64, limit int) ([]*NotificationChannelOutput, error)
+}
+
+// BoundaryDecision is the trace of a boundary decision an admin may need to
+// look up by its ID: a refusal, or what report-only rules would have refused.
+type BoundaryDecision struct {
+	ID         BoundaryDecisionID `modelg:"pk,computed"`
+	DecisionID string             `modelg:"immutable"`
+	Action     string             `modelg:"immutable"`
+	Outcome    string             `modelg:"immutable"`
+	Trace      json.RawMessage    `modelg:"immutable,converter:json"`
+	DecidedAt  time.Time          `modelg:"immutable"`
+}
+
+type boundaryDecisionQueries interface {
+	CreateBoundaryDecision(ctx context.Context, decisionID string, action string, outcome string, trace json.RawMessage, decidedAt time.Time) error
+	GetBoundaryDecision(ctx context.Context, decisionID string) (*BoundaryDecision, error)
 }

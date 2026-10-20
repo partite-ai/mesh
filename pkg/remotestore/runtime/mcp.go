@@ -25,8 +25,7 @@ var _ mcp.StreamableHTTPConfigStore = (*McpConnectionStore)(nil)
 
 func NewMcpConnectionStore(
 	serverURL *url.URL,
-	apiKeyID string,
-	apiKeySecret string,
+	apiToken string,
 	credentials credential.Service,
 	requestStore mcp.QueueRequestStore,
 	relaySessionStore mcp.RelaySessionStore,
@@ -34,9 +33,8 @@ func NewMcpConnectionStore(
 ) *McpConnectionStore {
 	return &McpConnectionStore{
 		rsc: &remoteStoreClient{
-			baseURL:      serverURL,
-			apiKeyID:     apiKeyID,
-			apiKeySecret: apiKeySecret,
+			baseURL:  serverURL,
+			apiToken: apiToken,
 		},
 		credentials:       credentials,
 		requestStore:      requestStore,

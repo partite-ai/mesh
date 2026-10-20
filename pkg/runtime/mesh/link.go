@@ -1,7 +1,6 @@
 package mesh
 
 import (
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -21,5 +20,4 @@ type link struct {
 	messageType      *serializable.TMap
 	transfersControl bool
 	responses        map[string]*ResponseDescription
-	enabledBinding   binding.Binding[bool]
 }

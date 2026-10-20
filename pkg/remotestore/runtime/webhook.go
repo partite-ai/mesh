@@ -31,17 +31,15 @@ type WebhookDestinationResolver struct {
 // cache, which may be nil.
 func NewWebhookDestinationResolver(
 	serverURL *url.URL,
-	apiKeyID string,
-	apiKeySecret string,
+	apiToken string,
 	db *tx.DB,
 	cache BlobCache,
 	webhookRuntime *webhook.Runtime,
 ) *WebhookDestinationResolver {
 	return &WebhookDestinationResolver{
 		rsc: &remoteStoreClient{
-			baseURL:      serverURL,
-			apiKeyID:     apiKeyID,
-			apiKeySecret: apiKeySecret,
+			baseURL:  serverURL,
+			apiToken: apiToken,
 		},
 		db:             db,
 		cache:          cache,

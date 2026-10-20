@@ -29,9 +29,9 @@ type TraceRemoteClient struct {
 	rsc *remoteStoreClient
 }
 
-func NewTraceRemoteClient(serverURL *url.URL, apiKeyID, apiKeySecret string) *TraceRemoteClient {
+func NewTraceRemoteClient(serverURL *url.URL, apiToken string) *TraceRemoteClient {
 	return &TraceRemoteClient{rsc: &remoteStoreClient{
-		baseURL: serverURL, apiKeyID: apiKeyID, apiKeySecret: apiKeySecret,
+		baseURL: serverURL, apiToken: apiToken,
 	}}
 }
 

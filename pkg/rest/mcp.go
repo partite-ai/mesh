@@ -9,13 +9,13 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
@@ -59,20 +59,23 @@ type MCPAPI struct {
 	meshProvider   MeshProvider
 	convoStore     *runtime.ConversationStore
 	channelQueries convdb.NotificationChannelQueries
+	boundaries     boundaryChecker
 	router         http.Handler
 }
 
-func NewMCPAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore) *MCPAPI {
+func NewMCPAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.ConversationStore, boundaries BoundarySource, decisions DecisionRecorder) *MCPAPI {
 	mux := http.NewServeMux()
 	a := &MCPAPI{
 		db:             db,
 		meshProvider:   meshProvider,
 		convoStore:     convoStore,
 		channelQueries: convdb.NewNotificationChannelQueries(db),
-		router:         mux,
+		boundaries:     boundaryChecker{source: boundaries},
+		router:         recordDecisions(decisions, mux),
 	}
-	mux.HandleFunc("/mcp/meshes/{mesh_id}", a.handleMesh)
-	mux.HandleFunc("/mcp/routes/{route_id}", a.handleRoute)
+	for _, target := range pathTargets {
+		mux.HandleFunc("/mcp"+target, a.serve)
+	}
 	return a
 }
 
@@ -80,61 +83,43 @@ func (a *MCPAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.router.ServeHTTP(w, r)
 }
 
-func (a *MCPAPI) handleMesh(w http.ResponseWriter, r *http.Request) {
-	var meshOrdinal optional.Optional[int]
-	if s := r.URL.Query().Get("version_ordinal"); s != "" {
-		n, err := strconv.ParseInt(s, 10, 32)
-		if err != nil {
-			parameterErrorResponse{"version_ordinal", "invalid version_ordinal"}.WriteResponse(w)
-			return
-		}
-		meshOrdinal = optional.Of(int(n))
-	}
-	var meshLabel optional.Optional[string]
-	if s := r.URL.Query().Get("version_label"); s != "" {
-		meshLabel = optional.Of(s)
-	}
-	a.serve(w, r, optional.Of(mesh.ID(r.PathValue("mesh_id"))), meshOrdinal, meshLabel, optional.Nil[mesh.RouteID]())
-}
-
-func (a *MCPAPI) handleRoute(w http.ResponseWriter, r *http.Request) {
-	a.serve(w, r, optional.Nil[mesh.ID](), optional.Nil[int](), optional.Nil[string](), optional.Of(mesh.RouteID(r.PathValue("route_id"))))
-}
-
-// serve resolves the mesh and the conversation options, and hands the HTTP
-// request to an MCP server for that mesh.
-func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) {
-	options, resp := optionSetFromHeaders(r)
+// serve resolves the mesh version the path names and the conversation
+// options, and hands the HTTP request to an MCP server for that mesh version.
+func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
+	target, resp := pathTargetOf(r)
 	if resp != nil {
 		resp.WriteResponse(w)
 		return
 	}
-	// The conversation_id parameter is the external ID of the conversation,
-	// as the header is.
-	if s := r.URL.Query().Get("conversation_id"); s != "" {
-		externalID, resp := mergeOptional(r, options.ExternalID, optional.Of(s), "external ID")
-		if resp != nil {
-			resp.WriteResponse(w)
-			return
-		}
-		options.ExternalID = externalID
+	settings, requestTags, resp := settingsFromHeaders(r)
+	if resp != nil {
+		resp.WriteResponse(w)
+		return
 	}
-
 	type resolved struct {
 		server *mcpMeshServer
 		resp   response
 	}
 	res, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (resolved, error) {
-		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, meshID, meshOrdinal, meshLabel, routeID)
+		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return resolved{resp: notFoundResponse{"mesh not found"}}, nil
+			return resolved{resp: notFoundResponse{"mesh version or route not found"}}, nil
 		}
 		if err != nil {
 			return resolved{}, err
 		}
+		caller := boundary.CallerFromContext(r.Context())
+		boundaryTarget := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
+		if target.routeID.HasValue() {
+			boundaryTarget.routeID = string(target.routeID.Value())
+		}
+		decisions := decisionRecorderFromContext(r.Context())
+		boundaryConversation := newConversationAttributes(settings)
+		existing := false
+
 		// The tools of an existing conversation are those of its mesh version.
-		if options.ExternalID.HasValue() {
-			convo, err := a.convoStore.GetByExternalID(ctx, options.ExternalID.Value())
+		if settings.ExternalID.HasValue() {
+			convo, err := a.convoStore.GetByExternalID(ctx, settings.ExternalID.Value())
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return resolved{}, err
 			}
@@ -147,24 +132,52 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request, meshID optional.O
 					return resolved{}, err
 				}
 				meshVersionID = convo.MeshVersionID
+				boundaryTarget = conversationTarget(convo)
+				boundaryConversation = convo.BoundaryConversation()
+				existing = true
 			}
 		}
-		convoOpts, resp := options.conversationOptions(r.WithContext(ctx), a.channelQueries)
+		convoOpts, resp := settings.options(ctx, a.channelQueries, headerNotificationChannel)
 		if resp != nil {
 			return resolved{resp: resp}, nil
 		}
-		requestOpts, resp := options.requestOptions(r)
-		if resp != nil {
-			return resolved{resp: resp}, nil
+		if boundaryTarget.routeID != "" {
+			convoOpts = append(convoOpts, runtime.WithRoute(boundaryTarget.routeID))
+		}
+
+		// A tool call makes a new conversation unless the client names an
+		// existing one, so every request is checked as one that would.
+		if !existing {
+			decision, resp := a.boundaries.decideResponse(ctx, decisions, boundaryTarget, caller,
+				func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+					return boundary.CheckConversationCreate(boundaries, caller, mesh, route, boundaryConversation)
+				})
+			if resp != nil {
+				return resolved{resp: resp}, nil
+			}
+			convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
+		}
+		names := make([]string, 0)
+		for _, intent := range m.Intents() {
+			names = append(names, intent.Name)
+		}
+		// A tool call's request carries the headers' tags, so the tools are
+		// listed for that request.
+		listed, err := a.boundaries.listedIntents(ctx, boundaryTarget, caller, boundaryConversation, boundary.NewRequest(requestTags), names)
+		if err != nil {
+			return resolved{}, err
 		}
 		return resolved{server: &mcpMeshServer{
 			api:           a,
 			meshID:        resolvedMeshID,
 			mesh:          m,
 			meshVersionID: meshVersionID,
-			externalID:    options.ExternalID,
+			listed:        listed,
+			externalID:    settings.ExternalID,
 			convoOpts:     convoOpts,
-			requestOpts:   requestOpts,
+			requestTags:   requestTags,
+			caller:        caller,
+			decisions:     decisions,
 		}}, nil
 	})
 	if err != nil {
@@ -191,9 +204,14 @@ type mcpMeshServer struct {
 	meshID        mesh.ID
 	mesh          *mesh.Mesh
 	meshVersionID mesh.VersionID
-	externalID    optional.Optional[string]
-	convoOpts     []runtime.ConversationOption
-	requestOpts   []conversation.RequestOption
+	// listed are the intents the caller's boundaries may allow, which are
+	// the tools the server lists.
+	listed      []string
+	externalID  optional.Optional[string]
+	convoOpts   []runtime.ConversationOption
+	requestTags []*conversation.Tag
+	caller      boundary.Caller
+	decisions   DecisionRecorder
 }
 
 func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
@@ -210,6 +228,9 @@ func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
 	intents := s.mesh.Intents()
 	slices.SortFunc(intents, func(a, b *mesh.IntentDescription) int { return strings.Compare(a.Name, b.Name) })
 	for _, intent := range intents {
+		if !slices.Contains(s.listed, intent.Name) {
+			continue
+		}
 		tool, err := mcpIntentTool(intent)
 		if err != nil {
 			log.LogAttrs(ctx, slog.LevelWarn, "intent is not an MCP tool", slog.String("intent", intent.Name), slog.Any("error", err))
@@ -382,6 +403,16 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		if !slices.ContainsFunc(m.Intents(), func(i *mesh.IntentDescription) bool { return i.Name == toolName }) {
 			return mcpToolRequest{}, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", toolName)}
 		}
+		decision, err := s.api.boundaries.decide(ctx, s.decisions, conversationTarget(convo), s.caller,
+			func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+				return boundary.CheckRequestCreate(boundaries, caller, mesh, route, convo.BoundaryConversation(), toolName, boundary.NewRequest(s.requestTags))
+			})
+		if err != nil {
+			return mcpToolRequest{}, err
+		}
+		if decision.Refused() {
+			return mcpToolRequest{}, &mcpInputError{refusalText(decision, s.caller)}
+		}
 
 		message, invalidRefs, err := resolveInputReferences(ctx, convo, message, nil)
 		if err != nil {
@@ -390,7 +421,7 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		if len(invalidRefs) > 0 {
 			return mcpToolRequest{}, &mcpInputError{"the arguments contain invalid references"}
 		}
-		requestID, err := m.Request(ctx, convo, toolName, message, s.requestOpts...)
+		requestID, err := m.Request(ctx, convo, toolName, message, conversation.WithRequestTags(decidedRequestTags(decision, s.requestTags)))
 		if err != nil {
 			if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
 				msg := "the arguments are invalid"
@@ -847,14 +878,17 @@ func mcpTaskElicitation(meshTask conversation.RequestOutput) (*sdk.ElicitParams,
 	}
 
 	meta := sdk.Meta{mcpMetaOutputSchema: schema}
+	data := conversation.ReadTaskData(meshTask.Data)
+	if data.Kind == conversation.TaskKindToolCallApproval {
+		return &sdk.ElicitParams{Meta: meta, Mode: "form", Message: mcpApprovalMessage(data.Details), RequestedSchema: form}, true
+	}
 	message := fmt.Sprintf("Input is needed for task %q.", mcpMeshTaskType(meshTask))
-	data := meshTask.Data.(serializable.VMap)
-	if input, ok := data.Get("input"); ok && input != nil {
+	if input, ok := data.Details.Get("input"); ok && input != nil {
 		if text := mcpText(input); text != "{}" {
 			message += "\n\n" + text
 		}
 	}
-	if presentations, ok := data.Get("presentations"); ok && presentations != nil {
+	if presentations, ok := data.Details.Get("presentations"); ok && presentations != nil {
 		if list, err := serializable.ToDeserializedJSON(presentations); err == nil {
 			if l, ok := list.([]any); ok && len(l) > 0 {
 				meta[mcpMetaPresentations] = l
@@ -864,14 +898,26 @@ func mcpTaskElicitation(meshTask conversation.RequestOutput) (*sdk.ElicitParams,
 	return &sdk.ElicitParams{Meta: meta, Mode: "form", Message: message, RequestedSchema: form}, true
 }
 
-// mcpTaskOutputSchema returns the output schema of a mesh task.
-func mcpTaskOutputSchema(meshTask conversation.RequestOutput) (map[string]any, bool) {
-	data, ok := meshTask.Data.(serializable.VMap)
-	if !ok {
-		return nil, false
+// mcpApprovalMessage asks the user whether a tool call may be made, showing
+// the call.
+func mcpApprovalMessage(approval serializable.VMap) string {
+	message := "May this tool call be made?"
+	if text, ok := serializable.GetMapValue[string](approval, "message"); ok && text != "" {
+		message = text
 	}
-	schemaValue, ok := data.Get("output_schema")
-	if !ok || schemaValue == nil {
+	if tool, ok := approval.Get("tool"); ok && tool != nil {
+		message += "\n\nTool: " + mcpText(tool)
+	}
+	if arguments, ok := approval.Get("arguments"); ok && arguments != nil {
+		message += "\nArguments: " + mcpText(arguments)
+	}
+	return message
+}
+
+// mcpTaskOutputSchema returns the schema of what completes a mesh task.
+func mcpTaskOutputSchema(meshTask conversation.RequestOutput) (map[string]any, bool) {
+	schemaValue := conversation.ReadTaskData(meshTask.Data).ResponseSchema
+	if schemaValue == nil {
 		return nil, false
 	}
 	deserialized, err := serializable.ToDeserializedJSON(schemaValue)
@@ -949,14 +995,11 @@ func mcpDecodeJSONProperties(content map[string]any, jsonProperties map[string]b
 }
 
 func mcpMeshTaskType(meshTask conversation.RequestOutput) string {
-	if data, ok := meshTask.Data.(serializable.VMap); ok {
-		if taskType, ok := data.Get("task_type"); ok {
-			if s, ok := taskType.(serializable.VString); ok {
-				return string(s)
-			}
-		}
+	data := conversation.ReadTaskData(meshTask.Data)
+	if name, ok := serializable.GetMapValue[string](data.Details, "name"); ok && data.Kind == conversation.TaskKindClientTask {
+		return name
 	}
-	return "task"
+	return data.Kind
 }
 
 // mcpClientTakesInputRequests reports whether a tool call can return input

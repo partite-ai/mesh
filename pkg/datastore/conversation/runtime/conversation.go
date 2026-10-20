@@ -2,10 +2,12 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"iter"
 	"strconv"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -29,6 +31,15 @@ type Conversation struct {
 	NotificationChannelID      optional.Optional[convdb.NotificationChannelID]
 	ConversationTracingEnabled bool
 
+	ExternalID optional.Optional[string]
+	// RouteID is the route the conversation was started through, if any.
+	RouteID optional.Optional[string]
+
+	// AccessPointID is the access point the conversation was created
+	// through, or empty. Its boundaries apply to everything done in the
+	// conversation, whoever does it.
+	AccessPointID string
+
 	conversationStore *ConversationStore
 }
 
@@ -40,6 +51,15 @@ func (c *Conversation) ID() string {
 
 func (c *Conversation) GetRequests(ctx context.Context) ([]*convdb.ConversationRequest, error) {
 	return c.conversationStore.GetConversationRequests(ctx, c.InternalID)
+}
+
+// GetRequest returns one request of this conversation.
+func (c *Conversation) GetRequest(ctx context.Context, requestID conversation.RequestID) (*convdb.ConversationRequest, error) {
+	parsedID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
+	if err != nil {
+		return nil, sql.ErrNoRows
+	}
+	return c.conversationStore.conversationRequestQueries.GetConversationRequest(ctx, c.InternalID, parsedID, convdb.LockModeNone)
 }
 
 func (c *Conversation) AddRequest(ctx context.Context, inputName string, value serializable.Value, opts ...conversation.RequestOption) (conversation.RequestID, error) {
@@ -357,6 +377,7 @@ type ConversationStore struct {
 	checkpointActionQueries           convdb.CheckpointActionQueries
 	checkpointActionResultQueries     convdb.CheckpointActionResultQueries
 	checkpointActionSuspensionQueries convdb.CheckpointActionSuspensionQueries
+	checkpointActionResumeResponseQueries     convdb.CheckpointActionResumeResponseQueries
 	workItemQueries                   convdb.WorkItemQueries
 	assetQueries                      convdb.AssetQueries
 	conversationAttachmentQueries     convdb.ConversationAttachmentQueries
@@ -391,6 +412,7 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 		checkpointActionQueries:           convdb.NewCheckpointActionQueries(db),
 		checkpointActionResultQueries:     convdb.NewCheckpointActionResultQueries(db),
 		checkpointActionSuspensionQueries: convdb.NewCheckpointActionSuspensionQueries(db),
+		checkpointActionResumeResponseQueries:     convdb.NewCheckpointActionResumeResponseQueries(db),
 		workItemQueries:                   convdb.NewWorkItemQueries(db),
 		assetQueries:                      convdb.NewAssetQueries(db),
 		conversationAttachmentQueries:     convdb.NewConversationAttachmentQueries(db),
@@ -427,10 +449,33 @@ func WithNotificationChannel(id convdb.NotificationChannelID) ConversationOption
 	}
 }
 
+// WithTracing sets whether the runtime traces a new conversation.
+func WithTracing(enabled bool) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.TracingEnabled = enabled
+	}
+}
+
 // WithTracingDisabled stops the runtime from tracing a new conversation.
 func WithTracingDisabled() ConversationOption {
 	return func(params *convdb.ConversationCreateParams) {
 		params.TracingEnabled = false
+	}
+}
+
+// BoundaryConversation is the conversation as boundary rules see it.
+func (c *Conversation) BoundaryConversation() boundary.Conversation {
+	return boundary.Conversation{
+		Tags:       boundary.TagMap(c.ConversationTags),
+		ExternalID: c.ExternalID.Value(),
+		Tracing:    c.ConversationTracingEnabled,
+	}
+}
+
+// WithRoute records the route a new conversation is started through.
+func WithRoute(routeID string) ConversationOption {
+	return func(params *convdb.ConversationCreateParams) {
+		params.RouteID = optional.Of(routeID)
 	}
 }
 
@@ -443,24 +488,38 @@ func (cs *ConversationStore) NewConversation(ctx context.Context, meshID mesh.ID
 	for _, opt := range opts {
 		opt(params)
 	}
+	if owner, ok := OwnerFromContext(ctx); ok {
+		params.OwnerAccessPointID = optional.Of(owner.AccessPointID)
+		params.OwnerIssuer = optional.Of(owner.Issuer)
+		params.OwnerSubject = optional.Of(owner.Subject)
+	}
 
 	c, err := cs.conversationQueries.CreateConversation(ctx, params)
 	if err != nil {
 		return nil, err
 	}
-
-	return &Conversation{
-		InternalID:                 c.ID,
-		MeshID:                     mesh.ID(c.MeshID),
-		MeshVersionID:              mesh.VersionID(c.MeshVersionID),
-		ConversationTags:           c.Tags,
-		NotificationChannelID:      c.NotificationChannelID,
-		ConversationTracingEnabled: c.TracingEnabled,
-		conversationStore:          cs,
-	}, nil
+	return cs.conversation(c), nil
 }
 
 func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation, error) {
+	c, err := cs.GetRecord(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return cs.conversation(c), nil
+}
+
+// GetByExternalID returns the conversation with a client-supplied external ID.
+func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID string) (*Conversation, error) {
+	c, err := cs.GetRecordByExternalID(ctx, externalID)
+	if err != nil {
+		return nil, err
+	}
+	return cs.conversation(c), nil
+}
+
+// GetRecord returns the stored row of a conversation.
+func (cs *ConversationStore) GetRecord(ctx context.Context, id string) (*convdb.Conversation, error) {
 	convoID, err := common.ParseID[convdb.Conversation](id)
 	if err != nil {
 		return nil, err
@@ -469,23 +528,26 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 	if err != nil {
 		return nil, err
 	}
-	return &Conversation{
-		InternalID:                 c.ID,
-		MeshID:                     mesh.ID(c.MeshID),
-		MeshVersionID:              mesh.VersionID(c.MeshVersionID),
-		ConversationTags:           c.Tags,
-		NotificationChannelID:      c.NotificationChannelID,
-		ConversationTracingEnabled: c.TracingEnabled,
-		conversationStore:          cs,
-	}, nil
+	if err := checkOwner(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
-// GetByExternalID returns the conversation with a client-supplied external ID.
-func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID string) (*Conversation, error) {
+// GetRecordByExternalID returns the stored row of the conversation with a
+// client-supplied external ID.
+func (cs *ConversationStore) GetRecordByExternalID(ctx context.Context, externalID string) (*convdb.Conversation, error) {
 	c, err := cs.conversationQueries.GetConversationByExternalID(ctx, externalID)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOwner(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (cs *ConversationStore) conversation(c *convdb.Conversation) *Conversation {
 	return &Conversation{
 		InternalID:                 c.ID,
 		MeshID:                     mesh.ID(c.MeshID),
@@ -493,8 +555,11 @@ func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID str
 		ConversationTags:           c.Tags,
 		NotificationChannelID:      c.NotificationChannelID,
 		ConversationTracingEnabled: c.TracingEnabled,
+		ExternalID:                 c.ExternalID,
+		RouteID:                    c.RouteID,
+		AccessPointID:              c.OwnerAccessPointID.Value(),
 		conversationStore:          cs,
-	}, nil
+	}
 }
 
 func (cs *ConversationStore) GetConversationRequests(ctx context.Context, conversationID convdb.ConversationID) ([]*convdb.ConversationRequest, error) {

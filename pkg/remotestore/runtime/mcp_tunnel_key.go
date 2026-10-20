@@ -41,12 +41,11 @@ type cachedValidity struct {
 // promised while removing the per-message round trip.
 const validityTTL = 5 * time.Second
 
-func NewMcpTunnelKeyStore(serverURL *url.URL, apiKeyID, apiKeySecret string) *McpTunnelKeyStore {
+func NewMcpTunnelKeyStore(serverURL *url.URL, apiToken string) *McpTunnelKeyStore {
 	return &McpTunnelKeyStore{
 		rsc: &remoteStoreClient{
-			baseURL:      serverURL,
-			apiKeyID:     apiKeyID,
-			apiKeySecret: apiKeySecret,
+			baseURL:  serverURL,
+			apiToken: apiToken,
 		},
 		validity: make(map[string]cachedValidity),
 	}

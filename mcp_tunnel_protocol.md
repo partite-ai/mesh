@@ -21,7 +21,7 @@ been waiting.
 
 | Call | Request | Identity |
 |---|---|---|
-| Create a session | `POST /mcp/tunnel/sessions` | `Authorization: Bearer ptk_…` |
+| Create a session | `POST /mcp/tunnel/sessions` | `Authorization: Bearer prt_tk_…` |
 | Session events | `GET /mcp/tunnel/events` | `Authorization: Session pts_…` |
 | Poll for work | `POST /mcp/tunnel/work` | `Authorization: Session pts_…` |
 | Close a session | `DELETE /mcp/tunnel/sessions` | `Authorization: Session pts_…` |
@@ -49,7 +49,7 @@ rather than a negotiation, so there is no version to send and none to agree on.
 
 Three credentials, with different jobs.
 
-A **tunnel key** — `ptk_<id>_<secret>` — is the relay's identity. It is presented
+A **tunnel key** — `prt_tk_<id>_<secret>` — is the relay's identity. It is presented
 once, to create a session, and never again. It resolves to exactly one
 `(connection, subscription)` pair, and the relay names neither: there is no
 parameter saying which connection to serve, so there is nothing a relay can ask
@@ -78,7 +78,7 @@ it is reachable at that moment.
 
 ```
 POST /mcp/tunnel/sessions
-Authorization: Bearer ptk_…
+Authorization: Bearer prt_tk_…
 Content-Type: application/json
 ```
 

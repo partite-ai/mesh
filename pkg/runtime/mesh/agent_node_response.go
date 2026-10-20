@@ -50,7 +50,7 @@ func interpretResponse(ctx context.Context, prompt *agentPrompt, response []mode
 				continue
 			}
 
-			action, err := selectTool(def, prompt.resources, v.GetToolCallID(), v.GetInput())
+			action, err := selectTool(def, v.GetToolCallID(), v.GetInput())
 			if err != nil {
 				log.Info(ctx, "failed to invoke tool", "tool", v.GetToolName(), "error", err)
 				out.followUp = append(out.followUp, model.NewToolOutputPart(

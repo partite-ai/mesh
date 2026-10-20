@@ -26,10 +26,10 @@ func TestNotificationChannelOutputJSONType(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	var line struct {
-		Type   string `json:"type"`
-		Output struct {
+		Type  string `json:"type"`
+		Event struct {
 			Type string `json:"type"`
-		} `json:"output"`
+		} `json:"event"`
 	}
 	if err := json.Unmarshal(b, &line); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -37,7 +37,7 @@ func TestNotificationChannelOutputJSONType(t *testing.T) {
 	if line.Type != "notification" {
 		t.Errorf("type = %q, want notification", line.Type)
 	}
-	if line.Output.Type != string(conversation.RequestOutputTypeMessage) {
-		t.Errorf("output type = %q, want message", line.Output.Type)
+	if line.Event.Type != string(conversation.RequestOutputTypeMessage) {
+		t.Errorf("event type = %q, want message", line.Event.Type)
 	}
 }

@@ -2,22 +2,28 @@ package mcp
 
 import (
 	"context"
+
 	"encoding/json"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"net/url"
+	"strings"
 
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 type AgentToolsProvider struct {
 	connections []ConnectionToolSelector
 	gateway     *Gateway
+	// connectionNames are the connections' names, by ID, as boundary rules
+	// see them.
+	connectionNames map[string]string
 }
 
 type ConnectionToolSelector interface {
@@ -25,14 +31,17 @@ type ConnectionToolSelector interface {
 	SelectTools(tools []*ToolDefinition) []*ToolDefinition
 }
 
-func NewAgentToolsProvider(gateway *Gateway, connections []ConnectionToolSelector) *AgentToolsProvider {
+func NewAgentToolsProvider(gateway *Gateway, connections []ConnectionToolSelector, connectionNames map[string]string) *AgentToolsProvider {
 	return &AgentToolsProvider{
-		connections: connections,
-		gateway:     gateway,
+		connections:     connections,
+		gateway:         gateway,
+		connectionNames: connectionNames,
 	}
 }
 
-func (m *AgentToolsProvider) PrepareAgentContext(ctx context.Context, conversation conversation.Conversation, _ conversation.RequestID) (agentcontext.Context, error) {
+// PrepareAllowedContext gives the tools of the agent's connections that
+// allowed reports true for.
+func (m *AgentToolsProvider) PrepareAllowedContext(ctx context.Context, conversation conversation.Conversation, _ conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
 	prepared := make([]*preparedTools, 0, len(m.connections))
 	for _, connection := range m.connections {
 		p, err := m.gateway.prepareTools(ctx, connection.ConnectionID(), conversation)
@@ -41,12 +50,74 @@ func (m *AgentToolsProvider) PrepareAgentContext(ctx context.Context, conversati
 		}
 		prepared = append(prepared, p)
 	}
-	return &agentToolsContext{provider: m, prepared: prepared}, nil
+	// A tool that takes resources is offered once the conversation holds
+	// what it takes. Resources only ever grow, so what is read here holds for
+	// the step.
+	held, err := conversation.Resources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &agentToolsContext{provider: m, prepared: prepared, held: held, allowed: allowed}, nil
+}
+
+// ToolDescriber says what MCP tool an mcp:// URL calls, as boundary rules
+// see it, and what input it takes. connectionNames are the names of the MCP
+// connections a mesh's agents have, by ID; the mesh fills it in as it is
+// built. A tool's input is read from the connection's tool list, as the
+// definition the URL names.
+func ToolDescriber(gateway *Gateway, connectionNames map[string]string) boundary.ToolDescriber {
+	return toolDescriber{gateway: gateway, connectionNames: connectionNames}
+}
+
+type toolDescriber struct {
+	gateway         *Gateway
+	connectionNames map[string]string
+}
+
+func (d toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	name, err := url.PathUnescape(strings.TrimPrefix(toolURL.EscapedPath(), "/"))
+	if err != nil {
+		return boundary.Tool{}, err
+	}
+	return boundary.MCPTool(toolURL.Host, d.connectionNames[toolURL.Host], name), nil
+}
+
+func (d toolDescriber) PrepareToolInput(ctx context.Context, convo conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
+	name, err := url.PathUnescape(strings.TrimPrefix(toolURL.EscapedPath(), "/"))
+	if err != nil {
+		return nil, err
+	}
+	hash := toolURL.Query().Get("h")
+	prepared, err := d.gateway.prepareTools(ctx, toolURL.Host, convo)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (messagetype.MessageType, error) {
+		toolDefs, err := prepared.fetch(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, toolDef := range toolDefs {
+			if toolDef.Name != name || (hash != "" && toolDef.Hash() != hash) {
+				continue
+			}
+			schema := toolDef.InputSchema
+			if len(schema) == 0 {
+				schema = json.RawMessage(`{"type":"object"}`)
+			}
+			return messagetype.MessageTypeFromRawJSONSchema(schema)
+		}
+		return nil, fmt.Errorf("the connection no longer offers the tool %q as it was offered", name)
+	}, nil
 }
 
 type agentToolsContext struct {
 	provider *AgentToolsProvider
 	prepared []*preparedTools
+	// held are the conversation's resources.
+	held []*resource.Resource
+	// allowed is whether the agent may be given a tool.
+	allowed func(boundary.Provided) bool
 }
 
 func (c *agentToolsContext) ContextParts(context.Context, serializable.Value) ([]model.MessagePart, error) {
@@ -64,6 +135,10 @@ func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltoo
 		toolDefs = connection.SelectTools(toolDefs)
 
 		for _, toolDef := range toolDefs {
+			if !canTakeResources(toolDef.ResourceParameters, c.held) ||
+				!c.allowed(boundary.MCPTool(connection.ConnectionID(), c.provider.connectionNames[connection.ConnectionID()], toolDef.Name)) {
+				continue
+			}
 			// A definition is built with an input schema, so this guards only a
 			// provider that skipped that. The definition may be cached and
 			// shared, so it is not changed here.
@@ -71,9 +146,17 @@ func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltoo
 			if len(schema) == 0 {
 				schema = json.RawMessage(`{"type":"object"}`)
 			}
+			var inputSchema messagetype.MessageType
 			inputSchema, err := messagetype.MessageTypeFromRawJSONSchema(schema)
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse input schema for tool %s: %w", toolDef.Name, err)
+			}
+			// The agent passes a resource by its handle, which the call
+			// replaces with the resource's URI.
+			query := url.Values{"h": {toolDef.Hash()}}
+			if len(toolDef.ResourceParameters) > 0 {
+				inputSchema = notedMessageType{MessageType: inputSchema, parameters: toolDef.ResourceParameters}
+				addResourceParameters(query, toolDef.ResourceParameters)
 			}
 			tools = append(tools, &externaltool.Definition{
 				// The hash of the definition the model is about to be shown rides
@@ -86,13 +169,11 @@ func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltoo
 					Host:     connection.ConnectionID(),
 					Path:     "/" + toolDef.Name,
 					RawPath:  "/" + url.PathEscape(toolDef.Name),
-					RawQuery: url.Values{"h": {toolDef.Hash()}}.Encode(),
+					RawQuery: query.Encode(),
 				},
-				Name:               toolDef.Name,
-				Description:        toolDef.Description,
-				MessageType:        inputSchema,
-				ResourceParameters: toolDef.ResourceParameters,
-				Enabled:            binding.Const(true),
+				Name:        toolDef.Name,
+				Description: toolDef.Description,
+				MessageType: inputSchema,
 			})
 		}
 	}

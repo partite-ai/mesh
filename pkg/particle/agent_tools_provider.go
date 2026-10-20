@@ -3,12 +3,14 @@ package particle
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
-	"github.com/partite-ai/mesh/pkg/runtime/binding"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
@@ -26,27 +28,85 @@ import (
 type AgentToolsProvider struct {
 	loader       Loader
 	associations []*Association
+	// particleNames are the installed particles' names, by ID, as boundary
+	// rules see them.
+	particleNames map[string]string
 }
 
 func NewAgentToolsProvider(
 	loader Loader,
 	associations []*Association,
+	particleNames map[string]string,
 ) *AgentToolsProvider {
 	return &AgentToolsProvider{
-		loader:       loader,
-		associations: associations,
+		loader:        loader,
+		associations:  associations,
+		particleNames: particleNames,
 	}
 }
 
-func (p *AgentToolsProvider) PrepareAgentContext(ctx context.Context, _ conversation.Conversation, _ conversation.RequestID) (agentcontext.Context, error) {
-	tools, err := p.toolDefinitions(ctx)
+// PrepareAllowedContext gives the tools of the agent's particles that
+// allowed reports true for.
+func (p *AgentToolsProvider) PrepareAllowedContext(ctx context.Context, _ conversation.Conversation, _ conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
+	tools, err := p.toolDefinitions(ctx, allowed)
 	if err != nil {
 		return nil, err
 	}
 	return agentcontext.Static{Tools: tools}, nil
 }
 
-func (p *AgentToolsProvider) toolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
+// ToolDescriber says what particle tool a particle:// URL calls, as boundary
+// rules see it, and what input it takes. particleNames are the names of the
+// installed particles a mesh's agents have, by ID; the mesh fills it in as it
+// is built. A tool's input is read from the manifest loader gives, as a call
+// loads the particle.
+func ToolDescriber(loader Loader, particleNames map[string]string) boundary.ToolDescriber {
+	return toolDescriber{loader: loader, particleNames: particleNames}
+}
+
+type toolDescriber struct {
+	loader        Loader
+	particleNames map[string]string
+}
+
+func (d toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	return boundary.ParticleTool(toolURL.Host, d.particleNames[toolURL.Host], strings.TrimPrefix(toolURL.Path, "/")), nil
+}
+
+func (d toolDescriber) PrepareToolInput(ctx context.Context, _ conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
+	if d.loader == nil {
+		return nil, fmt.Errorf("this mesh runs no particles")
+	}
+	installedID, err := installedIDFromURL(toolURL)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := d.loader.Manifest(ctx, installedID)
+	if err != nil {
+		return nil, err
+	}
+	if manifest == nil {
+		return nil, ErrInstallNotFound
+	}
+	name := strings.TrimPrefix(toolURL.Path, "/")
+	for _, tool := range manifest.Tools {
+		if tool.Name != name {
+			continue
+		}
+		schema, err := toolInputSchema(tool)
+		if err != nil {
+			return nil, err
+		}
+		input, err := messagetype.MessageTypeFromJSONSchema(schema)
+		if err != nil {
+			return nil, err
+		}
+		return boundary.FixedToolInput(input), nil
+	}
+	return nil, fmt.Errorf("particle %s has no tool %q", installedID, name)
+}
+
+func (p *AgentToolsProvider) toolDefinitions(ctx context.Context, allowed func(boundary.Provided) bool) ([]*externaltool.Definition, error) {
 	out := make([]*externaltool.Definition, 0)
 	for _, a := range p.associations {
 		manifest, err := p.loader.Manifest(ctx, a.InstalledParticleID)
@@ -57,6 +117,9 @@ func (p *AgentToolsProvider) toolDefinitions(ctx context.Context) ([]*externalto
 			continue
 		}
 		for _, tool := range filterTools(manifest.Tools, a.ToolFilter) {
+			if !allowed(boundary.ParticleTool(string(a.InstalledParticleID), p.particleNames[string(a.InstalledParticleID)], tool.Name)) {
+				continue
+			}
 			schema, err := toolInputSchema(tool)
 			if err != nil {
 				continue
@@ -76,7 +139,6 @@ func (p *AgentToolsProvider) toolDefinitions(ctx context.Context) ([]*externalto
 				Name:        tool.Name,
 				Description: tool.Description,
 				MessageType: mt,
-				Enabled:     binding.Const(true),
 			})
 		}
 	}

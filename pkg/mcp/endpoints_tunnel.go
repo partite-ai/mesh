@@ -212,9 +212,16 @@ func (s *McpTunnelEndpoints) resolveKey(r *http.Request) (*TunnelKey, error) {
 	if scheme != schemeBearer || credential == "" {
 		return nil, ErrTunnelKeyInvalid
 	}
-	kid, secret, err := ParseTunnelKey(credential)
+	kid, secret, legacy, err := ParseTunnelKey(credential)
 	if err != nil {
 		return nil, ErrTunnelKeyInvalid
+	}
+	if legacy {
+		log.Warn(r.Context(), "Tunnel key sent with deprecated ptk_ prefix",
+			"kid", kid,
+			"remote_addr", r.RemoteAddr,
+			"forwarded_for", forwardedFor(r),
+			"user_agent", r.UserAgent())
 	}
 	return s.keyStore.ResolveTunnelKey(r.Context(), kid, secret)
 }

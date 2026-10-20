@@ -29,8 +29,10 @@ import (
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -56,6 +58,69 @@ import (
 	"github.com/partite-ai/optional"
 	prt "github.com/partite-ai/particles/runtime"
 )
+
+// URL is the resolver for the url field.
+func (r *accessPointResolver) URL(ctx context.Context, obj *configuration.AccessPoint) (string, error) {
+	return r.accessPointURL(ctx, obj.ID), nil
+}
+
+// Issuers is the resolver for the issuers field.
+func (r *accessPointResolver) Issuers(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.AccessPointIssuer, error) {
+	return log.Check(r.accessPointIssuerQueries.FindAccessPointIssuers(ctx, obj.ID)).LogError(ctx, "failed to get access point issuers")
+}
+
+// Clients is the resolver for the clients field.
+func (r *accessPointResolver) Clients(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.AccessPointClient, error) {
+	return log.Check(r.accessPointClientQueries.FindAccessPointClients(ctx, obj.ID)).LogError(ctx, "failed to get access point clients")
+}
+
+// Boundaries is the resolver for the boundaries field.
+func (r *accessPointResolver) Boundaries(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.Boundary, error) {
+	return log.Check(
+		r.boundaryQueries.FindAccessPointBoundaries(ctx, obj.ID),
+	).LogError(ctx, "failed to find access point boundaries")
+}
+
+// Claims is the resolver for the claims field.
+func (r *accessPointClientResolver) Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error) {
+	var claims map[string]any
+	if err := json.Unmarshal(obj.Claims, &claims); err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
+// Secrets is the resolver for the secrets field.
+func (r *accessPointClientResolver) Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error) {
+	return log.Check(r.accessPointClientSecretQueries.FindAccessPointClientSecrets(ctx, obj.ID)).LogError(ctx, "failed to get access point client secrets")
+}
+
+// AccessPointClientID is the resolver for the accessPointClientID field.
+func (r *accessPointClientSecretResolver) AccessPointClientID(ctx context.Context, obj *configuration.AccessPointClientSecret) (*common.EntityID[configuration.AccessPointClient], error) {
+	return OptionalToPointer(obj.AccessPointClientID), nil
+}
+
+// ExpiresAt is the resolver for the expiresAt field.
+func (r *accessPointClientSecretResolver) ExpiresAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error) {
+	return OptionalToPointer(obj.ExpiresAt), nil
+}
+
+// LastUsedAt is the resolver for the lastUsedAt field.
+func (r *accessPointClientSecretResolver) LastUsedAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error) {
+	return OptionalToPointer(obj.LastUsedAt), nil
+}
+
+// JWKS is the resolver for the jwks field.
+func (r *accessPointIssuerResolver) JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (interface{}, error) {
+	if !obj.JWKS.HasValue() {
+		return nil, nil
+	}
+	var jwks any
+	if err := json.Unmarshal(obj.JWKS.Value(), &jwks); err != nil {
+		return nil, err
+	}
+	return jwks, nil
+}
 
 // Versions is the resolver for the versions field.
 func (r *agentResolver) Versions(ctx context.Context, obj *configuration.Agent, first int, after *string, order model.Order, query *string) (*model.AgentVersionsConnection, error) {
@@ -145,8 +210,8 @@ func (r *agentVersionResolver) Particles(ctx context.Context, obj *configuration
 	).LogError(ctx, "failed to get particle associations")
 }
 
-// Tasks is the resolver for the tasks field.
-func (r *agentVersionResolver) Tasks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.TaskAgentAssociation, error) {
+// ClientTasks is the resolver for the clientTasks field.
+func (r *agentVersionResolver) ClientTasks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.TaskAgentAssociation, error) {
 	return log.Check(
 		r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, obj.ID),
 	).LogError(ctx, "failed to get task associations")
@@ -164,6 +229,131 @@ func (r *agentVersionResolver) MemoryInteractionProfiles(ctx context.Context, ob
 	return log.Check(
 		r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfilesForAgentVersion(ctx, obj.ID),
 	).LogError(ctx, "failed to get the memory interaction profiles of an agent version", "agentVersionID", obj.ID)
+}
+
+// DisplayKey is the resolver for the displayKey field.
+func (r *apiKeyResolver) DisplayKey(ctx context.Context, obj *configuration.ApiKey) (string, error) {
+	return authz.FormatAPIKeyToken(obj.Kid, "…"), nil
+}
+
+// Rules is the resolver for the rules field.
+func (r *boundaryResolver) Rules(ctx context.Context, obj *configuration.Boundary) ([]*model.BoundaryRule, error) {
+	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	if err != nil {
+		return nil, err
+	}
+	rules := make([]*model.BoundaryRule, 0, len(definition.Rules))
+	for _, rule := range definition.Rules {
+		rules = append(rules, &model.BoundaryRule{
+			Name:       rule.Name,
+			Action:     key(boundaryActions, rule.Action),
+			When:       nonEmptyPtr(rule.When),
+			Effect:     key(boundaryEffects, rule.Effect),
+			Message:    nonEmptyPtr(rule.Message),
+			ReportOnly: rule.ReportOnly,
+		})
+	}
+	return rules, nil
+}
+
+// Modifications is the resolver for the modifications field.
+func (r *boundaryResolver) Modifications(ctx context.Context, obj *configuration.Boundary) ([]*model.BoundaryModification, error) {
+	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	if err != nil {
+		return nil, err
+	}
+	modifications := make([]*model.BoundaryModification, 0, len(definition.Modifications))
+	for _, modification := range definition.Modifications {
+		modifications = append(modifications, &model.BoundaryModification{
+			Name:         modification.Name,
+			Action:       key(boundaryActions, modification.Action),
+			When:         nonEmptyPtr(modification.When),
+			SetTags:      namedExpressionsForOutput(modification.SetTags),
+			SetTracing:   nonEmptyPtr(modification.SetTracing),
+			SetArguments: namedExpressionsForOutput(modification.SetArguments),
+		})
+	}
+	return modifications, nil
+}
+
+// Warnings is the resolver for the warnings field.
+func (r *boundaryResolver) Warnings(ctx context.Context, obj *configuration.Boundary) ([]string, error) {
+	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := boundary.Compile(obj.ID.ExternalRepresentation(), definition)
+	if err != nil {
+		return []string{err.Error()}, nil
+	}
+	if compiled.Warnings == nil {
+		return []string{}, nil
+	}
+	return compiled.Warnings, nil
+}
+
+// Meshes is the resolver for the meshes field.
+func (r *boundaryResolver) Meshes(ctx context.Context, obj *configuration.Boundary) ([]*configuration.Mesh, error) {
+	ids, err := r.boundaryQueries.FindBoundaryMeshIDs(ctx, obj.ID)
+	if err != nil {
+		log.Error(ctx, "failed to find boundary meshes", "error", err)
+		return nil, err
+	}
+	meshes := make([]*configuration.Mesh, 0, len(ids))
+	for _, id := range ids {
+		mesh, err := r.meshQueries.GetMesh(ctx, id)
+		if err != nil {
+			log.Error(ctx, "failed to get mesh", "error", err)
+			return nil, err
+		}
+		meshes = append(meshes, mesh)
+	}
+	return meshes, nil
+}
+
+// AccessPoints is the resolver for the accessPoints field.
+func (r *boundaryResolver) AccessPoints(ctx context.Context, obj *configuration.Boundary) ([]*configuration.AccessPoint, error) {
+	ids, err := r.boundaryQueries.FindBoundaryAccessPointIDs(ctx, obj.ID)
+	if err != nil {
+		log.Error(ctx, "failed to find boundary access points", "error", err)
+		return nil, err
+	}
+	accessPoints := make([]*configuration.AccessPoint, 0, len(ids))
+	for _, id := range ids {
+		accessPoint, err := r.accessPointQueries.GetAccessPoint(ctx, id)
+		if err != nil {
+			log.Error(ctx, "failed to get access point", "error", err)
+			return nil, err
+		}
+		accessPoints = append(accessPoints, accessPoint)
+	}
+	return accessPoints, nil
+}
+
+// ClientTaskDefinition is the resolver for the clientTaskDefinition field on ClientTaskAgentAssociation.
+func (r *clientTaskAgentAssociationResolver) ClientTaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error) {
+	return log.Check(
+		r.taskDefinitionQueries.GetTaskDefinition(ctx, obj.TaskDefinitionID),
+	).LogError(ctx, "failed to get task definition")
+}
+
+// UIForms is the resolver for the uiForms field.
+func (r *clientTaskDefinitionResolver) UIForms(ctx context.Context, obj *configuration.TaskDefinition) ([]*configuration.TaskDefinitionUIForm, error) {
+	return log.Check(
+		r.taskDefinitionUIFormQueries.FindTaskDefinitionUIFormsForTaskDefinition(ctx, obj.ID),
+	).LogError(ctx, "failed to get task UI forms")
+}
+
+// AgentUsageCount is the resolver for the agentUsageCount field.
+func (r *clientTaskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error) {
+	return log.Check(
+		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
+	).LogError(ctx, "failed to get task definition agent count")
+}
+
+// Type is the resolver for the type field.
+func (r *clientTaskUIFormResolver) Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.ClientTaskUIFormType, error) {
+	return model.ClientTaskUIFormType(strings.ToUpper(obj.Type)), nil
 }
 
 // Configuration is the resolver for the configuration field.
@@ -768,6 +958,13 @@ func (r *meshResolver) Routes(ctx context.Context, obj *configuration.Mesh) ([]*
 	).LogError(ctx, "failed to get the mesh's routes", "meshID", obj.ID)
 }
 
+// Boundaries is the resolver for the boundaries field.
+func (r *meshResolver) Boundaries(ctx context.Context, obj *configuration.Mesh) ([]*configuration.Boundary, error) {
+	return log.Check(
+		r.boundaryQueries.FindMeshBoundaries(ctx, obj.ID),
+	).LogError(ctx, "failed to find mesh boundaries")
+}
+
 // MeshID is the resolver for the meshID field.
 func (r *meshSnapshotResolver) MeshID(ctx context.Context, obj *trace1.MeshSnapshot) (*common.EntityID[configuration.Mesh], error) {
 	mesh, err := r.meshQueries.FindMeshForVersion(ctx, obj.VersionID)
@@ -1134,17 +1331,17 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 		}
 	}
 
-	if input.Tasks.IsSet() {
-		for _, taskAssoc := range input.Tasks.Value() {
+	if input.ClientTasks.IsSet() {
+		for _, taskAssoc := range input.ClientTasks.Value() {
 			_, err := r.taskAgentAssociationQueries.CreateTaskAgentAssociation(
 				ctx,
 				&configuration.TaskAgentAssociationCreateParams{
 					AgentVersionID:   version.ID,
-					TaskDefinitionID: taskAssoc.TaskDefinitionID,
+					TaskDefinitionID: taskAssoc.ClientTaskDefinitionID,
 				},
 			)
 			if err != nil {
-				log.Error(ctx, "failed to associate task with agent", "agent", agent.ID, "task", taskAssoc.TaskDefinitionID, "error", err)
+				log.Error(ctx, "failed to associate task with agent", "agent", agent.ID, "task", taskAssoc.ClientTaskDefinitionID, "error", err)
 				return nil, err
 			}
 		}
@@ -1213,7 +1410,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		input.SendMessagesToUser.IsSet() ||
 		input.McpConnections.IsSet() ||
 		input.Particles.IsSet() ||
-		input.Tasks.IsSet() ||
+		input.ClientTasks.IsSet() ||
 		input.Skills.IsSet() ||
 		input.MemoryInteractionProfiles.IsSet()) {
 		// No version-related fields to update, return the latest version
@@ -1371,7 +1568,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		}
 	}
 
-	if input.Tasks.IsSet() {
+	if input.ClientTasks.IsSet() {
 		taskAssociations, err := r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, agentVersion.ID)
 		if err != nil {
 			log.Error(ctx, "failed to retrieve task associations", "agent", agentID, "error", err)
@@ -1382,19 +1579,19 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 			currentTasks[a.TaskDefinitionID] = a
 		}
 
-		inputTasks := make(map[configuration.TaskDefinitionID]struct{}, len(input.Tasks.Value()))
-		for _, taskAssoc := range input.Tasks.Value() {
-			if _, ok := currentTasks[taskAssoc.TaskDefinitionID]; !ok {
+		inputTasks := make(map[configuration.TaskDefinitionID]struct{}, len(input.ClientTasks.Value()))
+		for _, taskAssoc := range input.ClientTasks.Value() {
+			if _, ok := currentTasks[taskAssoc.ClientTaskDefinitionID]; !ok {
 				_, err := r.taskAgentAssociationQueries.CreateTaskAgentAssociation(ctx, &configuration.TaskAgentAssociationCreateParams{
 					AgentVersionID:   agentVersion.ID,
-					TaskDefinitionID: taskAssoc.TaskDefinitionID,
+					TaskDefinitionID: taskAssoc.ClientTaskDefinitionID,
 				})
 				if err != nil {
-					log.Error(ctx, "failed to associate task with agent", "agent", agentID, "task", taskAssoc.TaskDefinitionID, "error", err)
+					log.Error(ctx, "failed to associate task with agent", "agent", agentID, "task", taskAssoc.ClientTaskDefinitionID, "error", err)
 					return nil, err
 				}
 			}
-			inputTasks[taskAssoc.TaskDefinitionID] = struct{}{}
+			inputTasks[taskAssoc.ClientTaskDefinitionID] = struct{}{}
 		}
 
 		for taskDefinitionID, assoc := range currentTasks {
@@ -1537,9 +1734,9 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 	if err != nil {
 		return nil, err
 	}
-	newTasks := make([]*model.NewTaskAgentAssociation, 0, len(taskAssocs))
+	newTasks := make([]*model.NewClientTaskAgentAssociation, 0, len(taskAssocs))
 	for _, assoc := range taskAssocs {
-		newTasks = append(newTasks, &model.NewTaskAgentAssociation{TaskDefinitionID: assoc.TaskDefinitionID})
+		newTasks = append(newTasks, &model.NewClientTaskAgentAssociation{ClientTaskDefinitionID: assoc.TaskDefinitionID})
 	}
 
 	profileAssocs, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, av.ID)
@@ -1649,7 +1846,7 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		SendMessagesToUser: graphql.OmittableOf(sendMessagesPtr),
 		McpConnections:     graphql.OmittableOf(newMCPs),
 		Particles:          graphql.OmittableOf(newParticles),
-		Tasks:              graphql.OmittableOf(newTasks),
+		ClientTasks:        graphql.OmittableOf(newTasks),
 		Skills:             graphql.OmittableOf(newSkills),
 
 		MemoryInteractionProfiles: graphql.OmittableOf(newProfiles),
@@ -1845,6 +2042,10 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 	if err := r.applyMeshRouteSettings(ctx, mesh.ID, input.Routes.Value()); err != nil {
 		return nil, err
 	}
+	if err := r.setMeshBoundaries(ctx, mesh.ID, input.Boundaries.Value()); err != nil {
+		log.Error(ctx, "failed to attach mesh boundaries", "mesh", mesh.ID, "error", err)
+		return nil, err
+	}
 
 	return log.Check(
 		r.meshVersionQueries.GetDraftMeshVersion(ctx, mesh.ID),
@@ -1885,6 +2086,12 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 	// call rather than a series that can half-fail.
 	if err := r.applyMeshRouteSettings(ctx, meshID, input.Routes.Value()); err != nil {
 		return nil, err
+	}
+	if input.Boundaries.IsSet() {
+		if err := r.setMeshBoundaries(ctx, meshID, input.Boundaries.Value()); err != nil {
+			log.Error(ctx, "failed to attach mesh boundaries", "mesh", meshID, "error", err)
+			return nil, err
+		}
 	}
 
 	return dv, err
@@ -2249,20 +2456,20 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 		updateAgent.Particles = graphql.OmittableOf(modelParticleAssocs)
 	}
 
-	if input.Tasks.IsSet() {
-		updateAgent.Tasks = input.Tasks
+	if input.ClientTasks.IsSet() {
+		updateAgent.ClientTasks = input.ClientTasks
 	} else {
 		taskAssocs, err := r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, av.ID)
 		if err != nil {
 			return nil, err
 		}
-		modelTaskAssocs := make([]*model.NewTaskAgentAssociation, 0, len(taskAssocs))
+		modelTaskAssocs := make([]*model.NewClientTaskAgentAssociation, 0, len(taskAssocs))
 		for _, assoc := range taskAssocs {
-			modelTaskAssocs = append(modelTaskAssocs, &model.NewTaskAgentAssociation{
-				TaskDefinitionID: assoc.TaskDefinitionID,
+			modelTaskAssocs = append(modelTaskAssocs, &model.NewClientTaskAgentAssociation{
+				ClientTaskDefinitionID: assoc.TaskDefinitionID,
 			})
 		}
-		updateAgent.Tasks = graphql.OmittableOf(modelTaskAssocs)
+		updateAgent.ClientTasks = graphql.OmittableOf(modelTaskAssocs)
 	}
 
 	if input.Skills.IsSet() {
@@ -3063,6 +3270,7 @@ func (r *mutationResolver) CreateAPIKey(ctx context.Context, name string, descri
 	}
 	return &model.CreateAPIKeyResult{
 		APIKey: apiKey,
+		Token:  authz.FormatAPIKeyToken(apiKey.Kid, secret),
 		Secret: secret,
 	}, nil
 }
@@ -3979,14 +4187,14 @@ func (r *mutationResolver) BeginParticleOAuthExchange(ctx context.Context, input
 	}
 }
 
-// CreateTaskDefinition is the resolver for the createTaskDefinition field.
+// CreateClientTaskDefinition is the resolver for the createClientTaskDefinition field.
 // With overwriteExisting, a definition that already has the name is updated in
 // place instead. This is a lookup followed by a write rather than an
 // INSERT ... ON CONFLICT because the unique name index is per-org in the
 // enterprise schema, on a column this shared query can't name. Both run in the
 // request's transaction, and a concurrent create of the same name still fails
 // on the unique index rather than duplicating.
-func (r *mutationResolver) CreateTaskDefinition(ctx context.Context, input model.NewTaskDefinition) (*configuration.TaskDefinition, error) {
+func (r *mutationResolver) CreateClientTaskDefinition(ctx context.Context, input model.NewClientTaskDefinition) (*configuration.TaskDefinition, error) {
 	forms := taskUIFormsFromInput(input.UIForms.Value())
 	if err := checkTaskUIForms(forms, input.InputMessageType, input.OutputMessageType); err != nil {
 		return nil, err
@@ -4022,13 +4230,13 @@ func (r *mutationResolver) CreateTaskDefinition(ctx context.Context, input model
 	})).LogError(ctx, "failed to create task definition")
 }
 
-// UpdateTaskDefinition is the resolver for the updateTaskDefinition field.
+// UpdateClientTaskDefinition is the resolver for the updateClientTaskDefinition field.
 //
 // The UI forms are checked against the schemas the definition has after the
 // update, so a change to either schema must keep the forms valid.
-func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) (*configuration.TaskDefinition, error) {
+func (r *mutationResolver) UpdateClientTaskDefinition(ctx context.Context, clientTaskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateClientTaskDefinition) (*configuration.TaskDefinition, error) {
 	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.TaskDefinition, error) {
-		updated, err := r.taskDefinitionQueries.UpdateTaskDefinition(ctx, taskDefinitionID, &configuration.TaskDefinitionUpdateParams{
+		updated, err := r.taskDefinitionQueries.UpdateTaskDefinition(ctx, clientTaskDefinitionID, &configuration.TaskDefinitionUpdateParams{
 			Name:              OptOfOmittable(input.Name),
 			Description:       OptOfOmittable(input.Description),
 			InputMessageType:  OptOfOmittablePtr(input.InputMessageType),
@@ -4038,7 +4246,7 @@ func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinit
 			return nil, err
 		}
 
-		forms, err := r.taskUIFormsAfterUpdate(ctx, taskDefinitionID, input.UIForms)
+		forms, err := r.taskUIFormsAfterUpdate(ctx, clientTaskDefinitionID, input.UIForms)
 		if err != nil {
 			return nil, err
 		}
@@ -4046,7 +4254,7 @@ func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinit
 			return nil, err
 		}
 		if input.UIForms.IsSet() {
-			if err := r.replaceTaskUIForms(ctx, taskDefinitionID, forms); err != nil {
+			if err := r.replaceTaskUIForms(ctx, clientTaskDefinitionID, forms); err != nil {
 				return nil, err
 			}
 		}
@@ -4054,18 +4262,18 @@ func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinit
 	})).LogError(ctx, "failed to update task definition")
 }
 
-// DeleteTaskDefinitions is the resolver for the deleteTaskDefinitions field.
+// DeleteClientTaskDefinitions is the resolver for the deleteClientTaskDefinitions field.
 // Returns an error if any definition is still associated with an agent — the
 // ON DELETE RESTRICT FK on task_agent_association.task_definition_id surfaces
 // as a ForeignKeyConstraintError.
-func (r *mutationResolver) DeleteTaskDefinitions(ctx context.Context, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) (*model.DeleteResults, error) {
-	results := make([]string, len(taskDefinitionIDs))
-	for i, taskDefinitionID := range taskDefinitionIDs {
-		if err := r.taskDefinitionQueries.DeleteTaskDefinition(ctx, taskDefinitionID); err != nil {
-			log.Error(ctx, "failed to delete task definition", "taskDefinitionID", taskDefinitionID, "error", err)
+func (r *mutationResolver) DeleteClientTaskDefinitions(ctx context.Context, clientTaskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) (*model.DeleteResults, error) {
+	results := make([]string, len(clientTaskDefinitionIDs))
+	for i, clientTaskDefinitionID := range clientTaskDefinitionIDs {
+		if err := r.taskDefinitionQueries.DeleteTaskDefinition(ctx, clientTaskDefinitionID); err != nil {
+			log.Error(ctx, "failed to delete task definition", "clientTaskDefinitionID", clientTaskDefinitionID, "error", err)
 			return nil, err
 		}
-		results[i] = taskDefinitionID.ExternalRepresentation()
+		results[i] = clientTaskDefinitionID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }
@@ -4892,6 +5100,273 @@ func (r *mutationResolver) DeleteMemoryInteractionProfiles(ctx context.Context, 
 	return &model.DeleteResults{Ids: results}, nil
 }
 
+// CreateAccessPoint is the resolver for the createAccessPoint field.
+func (r *mutationResolver) CreateAccessPoint(ctx context.Context, input model.NewAccessPoint) (*configuration.AccessPoint, error) {
+	lifetime := int(accesspoint.DefaultClientTokenLifetime.Seconds())
+	if input.ClientTokenLifetimeSeconds.Value() != nil {
+		var err error
+		if lifetime, err = clientTokenLifetimeSeconds(*input.ClientTokenLifetimeSeconds.Value()); err != nil {
+			return nil, err
+		}
+	}
+	if serverURL := input.AuthorizationServerURL.Value(); serverURL != nil {
+		if err := checkAbsoluteURL("authorizationServerUrl", *serverURL); err != nil {
+			return nil, err
+		}
+	}
+	tags := input.Tags.Value()
+	if tags == nil {
+		tags = []*common.Tag{}
+	}
+
+	created, err := r.accessPointQueries.CreateAccessPoint(ctx, &configuration.AccessPointCreateParams{
+		Name:                       input.Name,
+		Description:                OptOfOmittable(input.Description),
+		Tags:                       tags,
+		AuthorizationServerURL:     OptOfOmittable(input.AuthorizationServerURL),
+		ClientTokenLifetimeSeconds: lifetime,
+	})
+	if err != nil {
+		log.Error(ctx, "failed to create access point", "error", err)
+		return nil, err
+	}
+	if err := r.setAccessPointIssuers(ctx, created.ID, input.Issuers.Value()); err != nil {
+		return nil, err
+	}
+	if err := r.setAccessPointBoundaries(ctx, created.ID, input.Boundaries.Value()); err != nil {
+		log.Error(ctx, "failed to attach access point boundaries", "error", err)
+		return nil, err
+	}
+	if err := r.credentials.CreateSigningKeys(ctx, accesspoint.SigningKeysKey(created.ID.ExternalRepresentation()), accesspoint.SigningKeyRotation); err != nil {
+		log.Error(ctx, "failed to create access point signing key", "error", err)
+		return nil, err
+	}
+	for _, settings := range input.Clients.Value() {
+		if _, err := r.createAccessPointClient(ctx, created.ID, settings.Name, settings.Claims, settings.SecretIDs.Value()); err != nil {
+			return nil, err
+		}
+	}
+	return created, nil
+}
+
+// UpdateAccessPoint is the resolver for the updateAccessPoint field.
+func (r *mutationResolver) UpdateAccessPoint(ctx context.Context, id common.EntityID[configuration.AccessPoint], input model.UpdateAccessPoint) (*configuration.AccessPoint, error) {
+	params := &configuration.AccessPointUpdateParams{
+		Name:                   OptOfOmittable(input.Name),
+		Description:            OptOfOmittable(input.Description),
+		Tags:                   tagsOfOmittable(input.Tags),
+		AuthorizationServerURL: OptOfOmittable(input.AuthorizationServerURL),
+	}
+	if input.ClientTokenLifetimeSeconds.Value() != nil {
+		lifetime, err := clientTokenLifetimeSeconds(*input.ClientTokenLifetimeSeconds.Value())
+		if err != nil {
+			return nil, err
+		}
+		params.ClientTokenLifetimeSeconds = optional.Of(lifetime)
+	}
+	if serverURL := input.AuthorizationServerURL.Value(); serverURL != nil {
+		if err := checkAbsoluteURL("authorizationServerUrl", *serverURL); err != nil {
+			return nil, err
+		}
+	}
+
+	updated, err := r.accessPointQueries.UpdateAccessPoint(ctx, id, params)
+	if err != nil {
+		log.Error(ctx, "failed to update access point", "error", err)
+		return nil, err
+	}
+	if input.Issuers.IsSet() {
+		if err := r.setAccessPointIssuers(ctx, id, input.Issuers.Value()); err != nil {
+			return nil, err
+		}
+	}
+	if input.Boundaries.IsSet() {
+		if err := r.setAccessPointBoundaries(ctx, id, input.Boundaries.Value()); err != nil {
+			log.Error(ctx, "failed to attach access point boundaries", "error", err)
+			return nil, err
+		}
+	}
+	if err := r.changeAccessPointClients(ctx, id, input); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// DeleteAccessPoints is the resolver for the deleteAccessPoints field.
+func (r *mutationResolver) DeleteAccessPoints(ctx context.Context, accessPointIDs []common.EntityID[configuration.AccessPoint]) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(accessPointIDs))
+	for _, id := range accessPointIDs {
+		if err := r.accessPointQueries.DeleteAccessPoint(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete access point", "accessPointID", id, "error", err)
+			return nil, err
+		}
+		if err := r.credentials.Delete(ctx, accesspoint.SigningKeysKey(id.ExternalRepresentation())); err != nil {
+			log.Error(ctx, "failed to delete access point signing keys", "accessPointID", id, "error", err)
+			return nil, err
+		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// CreateAccessPointClient is the resolver for the createAccessPointClient field.
+func (r *mutationResolver) CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*configuration.AccessPointClient, error) {
+	return r.createAccessPointClient(ctx, input.AccessPointID, input.Name, input.Claims, nil)
+}
+
+// UpdateAccessPointClient is the resolver for the updateAccessPointClient field.
+func (r *mutationResolver) UpdateAccessPointClient(ctx context.Context, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) (*configuration.AccessPointClient, error) {
+	var claims optional.Optional[json.RawMessage]
+	if input.Claims.IsSet() {
+		encoded, err := clientClaims(input.Claims)
+		if err != nil {
+			return nil, err
+		}
+		claims = optional.Of(encoded)
+	}
+	return log.Check(
+		r.accessPointClientQueries.UpdateAccessPointClient(ctx, id, OptOfOmittable(input.Name), claims),
+	).LogError(ctx, "failed to update access point client")
+}
+
+// DeleteAccessPointClients is the resolver for the deleteAccessPointClients field.
+func (r *mutationResolver) DeleteAccessPointClients(ctx context.Context, accessPointClientIDs []common.EntityID[configuration.AccessPointClient]) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(accessPointClientIDs))
+	for _, id := range accessPointClientIDs {
+		if err := r.accessPointClientQueries.DeleteAccessPointClient(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete access point client", "accessPointClientID", id, "error", err)
+			return nil, err
+		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// CreateAccessPointClientSecret is the resolver for the createAccessPointClientSecret field.
+func (r *mutationResolver) CreateAccessPointClientSecret(ctx context.Context, accessPointClientID *common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) (*model.CreateAccessPointClientSecretResult, error) {
+	clientSecret, secret, err := r.accessPointClientSecretQueries.CreateAccessPointClientSecret(ctx, optional.OfPtr(accessPointClientID), optional.OfPtr(expiresAt))
+	if err != nil {
+		log.Error(ctx, "failed to create access point client secret", "error", err)
+		return nil, err
+	}
+	return &model.CreateAccessPointClientSecretResult{ClientSecret: clientSecret, Secret: secret}, nil
+}
+
+// DeleteAccessPointClientSecrets is the resolver for the deleteAccessPointClientSecrets field.
+func (r *mutationResolver) DeleteAccessPointClientSecrets(ctx context.Context, accessPointClientSecretIDs []common.EntityID[configuration.AccessPointClientSecret]) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(accessPointClientSecretIDs))
+	for _, id := range accessPointClientSecretIDs {
+		if err := r.accessPointClientSecretQueries.DeleteAccessPointClientSecret(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete access point client secret", "accessPointClientSecretID", id, "error", err)
+			return nil, err
+		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// RotateAccessPointSigningKey is the resolver for the rotateAccessPointSigningKey field.
+func (r *mutationResolver) RotateAccessPointSigningKey(ctx context.Context, accessPointID common.EntityID[configuration.AccessPoint], dropPrevious bool) (*configuration.AccessPoint, error) {
+	accessPoint, err := r.accessPointQueries.GetAccessPoint(ctx, accessPointID)
+	if err != nil {
+		log.Error(ctx, "failed to get access point", "error", err)
+		return nil, err
+	}
+	if err := r.credentials.RotateSigningKeys(ctx, accesspoint.SigningKeysKey(accessPointID.ExternalRepresentation()), dropPrevious); err != nil {
+		log.Error(ctx, "failed to rotate access point signing key", "error", err)
+		return nil, err
+	}
+	return accessPoint, nil
+}
+
+// CreateBoundary is the resolver for the createBoundary field.
+func (r *mutationResolver) CreateBoundary(ctx context.Context, input model.NewBoundary) (*configuration.Boundary, error) {
+	modifications, err := boundaryModificationsFromInput(input.Modifications.Value())
+	if err != nil {
+		return nil, err
+	}
+	definition := &boundary.Definition{
+		Name:          input.Name,
+		Description:   stringValue(input.Description.Value()),
+		ReportOnly:    boolValue(input.ReportOnly.Value()),
+		Rules:         boundaryRulesFromInput(input.Rules.Value()),
+		Modifications: modifications,
+	}
+	if err := checkBoundary(definition); err != nil {
+		return nil, err
+	}
+	created, err := r.boundaryQueries.CreateBoundary(ctx, definition.Name, OptOfOmittable(input.Description), definition.ReportOnly)
+	if err != nil {
+		log.Error(ctx, "failed to create boundary", "error", err)
+		return nil, err
+	}
+	if err := r.boundaryDefinitions.Write(ctx, created.ID, definition); err != nil {
+		log.Error(ctx, "failed to write boundary rules and modifications", "error", err)
+		return nil, err
+	}
+	return created, nil
+}
+
+// UpdateBoundary is the resolver for the updateBoundary field.
+func (r *mutationResolver) UpdateBoundary(ctx context.Context, id common.EntityID[configuration.Boundary], input model.UpdateBoundary) (*configuration.Boundary, error) {
+	stored, err := r.boundaryQueries.GetBoundary(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, perrors.Enhanced(err).WithCategory(perrors.ErrorCategoryNotFound).WithUserMessage("boundary not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	definition, err := r.boundaryDefinitions.Read(ctx, stored)
+	if err != nil {
+		return nil, err
+	}
+	description := stored.Description
+	if input.Name.IsSet() && input.Name.Value() != nil {
+		definition.Name = *input.Name.Value()
+	}
+	if input.Description.IsSet() {
+		description = optional.OfPtr(input.Description.Value())
+		definition.Description = description.Value()
+	}
+	if input.ReportOnly.IsSet() {
+		definition.ReportOnly = boolValue(input.ReportOnly.Value())
+	}
+	if input.Rules.IsSet() {
+		definition.Rules = boundaryRulesFromInput(input.Rules.Value())
+	}
+	if input.Modifications.IsSet() {
+		if definition.Modifications, err = boundaryModificationsFromInput(input.Modifications.Value()); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkBoundary(definition); err != nil {
+		return nil, err
+	}
+	updated, err := r.boundaryQueries.UpdateBoundary(ctx, id, definition.Name, description, definition.ReportOnly)
+	if err != nil {
+		log.Error(ctx, "failed to update boundary", "error", err)
+		return nil, err
+	}
+	if err := r.boundaryDefinitions.Write(ctx, id, definition); err != nil {
+		log.Error(ctx, "failed to write boundary rules and modifications", "error", err)
+		return nil, err
+	}
+	return updated, nil
+}
+
+// DeleteBoundaries is the resolver for the deleteBoundaries field.
+func (r *mutationResolver) DeleteBoundaries(ctx context.Context, boundaryIDs []common.EntityID[configuration.Boundary]) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(boundaryIDs))
+	for _, id := range boundaryIDs {
+		if err := r.boundaryQueries.DeleteBoundary(ctx, id); err != nil {
+			log.Error(ctx, "failed to delete boundary", "boundaryID", id, "error", err)
+			return nil, err
+		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
 // InstalledParticle is the resolver for the installedParticle field.
 func (r *particleAgentAssociationResolver) InstalledParticle(ctx context.Context, obj *configuration.ParticleAgentAssociation) (*configuration.InstalledParticle, error) {
 	return log.Check(
@@ -5645,8 +6120,8 @@ func (r *queryResolver) ParticleOAuthExchange(ctx context.Context, id string) (*
 	return out, nil
 }
 
-// TaskDefinitions is the resolver for the taskDefinitions field.
-func (r *queryResolver) TaskDefinitions(ctx context.Context, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) (*model.TaskDefinitionConnection, error) {
+// ClientTaskDefinitions is the resolver for the clientTaskDefinitions field.
+func (r *queryResolver) ClientTaskDefinitions(ctx context.Context, first int, after *string, orderBy model.ClientTaskDefinitionOrderBy, order model.Order, query *string) (*model.ClientTaskDefinitionConnection, error) {
 	var queryOpt optional.Optional[string]
 	if query != nil && *query != "" {
 		queryOpt = optional.Of(*query)
@@ -5662,11 +6137,11 @@ func (r *queryResolver) TaskDefinitions(ctx context.Context, first int, after *s
 		first,
 		after,
 	)).LogError(ctx, "failed to query task definitions")
-	return (*model.TaskDefinitionConnection)(conn), err
+	return (*model.ClientTaskDefinitionConnection)(conn), err
 }
 
-// TaskDefinition is the resolver for the taskDefinition field.
-func (r *queryResolver) TaskDefinition(ctx context.Context, id common.EntityID[configuration.TaskDefinition]) (*configuration.TaskDefinition, error) {
+// ClientTaskDefinition is the resolver for the clientTaskDefinition field.
+func (r *queryResolver) ClientTaskDefinition(ctx context.Context, id common.EntityID[configuration.TaskDefinition]) (*configuration.TaskDefinition, error) {
 	td, err := r.taskDefinitionQueries.GetTaskDefinition(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -5674,8 +6149,8 @@ func (r *queryResolver) TaskDefinition(ctx context.Context, id common.EntityID[c
 	return log.Check(td, err).LogError(ctx, "failed to get task definition")
 }
 
-// TaskDefinitionByName is the resolver for the taskDefinitionByName field.
-func (r *queryResolver) TaskDefinitionByName(ctx context.Context, name string) (*configuration.TaskDefinition, error) {
+// ClientTaskDefinitionByName is the resolver for the clientTaskDefinitionByName field.
+func (r *queryResolver) ClientTaskDefinitionByName(ctx context.Context, name string) (*configuration.TaskDefinition, error) {
 	td, err := r.taskDefinitionQueries.GetTaskDefinitionByName(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -6324,6 +6799,110 @@ func (r *queryResolver) MemoryInteractionProfileByName(ctx context.Context, name
 	return log.Check(profile, err).LogError(ctx, "failed to get memory interaction profile by name")
 }
 
+// AccessPoints is the resolver for the accessPoints field.
+func (r *queryResolver) AccessPoints(ctx context.Context, first int, after *string, orderBy model.AccessPointOrderBy, order model.Order, query *string) (*model.AccessPointsConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&accessPointsPaginatedQueryAdapter{
+			q:       r.accessPointQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query access points")
+	return (*model.AccessPointsConnection)(conn), err
+}
+
+// AccessPoint is the resolver for the accessPoint field.
+func (r *queryResolver) AccessPoint(ctx context.Context, id common.EntityID[configuration.AccessPoint]) (*configuration.AccessPoint, error) {
+	accessPoint, err := r.accessPointQueries.GetAccessPoint(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(accessPoint, err).LogError(ctx, "failed to get access point")
+}
+
+// AccessPointClient is the resolver for the accessPointClient field.
+func (r *queryResolver) AccessPointClient(ctx context.Context, id common.EntityID[configuration.AccessPointClient]) (*configuration.AccessPointClient, error) {
+	client, err := r.accessPointClientQueries.GetAccessPointClient(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(client, err).LogError(ctx, "failed to get access point client")
+}
+
+// AccessPointClientSecret is the resolver for the accessPointClientSecret field.
+func (r *queryResolver) AccessPointClientSecret(ctx context.Context, id common.EntityID[configuration.AccessPointClientSecret]) (*configuration.AccessPointClientSecret, error) {
+	clientSecret, err := r.accessPointClientSecretQueries.GetAccessPointClientSecret(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(clientSecret, err).LogError(ctx, "failed to get access point client secret")
+}
+
+// Boundaries is the resolver for the boundaries field.
+func (r *queryResolver) Boundaries(ctx context.Context, first int, after *string, orderBy model.BoundaryOrderBy, order model.Order, query *string) (*model.BoundariesConnection, error) {
+	var queryOpt optional.Optional[string]
+	if query != nil {
+		queryOpt = optional.Of(*query)
+	}
+	conn, err := log.Check(PaginatedQuery(
+		ctx,
+		&boundariesPaginatedQueryAdapter{
+			q:       r.boundaryQueries,
+			orderBy: orderBy,
+			order:   order,
+			query:   queryOpt,
+		},
+		first,
+		after,
+	)).LogError(ctx, "failed to query boundaries")
+	return (*model.BoundariesConnection)(conn), err
+}
+
+// Boundary is the resolver for the boundary field.
+func (r *queryResolver) Boundary(ctx context.Context, id common.EntityID[configuration.Boundary]) (*configuration.Boundary, error) {
+	found, err := r.boundaryQueries.GetBoundary(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(found, err).LogError(ctx, "failed to get boundary")
+}
+
+// ExplainBoundaryDecision is the resolver for the explainBoundaryDecision field.
+func (r *queryResolver) ExplainBoundaryDecision(ctx context.Context, input model.BoundaryExplainInput) (*model.BoundaryDecision, error) {
+	decision, err := log.Check(
+		r.explainBoundaryDecision(ctx, input),
+	).LogError(ctx, "failed to explain boundary decision")
+	if err != nil {
+		return nil, err
+	}
+	return boundaryDecisionOf(decision)
+}
+
+// BoundaryDecision is the resolver for the boundaryDecision field.
+func (r *queryResolver) BoundaryDecision(ctx context.Context, decisionID string) (*model.BoundaryDecision, error) {
+	decision, err := r.boundaryDecisionQueries.GetBoundaryDecision(ctx, decisionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		log.Error(ctx, "failed to get boundary decision", "error", err)
+		return nil, err
+	}
+	var recorded boundary.Decision
+	if err := json.Unmarshal(decision.Trace, &recorded); err != nil {
+		return nil, err
+	}
+	return boundaryDecisionOf(&recorded)
+}
+
 // Meta is the resolver for the meta field.
 func (r *resourceResolver) Meta(ctx context.Context, obj *conversation.ConversationResource) (serializable.Value, error) {
 	if obj.Meta == nil {
@@ -6408,32 +6987,6 @@ func (r *skillFileResolver) Content(ctx context.Context, obj *configuration.Skil
 		return "", err
 	}
 	return f.Content, nil
-}
-
-// TaskDefinition is the resolver for the taskDefinition field on TaskAgentAssociation.
-func (r *taskAgentAssociationResolver) TaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error) {
-	return log.Check(
-		r.taskDefinitionQueries.GetTaskDefinition(ctx, obj.TaskDefinitionID),
-	).LogError(ctx, "failed to get task definition")
-}
-
-// UIForms is the resolver for the uiForms field.
-func (r *taskDefinitionResolver) UIForms(ctx context.Context, obj *configuration.TaskDefinition) ([]*configuration.TaskDefinitionUIForm, error) {
-	return log.Check(
-		r.taskDefinitionUIFormQueries.FindTaskDefinitionUIFormsForTaskDefinition(ctx, obj.ID),
-	).LogError(ctx, "failed to get task UI forms")
-}
-
-// AgentUsageCount is the resolver for the agentUsageCount field.
-func (r *taskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error) {
-	return log.Check(
-		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
-	).LogError(ctx, "failed to get task definition agent count")
-}
-
-// Type is the resolver for the type field.
-func (r *taskUIFormResolver) Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.TaskUIFormType, error) {
-	return model.TaskUIFormType(strings.ToUpper(obj.Type)), nil
 }
 
 // MeshSnapshot is the resolver for the meshSnapshot field.
@@ -6925,6 +7478,24 @@ func (r *workspaceResolver) Scope(ctx context.Context, obj *configuration.Worksp
 	}
 }
 
+// AccessPoint returns generated.AccessPointResolver implementation.
+func (r *Resolver) AccessPoint() generated.AccessPointResolver { return &accessPointResolver{r} }
+
+// AccessPointClient returns generated.AccessPointClientResolver implementation.
+func (r *Resolver) AccessPointClient() generated.AccessPointClientResolver {
+	return &accessPointClientResolver{r}
+}
+
+// AccessPointClientSecret returns generated.AccessPointClientSecretResolver implementation.
+func (r *Resolver) AccessPointClientSecret() generated.AccessPointClientSecretResolver {
+	return &accessPointClientSecretResolver{r}
+}
+
+// AccessPointIssuer returns generated.AccessPointIssuerResolver implementation.
+func (r *Resolver) AccessPointIssuer() generated.AccessPointIssuerResolver {
+	return &accessPointIssuerResolver{r}
+}
+
 // Agent returns generated.AgentResolver implementation.
 func (r *Resolver) Agent() generated.AgentResolver { return &agentResolver{r} }
 
@@ -6933,6 +7504,27 @@ func (r *Resolver) AgentSnapshot() generated.AgentSnapshotResolver { return &age
 
 // AgentVersion returns generated.AgentVersionResolver implementation.
 func (r *Resolver) AgentVersion() generated.AgentVersionResolver { return &agentVersionResolver{r} }
+
+// ApiKey returns generated.ApiKeyResolver implementation.
+func (r *Resolver) ApiKey() generated.ApiKeyResolver { return &apiKeyResolver{r} }
+
+// Boundary returns generated.BoundaryResolver implementation.
+func (r *Resolver) Boundary() generated.BoundaryResolver { return &boundaryResolver{r} }
+
+// ClientTaskAgentAssociation returns generated.ClientTaskAgentAssociationResolver implementation.
+func (r *Resolver) ClientTaskAgentAssociation() generated.ClientTaskAgentAssociationResolver {
+	return &clientTaskAgentAssociationResolver{r}
+}
+
+// ClientTaskDefinition returns generated.ClientTaskDefinitionResolver implementation.
+func (r *Resolver) ClientTaskDefinition() generated.ClientTaskDefinitionResolver {
+	return &clientTaskDefinitionResolver{r}
+}
+
+// ClientTaskUIForm returns generated.ClientTaskUIFormResolver implementation.
+func (r *Resolver) ClientTaskUIForm() generated.ClientTaskUIFormResolver {
+	return &clientTaskUIFormResolver{r}
+}
 
 // EmbeddingProfile returns generated.EmbeddingProfileResolver implementation.
 func (r *Resolver) EmbeddingProfile() generated.EmbeddingProfileResolver {
@@ -7066,19 +7658,6 @@ func (r *Resolver) SkillAgentAssociation() generated.SkillAgentAssociationResolv
 // SkillFile returns generated.SkillFileResolver implementation.
 func (r *Resolver) SkillFile() generated.SkillFileResolver { return &skillFileResolver{r} }
 
-// TaskAgentAssociation returns generated.TaskAgentAssociationResolver implementation.
-func (r *Resolver) TaskAgentAssociation() generated.TaskAgentAssociationResolver {
-	return &taskAgentAssociationResolver{r}
-}
-
-// TaskDefinition returns generated.TaskDefinitionResolver implementation.
-func (r *Resolver) TaskDefinition() generated.TaskDefinitionResolver {
-	return &taskDefinitionResolver{r}
-}
-
-// TaskUIForm returns generated.TaskUIFormResolver implementation.
-func (r *Resolver) TaskUIForm() generated.TaskUIFormResolver { return &taskUIFormResolver{r} }
-
 // Trace returns generated.TraceResolver implementation.
 func (r *Resolver) Trace() generated.TraceResolver { return &traceResolver{r} }
 
@@ -7112,9 +7691,18 @@ func (r *Resolver) WebhookHandlerCode() generated.WebhookHandlerCodeResolver {
 // Workspace returns generated.WorkspaceResolver implementation.
 func (r *Resolver) Workspace() generated.WorkspaceResolver { return &workspaceResolver{r} }
 
+type accessPointResolver struct{ *Resolver }
+type accessPointClientResolver struct{ *Resolver }
+type accessPointClientSecretResolver struct{ *Resolver }
+type accessPointIssuerResolver struct{ *Resolver }
 type agentResolver struct{ *Resolver }
 type agentSnapshotResolver struct{ *Resolver }
 type agentVersionResolver struct{ *Resolver }
+type apiKeyResolver struct{ *Resolver }
+type boundaryResolver struct{ *Resolver }
+type clientTaskAgentAssociationResolver struct{ *Resolver }
+type clientTaskDefinitionResolver struct{ *Resolver }
+type clientTaskUIFormResolver struct{ *Resolver }
 type embeddingProfileResolver struct{ *Resolver }
 type embeddingProfileSummaryResolver struct{ *Resolver }
 type inputResolver struct{ *Resolver }
@@ -7149,9 +7737,6 @@ type routeResolver struct{ *Resolver }
 type skillResolver struct{ *Resolver }
 type skillAgentAssociationResolver struct{ *Resolver }
 type skillFileResolver struct{ *Resolver }
-type taskAgentAssociationResolver struct{ *Resolver }
-type taskDefinitionResolver struct{ *Resolver }
-type taskUIFormResolver struct{ *Resolver }
 type traceResolver struct{ *Resolver }
 type traceHopResolver struct{ *Resolver }
 type traceMessageResolver struct{ *Resolver }

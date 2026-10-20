@@ -4,8 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/grounding"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
@@ -39,11 +37,6 @@ type promptInput struct {
 	// that passes a handle is checked against them.
 	Resources *model.Resources
 
-	// ConversationTags and RequestTags are what the agent's bindings read, such
-	// as the one that says whether a tool is enabled.
-	ConversationTags []*conversation.Tag
-	RequestTags      []*conversation.Tag
-
 	// SendProgressMessages is whether a message the agent writes next to a
 	// tool call reaches the user. The agent is asked to write one only when it
 	// does.
@@ -55,7 +48,6 @@ type agentPrompt struct {
 	parts         []model.MessagePart
 	tools         map[string]*externaltool.Definition
 	responseNames []string
-	resources     *model.Resources
 }
 
 func (c *agentConfig) buildPrompt(ctx context.Context, in *promptInput) *agentPrompt {
@@ -72,12 +64,8 @@ func (c *agentConfig) buildPrompt(ctx context.Context, in *promptInput) *agentPr
 		systemPromptSection = append(systemPromptSection, model.NewTaskInstructionsPart(c.taskInstructions))
 	}
 
-	// The bindings of this agent read the tags of the request and of its
-	// conversation, such as the one that says whether a tool is enabled.
-	vars := newTagVariables(in.ConversationTags, in.RequestTags)
-
-	tools := enabledTools(ctx, vars, in.Tools)
-	responseTools := enabledTools(ctx, vars, in.ResponseTools)
+	tools := in.Tools
+	responseTools := in.ResponseTools
 
 	// A tool the history defines is offered where the history defines it, as
 	// a tool that became available there, and not in the tool list.
@@ -140,23 +128,5 @@ func (c *agentConfig) buildPrompt(ctx context.Context, in *promptInput) *agentPr
 		parts:         requestParts,
 		tools:         enabledDefinitions,
 		responseNames: responseNames,
-		resources:     in.Resources,
 	}
-}
-
-// enabledTools are the definitions whose Enabled binding evaluates to true. A
-// binding that does not evaluate disables its tool.
-func enabledTools(ctx context.Context, vars tagVariables, defs []*externaltool.Definition) []*externaltool.Definition {
-	enabled := make([]*externaltool.Definition, 0, len(defs))
-	for _, def := range defs {
-		on, err := def.Enabled.Eval(vars)
-		if err != nil {
-			log.Error(ctx, "failed to evaluate action enabled", "action", def.Name, "error", err)
-			continue
-		}
-		if on {
-			enabled = append(enabled, def)
-		}
-	}
-	return enabled
 }

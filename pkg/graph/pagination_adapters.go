@@ -517,7 +517,7 @@ func (a *routePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration
 type taskDefinitionPaginatedQueryAdapter struct {
 	q       configuration.TaskDefinitionQueries
 	order   model.Order
-	orderBy model.TaskDefinitionOrderBy
+	orderBy model.ClientTaskDefinitionOrderBy
 	query   optional.Optional[string]
 }
 
@@ -540,9 +540,9 @@ func (a *taskDefinitionPaginatedQueryAdapter) List(ctx context.Context, pp *comm
 	}
 
 	switch a.orderBy {
-	case model.TaskDefinitionOrderByCreatedAt:
+	case model.ClientTaskDefinitionOrderByCreatedAt:
 		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
-	case model.TaskDefinitionOrderByName:
+	case model.ClientTaskDefinitionOrderByName:
 		op.OrderBy = optional.Of(configuration.SortColumnName)
 	}
 	return a.q.FindAllTaskDefinitions(ctx, op)
@@ -552,8 +552,8 @@ func (a *taskDefinitionPaginatedQueryAdapter) CursorToPageInfo(cursor string) st
 	return cursor
 }
 
-func (a *taskDefinitionPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.TaskDefinition, string]) *model.TaskDefinitionEdge {
-	return &model.TaskDefinitionEdge{
+func (a *taskDefinitionPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.TaskDefinition, string]) *model.ClientTaskDefinitionEdge {
+	return &model.ClientTaskDefinitionEdge{
 		Node:   &row.Row,
 		Cursor: row.Cursor,
 	}
@@ -824,6 +824,96 @@ func (a *memoryInteractionProfilePaginatedQueryAdapter) CursorToPageInfo(cursor 
 
 func (a *memoryInteractionProfilePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.MemoryInteractionProfile, string]) *model.MemoryInteractionProfileEdge {
 	return &model.MemoryInteractionProfileEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}
+
+type accessPointsPaginatedQueryAdapter struct {
+	q       configuration.AccessPointQueries
+	order   model.Order
+	orderBy model.AccessPointOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *accessPointsPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllAccessPointsCount(ctx, a.query)
+}
+
+func (a *accessPointsPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.AccessPoint, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.AccessPointOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.AccessPointOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllAccessPoints(ctx, op)
+}
+
+func (a *accessPointsPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *accessPointsPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.AccessPoint, string]) *model.AccessPointEdge {
+	return &model.AccessPointEdge{
+		Node:   &row.Row,
+		Cursor: row.Cursor,
+	}
+}
+
+type boundariesPaginatedQueryAdapter struct {
+	q       configuration.BoundaryQueries
+	order   model.Order
+	orderBy model.BoundaryOrderBy
+	query   optional.Optional[string]
+}
+
+func (a *boundariesPaginatedQueryAdapter) TotalCount(ctx context.Context) (int, error) {
+	return a.q.FindAllBoundariesCount(ctx, a.query)
+}
+
+func (a *boundariesPaginatedQueryAdapter) List(ctx context.Context, pp *common.PageParameters[string]) (common.PagedRowSet[configuration.Boundary, string], error) {
+	op := &common.OrderByPageSearchParameters[string, configuration.SortColumn]{
+		Cursor: pp.Cursor,
+		Limit:  pp.Limit,
+		Query:  a.query,
+	}
+
+	switch a.order {
+	case model.OrderAsc:
+		op.Order = common.OrderAsc
+	case model.OrderDesc:
+		op.Order = common.OrderDesc
+	}
+
+	switch a.orderBy {
+	case model.BoundaryOrderByCreatedAt:
+		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
+	case model.BoundaryOrderByName:
+		op.OrderBy = optional.Of(configuration.SortColumnName)
+	}
+	return a.q.FindAllBoundaries(ctx, op)
+}
+
+func (a *boundariesPaginatedQueryAdapter) CursorToPageInfo(cursor string) string {
+	return cursor
+}
+
+func (a *boundariesPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.Boundary, string]) *model.BoundaryEdge {
+	return &model.BoundaryEdge{
 		Node:   &row.Row,
 		Cursor: row.Cursor,
 	}

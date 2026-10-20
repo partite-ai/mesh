@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool/externaltooltest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -207,8 +208,11 @@ func TestDuplicateName(t *testing.T) {
 	}
 }
 
+// allowEverything allows everything provided.
+func allowEverything(boundary.Provided) bool { return true }
+
 func toolDefinitionsOf(p ContextProvider) ([]*externaltool.Definition, error) {
-	c, err := p.PrepareAgentContext(context.Background(), nil, "")
+	c, err := p.PrepareAllowedContext(context.Background(), nil, "", allowEverything)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +220,7 @@ func toolDefinitionsOf(p ContextProvider) ([]*externaltool.Definition, error) {
 }
 
 func contextPartsOf(p ContextProvider) ([]model.MessagePart, error) {
-	c, err := p.PrepareAgentContext(context.Background(), nil, "")
+	c, err := p.PrepareAllowedContext(context.Background(), nil, "", allowEverything)
 	if err != nil {
 		return nil, err
 	}

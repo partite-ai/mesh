@@ -16,6 +16,7 @@ import (
 	"github.com/rs/cors"
 	"zombiezen.com/go/sqlite/sqlitex"
 
+	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -48,8 +49,10 @@ import (
 type config struct {
 	ServerPort          string `env:"SERVER_PORT" default:"8080"`
 	CloudBaseUrl        string `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
-	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`
-	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""`
+	CloudApiToken       string `env:"CLOUD_API_TOKEN" default:""`
+	PublicBaseURL       string `env:"PUBLIC_BASE_URL" default:""`
+	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`     // Deprecated: use CLOUD_API_TOKEN.
+	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""` // Deprecated: use CLOUD_API_TOKEN.
 	ConfigurationMode   string `env:"CONFIGURATION_MODE" default:"cloud"`
 	CloudTracingEnabled bool   `env:"CLOUD_TRACING_ENABLED" default:"false"`
 	DBUrl               string `env:"DB_URL" default:""`
@@ -80,7 +83,12 @@ type config struct {
 	// instance is kept.
 	WebhookHandlerIdleTimeout time.Duration `env:"WEBHOOK_HANDLER_IDLE_TIMEOUT" default:"1m"`
 	McpQueueDBPoolSize        int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
-	RequireAuth               bool          `env:"REQUIRE_AUTH" default:"false"`
+	// BoundaryCacheTTL is how long a mesh with cloud config keeps the
+	// boundaries it fetched for a mesh version, route and access point. A
+	// change to a boundary reaches it within this long. Zero fetches them for
+	// every check.
+	BoundaryCacheTTL time.Duration `env:"BOUNDARY_CACHE_TTL" default:"5s"`
+	RequireAuth      bool          `env:"REQUIRE_AUTH" default:"false"`
 	// McpTransportIdleTimeout is how long an open transport to an MCP server is
 	// kept between uses. The environment variable keeps its old name so a
 	// deployment setting it does not silently fall back to the default.
@@ -121,11 +129,12 @@ func run(ctx context.Context) error {
 
 	switch conf.ConfigurationMode {
 	case "cloud":
-		if conf.CloudApiKeyId == "" {
-			return fmt.Errorf("CLOUD_API_KEY_ID environment variable must be set when using cloud configuration mode")
+		if conf.CloudApiToken == "" && conf.CloudApiKeyId != "" && conf.CloudApiSecret != "" {
+			log.Warn(ctx, "CLOUD_API_KEY_ID and CLOUD_API_KEY_SECRET are deprecated; set CLOUD_API_TOKEN instead")
+			conf.CloudApiToken = authz.FormatAPIKeyToken(conf.CloudApiKeyId, conf.CloudApiSecret)
 		}
-		if conf.CloudApiSecret == "" {
-			return fmt.Errorf("CLOUD_API_KEY_SECRET environment variable must be set when using cloud configuration mode")
+		if conf.CloudApiToken == "" {
+			return fmt.Errorf("CLOUD_API_TOKEN environment variable must be set when using cloud configuration mode")
 		}
 	case "local":
 		// OK
@@ -321,15 +330,23 @@ func run(ctx context.Context) error {
 		filestoreBackend,
 	)
 
+	var publicBaseURL *url.URL
+	if conf.PublicBaseURL != "" {
+		publicBaseURL, err = url.Parse(conf.PublicBaseURL)
+		if err != nil {
+			return fmt.Errorf("failed to parse PUBLIC_BASE_URL: %w", err)
+		}
+	}
+
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
 			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, workspaceReg, filestoreBackend,
-			conf.DownloadLinkTTL, memorySettings)
+			conf.DownloadLinkTTL, memorySettings, publicBaseURL)
 	} else {
-		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiKeyId, conf.CloudApiSecret,
+		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
-			memorySettings)
+			memorySettings, conf.BoundaryCacheTTL)
 	}
 	if err != nil {
 		return err
@@ -387,7 +404,7 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("failed to parse CLOUD_BASE_URL for trace: %w", err)
 		}
 		traceBaseURL = traceBaseURL.JoinPath("/remotestore/trace/")
-		traceRemote := remoteruntime.NewTraceRemoteClient(traceBaseURL, conf.CloudApiKeyId, conf.CloudApiSecret)
+		traceRemote := remoteruntime.NewTraceRemoteClient(traceBaseURL, conf.CloudApiToken)
 		traceProvider = trace.NewRemoteProvider(traceRemote)
 	}
 	if traceProvider != nil {
@@ -400,7 +417,10 @@ func run(ctx context.Context) error {
 		assetStore,
 	)
 
-	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest, conf.MaxToolFailures, conf.MaxToolFailuresPerTool)
+	// Boundary decisions are kept with the conversations they were made for.
+	boundaries := configProvider.BoundarySource()
+	decisions := convruntime.NewBoundaryDecisionStore(txDB)
+	meshProvider := configProvider.MeshProvider(ctx, mcpGateway, convoStore.Checkpointer(), convoStore.WorkItemDispatcher(), nil, conf.MaxIterationsPerRequest, conf.MaxToolFailures, conf.MaxToolFailuresPerTool, decisions)
 	conversationMeshes := &conversationMeshProvider{
 		meshProvider: meshProvider,
 		convStore:    convoStore,
@@ -410,7 +430,6 @@ func run(ctx context.Context) error {
 		mcpQueueDB,
 		mcpRequestStore,
 		conversationMeshes,
-		mcpGateway,
 	)
 	defer asyncDeliveryHandler.Close()
 
@@ -430,7 +449,7 @@ func run(ctx context.Context) error {
 	mcpQueueProvider.RegisterMcpQueueAPIs(mux, scopeChecker, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
-	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, conversation.NewConversationQueries(txDB))
+	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, boundaries, decisions)
 	notificationChannelAPI := rest.NewNotificationChannelAPI(txDB, txp.ChangeNotifier())
 	webhookDestResolver := configProvider.WebhookDestinationResolver()
 
@@ -440,17 +459,22 @@ func run(ctx context.Context) error {
 		convoStore,
 	)
 
-	mux.Handle("/conversations/", authz.RequireScopeMiddleware(
+	conversationsAPI := authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		runtimeAPI,
-	))
+	)
+	// POST /conversations has no trailing slash, which the subtree pattern
+	// alone would redirect.
+	mux.Handle("/conversations", conversationsAPI)
+	mux.Handle("/conversations/", conversationsAPI)
+	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore, boundaries, decisions)
 	mux.Handle("/agui/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
-		rest.NewAGUIAPI(txDB, meshProvider, convoStore),
+		aguiAPI,
 	))
-	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore)
+	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore, boundaries, decisions)
 	mux.Handle("/mcp/meshes/", authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
@@ -469,10 +493,33 @@ func run(ctx context.Context) error {
 	mux.Handle("/webhooks/", webhookAPI)
 
 	apiKeyResolver := configProvider.APIKeyResolver()
-	rootHandler := authz.APIKeysMiddleware(
+	apiKeyHandler := authz.APIKeysMiddleware(
 		apiKeyResolver,
 		mux,
 	)
+
+	// Callers through an access point sign in with a token the access point
+	// checks itself, so the APIs they reach need no scope, and these routes
+	// sit outside the API key middleware, which would take a client's basic
+	// auth at the token endpoint for an API key.
+	accessPointAPI := http.NewServeMux()
+	accessPointAPI.Handle("/conversations", runtimeAPI)
+	accessPointAPI.Handle("/conversations/", runtimeAPI)
+	accessPointAPI.Handle("/mcp/meshes/", mcpAPI)
+	accessPointAPI.Handle("/mcp/routes/", mcpAPI)
+	accessPointAPI.Handle("/agui/", aguiAPI)
+	credentials := configProvider.Credentials()
+	accessPointResolver := configProvider.AccessPointResolver()
+	outerMux := http.NewServeMux()
+	accesspoint.NewResourceServer(
+		accessPointResolver,
+		accesspoint.NewVerifier(&http.Client{Timeout: 10 * time.Second}, credentials),
+		publicBaseURL,
+		accessPointAPI,
+	).Register(outerMux)
+	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(outerMux)
+	outerMux.Handle("/", apiKeyHandler)
+	var rootHandler http.Handler = outerMux
 
 	// Add CORS support
 	rootHandler = cors.New(cors.Options{

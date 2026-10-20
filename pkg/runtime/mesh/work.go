@@ -123,13 +123,26 @@ func (m *Mesh) resolveToolCall(ctx context.Context, n *nodeContext, st *checkpoi
 	if err != nil {
 		return nil, err
 	}
-	input, _ := action.Input.(serializable.VMap)
-	request, err := m.toolExecutor.PrepareToolRequest(ctx, &externaltool.CallRequest{
-		Conversation: n.convo,
-		RequestID:    st.RequestID,
-		ToolURL:      toolURL,
-		Input:        input,
-	})
+	var request externaltool.ToolRequest
+	if resumption, ok := st.Resumptions[actionID]; ok {
+		// The call suspended, and the response it waited for came.
+		request, err = m.toolExecutor.ResumeToolRequest(ctx, &externaltool.ResumeRequest{
+			Conversation: n.convo,
+			RequestID:    st.RequestID,
+			ToolURL:      toolURL,
+			WaitName:     resumption.WaitName,
+			State:        resumption.State,
+			Response:     resumption.Response,
+		})
+	} else {
+		input, _ := action.Input.(serializable.VMap)
+		request, err = m.toolExecutor.PrepareToolRequest(ctx, &externaltool.CallRequest{
+			Conversation: n.convo,
+			RequestID:    st.RequestID,
+			ToolURL:      toolURL,
+			Input:        input,
+		})
+	}
 	if err != nil {
 		// A call that cannot be prepared failed, and the agent sees why.
 		w.failure = err
@@ -178,7 +191,8 @@ func (w *toolCallWork) Commit(ctx context.Context) error {
 				return err
 			}
 			if result.IsSuspended() {
-				return w.mesh.checkpointer.AddSuspension(ctx, w.convo, w.checkpoint, w.actionID)
+				waitName, state := result.Suspension()
+				return w.mesh.checkpointer.AddSuspension(ctx, w.convo, w.checkpoint, w.actionID, waitName, state)
 			}
 			if suspended() {
 				return fmt.Errorf("tool call %s suspended but returned a reply", w.actionID)

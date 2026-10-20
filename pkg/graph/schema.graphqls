@@ -164,12 +164,36 @@ scalar RouteID
   )
   @jsonSchema(schema: { type: "string" })
 
-scalar TaskDefinitionID
+scalar AccessPointID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar AccessPointClientID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar AccessPointClientSecretID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientSecretID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar BoundaryID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.BoundaryID"
+  )
+  @jsonSchema(schema: { type: "string" })
+
+scalar ClientTaskDefinitionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionID"
   )
   @jsonSchema(schema: { type: "string" })
-scalar TaskAgentAssociationID
+scalar ClientTaskAgentAssociationID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
@@ -283,7 +307,7 @@ enum RouteOrderBy {
   CREATED_AT
 }
 
-enum TaskDefinitionOrderBy {
+enum ClientTaskDefinitionOrderBy {
   NAME
   CREATED_AT
 }
@@ -468,7 +492,7 @@ type AgentVersion
   inboundLinks: [Link!]!
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
-  tasks: [TaskAgentAssociation!]!
+  clientTasks: [ClientTaskAgentAssociation!]!
   skills: [SkillAgentAssociation!]!
 
   """
@@ -612,6 +636,9 @@ type Mesh
   own, and they do not rank against each other.
   """
   routes: [Route!]!
+
+  "The boundaries every conversation on the mesh is checked against, by name."
+  boundaries: [Boundary!]!
 }
 
 type MeshesConnection {
@@ -972,6 +999,11 @@ type ApiKey
   name: String!
   description: String
   kid: String!
+  """
+  The key as it is shown to a person: the token sent as a bearer token, with
+  the secret replaced by an ellipsis, such as prt_ak_abc123_….
+  """
+  displayKey: String!
   scopes: [String!]!
   createdAt: Time!
   updatedAt: Time!
@@ -1626,14 +1658,14 @@ type RouteEdge {
   cursor: String!
 }
 
-type TaskDefinitionConnection {
+type ClientTaskDefinitionConnection {
   totalCount: Int!
   pageInfo: PageInfo!
-  edges: [TaskDefinitionEdge!]!
+  edges: [ClientTaskDefinitionEdge!]!
 }
 
-type TaskDefinitionEdge {
-  node: TaskDefinition!
+type ClientTaskDefinitionEdge {
+  node: ClientTaskDefinition!
   cursor: String!
 }
 
@@ -1838,15 +1870,15 @@ type Query {
   "Status of an in-flight OAuth exchange. Used by clients (esp. for DEVICE flows) to poll until status transitions away from PENDING."
   particleOAuthExchange(id: String!): ParticleOAuthExchange
 
-  taskDefinitions(
+  clientTaskDefinitions(
     first: Int! = 10
     after: String
-    order_by: TaskDefinitionOrderBy! = NAME
+    order_by: ClientTaskDefinitionOrderBy! = NAME
     order: Order! = ASC
     query: String
-  ): TaskDefinitionConnection!
-  taskDefinition(id: TaskDefinitionID!): TaskDefinition
-  taskDefinitionByName(name: String!): TaskDefinition
+  ): ClientTaskDefinitionConnection!
+  clientTaskDefinition(id: ClientTaskDefinitionID!): ClientTaskDefinition
+  clientTaskDefinitionByName(name: String!): ClientTaskDefinition
 
   skills(
     first: Int! = 10
@@ -2031,6 +2063,50 @@ type Query {
     id: MemoryInteractionProfileID!
   ): MemoryInteractionProfile
   memoryInteractionProfileByName(name: String!): MemoryInteractionProfile
+
+  accessPoints(
+    first: Int! = 10
+    after: String
+    order_by: AccessPointOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): AccessPointsConnection!
+  accessPoint(id: AccessPointID!): AccessPoint
+  accessPointClient(id: AccessPointClientID!): AccessPointClient
+  "A client secret, without the secret itself, which is only returned when it is made."
+  accessPointClientSecret(id: AccessPointClientSecretID!): AccessPointClientSecret
+
+  boundaries(
+    first: Int! = 10
+    after: String
+    order_by: BoundaryOrderBy! = NAME
+    order: Order! = ASC
+    query: String
+  ): BoundariesConnection!
+  boundary(id: BoundaryID!): Boundary
+
+  """
+  Checks an action against the boundaries that would apply to it, without
+  running anything, and returns the trace of the decision.
+  """
+  explainBoundaryDecision(input: BoundaryExplainInput!): BoundaryDecision!
+
+  """
+  The trace of a recorded boundary decision, by the decision ID a refused caller
+  was given. Refusals are recorded, and so is what report-only rules would
+  have refused. Null when no decision has the ID.
+  """
+  boundaryDecision(decisionID: String!): BoundaryDecision
+}
+
+input NewBoundaryMeshAssociation {
+  "The ID of the boundary to attach to the mesh."
+  boundaryID: BoundaryID!
+}
+
+input NewBoundaryAccessPointAssociation {
+  "The ID of the boundary to attach to the access point."
+  boundaryID: BoundaryID!
 }
 
 input NewMesh {
@@ -2044,6 +2120,9 @@ input NewMesh {
   memory until updateMesh gives it one.
   """
   memoryStoreID: MemoryStoreID
+
+  "The boundaries attached to the mesh."
+  boundaries: [NewBoundaryMeshAssociation!]
 
   """
   The agents to create with this mesh. The inputs and links below name them,
@@ -2127,6 +2206,9 @@ input UpdateMesh {
   that can half-fail and leave a split that does not add up.
   """
   routes: [MeshRouteSettings!]
+
+  "The boundaries attached to the mesh, as a whole set."
+  boundaries: [NewBoundaryMeshAssociation!]
 }
 
 input MeshRouteSettings {
@@ -2163,7 +2245,7 @@ input NewAgent {
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -2181,7 +2263,7 @@ input UpdateMeshAgent {
   sendMessagesToUser: Boolean
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -2203,7 +2285,7 @@ input UpdateAgent {
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -2247,11 +2329,11 @@ input NewMcpConnectionAgentAssociation {
   toolNamePattern: String
 }
 
-input NewTaskAgentAssociation {
+input NewClientTaskAgentAssociation {
   """
-  The ID of the task definition to expose to this agent version as a tool.
+  The ID of the client task definition to expose to this agent version as a tool.
   """
-  taskDefinitionID: TaskDefinitionID!
+  clientTaskDefinitionID: ClientTaskDefinitionID!
 }
 
 """
@@ -2572,7 +2654,9 @@ type OperationResult {
 
 type CreateApiKeyResult {
   apiKey: ApiKey!
-  secret: String!
+  "The token to send as `Authorization: Bearer <token>`. It is returned only here, when the key is created."
+  token: String!
+  secret: String! @deprecated(reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated.")
 }
 
 input WebhookHandlerCreateInput {
@@ -3128,26 +3212,26 @@ type Mutation {
   ): ParticleOAuthExchange!
 
   """
-  Create a new author-defined TaskDefinition. Name must be unique unless
+  Create a new author-defined ClientTaskDefinition. Name must be unique unless
   overwriteExisting is set, in which case an existing definition with the same
   name is updated instead.
   """
-  createTaskDefinition(input: NewTaskDefinition!): TaskDefinition!
+  createClientTaskDefinition(input: NewClientTaskDefinition!): ClientTaskDefinition!
 
   """
-  Update an author-defined TaskDefinition. Any subset of input fields may be
+  Update an author-defined ClientTaskDefinition. Any subset of input fields may be
   supplied; an empty input is a no-op.
   """
-  updateTaskDefinition(
-    taskDefinitionID: TaskDefinitionID!
-    input: UpdateTaskDefinition!
-  ): TaskDefinition!
+  updateClientTaskDefinition(
+    clientTaskDefinitionID: ClientTaskDefinitionID!
+    input: UpdateClientTaskDefinition!
+  ): ClientTaskDefinition!
 
   """
-  Delete TaskDefinitions. Fails if any definition is still associated with an
+  Delete ClientTaskDefinitions. Fails if any definition is still associated with an
   agent — remove the associations first.
   """
-  deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
+  deleteClientTaskDefinitions(clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!): DeleteResults!
 
   """
   Create a skill from a skill folder. SKILL.md is at the root of the folder or
@@ -3311,6 +3395,47 @@ type Mutation {
   deleteMemoryInteractionProfiles(
     memoryInteractionProfileIDs: [MemoryInteractionProfileID!]!
   ): DeleteResults!
+
+  "Creates an access point, with its clients."
+  createAccessPoint(input: NewAccessPoint!): AccessPoint!
+  "Changes an access point, and creates, changes and deletes its clients."
+  updateAccessPoint(id: AccessPointID!, input: UpdateAccessPoint!): AccessPoint!
+  "Delete access points with their clients, secrets and signing keys."
+  deleteAccessPoints(accessPointIDs: [AccessPointID!]!): DeleteResults!
+
+  "Adds a client. It has no secret until createAccessPointClientSecret makes one for it."
+  createAccessPointClient(input: NewAccessPointClient!): AccessPointClient!
+  updateAccessPointClient(id: AccessPointClientID!, input: UpdateAccessPointClient!): AccessPointClient!
+  deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
+
+  """
+  Makes a client secret. The secret is in the result and is never readable
+  again.
+
+  Given a client, the secret is added to it, so the client's secret can be
+  replaced without changing its client ID. Left out, the secret is made
+  unattached: it signs nothing in until a client takes it with
+  createAccessPoint or updateAccessPoint. That lets a secret be made before
+  the client it is for has been saved, so it can be shown when it is asked
+  for. An unattached secret is discarded if nothing claims it.
+  """
+  createAccessPointClientSecret(accessPointClientID: AccessPointClientID, expiresAt: Time): CreateAccessPointClientSecretResult!
+  deleteAccessPointClientSecrets(accessPointClientSecretIDs: [AccessPointClientSecretID!]!): DeleteResults!
+
+  """
+  Replaces the key that signs the tokens an access point issues to its clients.
+  Keys rotate on their own once a year. The old key keeps checking the tokens
+  it signed until they expire, unless dropPrevious is set, in which case they
+  stop working at once.
+  """
+  rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
+
+  "Saves a boundary. A boundary that isn't valid is refused with every problem found, such as an expression that doesn't compile."
+  createBoundary(input: NewBoundary!): Boundary!
+  "Changes a boundary. Rules and modifications, when given, replace the whole list."
+  updateBoundary(id: BoundaryID!, input: UpdateBoundary!): Boundary!
+  "Deletes boundaries, detaching them from their meshes and access points."
+  deleteBoundaries(boundaryIDs: [BoundaryID!]!): DeleteResults!
 }
 
 type ParticleArtifact
@@ -3493,17 +3618,17 @@ type WorkspaceFileDownload {
 }
 
 """
-An author-defined TaskDefinition describing a task an agent can send to the
+An author-defined ClientTaskDefinition describing a task an agent can send to the
 user as a tool call. Carries an input schema (what the agent supplies) and an
-output schema (what the user submits when completing it). One TaskDefinition
-is reusable across agents and meshes via TaskAgentAssociation.
+output schema (what the user submits when completing it). One ClientTaskDefinition
+is reusable across agents and meshes via ClientTaskAgentAssociation.
 """
-type TaskDefinition
+type ClientTaskDefinition
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinition"
   ) {
-  id: TaskDefinitionID!
-  "Tool name exposed to the LLM. Unique across all task definitions."
+  id: ClientTaskDefinitionID!
+  "Tool name exposed to the LLM. Unique across all client task definitions."
   name: String!
   description: String!
   "JSON Schema the agent must satisfy when invoking the task."
@@ -3511,15 +3636,15 @@ type TaskDefinition
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableType!
   "UIs a client can show to complete the task. At most one of each type."
-  uiForms: [TaskUIForm!]!
-  "Number of agents currently associated with this task definition."
+  uiForms: [ClientTaskUIForm!]!
+  "Number of agents currently associated with this client task definition."
   agentUsageCount: Int!
   createdAt: Time!
   updatedAt: Time!
 }
 
 "The kind of a task's UI form."
-enum TaskUIFormType {
+enum ClientTaskUIFormType {
   """
   An A2UI v0.9 surface for each state of the task. The definition is JSON:
   {"catalog": {...}, "open": {"components": [...]},
@@ -3554,20 +3679,20 @@ enum TaskUIFormType {
 }
 
 "A UI a client can show to complete a task."
-type TaskUIForm
+type ClientTaskUIForm
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionUIForm"
   ) {
-  type: TaskUIFormType!
+  type: ClientTaskUIFormType!
   "The form's source, in the shape its type defines."
   definition: String!
 }
 
-type TaskAgentAssociation
+type ClientTaskAgentAssociation
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociation"
   ) {
-  taskDefinition: TaskDefinition!
+  clientTaskDefinition: ClientTaskDefinition!
 }
 
 """
@@ -3822,8 +3947,8 @@ input CreateInstalledParticleInput {
   mounts: [NewInstalledParticleMount!]!
 }
 
-input NewTaskDefinition {
-  "Tool name exposed to the LLM. Must be unique across task definitions."
+input NewClientTaskDefinition {
+  "Tool name exposed to the LLM. Must be unique across client task definitions."
   name: String!
   description: String!
   "JSON Schema the agent must satisfy when invoking the task."
@@ -3831,9 +3956,9 @@ input NewTaskDefinition {
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableTMap!
   "UIs a client can show to complete the task. At most one of each type."
-  uiForms: [TaskUIFormInput!]
+  uiForms: [ClientTaskUIFormInput!]
   """
-  When true and a TaskDefinition with this name already exists, overwrite its
+  When true and a ClientTaskDefinition with this name already exists, overwrite its
   description and schemas and return it instead of failing on the duplicate
   name. Lets the same configuration be applied to a database that already has
   the definition, such as one seeded with the built-in tasks.
@@ -3841,17 +3966,17 @@ input NewTaskDefinition {
   overwriteExisting: Boolean
 }
 
-input UpdateTaskDefinition {
+input UpdateClientTaskDefinition {
   name: String
   description: String
   inputMessageType: SerializableTMap
   outputMessageType: SerializableTMap
   "Replaces all of the task's UI forms when given."
-  uiForms: [TaskUIFormInput!]
+  uiForms: [ClientTaskUIFormInput!]
 }
 
-input TaskUIFormInput {
-  type: TaskUIFormType!
+input ClientTaskUIFormInput {
+  type: ClientTaskUIFormType!
   "The form's source, in the shape its type defines."
   definition: String!
 }
@@ -4959,4 +5084,531 @@ input UpdateMemoryInteractionProfile {
 input NewMemoryInteractionProfileAgentAssociation {
   "The ID of the memory interaction profile to give this agent version."
   memoryInteractionProfileID: MemoryInteractionProfileID!
+}
+
+enum AccessPointOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"""
+A configured way into meshes for callers who sign in with a token rather than
+an API key. It names the tags its callers carry and the issuers whose tokens it
+accepts.
+"""
+type AccessPoint
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPoint"
+  ) {
+  id: AccessPointID!
+  name: String!
+  description: String
+  """
+  Where callers reach the access point. Tokens it issues to its clients carry
+  it as their iss and aud.
+  """
+  url: String!
+  "Carried by every caller through the access point."
+  tags: [Tag!]! @goField(name: "Tags")
+  "Advertised to MCP clients as where to log in."
+  authorizationServerUrl: String @goField(name: "AuthorizationServerURL")
+  "How long a token issued to a client lasts, from 300 to 86400 seconds."
+  clientTokenLifetimeSeconds: Int!
+  issuers: [AccessPointIssuer!]!
+  clients: [AccessPointClient!]!
+  "The boundaries conversations created through the access point are checked against, by name."
+  boundaries: [Boundary!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"An issuer whose tokens an access point accepts."
+type AccessPointIssuer
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointIssuer"
+  ) {
+  "The iss a token from this issuer carries."
+  issuer: String!
+  "Must be in a token's aud. When it is unset, aud is not checked."
+  audience: String
+  "Where the issuer publishes its key set. Exactly one of jwksUrl and jwks is set."
+  jwksUrl: String @goField(name: "JwksURL")
+  "A key set uploaded for an issuer that publishes none."
+  jwks: JSON @goField(name: "JWKS")
+}
+
+"A caller that signs in with a client ID and a secret and gets a token from the access point."
+type AccessPointClient
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClient"
+  ) {
+  id: AccessPointClientID!
+  accessPointID: AccessPointID!
+  clientId: String! @goField(name: "ClientID")
+  name: String!
+  "Copied into every token the client gets."
+  claims: JSON!
+  secrets: [AccessPointClientSecret!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+"One secret of a client. Only its hash is stored."
+type AccessPointClientSecret
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientSecret"
+  ) {
+  id: AccessPointClientSecretID!
+  "The client that has the secret. Null until a client takes it."
+  accessPointClientID: AccessPointClientID
+  expiresAt: Time
+  "When the secret last signed in. A secret that stopped being used is safe to delete."
+  lastUsedAt: Time
+  createdAt: Time!
+}
+
+type AccessPointsConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [AccessPointEdge!]!
+}
+
+type AccessPointEdge {
+  node: AccessPoint!
+  cursor: String!
+}
+
+type CreateAccessPointClientSecretResult {
+  clientSecret: AccessPointClientSecret!
+  "The secret. It is returned only here."
+  secret: String!
+}
+
+input AccessPointIssuerInput {
+  issuer: String!
+  """
+  Must be in a token's aud. Left out, it is the access point's URL; null means
+  aud is not checked, which accepts tokens the issuer made for other services
+  and ID tokens, and skips the audience check MCP clients expect.
+  """
+  audience: String
+  "Exactly one of jwksUrl and jwks is set."
+  jwksUrl: String
+  jwks: JSON
+}
+
+input NewAccessPoint {
+  name: String!
+  description: String
+  tags: [Tag!]
+  authorizationServerUrl: String
+  "Defaults to 3600."
+  clientTokenLifetimeSeconds: Int
+  issuers: [AccessPointIssuerInput!]
+  boundaries: [NewBoundaryAccessPointAssociation!]
+  "Clients to create with the access point."
+  clients: [NewAccessPointClientSettings!]
+}
+
+"Issuers and boundaries, when given, replace the access point's whole list."
+input UpdateAccessPoint {
+  name: String
+  description: String
+  tags: [Tag!]
+  authorizationServerUrl: String
+  clientTokenLifetimeSeconds: Int
+  issuers: [AccessPointIssuerInput!]
+  boundaries: [NewBoundaryAccessPointAssociation!]
+
+  "Clients to delete with this update, with their secrets."
+  deleteClientIDs: [AccessPointClientID!]
+
+  "Clients to change with this update."
+  updateClients: [AccessPointClientEdit!]
+
+  "Clients to create with this update."
+  createClients: [NewAccessPointClientSettings!]
+}
+
+"A client created with its access point, or with an update of it."
+input NewAccessPointClientSettings {
+  name: String!
+  "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
+  claims: JSON
+  "Unattached secrets, from createAccessPointClientSecret, for the client to take."
+  secretIDs: [AccessPointClientSecretID!]
+}
+
+"A change to one client of the access point updated."
+input AccessPointClientEdit {
+  id: AccessPointClientID!
+  name: String
+  claims: JSON
+
+  "Secrets of the client to delete."
+  deleteSecretIDs: [AccessPointClientSecretID!]
+
+  "Unattached secrets, from createAccessPointClientSecret, for the client to take."
+  addSecretIDs: [AccessPointClientSecretID!]
+}
+
+input NewAccessPointClient {
+  accessPointID: AccessPointID!
+  name: String!
+  "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
+  claims: JSON
+}
+
+input UpdateAccessPointClient {
+  name: String
+  claims: JSON
+}
+
+enum BoundaryOrderBy {
+  NAME
+  CREATED_AT
+}
+
+"""
+Rules that each refuse something in conversations on the meshes, or created
+through the access points, it is attached to: creating a conversation or a
+request, giving an agent a skill, memory profile or tool, or a tool call. Its
+modifications set things on what those do.
+"""
+type Boundary
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Boundary"
+  ) {
+  id: BoundaryID!
+  name: String!
+  description: String
+  "Every rule reports what it would refuse rather than refusing it, and no modification is made."
+  reportOnly: Boolean!
+  "The rules, in the order they were written."
+  rules: [BoundaryRule!]!
+  "The modifications, in the order they are made."
+  modifications: [BoundaryModification!]!
+  """
+  What is likely wrong with the stored boundary: an expression that no longer
+  compiles, or one that reads something that can be missing without checking
+  first, such as a field of a route that is null when a conversation names a
+  mesh version directly. Reading a field of null, or a claim or argument that
+  isn't there, fails, and a failing expression refuses the action.
+  """
+  warnings: [String!]!
+  meshes: [Mesh!]!
+  accessPoints: [AccessPoint!]!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type BoundariesConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [BoundaryEdge!]!
+}
+
+type BoundaryEdge {
+  node: Boundary!
+  cursor: String!
+}
+
+enum BoundaryAction {
+  CONVERSATION_CREATE
+  REQUEST_CREATE
+  "Runs for each skill an agent could be provided for a step."
+  SKILL_PROVIDE
+  "Runs for each tool an agent could be provided for a step."
+  TOOL_PROVIDE
+  "Runs for each memory search whose results an agent could be provided for a step."
+  MEMORY_SEARCH_PROVIDE
+  "Runs for the conversation's history, when an agent could be provided it for a step."
+  CONVERSATION_HISTORY_PROVIDE
+  TOOL_CALL
+}
+
+enum BoundaryEffect {
+  "Refuses the action."
+  DENY
+  "Makes a tool call wait for the user to approve it. Only for TOOL_CALL."
+  ASK
+}
+
+"""
+A rule of a boundary. when is a CEL expression that decides whether the rule
+applies; a rule that leaves it out applies to every action of its kind.
+"""
+type BoundaryRule {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  effect: BoundaryEffect!
+  """
+  Told to whoever the rule refuses, or asks to approve. It can embed CEL
+  expressions as ${...}, which read what the rule's when reads, such as
+  "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+  A string value is put in as it is, anything else as JSON, and an expression
+  that fails as ?.
+  """
+  message: String
+  "The rule reports what it would refuse rather than refusing it."
+  reportOnly: Boolean!
+}
+
+"""
+A modification of a boundary: what the system sets on an action its rules
+allowed. when is a CEL expression that decides whether the modification
+applies, and can't read a tool call's arguments; a modification that leaves it
+out applies to every action of its kind. Each set expression is CEL.
+"""
+type BoundaryModification {
+  name: String!
+  "CONVERSATION_CREATE, REQUEST_CREATE or TOOL_CALL."
+  action: BoundaryAction!
+  when: String
+  "Tags set on what CONVERSATION_CREATE or REQUEST_CREATE creates, each with an expression that gives its values."
+  setTags: [BoundaryNamedExpression!]!
+  "For CONVERSATION_CREATE: an expression that gives whether the conversation is traced."
+  setTracing: String
+  "For TOOL_CALL: arguments set on the call, each with an expression that gives its value."
+  setArguments: [BoundaryNamedExpression!]!
+}
+
+type BoundaryNamedExpression {
+  name: String!
+  expression: String!
+}
+
+input NewBoundary {
+  name: String!
+  description: String
+  reportOnly: Boolean
+  rules: [BoundaryRuleInput!]
+  modifications: [BoundaryModificationInput!]
+}
+
+"Rules and modifications, when given, replace the boundary's whole list."
+input UpdateBoundary {
+  name: String
+  description: String
+  reportOnly: Boolean
+  rules: [BoundaryRuleInput!]
+  modifications: [BoundaryModificationInput!]
+}
+
+input BoundaryRuleInput {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  effect: BoundaryEffect!
+  """
+  Told to whoever the rule refuses, or asks to approve. It can embed CEL
+  expressions as ${...}, which read what the rule's when reads, such as
+  "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+  A string value is put in as it is, anything else as JSON, and an expression
+  that fails as ?.
+  """
+  message: String
+  reportOnly: Boolean
+}
+
+input BoundaryModificationInput {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  setTags: [BoundaryNamedExpressionInput!]
+  setTracing: String
+  setArguments: [BoundaryNamedExpressionInput!]
+}
+
+input BoundaryNamedExpressionInput {
+  name: String!
+  expression: String!
+}
+
+enum BoundaryCallerKind {
+  API_KEY
+  USER
+  ACCESS_POINT
+}
+
+"""
+An action to explain. It names a mesh version, by meshID with exactly one of
+meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+a conversation started on it would.
+"""
+input BoundaryExplainInput {
+  action: BoundaryAction!
+  meshID: MeshID
+  meshVersion: Int
+  meshVersionLabel: String
+  draft: Boolean
+  routeID: RouteID
+  "The intent of a request."
+  intent: String
+  conversationTags: [Tag!]
+  conversationExternalID: String
+  conversationTracing: Boolean! = true
+  requestTags: [Tag!]
+  "For SKILL_PROVIDE, the skill. Its name is looked up."
+  skillID: SkillID
+  "For TOOL_PROVIDE and TOOL_CALL, the tool."
+  tool: BoundaryToolInput
+  """
+  For MEMORY_SEARCH_PROVIDE and CONVERSATION_HISTORY_PROVIDE, the memory
+  interaction profile. Its name is looked up.
+  """
+  memoryProfileID: MemoryInteractionProfileID
+  "For MEMORY_SEARCH_PROVIDE, the search's name."
+  memorySearchName: String
+  "For TOOL_CALL, the arguments of the call, a JSON object."
+  arguments: JSON
+  """
+  The access point the conversation is created or was created through. Its
+  boundaries apply to everything in the conversation.
+  """
+  accessPointID: AccessPointID
+  """
+  For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
+  left out. The other actions happen in the background, with no caller.
+  """
+  caller: BoundaryCallerInput
+}
+
+"""
+What checking an action against the boundaries that apply to it came to, with
+how each rule and modification evaluated.
+"""
+type BoundaryDecision {
+  "The decision ID a refused caller is given."
+  id: String!
+  action: BoundaryAction!
+  outcome: BoundaryDecisionOutcome!
+  "Why the decision refused, or would have. Null when it allowed."
+  reason: BoundaryDecisionReason
+  """
+  The boundary and rule or modification that decided: the first rule that
+  refused, by boundary name, then by the rule's place in its boundary, or a
+  modification that failed. Null when none did.
+  """
+  boundary: String
+  rule: String
+  "The message of the rule that decided. Null for an expression that failed."
+  message: String
+  """
+  The tags of what CONVERSATION_CREATE or REQUEST_CREATE creates, once
+  modifications set theirs. Null when no modification applied. Rules read the
+  tags the caller gave, not these.
+  """
+  tags: [Tag!]
+  "Whether a new conversation is traced, when a modification set it."
+  tracing: Boolean
+  """
+  The arguments of a tool call, once modifications set theirs. Null when no
+  modification applied. Rules read the arguments the agent gave.
+  """
+  arguments: JSON
+  "The boundaries checked, by name."
+  boundaries: [BoundaryDecisionBoundary!]!
+  "Every rule for the action, in the order they were checked."
+  rules: [BoundaryRuleEvaluation!]!
+  "The modifications for the action, in the order they were made, up to one that failed."
+  modifications: [BoundaryModificationEvaluation!]!
+  "The values the expressions read. See boundaryExpressionVariables for their fields."
+  variables: JSON!
+  decidedAt: Time!
+}
+
+enum BoundaryDecisionOutcome {
+  ALLOW
+  DENY
+  "Allowed, but a report-only rule or boundary would have denied it."
+  WOULD_DENY
+  "A tool call that waits for the user to approve it."
+  ASK
+  "An allowed tool call that a report-only rule would have made wait for approval."
+  WOULD_ASK
+}
+
+enum BoundaryDecisionReason {
+  "A rule applied."
+  RULE
+  "An expression or a modification failed, which refuses like a rule that applies."
+  ERROR
+}
+
+"""
+A boundary a decision checked, as it was then. The boundary may since have
+been renamed or deleted.
+"""
+type BoundaryDecisionBoundary {
+  id: BoundaryID!
+  name: String!
+}
+
+"How one rule evaluated."
+type BoundaryRuleEvaluation {
+  "The name of the rule's boundary."
+  boundary: String!
+  name: String!
+  effect: BoundaryEffect!
+  "Whether the rule's when was true."
+  applies: Boolean!
+  "The error the rule's when failed with. A rule that fails refuses."
+  error: String
+  "The rule, or its boundary, only reports what it would refuse."
+  reportOnly: Boolean!
+}
+
+"How one modification evaluated."
+type BoundaryModificationEvaluation {
+  "The name of the modification's boundary."
+  boundary: String!
+  name: String!
+  "Whether the modification set its values."
+  applied: Boolean!
+  "The error its when or one of its expressions failed with. A modification that fails refuses."
+  error: String
+}
+
+"Where a tool comes from."
+enum BoundaryToolSourceKind {
+  MCP
+  PARTICLE
+  CLIENT_TASK
+  RESOURCE_READER
+  SKILL
+  MEMORY
+}
+
+enum BoundaryMemoryOperation {
+  QUERY
+  WRITE
+  EXPAND
+}
+
+"""
+A tool, for explaining TOOL_PROVIDE and TOOL_CALL. sourceID is the ID of what
+the tool comes from: an MCP connection, an installed particle, or a memory
+interaction profile. It is left out for the other kinds and for a memory
+expand tool. Its name is looked up, as it is when a conversation runs.
+"""
+input BoundaryToolInput {
+  "The tool's name, as the agent sees it. Left out for RESOURCE_READER."
+  name: String
+  sourceKind: BoundaryToolSourceKind!
+  sourceID: ID
+  "Required for a MEMORY tool."
+  memoryOperation: BoundaryMemoryOperation
+}
+
+"""
+The caller to explain a decision for. Claims are given directly rather than in
+a signed token, so any caller can be tried.
+"""
+input BoundaryCallerInput {
+  "ACCESS_POINT needs the input's accessPointID, the access point the caller comes through."
+  kind: BoundaryCallerKind!
+  subject: String
+  claims: JSON
 }

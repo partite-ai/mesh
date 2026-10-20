@@ -70,10 +70,10 @@ func (q CheckpointActionResultQueries) FindResults(ctx context.Context, checkpoi
 	return q.findCheckpointActionResults(ctx, checkpointID)
 }
 
-// AddSuspension records that an action waits for a reply. It reports false when
-// the action is already suspended, and writes nothing.
-func (q CheckpointActionSuspensionQueries) AddSuspension(ctx context.Context, checkpointID CheckpointID, actionID string) (bool, error) {
-	_, err := q.insertCheckpointActionSuspension(ctx, checkpointID, actionID)
+// AddSuspension records the seq'th suspension of an action. It reports false
+// when that suspension is already written, and writes nothing.
+func (q CheckpointActionSuspensionQueries) AddSuspension(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, waitName string, state serializable.Value) (bool, error) {
+	_, err := q.insertCheckpointActionSuspension(ctx, checkpointID, actionID, seq, waitName, state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -82,4 +82,19 @@ func (q CheckpointActionSuspensionQueries) AddSuspension(ctx context.Context, ch
 
 func (q CheckpointActionSuspensionQueries) FindSuspensions(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionSuspension, error) {
 	return q.findCheckpointActionSuspensions(ctx, checkpointID)
+}
+
+// AddResumeResponse records the response the seq'th suspension of an action is
+// resumed with. It reports false when that suspension already has one, and
+// writes nothing.
+func (q CheckpointActionResumeResponseQueries) AddResumeResponse(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, response serializable.Value, isError bool) (bool, error) {
+	_, err := q.insertCheckpointActionResumeResponse(ctx, checkpointID, actionID, seq, response, isError)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (q CheckpointActionResumeResponseQueries) FindResumeResponses(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionResumeResponse, error) {
+	return q.findCheckpointActionResumeResponses(ctx, checkpointID)
 }

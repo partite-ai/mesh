@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"slices"
 	"strconv"
 	"sync"
@@ -25,13 +26,16 @@ type storedCheckpoint struct {
 	cp             *checkpoint.Checkpoint
 	parts          []serializable.Value
 	results        map[string]*checkpoint.Result
-	suspended      map[string]bool
-	child          checkpoint.ID
+	// suspensions are each action's suspensions, in order, and responses the
+	// responses they were resumed with, in the same order.
+	suspensions map[string][]suspension
+	responses   map[string][]externaltool.ResumeResponse
+	child       checkpoint.ID
 }
 
 // Checkpointer holds checkpoints in memory, with the same rules as the
-// database: a checkpoint has at most one child, and an action at most one
-// result and one suspension.
+// database: a checkpoint has at most one child, an action at most one
+// result, and a suspension at most one response.
 type Checkpointer struct {
 	mu          sync.Mutex
 	next        int
@@ -86,7 +90,8 @@ func (c *Checkpointer) AddCheckpoint(_ context.Context, convo conversation.Conve
 		cp:             cp,
 		parts:          slices.Clone(n.Parts),
 		results:        make(map[string]*checkpoint.Result),
-		suspended:      make(map[string]bool),
+		suspensions:    make(map[string][]suspension),
+		responses:      make(map[string][]externaltool.ResumeResponse),
 	}
 	return id, nil
 }
@@ -117,7 +122,13 @@ func (c *Checkpointer) AddResult(_ context.Context, convo conversation.Conversat
 	return nil
 }
 
-func (c *Checkpointer) AddSuspension(_ context.Context, convo conversation.Conversation, id checkpoint.ID, actionID string) error {
+// suspension is what a suspension waits for and the state it resumes with.
+type suspension struct {
+	waitName string
+	state    serializable.Value
+}
+
+func (c *Checkpointer) AddSuspension(_ context.Context, convo conversation.Conversation, id checkpoint.ID, actionID string, waitName string, state serializable.Value) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	stored, err := c.find(convo, id)
@@ -127,10 +138,24 @@ func (c *Checkpointer) AddSuspension(_ context.Context, convo conversation.Conve
 	if !checkpointHasAction(stored.cp, actionID) {
 		return fmt.Errorf("checkpoint %s has no action %s", id, actionID)
 	}
-	if stored.suspended[actionID] {
+	if len(stored.suspensions[actionID]) > len(stored.responses[actionID]) {
 		return checkpoint.ErrNotDue
 	}
-	stored.suspended[actionID] = true
+	stored.suspensions[actionID] = append(stored.suspensions[actionID], suspension{waitName: waitName, state: state})
+	return nil
+}
+
+func (c *Checkpointer) AddResumeResponse(_ context.Context, convo conversation.Conversation, id checkpoint.ID, actionID string, response externaltool.ResumeResponse) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	stored, err := c.find(convo, id)
+	if err != nil {
+		return err
+	}
+	if len(stored.suspensions[actionID]) != len(stored.responses[actionID])+1 {
+		return checkpoint.ErrNotDue
+	}
+	stored.responses[actionID] = append(stored.responses[actionID], response)
 	return nil
 }
 
@@ -143,16 +168,27 @@ func (c *Checkpointer) Load(_ context.Context, convo conversation.Conversation, 
 	}
 	cp := *stored.cp
 	st := &checkpoint.State{
-		Checkpoint: &cp,
-		Results:    make(map[string]*checkpoint.Result, len(stored.results)),
-		Suspended:  make(map[string]bool, len(stored.suspended)),
-		HasChild:   stored.child != "",
+		Checkpoint:  &cp,
+		Results:     make(map[string]*checkpoint.Result, len(stored.results)),
+		Suspended:   make(map[string]bool, len(stored.suspensions)),
+		Resumptions: make(map[string]*checkpoint.Resumption, len(stored.responses)),
+		HasChild:    stored.child != "",
 	}
 	for k, v := range stored.results {
 		st.Results[k] = v
 	}
-	for k, v := range stored.suspended {
-		st.Suspended[k] = v
+	for actionID, suspensions := range stored.suspensions {
+		latest := suspensions[len(suspensions)-1]
+		responses := stored.responses[actionID]
+		if len(responses) < len(suspensions) {
+			st.Suspended[actionID] = true
+			continue
+		}
+		st.Resumptions[actionID] = &checkpoint.Resumption{
+			WaitName: latest.waitName,
+			State:    latest.state,
+			Response: responses[len(responses)-1],
+		}
 	}
 	return st, nil
 }

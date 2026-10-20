@@ -2,6 +2,7 @@ package graph
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -61,6 +62,7 @@ type Resolver struct {
 	conversationQueries                             conversation.ConversationQueries
 	conversationRequestQueries                      conversation.ConversationRequestQueries
 	requestOutputQueries                            conversation.ConversationRequestOutputQueries
+	boundaryDecisionQueries                         conversation.BoundaryDecisionQueries
 	mcpConnectionStore                              mcp.ConnectionStore
 	gateway                                         *mcp.Gateway
 	mcpRoundTripper                                 http.RoundTripper
@@ -85,6 +87,18 @@ type Resolver struct {
 	workspaceRegistry                               *workspace.Registry
 	workspaceDownloads                              *download.Issuer
 	memoryService                                   *memory.Service
+	accessPointQueries                              configuration.AccessPointQueries
+	accessPointIssuerQueries                        configuration.AccessPointIssuerQueries
+	accessPointClientQueries                        configuration.AccessPointClientQueries
+	accessPointClientSecretQueries                  configuration.AccessPointClientSecretQueries
+	boundaryQueries                                 configuration.BoundaryQueries
+	boundarySource                                  *confruntime.BoundarySource
+	boundaryDefinitions                             *confruntime.BoundaryDefinitions
+	routeProvider                                   *confruntime.RouteProvider
+
+	// publicBaseURL is the scheme and host access point URLs start with. When
+	// it is nil they are taken from the request.
+	publicBaseURL *url.URL
 }
 
 func NewResolver(
@@ -101,6 +115,7 @@ func NewResolver(
 	workspaceRegistry *workspace.Registry,
 	workspaceDownloads *download.Issuer,
 	memoryService *memory.Service,
+	publicBaseURL *url.URL,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -162,6 +177,15 @@ func NewResolver(
 		mcpConnectionSubscriptionQueries:     configuration.NewMcpConnectionSubscriptionQueries(db),
 		mcpConnectionTunnelKeyQueries:        configuration.NewMcpConnectionTunnelKeyQueries(db),
 		mcpTunnelStore:                       confruntime.NewMcpTunnelStore(db),
+		accessPointQueries:                   configuration.NewAccessPointQueries(db),
+		accessPointIssuerQueries:             configuration.NewAccessPointIssuerQueries(db),
+		accessPointClientQueries:             configuration.NewAccessPointClientQueries(db),
+		accessPointClientSecretQueries:       configuration.NewAccessPointClientSecretQueries(db),
+		boundaryQueries:                      configuration.NewBoundaryQueries(db),
+		boundarySource:                       confruntime.NewBoundarySource(db),
+		boundaryDefinitions:                  confruntime.NewBoundaryDefinitions(db),
+		routeProvider:                        confruntime.NewRouteProvider(db),
+		publicBaseURL:                        publicBaseURL,
 		apiKeyQueries:                        apiKeyQueries,
 		webhookDestinationQueries:            webhookDestinationQueries,
 		webhookHandlerQueries:                webhookHandlerQueries,
@@ -183,6 +207,7 @@ func NewResolver(
 		snapshotQueries:                 snapshotQueries,
 		conversationResourceQueries:     conversationResourceQueries,
 		conversationQueries:             conversationQueries,
+		boundaryDecisionQueries:         conversation.NewBoundaryDecisionQueries(db),
 		conversationRequestQueries:      conversationRequestQueries,
 		requestOutputQueries:            requestOutputQueries,
 		mcpConnectionStore:              mcpConnectionStore,
