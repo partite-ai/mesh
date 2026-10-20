@@ -291,8 +291,10 @@ paths:
       tags: [Requests]
       summary: Complete a task.
       description: >
-        Answers an open task of the request. The body is the task's output and must match the
-        task's `output_schema`; an output that does not is a 400 and leaves the task open.
+        Answers an open task of the request. The body is the task's response and must match the
+        task's `response_schema`; a response that does not is a 400 and leaves the task open.
+        A `tool_call_approval` is answered with `{"approved": true}` to let the call go ahead,
+        or with `approved` false to decline it, optionally with a `comment` for the agent.
       operationId: completeTask
       parameters:
         - $ref: "#/components/parameters/ConversationID"
@@ -303,7 +305,7 @@ paths:
         content:
           application/json:
             schema:
-              description: An object that matches the task's `output_schema`.
+              description: An object that matches the task's `response_schema`.
               type: object
               additionalProperties: true
       responses:
@@ -325,7 +327,10 @@ paths:
     post:
       tags: [Requests]
       summary: Cancel a task.
-      description: Declines an open task. The tool call that started it returns an error to the agent, and the request goes on.
+      description: >
+        Declines an open task, and the request goes on. For a `client_task`, the tool call that
+        started it returns an error to the agent. For a `tool_call_approval`, the call is declined,
+        as if it was answered with `approved` false.
       operationId: cancelTask
       parameters:
         - $ref: "#/components/parameters/ConversationID"
@@ -775,19 +780,40 @@ components:
               type: string
         - $ref: "#/components/schemas/TaskData"
     TaskData:
-      description: What a task holds.
+      description: >
+        What a task holds. `kind` says what the task is, and the task's details are under the
+        property named after it. Every kind has a `response_schema`, the JSON Schema of the
+        response that completes the task.
+      oneOf:
+        - $ref: "#/components/schemas/ClientTaskData"
+        - $ref: "#/components/schemas/ToolCallApprovalData"
+      discriminator:
+        propertyName: kind
+        mapping:
+          client_task: "#/components/schemas/ClientTaskData"
+          tool_call_approval: "#/components/schemas/ToolCallApprovalData"
+    ClientTaskData:
+      description: A task an agent sent with one of its client task definitions, such as a question for the user.
       type: object
-      required: [type, input, output_schema]
+      required: [kind, response_schema, client_task]
       properties:
-        type:
-          description: The task definition the task came from, such as `ask_question`.
-          type: string
-        input:
-          description: What the user needs to do the task. It matches the task definition's input schema.
+        kind:
+          const: client_task
+        response_schema:
+          description: The JSON Schema of the response that completes the task. It is the client task definition's output schema.
           type: object
           additionalProperties: true
-        output_schema:
-          description: The JSON Schema of the output that completes the task.
+        client_task:
+          $ref: "#/components/schemas/ClientTask"
+    ClientTask:
+      type: object
+      required: [name, input]
+      properties:
+        name:
+          description: The client task definition the task came from, such as `ask_question`.
+          type: string
+        input:
+          description: What the user needs to do the task. It matches the client task definition's input schema.
           type: object
           additionalProperties: true
         presentations:
@@ -795,6 +821,62 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Presentation"
+    ToolCallApprovalData:
+      description: >
+        A tool call the agent wants to make, held until the user approves it. The
+        `response_schema` is always that of `ToolCallApprovalResponse`.
+      type: object
+      required: [kind, response_schema, tool_call_approval]
+      properties:
+        kind:
+          const: tool_call_approval
+        response_schema:
+          description: The JSON Schema of `ToolCallApprovalResponse`.
+          type: object
+          additionalProperties: true
+        tool_call_approval:
+          $ref: "#/components/schemas/ToolCallApproval"
+    ToolCallApproval:
+      type: object
+      required: [tool, arguments, decision_id]
+      properties:
+        tool:
+          $ref: "#/components/schemas/ApprovalTool"
+        arguments:
+          description: The arguments the call will be made with.
+          type: object
+          additionalProperties: true
+        message:
+          description: Why the call needs approval, for the user to read, when there is a reason.
+          type: string
+        decision_id:
+          description: An ID an admin can look up to see why approval was asked for.
+          type: string
+    ApprovalTool:
+      description: >
+        The tool a call is for. `kind` is `mcp_tool`, `particle_tool`,
+        `task`, `resource_reader`, `skill_tool` or `memory_tool`, and the tool's details are under
+        the property named after it, such as `mcp_tool: {connection_id, name}`.
+      type: object
+      required: [kind, name]
+      properties:
+        kind:
+          type: string
+        name:
+          description: The tool's name, as the agent sees it.
+          type: string
+      additionalProperties: true
+    ToolCallApprovalResponse:
+      description: The response that completes a `tool_call_approval`.
+      type: object
+      required: [approved]
+      properties:
+        approved:
+          description: Whether the tool call may be made.
+          type: boolean
+        comment:
+          description: Why, for the agent to read when the call is declined.
+          type: string
     Presentation:
       description: One way a client can present a task to the user. `type` says what `content` holds.
       oneOf:
@@ -881,7 +963,7 @@ components:
         mime_type:
           type: string
     Reference:
-      description: 'An object with one key, `$ref`, whose value names the resource, such as `resource://r1`.'
+      description: "An object with one key, `$ref`, whose value names the resource, such as `resource://r1`."
       type: object
       additionalProperties:
         type: string
@@ -923,7 +1005,18 @@ components:
           type: string
         event:
           type: string
-          enum: [started, task, task_response, message, thinking, response, request_error, cancelled, server_error]
+          enum:
+            [
+              started,
+              task,
+              task_response,
+              message,
+              thinking,
+              response,
+              request_error,
+              cancelled,
+              server_error,
+            ]
         data:
           type: string
           contentMediaType: application/json
@@ -981,7 +1074,7 @@ components:
         type:
           const: task_response
         data:
-          description: The task's output, or the string `cancelled` when the task was cancelled.
+          description: The task's response, or the string `cancelled` when the task was cancelled.
           oneOf:
             - type: object
               additionalProperties: true

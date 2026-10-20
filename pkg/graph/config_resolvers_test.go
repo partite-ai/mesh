@@ -63,7 +63,7 @@ func TestGettersOfMissingRecordsReturnNull(t *testing.T) {
 			return q.Route(ctx, common.EntityID[configuration.Route](missing))
 		},
 		"taskDefinition": func(ctx context.Context) (any, error) {
-			return q.TaskDefinition(ctx, common.EntityID[configuration.TaskDefinition](missing))
+			return q.ClientTaskDefinition(ctx, common.EntityID[configuration.TaskDefinition](missing))
 		},
 		"skill": func(ctx context.Context) (any, error) {
 			return q.Skill(ctx, common.EntityID[configuration.Skill](missing))

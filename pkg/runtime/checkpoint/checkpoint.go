@@ -2,6 +2,7 @@ package checkpoint
 
 import (
 	"errors"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -101,9 +102,22 @@ type New struct {
 // State is a checkpoint with what has happened to its actions since.
 type State struct {
 	*Checkpoint
-	Results   map[string]*Result
+	Results map[string]*Result
+	// Suspended are the actions waiting now: their latest suspension has no
+	// response yet.
 	Suspended map[string]bool
-	HasChild  bool
+	// Resumptions are what each action whose latest suspension has its
+	// response resumes with.
+	Resumptions map[string]*Resumption
+	HasChild    bool
+}
+
+// A Resumption is an action's latest suspension, with the response it waited
+// for.
+type Resumption struct {
+	WaitName string
+	State    serializable.Value
+	Response externaltool.ResumeResponse
 }
 
 func (s *State) Action(actionID string) (*Action, bool) {

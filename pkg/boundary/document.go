@@ -17,11 +17,16 @@ import (
 // evaluation slow.
 const costLimit = 100_000
 
-// Effect is what a rule does when it applies. Deny is the only effect: a
-// boundary only takes away.
+// Effect is what a rule does when it applies. A boundary only takes away: a
+// rule refuses an action, or makes a tool call wait for the user to approve
+// it.
 type Effect string
 
-const Deny Effect = "deny"
+const (
+	Deny Effect = "deny"
+	// Ask makes a tool call wait for the user to approve it.
+	Ask Effect = "ask"
+)
 
 // document is a boundary as it is written.
 type document struct {
@@ -161,8 +166,11 @@ func Parse(id, source string) (*Boundary, error) {
 			problem("action must be one of %s", actionList())
 			continue
 		}
-		if written.Effect != Deny {
-			problem("effect must be deny")
+		switch {
+		case written.Effect == Ask && written.Action != ToolCall:
+			problem("effect ask is only for %s", ToolCall)
+		case written.Effect != Deny && written.Effect != Ask:
+			problem("effect must be deny or ask")
 		}
 		rule := &Rule{
 			Name:       written.Name,

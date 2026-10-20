@@ -917,25 +917,15 @@ func aguiTaskEvents(threadID, runID string, task conversation.RequestOutput) []a
 		}
 	}
 
-	data, _ := task.Data.(serializable.VMap)
-	interrupt := map[string]any{"id": id, "reason": "task"}
-	metadata := map[string]any{"presentations": []any{}}
-	if data != nil {
-		if taskType, ok := data.Get("task_type"); ok {
-			if s, ok := taskType.(serializable.VString); ok {
-				interrupt["reason"] = string(s)
-			}
-		}
-		if schema, ok := data.Get("output_schema"); ok && schema != nil {
-			interrupt["responseSchema"] = serializable.JsonMarshaller{Value: schema}
-		}
-		if input, ok := data.Get("input"); ok && input != nil {
-			metadata["input"] = serializable.JsonMarshaller{Value: input}
-		}
-		if presentations, ok := data.Get("presentations"); ok && presentations != nil {
-			metadata["presentations"] = serializable.JsonMarshaller{Value: presentations}
-		}
+	data := conversation.ReadTaskData(task.Data)
+	interrupt := map[string]any{"id": id, "reason": data.Kind}
+	if name, ok := serializable.GetMapValue[string](data.Details, "name"); ok && data.Kind == conversation.TaskKindClientTask {
+		interrupt["reason"] = name
 	}
+	if data.ResponseSchema != nil {
+		interrupt["responseSchema"] = serializable.JsonMarshaller{Value: data.ResponseSchema}
+	}
+	metadata := map[string]any{"kind": data.Kind, data.Kind: serializable.JsonMarshaller{Value: data.Details}}
 	interrupt["metadata"] = metadata
 	return []aguiEvent{{"type": "RUN_FINISHED", "threadId": threadID, "runId": runID,
 		"outcome": map[string]any{"type": "interrupt", "interrupts": []any{interrupt}}}}
@@ -950,10 +940,8 @@ func aguiA2UIOperations(task conversation.RequestOutput) ([]any, bool) {
 		return nil, false
 	}
 	var input serializable.Value = serializable.NewMap()
-	if data, ok := task.Data.(serializable.VMap); ok {
-		if v, ok := data.Get("input"); ok && v != nil {
-			input = v
-		}
+	if v, ok := conversation.ReadTaskData(task.Data).Details.Get("input"); ok && v != nil {
+		input = v
 	}
 	return aguiA2UISurfaceOperations(task, form, "open", input)
 }
@@ -986,11 +974,11 @@ func aguiSurfaceSnapshot(task conversation.RequestOutput, operations []any) agui
 
 // aguiA2UIForm returns the content of a task's a2ui presentation.
 func aguiA2UIForm(task conversation.RequestOutput) (serializable.VMap, bool) {
-	data, ok := task.Data.(serializable.VMap)
-	if !ok {
+	data := conversation.ReadTaskData(task.Data)
+	if data.Kind != conversation.TaskKindClientTask {
 		return nil, false
 	}
-	presentations, ok := data.Get("presentations")
+	presentations, ok := data.Details.Get("presentations")
 	if !ok {
 		return nil, false
 	}

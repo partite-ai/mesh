@@ -24,13 +24,18 @@ const (
 	// WouldDeny is an allowed action that report-only rules or boundaries
 	// would have refused.
 	WouldDeny Outcome = "would_deny"
+	// Asked is a tool call that waits for the user to approve it.
+	Asked Outcome = "ask"
+	// WouldAsk is an allowed tool call that report-only rules would have
+	// made wait for approval.
+	WouldAsk Outcome = "would_ask"
 )
 
 // Reason is why a decision refused, or would have.
 type Reason string
 
 const (
-	// ReasonRule is a deny rule that applied.
+	// ReasonRule is a rule that applied.
 	ReasonRule Reason = "rule"
 	// ReasonError is an expression that failed, which refuses like a rule
 	// that applies.
@@ -183,19 +188,33 @@ func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decis
 }
 
 // decideOutcome sets the outcome of decision from the evaluated rules: the
-// first enforced rule that refused or failed denies, and otherwise the first
-// report-only one would have.
+// first enforced rule that denies or fails denies; otherwise the first
+// enforced one that asks makes the call wait for approval; otherwise the
+// first report-only one says what would have happened.
 func decideOutcome(decision *Decision, evaluated []evaluatedRule) {
-	refusing := func(rule evaluatedRule) bool { return rule.refuses || rule.failed }
-	enforcedRefusing := func(rule evaluatedRule) bool { return rule.enforced && refusing(rule) }
-	i := slices.IndexFunc(evaluated, enforcedRefusing)
-	decision.Outcome = Denied
-	if i < 0 {
-		i = slices.IndexFunc(evaluated, refusing)
-		decision.Outcome = WouldDeny
+	// An expression that fails refuses, whatever the rule's effect.
+	denies := func(rule evaluatedRule) bool { return rule.failed || (rule.refuses && rule.rule.Effect == Deny) }
+	asks := func(rule evaluatedRule) bool { return !rule.failed && rule.refuses && rule.rule.Effect == Ask }
+	enforced := func(applies func(evaluatedRule) bool) func(evaluatedRule) bool {
+		return func(rule evaluatedRule) bool { return rule.enforced && applies(rule) }
+	}
+	decision.Outcome = Allowed
+	i := -1
+	for _, candidate := range []struct {
+		applies func(evaluatedRule) bool
+		outcome Outcome
+	}{
+		{enforced(denies), Denied},
+		{enforced(asks), Asked},
+		{denies, WouldDeny},
+		{asks, WouldAsk},
+	} {
+		if i = slices.IndexFunc(evaluated, candidate.applies); i >= 0 {
+			decision.Outcome = candidate.outcome
+			break
+		}
 	}
 	if i < 0 {
-		decision.Outcome = Allowed
 		return
 	}
 	refused := evaluated[i]

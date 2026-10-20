@@ -144,6 +144,20 @@ func (t MemoryTool) Tool() Tool {
 	return Tool{Kind: KindMemoryTool, Name: t.Name, MemoryTool: t}
 }
 
+// shown is the tool as a user is shown it: its kind, its name, and the
+// object of its kind.
+func (t Tool) shown() map[string]any {
+	kinds := map[string]any{
+		KindMCPTool:        t.MCPTool,
+		KindParticleTool:   t.ParticleTool,
+		KindTask:           t.Task,
+		KindResourceReader: t.ResourceReader,
+		KindSkillTool:      t.SkillTool,
+		KindMemoryTool:     t.MemoryTool,
+	}
+	return map[string]any{"kind": t.Kind, "name": t.Name, t.Kind: kinds[t.Kind]}
+}
+
 // ToolDescriber says what tool a URL of one scheme calls, as rules see it.
 // The URL is how the runtime routes a call, so it is read only by the package
 // that made it, and never shown to rules.

@@ -10,6 +10,9 @@ models:
   - name: CheckpointActionSuspension
     skip_create_parameters: true
     skip_update_parameters: true
+  - name: CheckpointActionResumeResponse
+    skip_create_parameters: true
+    skip_update_parameters: true
   - name: WorkItem
     skip_create_parameters: true
     skip_update_parameters: true

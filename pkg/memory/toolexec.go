@@ -82,6 +82,10 @@ type ToolExecutor struct {
 
 var _ externaltool.ToolExecutor = (*ToolExecutor)(nil)
 
+func (e *ToolExecutor) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return nil, externaltool.ErrNeverSuspends
+}
+
 func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	if req.ToolURL == nil {
 		return nil, fmt.Errorf("memory: a tool call with no URL")

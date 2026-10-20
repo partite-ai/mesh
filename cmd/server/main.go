@@ -425,7 +425,6 @@ func run(ctx context.Context) error {
 		mcpQueueDB,
 		mcpRequestStore,
 		conversationMeshes,
-		mcpGateway,
 	)
 	defer asyncDeliveryHandler.Close()
 

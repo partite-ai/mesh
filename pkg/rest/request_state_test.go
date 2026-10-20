@@ -106,7 +106,9 @@ func TestRequestRepresentationStatus(t *testing.T) {
 			f.add(conversation.RequestOutputTypeTask, taskData("which?"), noReply)
 		}, "waiting", func(t *testing.T, got map[string]any) {
 			tasks, _ := got["tasks"].([]any)
-			if len(tasks) != 1 || tasks[0].(map[string]any)["type"] != "ask_question" || tasks[0].(map[string]any)["id"] == "" {
+			task, _ := tasks[0].(map[string]any)
+			clientTask, _ := task["client_task"].(map[string]any)
+			if len(tasks) != 1 || task["kind"] != "client_task" || clientTask["name"] != "ask_question" || task["id"] == "" {
 				t.Errorf("tasks = %v", got["tasks"])
 			}
 		}},
@@ -266,12 +268,14 @@ func TestStreamRequestEventsNamesAnErrorRequestError(t *testing.T) {
 	}
 }
 
-// A task event names the task's type as type, as the request's tasks list
-// does.
-func TestRequestOutputJSONNamesTheTaskType(t *testing.T) {
+// A task event gives the task's kind, and its details under the kind, as the
+// request's tasks list does. A task written before tasks had kinds is a
+// client task.
+func TestRequestOutputJSONGivesTheTaskKind(t *testing.T) {
 	output := conversation.RequestOutput{OutputType: conversation.RequestOutputTypeTask, Data: taskData("Ship it?")}
 	data, _ := encode(t, requestOutputJSON(output))["data"].(map[string]any)
-	if data["type"] != "ask_question" || data["task_type"] != nil || data["input"] == nil {
-		t.Errorf("data = %v, want type ask_question and no task_type", data)
+	clientTask, _ := data["client_task"].(map[string]any)
+	if data["kind"] != "client_task" || clientTask["name"] != "ask_question" || clientTask["input"] == nil || data["task_type"] != nil {
+		t.Errorf("data = %v, want a client task named ask_question", data)
 	}
 }

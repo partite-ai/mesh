@@ -517,7 +517,7 @@ func (a *routePaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration
 type taskDefinitionPaginatedQueryAdapter struct {
 	q       configuration.TaskDefinitionQueries
 	order   model.Order
-	orderBy model.TaskDefinitionOrderBy
+	orderBy model.ClientTaskDefinitionOrderBy
 	query   optional.Optional[string]
 }
 
@@ -540,9 +540,9 @@ func (a *taskDefinitionPaginatedQueryAdapter) List(ctx context.Context, pp *comm
 	}
 
 	switch a.orderBy {
-	case model.TaskDefinitionOrderByCreatedAt:
+	case model.ClientTaskDefinitionOrderByCreatedAt:
 		op.OrderBy = optional.Of(configuration.SortColumnCreatedAt)
-	case model.TaskDefinitionOrderByName:
+	case model.ClientTaskDefinitionOrderByName:
 		op.OrderBy = optional.Of(configuration.SortColumnName)
 	}
 	return a.q.FindAllTaskDefinitions(ctx, op)
@@ -552,8 +552,8 @@ func (a *taskDefinitionPaginatedQueryAdapter) CursorToPageInfo(cursor string) st
 	return cursor
 }
 
-func (a *taskDefinitionPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.TaskDefinition, string]) *model.TaskDefinitionEdge {
-	return &model.TaskDefinitionEdge{
+func (a *taskDefinitionPaginatedQueryAdapter) MakeEdge(row *common.PagedRow[configuration.TaskDefinition, string]) *model.ClientTaskDefinitionEdge {
+	return &model.ClientTaskDefinitionEdge{
 		Node:   &row.Row,
 		Cursor: row.Cursor,
 	}

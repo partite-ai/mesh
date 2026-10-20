@@ -310,7 +310,7 @@ func TestAGUITaskEventsInterrupt(t *testing.T) {
 		t.Fatalf("events = %v", events)
 	}
 	id := task.ID.ExternalRepresentation()
-	want := `{"outcome":{"interrupts":[{"id":"` + id + `","metadata":{"input":{"question":"Ship it?"},"presentations":[]},"reason":"confirmation","responseSchema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]}}],"type":"interrupt"},"runId":"run","threadId":"thread","type":"RUN_FINISHED"}`
+	want := `{"outcome":{"interrupts":[{"id":"` + id + `","metadata":{"client_task":{"name":"confirmation","input":{"question":"Ship it?"},"presentations":[]},"kind":"client_task"},"reason":"confirmation","responseSchema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]}}],"type":"interrupt"},"runId":"run","threadId":"thread","type":"RUN_FINISHED"}`
 	if got := eventJSON(t, events[0]); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

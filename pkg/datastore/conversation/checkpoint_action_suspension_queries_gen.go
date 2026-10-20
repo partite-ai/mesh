@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
+	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/modelg"
 	"strings"
 )
@@ -50,7 +51,7 @@ func (q *generatedCheckpointActionSuspensionQueries) findCheckpointActionSuspens
 	sqlText__ += "SELECT * FROM checkpoint_action_suspension WHERE checkpoint_id = "
 	sqlText__ += vars__.CreatePlaceholder("checkpoint_id", converters.EntityIDValuer(checkpointID))
 	sqlText__ += " "
-	sqlText__ += "; "
+	sqlText__ += "ORDER BY action_id, seq; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return nil, buildErr
@@ -80,6 +81,8 @@ func (q *generatedCheckpointActionSuspensionQueries) findCheckpointActionSuspens
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__4 := converters.SerializableValueScanner(&result__.State)
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -88,6 +91,15 @@ func (q *generatedCheckpointActionSuspensionQueries) findCheckpointActionSuspens
 
 			case "action_id":
 				targets__[i__] = &result__.ActionID
+
+			case "seq":
+				targets__[i__] = &result__.Seq
+
+			case "wait_name":
+				targets__[i__] = &result__.WaitName
+
+			case "state":
+				targets__[i__] = cvt__4
 
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
@@ -117,7 +129,7 @@ func (q *generatedCheckpointActionSuspensionQueries) findCheckpointActionSuspens
 
 }
 
-func (q *generatedCheckpointActionSuspensionQueries) insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string) (*CheckpointActionSuspension, error) {
+func (q *generatedCheckpointActionSuspensionQueries) insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, waitName string, state serializable.Value) (*CheckpointActionSuspension, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -130,7 +142,7 @@ func (q *generatedCheckpointActionSuspensionQueries) insertCheckpointActionSuspe
 	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
-	sqlText__ += "checkpoint_action_suspension(checkpoint_id, action_id, created_at) "
+	sqlText__ += "checkpoint_action_suspension(checkpoint_id, action_id, seq, wait_name, state, created_at) "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("checkpoint_id", converters.EntityIDValuer(checkpointID))
@@ -138,8 +150,17 @@ func (q *generatedCheckpointActionSuspensionQueries) insertCheckpointActionSuspe
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("action_id", actionID)
 	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("seq", seq)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("wait_name", waitName)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("state", converters.SerializableValueValuer(state))
+	sqlText__ += " "
 	sqlText__ += ", NOW()) "
-	sqlText__ += "ON CONFLICT (checkpoint_id, action_id) DO NOTHING "
+	sqlText__ += "ON CONFLICT (checkpoint_id, action_id, seq) DO NOTHING "
 	sqlText__ += "RETURNING *; "
 
 	var result__ CheckpointActionSuspension
@@ -153,6 +174,8 @@ func (q *generatedCheckpointActionSuspensionQueries) insertCheckpointActionSuspe
 	cvt__0 := converters.EntityIDScanner(&result__.CheckpointID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
+
+	cvt__4 := converters.SerializableValueScanner(&result__.State)
 
 	var targets__ []any
 
@@ -177,6 +200,15 @@ func (q *generatedCheckpointActionSuspensionQueries) insertCheckpointActionSuspe
 
 				case "action_id":
 					targets__[i__] = &result__.ActionID
+
+				case "seq":
+					targets__[i__] = &result__.Seq
+
+				case "wait_name":
+					targets__[i__] = &result__.WaitName
+
+				case "state":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

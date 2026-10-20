@@ -79,22 +79,15 @@ func taskJSON(task conversation.RequestOutput) map[string]any {
 	return m
 }
 
-// taskDataJSON is what a task holds: its type, input, output schema and
-// presentations. The stored task_type is sent as type.
+// taskDataJSON is what a task holds: its kind, the schema of what completes
+// it, and its details under the name of its kind.
 func taskDataJSON(data serializable.Value) map[string]any {
-	m := map[string]any{}
-	fields, ok := data.(serializable.VMap)
-	if !ok {
-		return m
+	task := conversation.ReadTaskData(data)
+	return map[string]any{
+		"kind":            task.Kind,
+		"response_schema": serializable.JsonMarshaller{Value: task.ResponseSchema},
+		task.Kind:         serializable.JsonMarshaller{Value: task.Details},
 	}
-	for key, value := range fields.Items() {
-		name := key
-		if key == "task_type" {
-			name = "type"
-		}
-		m[name] = serializable.JsonMarshaller{Value: value}
-	}
-	return m
 }
 
 // outputText is an output's data as text: the string it holds, or its JSON.

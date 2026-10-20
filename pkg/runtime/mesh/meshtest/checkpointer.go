@@ -4,6 +4,7 @@ package meshtest
 import (
 	"context"
 	"errors"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ func TestCheckpointer(t *testing.T, newStore func(t *testing.T) Store) {
 		{"OneChildPerCheckpoint", testOneChildPerCheckpoint},
 		{"OneResultPerAction", testOneResultPerAction},
 		{"OneSuspensionPerAction", testOneSuspensionPerAction},
+		{"ResponsesResumeTheCall", testResponsesResumeTheCall},
 		{"History", testHistory},
 		{"Failure", testFailure},
 		{"CountSteps", testCountSteps},
@@ -233,7 +235,7 @@ func testOneSuspensionPerAction(t *testing.T, s *checkpointerTest) {
 
 	suspend := func() error {
 		return s.do(func(ctx context.Context, c mesh.Checkpointer) error {
-			return c.AddSuspension(ctx, convo, id, "a")
+			return c.AddSuspension(ctx, convo, id, "a", "test.wait", nil)
 		})
 	}
 	if err := suspend(); err != nil {
@@ -246,6 +248,56 @@ func testOneSuspensionPerAction(t *testing.T, s *checkpointerTest) {
 	st := s.load(convo, id)
 	if !st.Suspended["a"] || st.ToolCallDue("a") || !st.ResultDue("a") {
 		t.Errorf("suspended %v, call due %v, result due %v", st.Suspended["a"], st.ToolCallDue("a"), st.ResultDue("a"))
+	}
+}
+
+// A call whose suspension has its response is due to resume from it, with what
+// it waited for and the state it saved. It can suspend again, and resumes from
+// its latest suspension. Each suspension takes one response.
+func testResponsesResumeTheCall(t *testing.T, s *checkpointerTest) {
+	convo, req := s.store.NewRequest(t)
+	id := s.mustAdd(convo, &checkpoint.New{RequestID: req, NodeID: "agent", Actions: []*checkpoint.Action{toolCall("a")}})
+	suspend := func(waitName, state string) error {
+		return s.do(func(ctx context.Context, c mesh.Checkpointer) error {
+			return c.AddSuspension(ctx, convo, id, "a", waitName, text(state))
+		})
+	}
+	respond := func(v string, isError bool) error {
+		return s.do(func(ctx context.Context, c mesh.Checkpointer) error {
+			return c.AddResumeResponse(ctx, convo, id, "a", externaltool.ResumeResponse{Value: text(v), IsError: isError})
+		})
+	}
+
+	if err := respond("too soon", false); !errors.Is(err, checkpoint.ErrNotDue) {
+		t.Fatalf("resuming a call that doesn't wait: err = %v, want ErrNotDue", err)
+	}
+	if err := suspend("test.first", "first state"); err != nil {
+		t.Fatal(err)
+	}
+	if err := respond("first", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := respond("again", false); !errors.Is(err, checkpoint.ErrNotDue) {
+		t.Fatalf("a second response: err = %v, want ErrNotDue", err)
+	}
+	st := s.load(convo, id)
+	r := st.Resumptions["a"]
+	if st.Suspended["a"] || !st.ToolCallDue("a") || r == nil || r.WaitName != "test.first" || r.State != text("first state") || r.Response.Value != text("first") || r.Response.IsError {
+		t.Fatalf("responded: suspended %v, due %v, resumption %+v", st.Suspended["a"], st.ToolCallDue("a"), r)
+	}
+
+	if err := suspend("test.second", "second state"); err != nil {
+		t.Fatalf("suspending again: %v", err)
+	}
+	if st := s.load(convo, id); !st.Suspended["a"] || st.ToolCallDue("a") || st.Resumptions["a"] != nil {
+		t.Fatalf("suspended again: suspended %v, due %v, resumption %+v", st.Suspended["a"], st.ToolCallDue("a"), st.Resumptions["a"])
+	}
+	if err := respond("second", true); err != nil {
+		t.Fatal(err)
+	}
+	r = s.load(convo, id).Resumptions["a"]
+	if r == nil || r.WaitName != "test.second" || r.State != text("second state") || r.Response.Value != text("second") || !r.Response.IsError {
+		t.Errorf("resumption = %+v, want the second suspension with its error response", r)
 	}
 }
 

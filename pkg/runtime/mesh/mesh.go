@@ -3,6 +3,7 @@ package mesh
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -90,10 +91,12 @@ func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inp
 
 const startActionID = "start"
 
-// Resume records the result of a tool call that replied later. It runs in the
+// Resume resumes a suspended tool call, such as one that started a task or
+// one whose reply comes later, with the response it waited for: it records
+// the response, and schedules the call to go on with it. It runs in the
 // caller's write transaction, and returns checkpoint.ErrNotDue when the call
-// already has a result or its request has ended.
-func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, token checkpoint.ResumeToken, response *externaltool.CallResponse) error {
+// isn't waiting, already has a result, or its request has ended.
+func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, token checkpoint.ResumeToken, response externaltool.ResumeResponse) error {
 	if token.IsStep() {
 		return errors.Enhanced(
 			fmt.Errorf("resume token %s is not a tool call", token.Checkpoint()),
@@ -104,18 +107,15 @@ func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, toke
 	if err != nil {
 		return err
 	}
-	ctx = eventhooks.WithHooks(ctx, convo, st.RequestID, m.eventHooks...)
-	ctx = trace.SetCheckpoint(ctx, st.ID)
+	if !st.ResultDue(token.Action()) {
+		return checkpoint.ErrNotDue
+	}
 	err = convo.UpdateRequest(ctx, st.RequestID, func(ctx context.Context, req conversation.Request) error {
-		values, err := toolResponseToValues(ctx, convo, response)
-		if err != nil {
-			return fmt.Errorf("failed to convert tool response to values: %w", err)
+		if err := m.checkpointer.AddResumeResponse(ctx, convo, st.ID, token.Action(), response); err != nil {
+			return err
 		}
-		return m.join(ctx, &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}, st.ID, &checkpoint.Result{
-			ActionID: token.Action(),
-			Results:  values,
-			IsError:  response.IsError,
-		})
+		n := &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}
+		return n.dispatch(ctx, token, time.Time{})
 	})
 	if errors.Is(err, conversation.ErrRequestNotActive) {
 		// The request ended while the call waited: there is nothing to resume.

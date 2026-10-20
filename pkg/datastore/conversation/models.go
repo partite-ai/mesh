@@ -306,19 +306,43 @@ type checkpointActionResultQueries interface {
 	findCheckpointActionResults(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionResult, error)
 }
 
-// A CheckpointActionSuspension records that an action waits for a reply that
-// arrives later. An action has at most one.
+// A CheckpointActionSuspension records that an action waits for a response
+// that arrives later. A resumed action can suspend again, so Seq numbers its
+// suspensions, and it resumes from the latest. WaitName says what it waits
+// for, and State is what the tool that suspended needs to resume.
 type CheckpointActionSuspension struct {
-	CheckpointID CheckpointID `modelg:"immutable"`
-	ActionID     string       `modelg:"immutable"`
-	CreatedAt    time.Time    `modelg:"computed"`
+	CheckpointID CheckpointID       `modelg:"immutable"`
+	ActionID     string             `modelg:"immutable"`
+	Seq          int                `modelg:"immutable"`
+	WaitName     string             `modelg:"immutable"`
+	State        serializable.Value `modelg:"immutable"`
+	CreatedAt    time.Time          `modelg:"computed"`
 }
 
 type checkpointActionSuspensionQueries interface {
 	// insertCheckpointActionSuspension returns sql.ErrNoRows when the action
-	// is already suspended.
-	insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string) (*CheckpointActionSuspension, error)
+	// already has a suspension seq.
+	insertCheckpointActionSuspension(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, waitName string, state serializable.Value) (*CheckpointActionSuspension, error)
 	findCheckpointActionSuspensions(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionSuspension, error)
+}
+
+// A CheckpointActionResumeResponse is the response a suspension of an action is
+// resumed with, such as a user's reply to a task. An error response holds
+// what the model is told. A suspension has at most one.
+type CheckpointActionResumeResponse struct {
+	CheckpointID CheckpointID       `modelg:"immutable"`
+	ActionID     string             `modelg:"immutable"`
+	Seq          int                `modelg:"immutable"`
+	Response     serializable.Value `modelg:"immutable"`
+	IsError      bool               `modelg:"immutable"`
+	CreatedAt    time.Time          `modelg:"computed"`
+}
+
+type checkpointActionResumeResponseQueries interface {
+	// insertCheckpointActionResumeResponse returns sql.ErrNoRows when the
+	// suspension already has its response.
+	insertCheckpointActionResumeResponse(ctx context.Context, checkpointID CheckpointID, actionID string, seq int, response serializable.Value, isError bool) (*CheckpointActionResumeResponse, error)
+	findCheckpointActionResumeResponses(ctx context.Context, checkpointID CheckpointID) ([]*CheckpointActionResumeResponse, error)
 }
 
 // A WorkItem is work scheduled on this mesh, waiting for a worker to take it.

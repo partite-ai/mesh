@@ -14,7 +14,7 @@ import (
 )
 
 // taskUIFormsFromInput returns the UI forms given in a task definition's input.
-func taskUIFormsFromInput(in []*model.TaskUIFormInput) []task.UIForm {
+func taskUIFormsFromInput(in []*model.ClientTaskUIFormInput) []task.UIForm {
 	forms := make([]task.UIForm, 0, len(in))
 	for _, f := range in {
 		if f == nil {
@@ -48,7 +48,7 @@ func checkTaskUIForms(forms []task.UIForm, input *serializable.TMap, output *ser
 
 // taskUIFormsAfterUpdate returns the UI forms a task definition has after an
 // update: the ones given, or else the stored ones.
-func (r *Resolver) taskUIFormsAfterUpdate(ctx context.Context, taskDefinitionID configuration.TaskDefinitionID, given graphql.Omittable[[]*model.TaskUIFormInput]) ([]task.UIForm, error) {
+func (r *Resolver) taskUIFormsAfterUpdate(ctx context.Context, taskDefinitionID configuration.TaskDefinitionID, given graphql.Omittable[[]*model.ClientTaskUIFormInput]) ([]task.UIForm, error) {
 	if given.IsSet() {
 		return taskUIFormsFromInput(given.Value()), nil
 	}

@@ -54,7 +54,7 @@ func TestCreateTaskDefinitionOverwriteExisting(t *testing.T) {
 	defer done()
 
 	overwrite := true
-	created, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	created, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "approve_plan",
 		Description:       "Approve a plan.",
 		InputMessageType:  objectSchema(t, "plan", "The plan"),
@@ -65,7 +65,7 @@ func TestCreateTaskDefinitionOverwriteExisting(t *testing.T) {
 	}
 
 	// Without the flag a second definition of the name is still refused.
-	if _, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	if _, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "approve_plan",
 		Description:       "Again.",
 		InputMessageType:  objectSchema(t, "plan", "The plan"),
@@ -76,7 +76,7 @@ func TestCreateTaskDefinitionOverwriteExisting(t *testing.T) {
 
 	// With it, the existing definition takes the new description and schemas
 	// and keeps its ID.
-	overwritten, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	overwritten, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "approve_plan",
 		Description:       "Approve or reject a plan.",
 		InputMessageType:  objectSchema(t, "proposal", "The proposal"),
@@ -100,7 +100,7 @@ func TestCreateTaskDefinitionOverwriteExisting(t *testing.T) {
 	}
 
 	// A name nothing has yet is created as usual.
-	fresh, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	fresh, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "rate_answer",
 		Description:       "Rate an answer.",
 		InputMessageType:  objectSchema(t, "answer", "The answer"),
@@ -120,7 +120,7 @@ func TestCreateTaskDefinitionOverwriteExisting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replaced, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	replaced, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "ask_question",
 		Description:       "Ask our way.",
 		InputMessageType:  objectSchema(t, "question", "The question"),
@@ -155,7 +155,7 @@ func TestCopyAgentCopiesTasks(t *testing.T) {
 	}
 	defer done()
 
-	approve, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	approve, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "approve_plan",
 		Description:       "Approve a plan.",
 		InputMessageType:  objectSchema(t, "plan", "The plan"),
@@ -174,9 +174,9 @@ func TestCopyAgentCopiesTasks(t *testing.T) {
 		TaskInstructions: "Plan things.",
 		ModelComplexity:  runtimemodel.ComplexityMedium,
 		InputMessageType: &serializable.TMap{},
-		Tasks: graphql.OmittableOf([]*model.NewTaskAgentAssociation{
-			{TaskDefinitionID: approve.ID},
-			{TaskDefinitionID: askQuestion.ID},
+		ClientTasks: graphql.OmittableOf([]*model.NewClientTaskAgentAssociation{
+			{ClientTaskDefinitionID: approve.ID},
+			{ClientTaskDefinitionID: askQuestion.ID},
 		}),
 	})
 	if err != nil {

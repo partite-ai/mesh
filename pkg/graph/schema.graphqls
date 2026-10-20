@@ -188,12 +188,12 @@ scalar BoundaryID
   )
   @jsonSchema(schema: { type: "string" })
 
-scalar TaskDefinitionID
+scalar ClientTaskDefinitionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionID"
   )
   @jsonSchema(schema: { type: "string" })
-scalar TaskAgentAssociationID
+scalar ClientTaskAgentAssociationID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
@@ -307,7 +307,7 @@ enum RouteOrderBy {
   CREATED_AT
 }
 
-enum TaskDefinitionOrderBy {
+enum ClientTaskDefinitionOrderBy {
   NAME
   CREATED_AT
 }
@@ -492,7 +492,7 @@ type AgentVersion
   inboundLinks: [Link!]!
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
-  tasks: [TaskAgentAssociation!]!
+  clientTasks: [ClientTaskAgentAssociation!]!
   skills: [SkillAgentAssociation!]!
 
   """
@@ -1653,14 +1653,14 @@ type RouteEdge {
   cursor: String!
 }
 
-type TaskDefinitionConnection {
+type ClientTaskDefinitionConnection {
   totalCount: Int!
   pageInfo: PageInfo!
-  edges: [TaskDefinitionEdge!]!
+  edges: [ClientTaskDefinitionEdge!]!
 }
 
-type TaskDefinitionEdge {
-  node: TaskDefinition!
+type ClientTaskDefinitionEdge {
+  node: ClientTaskDefinition!
   cursor: String!
 }
 
@@ -1865,15 +1865,15 @@ type Query {
   "Status of an in-flight OAuth exchange. Used by clients (esp. for DEVICE flows) to poll until status transitions away from PENDING."
   particleOAuthExchange(id: String!): ParticleOAuthExchange
 
-  taskDefinitions(
+  clientTaskDefinitions(
     first: Int! = 10
     after: String
-    order_by: TaskDefinitionOrderBy! = NAME
+    order_by: ClientTaskDefinitionOrderBy! = NAME
     order: Order! = ASC
     query: String
-  ): TaskDefinitionConnection!
-  taskDefinition(id: TaskDefinitionID!): TaskDefinition
-  taskDefinitionByName(name: String!): TaskDefinition
+  ): ClientTaskDefinitionConnection!
+  clientTaskDefinition(id: ClientTaskDefinitionID!): ClientTaskDefinition
+  clientTaskDefinitionByName(name: String!): ClientTaskDefinition
 
   skills(
     first: Int! = 10
@@ -2237,7 +2237,7 @@ input NewAgent {
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -2255,7 +2255,7 @@ input UpdateMeshAgent {
   sendMessagesToUser: Boolean
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -2277,7 +2277,7 @@ input UpdateAgent {
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -2321,11 +2321,11 @@ input NewMcpConnectionAgentAssociation {
   toolNamePattern: String
 }
 
-input NewTaskAgentAssociation {
+input NewClientTaskAgentAssociation {
   """
-  The ID of the task definition to expose to this agent version as a tool.
+  The ID of the client task definition to expose to this agent version as a tool.
   """
-  taskDefinitionID: TaskDefinitionID!
+  clientTaskDefinitionID: ClientTaskDefinitionID!
 }
 
 """
@@ -3204,26 +3204,26 @@ type Mutation {
   ): ParticleOAuthExchange!
 
   """
-  Create a new author-defined TaskDefinition. Name must be unique unless
+  Create a new author-defined ClientTaskDefinition. Name must be unique unless
   overwriteExisting is set, in which case an existing definition with the same
   name is updated instead.
   """
-  createTaskDefinition(input: NewTaskDefinition!): TaskDefinition!
+  createClientTaskDefinition(input: NewClientTaskDefinition!): ClientTaskDefinition!
 
   """
-  Update an author-defined TaskDefinition. Any subset of input fields may be
+  Update an author-defined ClientTaskDefinition. Any subset of input fields may be
   supplied; an empty input is a no-op.
   """
-  updateTaskDefinition(
-    taskDefinitionID: TaskDefinitionID!
-    input: UpdateTaskDefinition!
-  ): TaskDefinition!
+  updateClientTaskDefinition(
+    clientTaskDefinitionID: ClientTaskDefinitionID!
+    input: UpdateClientTaskDefinition!
+  ): ClientTaskDefinition!
 
   """
-  Delete TaskDefinitions. Fails if any definition is still associated with an
+  Delete ClientTaskDefinitions. Fails if any definition is still associated with an
   agent — remove the associations first.
   """
-  deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
+  deleteClientTaskDefinitions(clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!): DeleteResults!
 
   """
   Create a skill from a skill folder. SKILL.md is at the root of the folder or
@@ -3602,17 +3602,17 @@ type WorkspaceFileDownload {
 }
 
 """
-An author-defined TaskDefinition describing a task an agent can send to the
+An author-defined ClientTaskDefinition describing a task an agent can send to the
 user as a tool call. Carries an input schema (what the agent supplies) and an
-output schema (what the user submits when completing it). One TaskDefinition
-is reusable across agents and meshes via TaskAgentAssociation.
+output schema (what the user submits when completing it). One ClientTaskDefinition
+is reusable across agents and meshes via ClientTaskAgentAssociation.
 """
-type TaskDefinition
+type ClientTaskDefinition
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinition"
   ) {
-  id: TaskDefinitionID!
-  "Tool name exposed to the LLM. Unique across all task definitions."
+  id: ClientTaskDefinitionID!
+  "Tool name exposed to the LLM. Unique across all client task definitions."
   name: String!
   description: String!
   "JSON Schema the agent must satisfy when invoking the task."
@@ -3620,15 +3620,15 @@ type TaskDefinition
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableType!
   "UIs a client can show to complete the task. At most one of each type."
-  uiForms: [TaskUIForm!]!
-  "Number of agents currently associated with this task definition."
+  uiForms: [ClientTaskUIForm!]!
+  "Number of agents currently associated with this client task definition."
   agentUsageCount: Int!
   createdAt: Time!
   updatedAt: Time!
 }
 
 "The kind of a task's UI form."
-enum TaskUIFormType {
+enum ClientTaskUIFormType {
   """
   An A2UI v0.9 surface for each state of the task. The definition is JSON:
   {"catalog": {...}, "open": {"components": [...]},
@@ -3663,20 +3663,20 @@ enum TaskUIFormType {
 }
 
 "A UI a client can show to complete a task."
-type TaskUIForm
+type ClientTaskUIForm
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionUIForm"
   ) {
-  type: TaskUIFormType!
+  type: ClientTaskUIFormType!
   "The form's source, in the shape its type defines."
   definition: String!
 }
 
-type TaskAgentAssociation
+type ClientTaskAgentAssociation
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociation"
   ) {
-  taskDefinition: TaskDefinition!
+  clientTaskDefinition: ClientTaskDefinition!
 }
 
 """
@@ -3931,8 +3931,8 @@ input CreateInstalledParticleInput {
   mounts: [NewInstalledParticleMount!]!
 }
 
-input NewTaskDefinition {
-  "Tool name exposed to the LLM. Must be unique across task definitions."
+input NewClientTaskDefinition {
+  "Tool name exposed to the LLM. Must be unique across client task definitions."
   name: String!
   description: String!
   "JSON Schema the agent must satisfy when invoking the task."
@@ -3940,9 +3940,9 @@ input NewTaskDefinition {
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableTMap!
   "UIs a client can show to complete the task. At most one of each type."
-  uiForms: [TaskUIFormInput!]
+  uiForms: [ClientTaskUIFormInput!]
   """
-  When true and a TaskDefinition with this name already exists, overwrite its
+  When true and a ClientTaskDefinition with this name already exists, overwrite its
   description and schemas and return it instead of failing on the duplicate
   name. Lets the same configuration be applied to a database that already has
   the definition, such as one seeded with the built-in tasks.
@@ -3950,17 +3950,17 @@ input NewTaskDefinition {
   overwriteExisting: Boolean
 }
 
-input UpdateTaskDefinition {
+input UpdateClientTaskDefinition {
   name: String
   description: String
   inputMessageType: SerializableTMap
   outputMessageType: SerializableTMap
   "Replaces all of the task's UI forms when given."
-  uiForms: [TaskUIFormInput!]
+  uiForms: [ClientTaskUIFormInput!]
 }
 
-input TaskUIFormInput {
-  type: TaskUIFormType!
+input ClientTaskUIFormInput {
+  type: ClientTaskUIFormType!
   "The form's source, in the shape its type defines."
   definition: String!
 }

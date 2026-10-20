@@ -191,6 +191,23 @@ type BoundaryToolInput struct {
 	Operation graphql.Omittable[*string] `json:"operation,omitempty"`
 }
 
+type ClientTaskDefinitionConnection struct {
+	TotalCount int                         `json:"totalCount"`
+	PageInfo   *PageInfo                   `json:"pageInfo"`
+	Edges      []*ClientTaskDefinitionEdge `json:"edges"`
+}
+
+type ClientTaskDefinitionEdge struct {
+	Node   *configuration.TaskDefinition `json:"node"`
+	Cursor string                        `json:"cursor"`
+}
+
+type ClientTaskUIFormInput struct {
+	Type ClientTaskUIFormType `json:"type"`
+	// The form's source, in the shape its type defines.
+	Definition string `json:"definition"`
+}
+
 // The turns of a conversation that were put in the prompt for the agent to read.
 type ConversationHistoryPart struct {
 	Turns []*ConversationTurnPart `json:"turns"`
@@ -1307,7 +1324,7 @@ type NewAgent struct {
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
@@ -1320,6 +1337,28 @@ type NewBoundaryAccessPointAssociation struct {
 type NewBoundaryMeshAssociation struct {
 	// The ID of the boundary to attach to the mesh.
 	BoundaryID common.EntityID[configuration.Boundary] `json:"boundaryID"`
+}
+
+type NewClientTaskAgentAssociation struct {
+	// The ID of the client task definition to expose to this agent version as a tool.
+	ClientTaskDefinitionID common.EntityID[configuration.TaskDefinition] `json:"clientTaskDefinitionID"`
+}
+
+type NewClientTaskDefinition struct {
+	// Tool name exposed to the LLM. Must be unique across client task definitions.
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// JSON Schema the agent must satisfy when invoking the task.
+	InputMessageType *serializable.TMap `json:"inputMessageType"`
+	// JSON Schema the user must satisfy when completing the task.
+	OutputMessageType *serializable.TMap `json:"outputMessageType"`
+	// UIs a client can show to complete the task. At most one of each type.
+	UIForms graphql.Omittable[[]*ClientTaskUIFormInput] `json:"uiForms,omitempty"`
+	// When true and a ClientTaskDefinition with this name already exists, overwrite its
+	// description and schemas and return it instead of failing on the duplicate
+	// name. Lets the same configuration be applied to a database that already has
+	// the definition, such as one seeded with the built-in tasks.
+	OverwriteExisting graphql.Omittable[*bool] `json:"overwriteExisting,omitempty"`
 }
 
 type NewEmbeddingProfile struct {
@@ -1619,28 +1658,6 @@ type NewSkillAgentAssociation struct {
 	SkillID common.EntityID[configuration.Skill] `json:"skillID"`
 }
 
-type NewTaskAgentAssociation struct {
-	// The ID of the task definition to expose to this agent version as a tool.
-	TaskDefinitionID common.EntityID[configuration.TaskDefinition] `json:"taskDefinitionID"`
-}
-
-type NewTaskDefinition struct {
-	// Tool name exposed to the LLM. Must be unique across task definitions.
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	// JSON Schema the agent must satisfy when invoking the task.
-	InputMessageType *serializable.TMap `json:"inputMessageType"`
-	// JSON Schema the user must satisfy when completing the task.
-	OutputMessageType *serializable.TMap `json:"outputMessageType"`
-	// UIs a client can show to complete the task. At most one of each type.
-	UIForms graphql.Omittable[[]*TaskUIFormInput] `json:"uiForms,omitempty"`
-	// When true and a TaskDefinition with this name already exists, overwrite its
-	// description and schemas and return it instead of failing on the duplicate
-	// name. Lets the same configuration be applied to a database that already has
-	// the definition, such as one seeded with the built-in tasks.
-	OverwriteExisting graphql.Omittable[*bool] `json:"overwriteExisting,omitempty"`
-}
-
 type NewWebhookDestination struct {
 	Name             string                                        `json:"name"`
 	Description      graphql.Omittable[*string]                    `json:"description,omitempty"`
@@ -1938,23 +1955,6 @@ type SkillSourceFile struct {
 	Upload graphql.Omittable[*graphql.Upload] `json:"upload,omitempty"`
 }
 
-type TaskDefinitionConnection struct {
-	TotalCount int                   `json:"totalCount"`
-	PageInfo   *PageInfo             `json:"pageInfo"`
-	Edges      []*TaskDefinitionEdge `json:"edges"`
-}
-
-type TaskDefinitionEdge struct {
-	Node   *configuration.TaskDefinition `json:"node"`
-	Cursor string                        `json:"cursor"`
-}
-
-type TaskUIFormInput struct {
-	Type TaskUIFormType `json:"type"`
-	// The form's source, in the shape its type defines.
-	Definition string `json:"definition"`
-}
-
 type ToolDefinitionPart struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -2065,9 +2065,18 @@ type UpdateAgent struct {
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+type UpdateClientTaskDefinition struct {
+	Name              graphql.Omittable[*string]            `json:"name,omitempty"`
+	Description       graphql.Omittable[*string]            `json:"description,omitempty"`
+	InputMessageType  graphql.Omittable[*serializable.TMap] `json:"inputMessageType,omitempty"`
+	OutputMessageType graphql.Omittable[*serializable.TMap] `json:"outputMessageType,omitempty"`
+	// Replaces all of the task's UI forms when given.
+	UIForms graphql.Omittable[[]*ClientTaskUIFormInput] `json:"uiForms,omitempty"`
 }
 
 type UpdateEmbeddingProfile struct {
@@ -2220,7 +2229,7 @@ type UpdateMeshAgent struct {
 	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
 	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
 	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	Tasks                     graphql.Omittable[[]*NewTaskAgentAssociation]                     `json:"tasks,omitempty"`
+	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
 }
@@ -2278,15 +2287,6 @@ type UpdateSkill struct {
 	Name graphql.Omittable[*string] `json:"name,omitempty"`
 	// A new skill folder to replace the skill's content with.
 	Source graphql.Omittable[*SkillSource] `json:"source,omitempty"`
-}
-
-type UpdateTaskDefinition struct {
-	Name              graphql.Omittable[*string]            `json:"name,omitempty"`
-	Description       graphql.Omittable[*string]            `json:"description,omitempty"`
-	InputMessageType  graphql.Omittable[*serializable.TMap] `json:"inputMessageType,omitempty"`
-	OutputMessageType graphql.Omittable[*serializable.TMap] `json:"outputMessageType,omitempty"`
-	// Replaces all of the task's UI forms when given.
-	UIForms graphql.Omittable[[]*TaskUIFormInput] `json:"uiForms,omitempty"`
 }
 
 type UpdateWebhookDestination struct {
@@ -2820,6 +2820,143 @@ func (e *BoundaryToolKind) UnmarshalJSON(b []byte) error {
 }
 
 func (e BoundaryToolKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type ClientTaskDefinitionOrderBy string
+
+const (
+	ClientTaskDefinitionOrderByName      ClientTaskDefinitionOrderBy = "NAME"
+	ClientTaskDefinitionOrderByCreatedAt ClientTaskDefinitionOrderBy = "CREATED_AT"
+)
+
+var AllClientTaskDefinitionOrderBy = []ClientTaskDefinitionOrderBy{
+	ClientTaskDefinitionOrderByName,
+	ClientTaskDefinitionOrderByCreatedAt,
+}
+
+func (e ClientTaskDefinitionOrderBy) IsValid() bool {
+	switch e {
+	case ClientTaskDefinitionOrderByName, ClientTaskDefinitionOrderByCreatedAt:
+		return true
+	}
+	return false
+}
+
+func (e ClientTaskDefinitionOrderBy) String() string {
+	return string(e)
+}
+
+func (e *ClientTaskDefinitionOrderBy) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ClientTaskDefinitionOrderBy(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ClientTaskDefinitionOrderBy", str)
+	}
+	return nil
+}
+
+func (e ClientTaskDefinitionOrderBy) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ClientTaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ClientTaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The kind of a task's UI form.
+type ClientTaskUIFormType string
+
+const (
+	// An A2UI v0.9 surface for each state of the task. The definition is JSON:
+	// {"catalog": {...}, "open": {"components": [...]},
+	// "completed": {"components": [...]}}. The catalog is optional: if set, it is a
+	// full A2UI catalog definition, and its catalogId is the catalog clients render
+	// the surface with. It must stand alone, with every $ref pointing into it.
+	// Without it, the components come from the A2UI basic catalog. Each component
+	// must fit its schema in the catalog as written.
+	//
+	// The open surface shows while the task is open. Its data model starts as the
+	// task input, and every event action completes the task with its context as
+	// the output, so each action's context must match the task's output schema.
+	//
+	// The completed surface is optional. Once the task is completed, it replaces
+	// the open surface, with the task output as its data model. It has no event
+	// actions. Without it, the surface is removed once the task is completed, as is
+	// a cancelled task's surface.
+	//
+	// Each surface can have "overlays" that set values of its components from the
+	// task input when the task starts, so the components stay plain A2UI:
+	// {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
+	// 'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
+	// into the component, and each value is a CEL expression that sees the task
+	// input as input. It is checked against the input schema when the form is
+	// saved, and its type against what the catalog allows at its pointer. An
+	// expression whose value is an empty optional, such as input.?subtitle, removes
+	// the value at its pointer, so it cannot set a value the catalog requires. When
+	// the task starts, the components overlays set are checked against the catalog
+	// again, and the task fails with an error to the agent if one does not fit.
+	ClientTaskUIFormTypeA2ui ClientTaskUIFormType = "A2UI"
+)
+
+var AllClientTaskUIFormType = []ClientTaskUIFormType{
+	ClientTaskUIFormTypeA2ui,
+}
+
+func (e ClientTaskUIFormType) IsValid() bool {
+	switch e {
+	case ClientTaskUIFormTypeA2ui:
+		return true
+	}
+	return false
+}
+
+func (e ClientTaskUIFormType) String() string {
+	return string(e)
+}
+
+func (e *ClientTaskUIFormType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ClientTaskUIFormType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ClientTaskUIFormType", str)
+	}
+	return nil
+}
+
+func (e ClientTaskUIFormType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ClientTaskUIFormType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ClientTaskUIFormType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -5189,143 +5326,6 @@ func (e *SkillOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e SkillOrderBy) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-type TaskDefinitionOrderBy string
-
-const (
-	TaskDefinitionOrderByName      TaskDefinitionOrderBy = "NAME"
-	TaskDefinitionOrderByCreatedAt TaskDefinitionOrderBy = "CREATED_AT"
-)
-
-var AllTaskDefinitionOrderBy = []TaskDefinitionOrderBy{
-	TaskDefinitionOrderByName,
-	TaskDefinitionOrderByCreatedAt,
-}
-
-func (e TaskDefinitionOrderBy) IsValid() bool {
-	switch e {
-	case TaskDefinitionOrderByName, TaskDefinitionOrderByCreatedAt:
-		return true
-	}
-	return false
-}
-
-func (e TaskDefinitionOrderBy) String() string {
-	return string(e)
-}
-
-func (e *TaskDefinitionOrderBy) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = TaskDefinitionOrderBy(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid TaskDefinitionOrderBy", str)
-	}
-	return nil
-}
-
-func (e TaskDefinitionOrderBy) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *TaskDefinitionOrderBy) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e TaskDefinitionOrderBy) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
-// The kind of a task's UI form.
-type TaskUIFormType string
-
-const (
-	// An A2UI v0.9 surface for each state of the task. The definition is JSON:
-	// {"catalog": {...}, "open": {"components": [...]},
-	// "completed": {"components": [...]}}. The catalog is optional: if set, it is a
-	// full A2UI catalog definition, and its catalogId is the catalog clients render
-	// the surface with. It must stand alone, with every $ref pointing into it.
-	// Without it, the components come from the A2UI basic catalog. Each component
-	// must fit its schema in the catalog as written.
-	//
-	// The open surface shows while the task is open. Its data model starts as the
-	// task input, and every event action completes the task with its context as
-	// the output, so each action's context must match the task's output schema.
-	//
-	// The completed surface is optional. Once the task is completed, it replaces
-	// the open surface, with the task output as its data model. It has no event
-	// actions. Without it, the surface is removed once the task is completed, as is
-	// a cancelled task's surface.
-	//
-	// Each surface can have "overlays" that set values of its components from the
-	// task input when the task starts, so the components stay plain A2UI:
-	// {"overlays": {"choices": {"/options": "input.options.map(o, {'label': o,
-	// 'value': o})"}}}. Overlays are keyed by component ID, then by a JSON pointer
-	// into the component, and each value is a CEL expression that sees the task
-	// input as input. It is checked against the input schema when the form is
-	// saved, and its type against what the catalog allows at its pointer. An
-	// expression whose value is an empty optional, such as input.?subtitle, removes
-	// the value at its pointer, so it cannot set a value the catalog requires. When
-	// the task starts, the components overlays set are checked against the catalog
-	// again, and the task fails with an error to the agent if one does not fit.
-	TaskUIFormTypeA2ui TaskUIFormType = "A2UI"
-)
-
-var AllTaskUIFormType = []TaskUIFormType{
-	TaskUIFormTypeA2ui,
-}
-
-func (e TaskUIFormType) IsValid() bool {
-	switch e {
-	case TaskUIFormTypeA2ui:
-		return true
-	}
-	return false
-}
-
-func (e TaskUIFormType) String() string {
-	return string(e)
-}
-
-func (e *TaskUIFormType) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = TaskUIFormType(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid TaskUIFormType", str)
-	}
-	return nil
-}
-
-func (e TaskUIFormType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *TaskUIFormType) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e TaskUIFormType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

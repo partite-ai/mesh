@@ -3,6 +3,7 @@ package boundary_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
@@ -176,6 +177,10 @@ func (e *countingExecutor) PrepareToolRequest(ctx context.Context, req *external
 	return countingRequest{e}, nil
 }
 
+func (e *countingExecutor) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return nil, externaltool.ErrNeverSuspends
+}
+
 type countingRequest struct{ executor *countingExecutor }
 
 func (r countingRequest) Perform(context.Context) error {
@@ -323,4 +328,177 @@ type recordingExecutor func(serializable.VMap)
 func (e recordingExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	e(req.Input)
 	return countingRequest{&countingExecutor{}}, nil
+}
+
+func (e recordingExecutor) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return nil, externaltool.ErrNeverSuspends
+}
+
+// taskRequest is a request that keeps the tasks added to it.
+type taskRequest struct {
+	conversation.Request
+	tasks []serializable.Value
+}
+
+func (r *taskRequest) AddTask(ctx context.Context, data serializable.Value, resumeToken serializable.Value) error {
+	r.tasks = append(r.tasks, data)
+	return nil
+}
+
+// A call an ask rule applies to waits for the user's approval, saving the
+// agent's arguments. Resumed approved, it is checked again with them and
+// made; declined or cancelled, the agent is told.
+func TestACallWaitsForApproval(t *testing.T) {
+	scope, decisions := newScope(t, `
+name: approvals
+rules:
+  - name: confirm-refunds
+    action: tool.call
+    match: tool.name == "refund"
+    effect: ask
+    message: Approve this refund?
+modifications:
+  - name: euros
+    action: tool.call
+    match: tool.name == "refund"
+    set_arguments:
+      currency: '"EUR"'
+`)
+	var sent *externaltool.CallRequest
+	executor := scope.ToolExecutor(callRecorder{prepared: func(call *externaltool.CallRequest) { sent = call }}, taskDescribers)
+	refundURL := &url.URL{Scheme: "task", Path: "/refund"}
+
+	// Asked: the call waits on a tool call approval.
+	waiting, err := executor.PrepareToolRequest(context.Background(), &externaltool.CallRequest{
+		Conversation: testConversation{},
+		RequestID:    "r1",
+		ToolURL:      refundURL,
+		Input:        serializable.NewMap(serializable.ObjectProperty{Key: "amount", Value: serializable.VInt(20)}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent != nil {
+		t.Fatal("the tool was called before approval")
+	}
+	if err := waiting.Perform(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	req := &taskRequest{}
+	suspend, suspended := externaltool.NewSuspend(serializable.VString("token"))
+	result, err := waiting.Commit(context.Background(), req, suspend)
+	waitName, state := result.Suspension()
+	if err != nil || waitName != "boundary.approval" || !suspended() || len(req.tasks) != 1 {
+		t.Fatalf("committed %v, %v; suspended %v; tasks %v", result, err, suspended(), req.tasks)
+	}
+	task := conversation.ReadTaskData(req.tasks[0])
+	message, _ := serializable.GetMapValue[string](task.Details, "message")
+	if task.Kind != conversation.TaskKindToolCallApproval || message != "Approve this refund?" {
+		t.Errorf("task %+v", task)
+	}
+	if len(*decisions) != 1 || (*decisions)[0].Outcome != boundary.Asked {
+		t.Errorf("recorded %v, want the ask", *decisions)
+	}
+
+	resume := func(response externaltool.ResumeResponse) externaltool.ToolRequest {
+		t.Helper()
+		sent = nil
+		resumed, err := executor.ResumeToolRequest(context.Background(), &externaltool.ResumeRequest{
+			Conversation: testConversation{},
+			RequestID:    "r1",
+			ToolURL:      refundURL,
+			WaitName:     waitName,
+			State:        state,
+			Response:     response,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resumed
+	}
+	approval := func(approved bool) externaltool.ResumeResponse {
+		return externaltool.ResumeResponse{Value: serializable.NewMap(
+			serializable.ObjectProperty{Key: "approved", Value: serializable.VBool(approved)},
+			serializable.ObjectProperty{Key: "comment", Value: serializable.VString("too much")},
+		)}
+	}
+
+	// Approved: the tool is called with the saved arguments, as modified.
+	resume(approval(true))
+	if sent == nil {
+		t.Fatal("approved: the tool wasn't called")
+	}
+	amount, _ := serializable.GetMapValue[int](sent.Input, "amount")
+	currency, _ := serializable.GetMapValue[string](sent.Input, "currency")
+	if amount != 20 || currency != "EUR" {
+		t.Fatalf("approved: sent %+v, want amount 20 in EUR", sent)
+	}
+
+	// Declined: the agent is told, with the comment.
+	declined := resume(approval(false))
+	if sent != nil {
+		t.Fatal("a declined call was made")
+	}
+	result, err = declined.Commit(context.Background(), req, nil)
+	reply, _ := result.Reply()
+	if err != nil || reply == nil || !reply.IsError || !strings.Contains(fmt.Sprint(reply.Output...), "too much") {
+		t.Errorf("declined: %+v, %v", reply, err)
+	}
+
+	// Cancelled counts as declined.
+	cancelled := resume(externaltool.ResumeResponse{Value: serializable.VString("The user cancelled this task."), IsError: true})
+	result, err = cancelled.Commit(context.Background(), req, nil)
+	reply, _ = result.Reply()
+	if err != nil || sent != nil || reply == nil || !reply.IsError {
+		t.Errorf("cancelled: sent %+v, reply %+v, %v", sent, reply, err)
+	}
+}
+
+// callRecorder prepares and resumes calls, telling prepared and resumed of
+// each.
+type callRecorder struct {
+	prepared func(*externaltool.CallRequest)
+	resumed  func(*externaltool.ResumeRequest)
+}
+
+func (r callRecorder) PrepareToolRequest(ctx context.Context, call *externaltool.CallRequest) (externaltool.ToolRequest, error) {
+	r.prepared(call)
+	return countingRequest{&countingExecutor{}}, nil
+}
+
+func (r callRecorder) ResumeToolRequest(ctx context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	r.resumed(resume)
+	return countingRequest{&countingExecutor{}}, nil
+}
+
+// A resume of a suspension of the executor a scope wraps is of a call the
+// boundaries let through, which may already have been made. It is passed on
+// as it is, without checking the call again, though a rule would now deny it.
+func TestAResumeOfTheWrappedExecutorIsPassedOn(t *testing.T) {
+	scope, _ := newScope(t, `
+name: resume
+rules:
+  - name: no-refunds
+    action: tool.call
+    match: tool.name == "refund"
+    effect: deny
+`)
+	var resumed *externaltool.ResumeRequest
+	executor := callRecorder{
+		prepared: func(*externaltool.CallRequest) { t.Error("the call was prepared again") },
+		resumed:  func(resume *externaltool.ResumeRequest) { resumed = resume },
+	}
+	resume := &externaltool.ResumeRequest{
+		Conversation: testConversation{},
+		RequestID:    "r1",
+		ToolURL:      &url.URL{Scheme: "task", Path: "/refund"},
+		WaitName:     "task.response",
+		Response:     externaltool.ResumeResponse{Value: serializable.VString("done")},
+	}
+	if _, err := scope.ToolExecutor(executor, taskDescribers).ResumeToolRequest(context.Background(), resume); err != nil {
+		t.Fatal(err)
+	}
+	if resumed != resume {
+		t.Errorf("the wrapped executor resumed %+v, want the resume as it was", resumed)
+	}
 }

@@ -38,15 +38,15 @@ const confirmTaskForm = `{"open": {"components": [
   {"id": "no_label", "component": "Text", "text": "No"}
 ]}}`
 
-func taskUIFormsOf(ctx context.Context, t *testing.T, r *Resolver, td *configuration.TaskDefinition) map[model.TaskUIFormType]string {
+func taskUIFormsOf(ctx context.Context, t *testing.T, r *Resolver, td *configuration.TaskDefinition) map[model.ClientTaskUIFormType]string {
 	t.Helper()
-	forms, err := r.TaskDefinition().UIForms(ctx, td)
+	forms, err := r.ClientTaskDefinition().UIForms(ctx, td)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := make(map[model.TaskUIFormType]string, len(forms))
+	out := make(map[model.ClientTaskUIFormType]string, len(forms))
 	for _, f := range forms {
-		typ, err := r.TaskUIForm().Type(ctx, f)
+		typ, err := r.ClientTaskUIForm().Type(ctx, f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,22 +65,22 @@ func TestTaskUIFormLifecycle(t *testing.T) {
 	}
 	defer done()
 
-	created, err := m.CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	created, err := m.CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "confirm",
 		Description:       "Ask the user to confirm.",
 		InputMessageType:  confirmTaskInput,
 		OutputMessageType: confirmTaskOutput,
-		UIForms:           graphql.OmittableOf([]*model.TaskUIFormInput{{Type: model.TaskUIFormTypeA2ui, Definition: confirmTaskForm}}),
+		UIForms:           graphql.OmittableOf([]*model.ClientTaskUIFormInput{{Type: model.ClientTaskUIFormTypeA2ui, Definition: confirmTaskForm}}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if forms := taskUIFormsOf(ctx, t, r, created); forms[model.TaskUIFormTypeA2ui] != confirmTaskForm || len(forms) != 1 {
+	if forms := taskUIFormsOf(ctx, t, r, created); forms[model.ClientTaskUIFormTypeA2ui] != confirmTaskForm || len(forms) != 1 {
 		t.Fatalf("forms of the created task = %v", forms)
 	}
 
 	// Changing the description keeps the forms.
-	updated, err := m.UpdateTaskDefinition(ctx, created.ID, model.UpdateTaskDefinition{
+	updated, err := m.UpdateClientTaskDefinition(ctx, created.ID, model.UpdateClientTaskDefinition{
 		Description: graphql.OmittableOf(new("Confirm an action.")),
 	})
 	if err != nil {
@@ -91,7 +91,7 @@ func TestTaskUIFormLifecycle(t *testing.T) {
 	}
 
 	// An output schema the form no longer matches is refused.
-	_, err = m.UpdateTaskDefinition(ctx, created.ID, model.UpdateTaskDefinition{
+	_, err = m.UpdateClientTaskDefinition(ctx, created.ID, model.UpdateClientTaskDefinition{
 		OutputMessageType: graphql.OmittableOf(&serializable.TMap{Properties: serializable.TProperties{
 			{Name: "approved", Type: &serializable.TBool{}, Required: true},
 		}}),
@@ -101,8 +101,8 @@ func TestTaskUIFormLifecycle(t *testing.T) {
 	}
 
 	// An empty list removes the forms.
-	updated, err = m.UpdateTaskDefinition(ctx, created.ID, model.UpdateTaskDefinition{
-		UIForms: graphql.OmittableOf([]*model.TaskUIFormInput{}),
+	updated, err = m.UpdateClientTaskDefinition(ctx, created.ID, model.UpdateClientTaskDefinition{
+		UIForms: graphql.OmittableOf([]*model.ClientTaskUIFormInput{}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -120,12 +120,12 @@ func TestCreateTaskDefinitionRefusesAnInvalidForm(t *testing.T) {
 	}
 	defer done()
 
-	_, err = r.Mutation().CreateTaskDefinition(ctx, model.NewTaskDefinition{
+	_, err = r.Mutation().CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
 		Name:              "confirm",
 		Description:       "Ask the user to confirm.",
 		InputMessageType:  confirmTaskInput,
 		OutputMessageType: confirmTaskOutput,
-		UIForms:           graphql.OmittableOf([]*model.TaskUIFormInput{{Type: model.TaskUIFormTypeA2ui, Definition: `{"open": {"components": [{"id": "root", "component": "Text", "text": "hi"}]}}`}}),
+		UIForms:           graphql.OmittableOf([]*model.ClientTaskUIFormInput{{Type: model.ClientTaskUIFormTypeA2ui, Definition: `{"open": {"components": [{"id": "root", "component": "Text", "text": "hi"}]}}`}}),
 	})
 	if err == nil || !strings.Contains(err.Error(), "nothing can complete the task") {
 		t.Fatalf("error = %v, want one about the form", err)

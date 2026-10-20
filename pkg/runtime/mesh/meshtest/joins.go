@@ -58,6 +58,30 @@ func (d *countingDispatcher) stepCount() int {
 	return d.steps
 }
 
+// replyWaitName is the wait of the calls in the join tests.
+const replyWaitName = "test.reply"
+
+// resumedReplies resumes a call with its reply as its result.
+type resumedReplies struct{}
+
+func (resumedReplies) PrepareToolRequest(context.Context, *externaltool.CallRequest) (externaltool.ToolRequest, error) {
+	return nil, errors.New("the join tests only resume calls")
+}
+
+func (resumedReplies) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{Output: []any{resume.Response.Value}}), nil
+}
+
+// waitingCall is a tool call the join tests resume.
+func waitingCall(id string) *checkpoint.Action {
+	return &checkpoint.Action{
+		ActionID:   id,
+		ActionType: checkpoint.ActionTypeCallTool,
+		Target:     serializable.NewMap(serializable.ObjectProperty{Key: "url", Value: text("test:" + id)}),
+		Input:      serializable.NewMap(),
+	}
+}
+
 type joinTest struct {
 	store      Store
 	mesh       *mesh.Mesh
@@ -67,7 +91,8 @@ type joinTest struct {
 	cp         checkpoint.ID
 }
 
-// newJoinTest makes an agent checkpoint with two calls that wait for replies.
+// newJoinTest makes an agent checkpoint with two calls whose replies came:
+// each is due to resume.
 func newJoinTest(t *testing.T, store Store) *joinTest {
 	t.Helper()
 	j := &joinTest{store: store, dispatcher: &countingDispatcher{}}
@@ -80,7 +105,8 @@ func newJoinTest(t *testing.T, store Store) *joinTest {
 		Description: "Answer the question",
 		MessageType: &serializable.TMap{AdditionalProperties: optional.Of(true)},
 	})
-	built, err := b.Build(unusedModel{}, externaltool.NewSchemeToolExecutor(nil), store.Checkpointer(), j.dispatcher, nil, 0, 0, 0)
+	tools := externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{"test": resumedReplies{}})
+	built, err := b.Build(unusedModel{}, tools, store.Checkpointer(), j.dispatcher, nil, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -92,13 +118,16 @@ func newJoinTest(t *testing.T, store Store) *joinTest {
 		j.cp, err = store.Checkpointer().AddCheckpoint(ctx, j.convo, &checkpoint.New{
 			RequestID: j.request,
 			NodeID:    "agent",
-			Actions:   []*checkpoint.Action{toolCall("a"), toolCall("b")},
+			Actions:   []*checkpoint.Action{waitingCall("a"), waitingCall("b")},
 		})
 		if err != nil {
 			return err
 		}
 		for _, id := range []string{"a", "b"} {
-			if err := store.Checkpointer().AddSuspension(ctx, j.convo, j.cp, id); err != nil {
+			if err := store.Checkpointer().AddSuspension(ctx, j.convo, j.cp, id, replyWaitName, nil); err != nil {
+				return err
+			}
+			if err := store.Checkpointer().AddResumeResponse(ctx, j.convo, j.cp, id, externaltool.ResumeResponse{Value: text("reply " + id)}); err != nil {
 				return err
 			}
 		}
@@ -110,11 +139,34 @@ func newJoinTest(t *testing.T, store Store) *joinTest {
 	return j
 }
 
-func (j *joinTest) resume(ctx context.Context, actionID string) error {
-	return j.store.InTx(ctx, func(ctx context.Context) error {
-		return j.mesh.Resume(ctx, j.convo, checkpoint.ToolCallToken(j.cp, actionID),
-			&externaltool.CallResponse{Output: []any{serializable.VString("reply " + actionID)}})
+// work resolves and performs the resumed call actionID, ready to commit.
+func (j *joinTest) work(ctx context.Context, actionID string) (mesh.Work, error) {
+	var w mesh.Work
+	err := j.store.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		w, err = j.mesh.ResolveWork(ctx, j.convo, checkpoint.ToolCallToken(j.cp, actionID))
+		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := w.Perform(ctx); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (j *joinTest) commit(ctx context.Context, w mesh.Work) error {
+	return j.store.InTx(ctx, w.Commit)
+}
+
+// resume runs the resumed call actionID, so its result joins the node.
+func (j *joinTest) resume(ctx context.Context, actionID string) error {
+	w, err := j.work(ctx, actionID)
+	if err != nil {
+		return err
+	}
+	return j.commit(ctx, w)
 }
 
 // atOnce runs each fn in its own goroutine and returns their errors.
@@ -132,14 +184,22 @@ func atOnce(fns ...func() error) []error {
 	return errs
 }
 
-// Two replies that commit at once both record their results, and the node is
-// resumed once.
+// Two resumed calls that commit at once both record their results, and the
+// node is resumed once.
 func testConcurrentJoins(t *testing.T, store Store) {
 	j := newJoinTest(t, store)
 	ctx := t.Context()
+	wa, err := j.work(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb, err := j.work(ctx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
 	errs := atOnce(
-		func() error { return j.resume(ctx, "a") },
-		func() error { return j.resume(ctx, "b") },
+		func() error { return j.commit(ctx, wa) },
+		func() error { return j.commit(ctx, wb) },
 	)
 	for i, err := range errs {
 		if err != nil {
@@ -172,8 +232,12 @@ func testCancelDuringJoin(t *testing.T, store Store) {
 		t.Fatalf("resume a: %v", err)
 	}
 
+	wb, err := j.work(ctx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
 	errs := atOnce(
-		func() error { return j.resume(ctx, "b") },
+		func() error { return j.commit(ctx, wb) },
 		func() error {
 			return store.InTx(ctx, func(ctx context.Context) error {
 				return j.convo.CancelRequest(ctx, j.request)

@@ -203,6 +203,10 @@ func NewToolHandler(skillsByAgent map[string][]Skill, files FileReader) ToolHand
 
 var _ externaltool.ToolExecutor = ToolHandler{}
 
+func (h ToolHandler) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return nil, externaltool.ErrNeverSuspends
+}
+
 func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	toolName := strings.TrimPrefix(req.ToolURL.Path, "/")
 

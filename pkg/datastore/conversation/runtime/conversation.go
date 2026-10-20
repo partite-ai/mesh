@@ -377,6 +377,7 @@ type ConversationStore struct {
 	checkpointActionQueries           convdb.CheckpointActionQueries
 	checkpointActionResultQueries     convdb.CheckpointActionResultQueries
 	checkpointActionSuspensionQueries convdb.CheckpointActionSuspensionQueries
+	checkpointActionResumeResponseQueries     convdb.CheckpointActionResumeResponseQueries
 	workItemQueries                   convdb.WorkItemQueries
 	assetQueries                      convdb.AssetQueries
 	conversationAttachmentQueries     convdb.ConversationAttachmentQueries
@@ -411,6 +412,7 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 		checkpointActionQueries:           convdb.NewCheckpointActionQueries(db),
 		checkpointActionResultQueries:     convdb.NewCheckpointActionResultQueries(db),
 		checkpointActionSuspensionQueries: convdb.NewCheckpointActionSuspensionQueries(db),
+		checkpointActionResumeResponseQueries:     convdb.NewCheckpointActionResumeResponseQueries(db),
 		workItemQueries:                   convdb.NewWorkItemQueries(db),
 		assetQueries:                      convdb.NewAssetQueries(db),
 		conversationAttachmentQueries:     convdb.NewConversationAttachmentQueries(db),

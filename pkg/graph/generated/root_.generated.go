@@ -34,6 +34,9 @@ type ResolverRoot interface {
 	AgentSnapshot() AgentSnapshotResolver
 	AgentVersion() AgentVersionResolver
 	Boundary() BoundaryResolver
+	ClientTaskAgentAssociation() ClientTaskAgentAssociationResolver
+	ClientTaskDefinition() ClientTaskDefinitionResolver
+	ClientTaskUIForm() ClientTaskUIFormResolver
 	EmbeddingProfile() EmbeddingProfileResolver
 	EmbeddingProfileSummary() EmbeddingProfileSummaryResolver
 	Input() InputResolver
@@ -68,9 +71,6 @@ type ResolverRoot interface {
 	Skill() SkillResolver
 	SkillAgentAssociation() SkillAgentAssociationResolver
 	SkillFile() SkillFileResolver
-	TaskAgentAssociation() TaskAgentAssociationResolver
-	TaskDefinition() TaskDefinitionResolver
-	TaskUIForm() TaskUIFormResolver
 	Trace() TraceResolver
 	TraceHop() TraceHopResolver
 	TraceMessage() TraceMessageResolver
@@ -166,6 +166,7 @@ type ComplexityRoot struct {
 
 	AgentVersion struct {
 		Agent                     func(childComplexity int) int
+		ClientTasks               func(childComplexity int) int
 		CreatedAt                 func(childComplexity int) int
 		ID                        func(childComplexity int) int
 		Identity                  func(childComplexity int) int
@@ -183,7 +184,6 @@ type ComplexityRoot struct {
 		Skills                    func(childComplexity int) int
 		Tags                      func(childComplexity int) int
 		TaskInstructions          func(childComplexity int) int
-		Tasks                     func(childComplexity int) int
 	}
 
 	AgentVersionEdge struct {
@@ -250,6 +250,38 @@ type ComplexityRoot struct {
 	BoundaryEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	ClientTaskAgentAssociation struct {
+		ClientTaskDefinition func(childComplexity int) int
+	}
+
+	ClientTaskDefinition struct {
+		AgentUsageCount   func(childComplexity int) int
+		CreatedAt         func(childComplexity int) int
+		Description       func(childComplexity int) int
+		ID                func(childComplexity int) int
+		InputMessageType  func(childComplexity int) int
+		Name              func(childComplexity int) int
+		OutputMessageType func(childComplexity int) int
+		UIForms           func(childComplexity int) int
+		UpdatedAt         func(childComplexity int) int
+	}
+
+	ClientTaskDefinitionConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	ClientTaskDefinitionEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	ClientTaskUIForm struct {
+		Definition func(childComplexity int) int
+		Type       func(childComplexity int) int
 	}
 
 	ConversationHistoryPart struct {
@@ -1116,6 +1148,7 @@ type ComplexityRoot struct {
 		CreateAccessPointClientSecret    func(childComplexity int, accessPointClientID common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) int
 		CreateAgent                      func(childComplexity int, input model.NewAgent) int
 		CreateBoundary                   func(childComplexity int, document string) int
+		CreateClientTaskDefinition       func(childComplexity int, input model.NewClientTaskDefinition) int
 		CreateEmbeddingProfile           func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
 		CreateInstalledParticle          func(childComplexity int, input model.CreateInstalledParticleInput) int
 		CreateMcpConnection              func(childComplexity int, input model.NewMcpConnection) int
@@ -1130,7 +1163,6 @@ type ComplexityRoot struct {
 		CreateModelSet                   func(childComplexity int, input model.NewModelSet) int
 		CreateRoute                      func(childComplexity int, input model.NewRoute) int
 		CreateSkill                      func(childComplexity int, input model.NewSkill) int
-		CreateTaskDefinition             func(childComplexity int, input model.NewTaskDefinition) int
 		CreateWebhookDestination         func(childComplexity int, input model.NewWebhookDestination) int
 		CreateWorkspace                  func(childComplexity int, input model.NewWorkspace) int
 		CreateWorkspaceFolder            func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
@@ -1141,6 +1173,7 @@ type ComplexityRoot struct {
 		DeleteAgentVerions               func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
 		DeleteAgents                     func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
 		DeleteBoundaries                 func(childComplexity int, boundaryIDs []common.EntityID[configuration.Boundary]) int
+		DeleteClientTaskDefinitions      func(childComplexity int, clientTaskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
 		DeleteEmbeddingProfiles          func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
 		DeleteInstalledParticles         func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
 		DeleteMcpConnectionSubscriptions func(childComplexity int, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) int
@@ -1158,7 +1191,6 @@ type ComplexityRoot struct {
 		DeleteModelSets                  func(childComplexity int, modelSetIDs []common.EntityID[configuration.ModelSet]) int
 		DeleteRoutes                     func(childComplexity int, routeIDs []common.EntityID[configuration.Route]) int
 		DeleteSkills                     func(childComplexity int, skillIDs []common.EntityID[configuration.Skill]) int
-		DeleteTaskDefinitions            func(childComplexity int, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
 		DeleteTraces                     func(childComplexity int, traceIDs []common.EntityID[trace.Trace]) int
 		DeleteWebhookDestinations        func(childComplexity int, webhookDestinationIDs []common.EntityID[configuration.WebhookDestination]) int
 		DeleteWorkspaceFile              func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
@@ -1187,6 +1219,7 @@ type ComplexityRoot struct {
 		UpdateAccessPointClient          func(childComplexity int, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) int
 		UpdateAgent                      func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
 		UpdateBoundary                   func(childComplexity int, id common.EntityID[configuration.Boundary], document string) int
+		UpdateClientTaskDefinition       func(childComplexity int, clientTaskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateClientTaskDefinition) int
 		UpdateEmbeddingProfile           func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
 		UpdateInput                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
 		UpdateInputResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
@@ -1207,7 +1240,6 @@ type ComplexityRoot struct {
 		UpdateModelSet                   func(childComplexity int, id common.EntityID[configuration.ModelSet], input model.UpdateModelSet) int
 		UpdateRoute                      func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
 		UpdateSkill                      func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.UpdateSkill) int
-		UpdateTaskDefinition             func(childComplexity int, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) int
 		UpdateWebhookDestination         func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
 		UploadParticleArtifact           func(childComplexity int, bytes graphql.Upload) int
 		UploadWorkspaceFile              func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
@@ -1378,6 +1410,9 @@ type ComplexityRoot struct {
 		Boundaries                        func(childComplexity int, first int, after *string, orderBy model.BoundaryOrderBy, order model.Order, query *string) int
 		Boundary                          func(childComplexity int, id common.EntityID[configuration.Boundary]) int
 		BoundaryDecision                  func(childComplexity int, decisionID string) int
+		ClientTaskDefinition              func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
+		ClientTaskDefinitionByName        func(childComplexity int, name string) int
+		ClientTaskDefinitions             func(childComplexity int, first int, after *string, orderBy model.ClientTaskDefinitionOrderBy, order model.Order, query *string) int
 		EmbeddingProfile                  func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile]) int
 		EmbeddingProfileByProviderAndName func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], name string) int
 		EmbeddingProfileSummaries         func(childComplexity int, first int, after *string, orderBy model.EmbeddingProfileSummaryOrderBy, order model.Order, query *string) int
@@ -1424,9 +1459,6 @@ type ComplexityRoot struct {
 		Skill                             func(childComplexity int, id common.EntityID[configuration.Skill]) int
 		SkillByName                       func(childComplexity int, name string) int
 		Skills                            func(childComplexity int, first int, after *string, orderBy model.SkillOrderBy, order model.Order, query *string) int
-		TaskDefinition                    func(childComplexity int, id common.EntityID[configuration.TaskDefinition]) int
-		TaskDefinitionByName              func(childComplexity int, name string) int
-		TaskDefinitions                   func(childComplexity int, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) int
 		TestMcpConnection                 func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) int
 		Trace                             func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
 		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) int
@@ -1524,38 +1556,6 @@ type ComplexityRoot struct {
 		ID      func(childComplexity int) int
 		Path    func(childComplexity int) int
 		Size    func(childComplexity int) int
-	}
-
-	TaskAgentAssociation struct {
-		TaskDefinition func(childComplexity int) int
-	}
-
-	TaskDefinition struct {
-		AgentUsageCount   func(childComplexity int) int
-		CreatedAt         func(childComplexity int) int
-		Description       func(childComplexity int) int
-		ID                func(childComplexity int) int
-		InputMessageType  func(childComplexity int) int
-		Name              func(childComplexity int) int
-		OutputMessageType func(childComplexity int) int
-		UIForms           func(childComplexity int) int
-		UpdatedAt         func(childComplexity int) int
-	}
-
-	TaskDefinitionConnection struct {
-		Edges      func(childComplexity int) int
-		PageInfo   func(childComplexity int) int
-		TotalCount func(childComplexity int) int
-	}
-
-	TaskDefinitionEdge struct {
-		Cursor func(childComplexity int) int
-		Node   func(childComplexity int) int
-	}
-
-	TaskUIForm struct {
-		Definition func(childComplexity int) int
-		Type       func(childComplexity int) int
 	}
 
 	ToolDefinitionPart struct {
@@ -2125,6 +2125,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AgentVersion.Agent(childComplexity), true
 
+	case "AgentVersion.clientTasks":
+		if e.ComplexityRoot.AgentVersion.ClientTasks == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentVersion.ClientTasks(childComplexity), true
+
 	case "AgentVersion.createdAt":
 		if e.ComplexityRoot.AgentVersion.CreatedAt == nil {
 			break
@@ -2243,13 +2250,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AgentVersion.TaskInstructions(childComplexity), true
-
-	case "AgentVersion.tasks":
-		if e.ComplexityRoot.AgentVersion.Tasks == nil {
-			break
-		}
-
-		return e.ComplexityRoot.AgentVersion.Tasks(childComplexity), true
 
 	case "AgentVersionEdge.cursor":
 		if e.ComplexityRoot.AgentVersionEdge.Cursor == nil {
@@ -2502,6 +2502,125 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BoundaryEdge.Node(childComplexity), true
+
+	case "ClientTaskAgentAssociation.clientTaskDefinition":
+		if e.ComplexityRoot.ClientTaskAgentAssociation.ClientTaskDefinition == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskAgentAssociation.ClientTaskDefinition(childComplexity), true
+
+	case "ClientTaskDefinition.agentUsageCount":
+		if e.ComplexityRoot.ClientTaskDefinition.AgentUsageCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.AgentUsageCount(childComplexity), true
+
+	case "ClientTaskDefinition.createdAt":
+		if e.ComplexityRoot.ClientTaskDefinition.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.CreatedAt(childComplexity), true
+
+	case "ClientTaskDefinition.description":
+		if e.ComplexityRoot.ClientTaskDefinition.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.Description(childComplexity), true
+
+	case "ClientTaskDefinition.id":
+		if e.ComplexityRoot.ClientTaskDefinition.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.ID(childComplexity), true
+
+	case "ClientTaskDefinition.inputMessageType":
+		if e.ComplexityRoot.ClientTaskDefinition.InputMessageType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.InputMessageType(childComplexity), true
+
+	case "ClientTaskDefinition.name":
+		if e.ComplexityRoot.ClientTaskDefinition.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.Name(childComplexity), true
+
+	case "ClientTaskDefinition.outputMessageType":
+		if e.ComplexityRoot.ClientTaskDefinition.OutputMessageType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.OutputMessageType(childComplexity), true
+
+	case "ClientTaskDefinition.uiForms":
+		if e.ComplexityRoot.ClientTaskDefinition.UIForms == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.UIForms(childComplexity), true
+
+	case "ClientTaskDefinition.updatedAt":
+		if e.ComplexityRoot.ClientTaskDefinition.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinition.UpdatedAt(childComplexity), true
+
+	case "ClientTaskDefinitionConnection.edges":
+		if e.ComplexityRoot.ClientTaskDefinitionConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinitionConnection.Edges(childComplexity), true
+
+	case "ClientTaskDefinitionConnection.pageInfo":
+		if e.ComplexityRoot.ClientTaskDefinitionConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinitionConnection.PageInfo(childComplexity), true
+
+	case "ClientTaskDefinitionConnection.totalCount":
+		if e.ComplexityRoot.ClientTaskDefinitionConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinitionConnection.TotalCount(childComplexity), true
+
+	case "ClientTaskDefinitionEdge.cursor":
+		if e.ComplexityRoot.ClientTaskDefinitionEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinitionEdge.Cursor(childComplexity), true
+
+	case "ClientTaskDefinitionEdge.node":
+		if e.ComplexityRoot.ClientTaskDefinitionEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskDefinitionEdge.Node(childComplexity), true
+
+	case "ClientTaskUIForm.definition":
+		if e.ComplexityRoot.ClientTaskUIForm.Definition == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskUIForm.Definition(childComplexity), true
+
+	case "ClientTaskUIForm.type":
+		if e.ComplexityRoot.ClientTaskUIForm.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClientTaskUIForm.Type(childComplexity), true
 
 	case "ConversationHistoryPart.turns":
 		if e.ComplexityRoot.ConversationHistoryPart.Turns == nil {
@@ -6356,6 +6475,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateBoundary(childComplexity, args["document"].(string)), true
 
+	case "Mutation.createClientTaskDefinition":
+		if e.ComplexityRoot.Mutation.CreateClientTaskDefinition == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createClientTaskDefinition_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateClientTaskDefinition(childComplexity, args["input"].(model.NewClientTaskDefinition)), true
+
 	case "Mutation.createEmbeddingProfile":
 		if e.ComplexityRoot.Mutation.CreateEmbeddingProfile == nil {
 			break
@@ -6524,18 +6655,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateSkill(childComplexity, args["input"].(model.NewSkill)), true
 
-	case "Mutation.createTaskDefinition":
-		if e.ComplexityRoot.Mutation.CreateTaskDefinition == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_createTaskDefinition_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.CreateTaskDefinition(childComplexity, args["input"].(model.NewTaskDefinition)), true
-
 	case "Mutation.createWebhookDestination":
 		if e.ComplexityRoot.Mutation.CreateWebhookDestination == nil {
 			break
@@ -6655,6 +6774,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteBoundaries(childComplexity, args["boundaryIDs"].([]common.EntityID[configuration.Boundary])), true
+
+	case "Mutation.deleteClientTaskDefinitions":
+		if e.ComplexityRoot.Mutation.DeleteClientTaskDefinitions == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteClientTaskDefinitions_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteClientTaskDefinitions(childComplexity, args["clientTaskDefinitionIDs"].([]common.EntityID[configuration.TaskDefinition])), true
 
 	case "Mutation.deleteEmbeddingProfiles":
 		if e.ComplexityRoot.Mutation.DeleteEmbeddingProfiles == nil {
@@ -6859,18 +6990,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteSkills(childComplexity, args["skillIDs"].([]common.EntityID[configuration.Skill])), true
-
-	case "Mutation.deleteTaskDefinitions":
-		if e.ComplexityRoot.Mutation.DeleteTaskDefinitions == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_deleteTaskDefinitions_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.DeleteTaskDefinitions(childComplexity, args["taskDefinitionIDs"].([]common.EntityID[configuration.TaskDefinition])), true
 
 	case "Mutation.deleteTraces":
 		if e.ComplexityRoot.Mutation.DeleteTraces == nil {
@@ -7208,6 +7327,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UpdateBoundary(childComplexity, args["id"].(common.EntityID[configuration.Boundary]), args["document"].(string)), true
 
+	case "Mutation.updateClientTaskDefinition":
+		if e.ComplexityRoot.Mutation.UpdateClientTaskDefinition == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateClientTaskDefinition_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateClientTaskDefinition(childComplexity, args["clientTaskDefinitionID"].(common.EntityID[configuration.TaskDefinition]), args["input"].(model.UpdateClientTaskDefinition)), true
+
 	case "Mutation.updateEmbeddingProfile":
 		if e.ComplexityRoot.Mutation.UpdateEmbeddingProfile == nil {
 			break
@@ -7447,18 +7578,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateSkill(childComplexity, args["skillID"].(common.EntityID[configuration.Skill]), args["input"].(model.UpdateSkill)), true
-
-	case "Mutation.updateTaskDefinition":
-		if e.ComplexityRoot.Mutation.UpdateTaskDefinition == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateTaskDefinition_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateTaskDefinition(childComplexity, args["taskDefinitionID"].(common.EntityID[configuration.TaskDefinition]), args["input"].(model.UpdateTaskDefinition)), true
 
 	case "Mutation.updateWebhookDestination":
 		if e.ComplexityRoot.Mutation.UpdateWebhookDestination == nil {
@@ -8195,6 +8314,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.BoundaryDecision(childComplexity, args["decisionID"].(string)), true
 
+	case "Query.clientTaskDefinition":
+		if e.ComplexityRoot.Query.ClientTaskDefinition == nil {
+			break
+		}
+
+		args, err := ec.field_Query_clientTaskDefinition_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ClientTaskDefinition(childComplexity, args["id"].(common.EntityID[configuration.TaskDefinition])), true
+
+	case "Query.clientTaskDefinitionByName":
+		if e.ComplexityRoot.Query.ClientTaskDefinitionByName == nil {
+			break
+		}
+
+		args, err := ec.field_Query_clientTaskDefinitionByName_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ClientTaskDefinitionByName(childComplexity, args["name"].(string)), true
+
+	case "Query.clientTaskDefinitions":
+		if e.ComplexityRoot.Query.ClientTaskDefinitions == nil {
+			break
+		}
+
+		args, err := ec.field_Query_clientTaskDefinitions_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ClientTaskDefinitions(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.ClientTaskDefinitionOrderBy), args["order"].(model.Order), args["query"].(*string)), true
+
 	case "Query.embeddingProfile":
 		if e.ComplexityRoot.Query.EmbeddingProfile == nil {
 			break
@@ -8747,42 +8902,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Skills(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.SkillOrderBy), args["order"].(model.Order), args["query"].(*string)), true
 
-	case "Query.taskDefinition":
-		if e.ComplexityRoot.Query.TaskDefinition == nil {
-			break
-		}
-
-		args, err := ec.field_Query_taskDefinition_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.TaskDefinition(childComplexity, args["id"].(common.EntityID[configuration.TaskDefinition])), true
-
-	case "Query.taskDefinitionByName":
-		if e.ComplexityRoot.Query.TaskDefinitionByName == nil {
-			break
-		}
-
-		args, err := ec.field_Query_taskDefinitionByName_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.TaskDefinitionByName(childComplexity, args["name"].(string)), true
-
-	case "Query.taskDefinitions":
-		if e.ComplexityRoot.Query.TaskDefinitions == nil {
-			break
-		}
-
-		args, err := ec.field_Query_taskDefinitions_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Query.TaskDefinitions(childComplexity, args["first"].(int), args["after"].(*string), args["order_by"].(model.TaskDefinitionOrderBy), args["order"].(model.Order), args["query"].(*string)), true
-
 	case "Query.testMcpConnection":
 		if e.ComplexityRoot.Query.TestMcpConnection == nil {
 			break
@@ -9290,125 +9409,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SkillFile.Size(childComplexity), true
-
-	case "TaskAgentAssociation.taskDefinition":
-		if e.ComplexityRoot.TaskAgentAssociation.TaskDefinition == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskAgentAssociation.TaskDefinition(childComplexity), true
-
-	case "TaskDefinition.agentUsageCount":
-		if e.ComplexityRoot.TaskDefinition.AgentUsageCount == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.AgentUsageCount(childComplexity), true
-
-	case "TaskDefinition.createdAt":
-		if e.ComplexityRoot.TaskDefinition.CreatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.CreatedAt(childComplexity), true
-
-	case "TaskDefinition.description":
-		if e.ComplexityRoot.TaskDefinition.Description == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.Description(childComplexity), true
-
-	case "TaskDefinition.id":
-		if e.ComplexityRoot.TaskDefinition.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.ID(childComplexity), true
-
-	case "TaskDefinition.inputMessageType":
-		if e.ComplexityRoot.TaskDefinition.InputMessageType == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.InputMessageType(childComplexity), true
-
-	case "TaskDefinition.name":
-		if e.ComplexityRoot.TaskDefinition.Name == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.Name(childComplexity), true
-
-	case "TaskDefinition.outputMessageType":
-		if e.ComplexityRoot.TaskDefinition.OutputMessageType == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.OutputMessageType(childComplexity), true
-
-	case "TaskDefinition.uiForms":
-		if e.ComplexityRoot.TaskDefinition.UIForms == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.UIForms(childComplexity), true
-
-	case "TaskDefinition.updatedAt":
-		if e.ComplexityRoot.TaskDefinition.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinition.UpdatedAt(childComplexity), true
-
-	case "TaskDefinitionConnection.edges":
-		if e.ComplexityRoot.TaskDefinitionConnection.Edges == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinitionConnection.Edges(childComplexity), true
-
-	case "TaskDefinitionConnection.pageInfo":
-		if e.ComplexityRoot.TaskDefinitionConnection.PageInfo == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinitionConnection.PageInfo(childComplexity), true
-
-	case "TaskDefinitionConnection.totalCount":
-		if e.ComplexityRoot.TaskDefinitionConnection.TotalCount == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinitionConnection.TotalCount(childComplexity), true
-
-	case "TaskDefinitionEdge.cursor":
-		if e.ComplexityRoot.TaskDefinitionEdge.Cursor == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinitionEdge.Cursor(childComplexity), true
-
-	case "TaskDefinitionEdge.node":
-		if e.ComplexityRoot.TaskDefinitionEdge.Node == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskDefinitionEdge.Node(childComplexity), true
-
-	case "TaskUIForm.definition":
-		if e.ComplexityRoot.TaskUIForm.Definition == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskUIForm.Definition(childComplexity), true
-
-	case "TaskUIForm.type":
-		if e.ComplexityRoot.TaskUIForm.Type == nil {
-			break
-		}
-
-		return e.ComplexityRoot.TaskUIForm.Type(childComplexity), true
 
 	case "ToolDefinitionPart.description":
 		if e.ComplexityRoot.ToolDefinitionPart.Description == nil {
@@ -10231,6 +10231,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputBoundaryExplainInput,
 		ec.unmarshalInputBoundaryInjectionInput,
 		ec.unmarshalInputBoundaryToolInput,
+		ec.unmarshalInputClientTaskUIFormInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
 		ec.unmarshalInputEditSkillFiles,
 		ec.unmarshalInputEmbeddingProfileConfigInput,
@@ -10276,6 +10277,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewAgent,
 		ec.unmarshalInputNewBoundaryAccessPointAssociation,
 		ec.unmarshalInputNewBoundaryMeshAssociation,
+		ec.unmarshalInputNewClientTaskAgentAssociation,
+		ec.unmarshalInputNewClientTaskDefinition,
 		ec.unmarshalInputNewEmbeddingProfile,
 		ec.unmarshalInputNewInput,
 		ec.unmarshalInputNewInputResponse,
@@ -10302,8 +10305,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewRouteSegment,
 		ec.unmarshalInputNewSkill,
 		ec.unmarshalInputNewSkillAgentAssociation,
-		ec.unmarshalInputNewTaskAgentAssociation,
-		ec.unmarshalInputNewTaskDefinition,
 		ec.unmarshalInputNewWebhookDestination,
 		ec.unmarshalInputNewWorkspace,
 		ec.unmarshalInputOAuth2ClientCredentialsParticleCredentialInput,
@@ -10312,12 +10313,12 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputSigningKeyParticleCredentialInput,
 		ec.unmarshalInputSkillSource,
 		ec.unmarshalInputSkillSourceFile,
-		ec.unmarshalInputTaskUIFormInput,
 		ec.unmarshalInputTraceFilter,
 		ec.unmarshalInputUnsavedModelProviderCredentials,
 		ec.unmarshalInputUpdateAccessPoint,
 		ec.unmarshalInputUpdateAccessPointClient,
 		ec.unmarshalInputUpdateAgent,
+		ec.unmarshalInputUpdateClientTaskDefinition,
 		ec.unmarshalInputUpdateEmbeddingProfile,
 		ec.unmarshalInputUpdateInput,
 		ec.unmarshalInputUpdateInputResponse,
@@ -10335,7 +10336,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUpdateModelSet,
 		ec.unmarshalInputUpdateRoute,
 		ec.unmarshalInputUpdateSkill,
-		ec.unmarshalInputUpdateTaskDefinition,
 		ec.unmarshalInputUpdateWebhookDestination,
 		ec.unmarshalInputWebhookHandlerCreateInput,
 		ec.unmarshalInputWebhookHandlerUpdateInput,
@@ -10604,12 +10604,12 @@ scalar BoundaryID
   )
   @jsonSchema(schema: { type: "string" })
 
-scalar TaskDefinitionID
+scalar ClientTaskDefinitionID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionID"
   )
   @jsonSchema(schema: { type: "string" })
-scalar TaskAgentAssociationID
+scalar ClientTaskAgentAssociationID
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociationID"
   )
@@ -10723,7 +10723,7 @@ enum RouteOrderBy {
   CREATED_AT
 }
 
-enum TaskDefinitionOrderBy {
+enum ClientTaskDefinitionOrderBy {
   NAME
   CREATED_AT
 }
@@ -10908,7 +10908,7 @@ type AgentVersion
   inboundLinks: [Link!]!
   mcpConnections: [McpConnectionAgentAssociation!]!
   particles: [ParticleAgentAssociation!]!
-  tasks: [TaskAgentAssociation!]!
+  clientTasks: [ClientTaskAgentAssociation!]!
   skills: [SkillAgentAssociation!]!
 
   """
@@ -12069,14 +12069,14 @@ type RouteEdge {
   cursor: String!
 }
 
-type TaskDefinitionConnection {
+type ClientTaskDefinitionConnection {
   totalCount: Int!
   pageInfo: PageInfo!
-  edges: [TaskDefinitionEdge!]!
+  edges: [ClientTaskDefinitionEdge!]!
 }
 
-type TaskDefinitionEdge {
-  node: TaskDefinition!
+type ClientTaskDefinitionEdge {
+  node: ClientTaskDefinition!
   cursor: String!
 }
 
@@ -12281,15 +12281,15 @@ type Query {
   "Status of an in-flight OAuth exchange. Used by clients (esp. for DEVICE flows) to poll until status transitions away from PENDING."
   particleOAuthExchange(id: String!): ParticleOAuthExchange
 
-  taskDefinitions(
+  clientTaskDefinitions(
     first: Int! = 10
     after: String
-    order_by: TaskDefinitionOrderBy! = NAME
+    order_by: ClientTaskDefinitionOrderBy! = NAME
     order: Order! = ASC
     query: String
-  ): TaskDefinitionConnection!
-  taskDefinition(id: TaskDefinitionID!): TaskDefinition
-  taskDefinitionByName(name: String!): TaskDefinition
+  ): ClientTaskDefinitionConnection!
+  clientTaskDefinition(id: ClientTaskDefinitionID!): ClientTaskDefinition
+  clientTaskDefinitionByName(name: String!): ClientTaskDefinition
 
   skills(
     first: Int! = 10
@@ -12653,7 +12653,7 @@ input NewAgent {
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -12671,7 +12671,7 @@ input UpdateMeshAgent {
   sendMessagesToUser: Boolean
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -12693,7 +12693,7 @@ input UpdateAgent {
 
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
-  tasks: [NewTaskAgentAssociation!]
+  clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
 }
@@ -12737,11 +12737,11 @@ input NewMcpConnectionAgentAssociation {
   toolNamePattern: String
 }
 
-input NewTaskAgentAssociation {
+input NewClientTaskAgentAssociation {
   """
-  The ID of the task definition to expose to this agent version as a tool.
+  The ID of the client task definition to expose to this agent version as a tool.
   """
-  taskDefinitionID: TaskDefinitionID!
+  clientTaskDefinitionID: ClientTaskDefinitionID!
 }
 
 """
@@ -13620,26 +13620,26 @@ type Mutation {
   ): ParticleOAuthExchange!
 
   """
-  Create a new author-defined TaskDefinition. Name must be unique unless
+  Create a new author-defined ClientTaskDefinition. Name must be unique unless
   overwriteExisting is set, in which case an existing definition with the same
   name is updated instead.
   """
-  createTaskDefinition(input: NewTaskDefinition!): TaskDefinition!
+  createClientTaskDefinition(input: NewClientTaskDefinition!): ClientTaskDefinition!
 
   """
-  Update an author-defined TaskDefinition. Any subset of input fields may be
+  Update an author-defined ClientTaskDefinition. Any subset of input fields may be
   supplied; an empty input is a no-op.
   """
-  updateTaskDefinition(
-    taskDefinitionID: TaskDefinitionID!
-    input: UpdateTaskDefinition!
-  ): TaskDefinition!
+  updateClientTaskDefinition(
+    clientTaskDefinitionID: ClientTaskDefinitionID!
+    input: UpdateClientTaskDefinition!
+  ): ClientTaskDefinition!
 
   """
-  Delete TaskDefinitions. Fails if any definition is still associated with an
+  Delete ClientTaskDefinitions. Fails if any definition is still associated with an
   agent — remove the associations first.
   """
-  deleteTaskDefinitions(taskDefinitionIDs: [TaskDefinitionID!]!): DeleteResults!
+  deleteClientTaskDefinitions(clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!): DeleteResults!
 
   """
   Create a skill from a skill folder. SKILL.md is at the root of the folder or
@@ -14018,17 +14018,17 @@ type WorkspaceFileDownload {
 }
 
 """
-An author-defined TaskDefinition describing a task an agent can send to the
+An author-defined ClientTaskDefinition describing a task an agent can send to the
 user as a tool call. Carries an input schema (what the agent supplies) and an
-output schema (what the user submits when completing it). One TaskDefinition
-is reusable across agents and meshes via TaskAgentAssociation.
+output schema (what the user submits when completing it). One ClientTaskDefinition
+is reusable across agents and meshes via ClientTaskAgentAssociation.
 """
-type TaskDefinition
+type ClientTaskDefinition
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinition"
   ) {
-  id: TaskDefinitionID!
-  "Tool name exposed to the LLM. Unique across all task definitions."
+  id: ClientTaskDefinitionID!
+  "Tool name exposed to the LLM. Unique across all client task definitions."
   name: String!
   description: String!
   "JSON Schema the agent must satisfy when invoking the task."
@@ -14036,15 +14036,15 @@ type TaskDefinition
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableType!
   "UIs a client can show to complete the task. At most one of each type."
-  uiForms: [TaskUIForm!]!
-  "Number of agents currently associated with this task definition."
+  uiForms: [ClientTaskUIForm!]!
+  "Number of agents currently associated with this client task definition."
   agentUsageCount: Int!
   createdAt: Time!
   updatedAt: Time!
 }
 
 "The kind of a task's UI form."
-enum TaskUIFormType {
+enum ClientTaskUIFormType {
   """
   An A2UI v0.9 surface for each state of the task. The definition is JSON:
   {"catalog": {...}, "open": {"components": [...]},
@@ -14079,20 +14079,20 @@ enum TaskUIFormType {
 }
 
 "A UI a client can show to complete a task."
-type TaskUIForm
+type ClientTaskUIForm
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskDefinitionUIForm"
   ) {
-  type: TaskUIFormType!
+  type: ClientTaskUIFormType!
   "The form's source, in the shape its type defines."
   definition: String!
 }
 
-type TaskAgentAssociation
+type ClientTaskAgentAssociation
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.TaskAgentAssociation"
   ) {
-  taskDefinition: TaskDefinition!
+  clientTaskDefinition: ClientTaskDefinition!
 }
 
 """
@@ -14347,8 +14347,8 @@ input CreateInstalledParticleInput {
   mounts: [NewInstalledParticleMount!]!
 }
 
-input NewTaskDefinition {
-  "Tool name exposed to the LLM. Must be unique across task definitions."
+input NewClientTaskDefinition {
+  "Tool name exposed to the LLM. Must be unique across client task definitions."
   name: String!
   description: String!
   "JSON Schema the agent must satisfy when invoking the task."
@@ -14356,9 +14356,9 @@ input NewTaskDefinition {
   "JSON Schema the user must satisfy when completing the task."
   outputMessageType: SerializableTMap!
   "UIs a client can show to complete the task. At most one of each type."
-  uiForms: [TaskUIFormInput!]
+  uiForms: [ClientTaskUIFormInput!]
   """
-  When true and a TaskDefinition with this name already exists, overwrite its
+  When true and a ClientTaskDefinition with this name already exists, overwrite its
   description and schemas and return it instead of failing on the duplicate
   name. Lets the same configuration be applied to a database that already has
   the definition, such as one seeded with the built-in tasks.
@@ -14366,17 +14366,17 @@ input NewTaskDefinition {
   overwriteExisting: Boolean
 }
 
-input UpdateTaskDefinition {
+input UpdateClientTaskDefinition {
   name: String
   description: String
   inputMessageType: SerializableTMap
   outputMessageType: SerializableTMap
   "Replaces all of the task's UI forms when given."
-  uiForms: [TaskUIFormInput!]
+  uiForms: [ClientTaskUIFormInput!]
 }
 
-input TaskUIFormInput {
-  type: TaskUIFormType!
+input ClientTaskUIFormInput {
+  type: ClientTaskUIFormType!
   "The form's source, in the shape its type defines."
   definition: String!
 }
@@ -15977,8 +15977,8 @@ func (ec *executionContext) childFields_AgentVersion(ctx context.Context, field 
 		return ec.fieldContext_AgentVersion_mcpConnections(ctx, field)
 	case "particles":
 		return ec.fieldContext_AgentVersion_particles(ctx, field)
-	case "tasks":
-		return ec.fieldContext_AgentVersion_tasks(ctx, field)
+	case "clientTasks":
+		return ec.fieldContext_AgentVersion_clientTasks(ctx, field)
 	case "skills":
 		return ec.fieldContext_AgentVersion_skills(ctx, field)
 	case "memoryInteractionProfiles":
@@ -16117,6 +16117,70 @@ func (ec *executionContext) childFields_BoundaryEdge(ctx context.Context, field 
 		return ec.fieldContext_BoundaryEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type BoundaryEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_ClientTaskAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "clientTaskDefinition":
+		return ec.fieldContext_ClientTaskAgentAssociation_clientTaskDefinition(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClientTaskAgentAssociation", field.Name)
+}
+
+func (ec *executionContext) childFields_ClientTaskDefinition(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ClientTaskDefinition_id(ctx, field)
+	case "name":
+		return ec.fieldContext_ClientTaskDefinition_name(ctx, field)
+	case "description":
+		return ec.fieldContext_ClientTaskDefinition_description(ctx, field)
+	case "inputMessageType":
+		return ec.fieldContext_ClientTaskDefinition_inputMessageType(ctx, field)
+	case "outputMessageType":
+		return ec.fieldContext_ClientTaskDefinition_outputMessageType(ctx, field)
+	case "uiForms":
+		return ec.fieldContext_ClientTaskDefinition_uiForms(ctx, field)
+	case "agentUsageCount":
+		return ec.fieldContext_ClientTaskDefinition_agentUsageCount(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_ClientTaskDefinition_createdAt(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_ClientTaskDefinition_updatedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClientTaskDefinition", field.Name)
+}
+
+func (ec *executionContext) childFields_ClientTaskDefinitionConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_ClientTaskDefinitionConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_ClientTaskDefinitionConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_ClientTaskDefinitionConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClientTaskDefinitionConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_ClientTaskDefinitionEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_ClientTaskDefinitionEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_ClientTaskDefinitionEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClientTaskDefinitionEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_ClientTaskUIForm(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "type":
+		return ec.fieldContext_ClientTaskUIForm_type(ctx, field)
+	case "definition":
+		return ec.fieldContext_ClientTaskUIForm_definition(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ClientTaskUIForm", field.Name)
 }
 
 func (ec *executionContext) childFields_ConversationHistoryPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -18213,70 +18277,6 @@ func (ec *executionContext) childFields_SkillFile(ctx context.Context, field gra
 		return ec.fieldContext_SkillFile_content(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SkillFile", field.Name)
-}
-
-func (ec *executionContext) childFields_TaskAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "taskDefinition":
-		return ec.fieldContext_TaskAgentAssociation_taskDefinition(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type TaskAgentAssociation", field.Name)
-}
-
-func (ec *executionContext) childFields_TaskDefinition(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_TaskDefinition_id(ctx, field)
-	case "name":
-		return ec.fieldContext_TaskDefinition_name(ctx, field)
-	case "description":
-		return ec.fieldContext_TaskDefinition_description(ctx, field)
-	case "inputMessageType":
-		return ec.fieldContext_TaskDefinition_inputMessageType(ctx, field)
-	case "outputMessageType":
-		return ec.fieldContext_TaskDefinition_outputMessageType(ctx, field)
-	case "uiForms":
-		return ec.fieldContext_TaskDefinition_uiForms(ctx, field)
-	case "agentUsageCount":
-		return ec.fieldContext_TaskDefinition_agentUsageCount(ctx, field)
-	case "createdAt":
-		return ec.fieldContext_TaskDefinition_createdAt(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_TaskDefinition_updatedAt(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type TaskDefinition", field.Name)
-}
-
-func (ec *executionContext) childFields_TaskDefinitionConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "totalCount":
-		return ec.fieldContext_TaskDefinitionConnection_totalCount(ctx, field)
-	case "pageInfo":
-		return ec.fieldContext_TaskDefinitionConnection_pageInfo(ctx, field)
-	case "edges":
-		return ec.fieldContext_TaskDefinitionConnection_edges(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type TaskDefinitionConnection", field.Name)
-}
-
-func (ec *executionContext) childFields_TaskDefinitionEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "node":
-		return ec.fieldContext_TaskDefinitionEdge_node(ctx, field)
-	case "cursor":
-		return ec.fieldContext_TaskDefinitionEdge_cursor(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type TaskDefinitionEdge", field.Name)
-}
-
-func (ec *executionContext) childFields_TaskUIForm(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "type":
-		return ec.fieldContext_TaskUIForm_type(ctx, field)
-	case "definition":
-		return ec.fieldContext_TaskUIForm_definition(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type TaskUIForm", field.Name)
 }
 
 func (ec *executionContext) childFields_ToolDefinitionPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

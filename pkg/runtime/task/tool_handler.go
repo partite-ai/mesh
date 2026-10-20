@@ -33,6 +33,15 @@ func NewToolHandler(tasks []TaskDefinition) ToolHandler {
 	return ToolHandler{tasks: byName}
 }
 
+// responseWaitName is the wait of a call for the user's response to its task.
+const responseWaitName = "task.response"
+
+// ResumeToolRequest replies with the user's response to the task, or, when
+// they cancelled it, with what the agent is told.
+func (h ToolHandler) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return answeredTask{reply: &externaltool.CallResponse{Output: []any{resume.Response.Value}, IsError: resume.Response.IsError}}, nil
+}
+
 func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	taskType := strings.TrimPrefix(req.ToolURL.EscapedPath(), "/")
 	taskType, err := url.PathUnescape(taskType)
@@ -59,26 +68,29 @@ func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.C
 		).WithUserMessage(fmt.Sprintf("task type %q has an invalid UI form", taskType))
 	}
 
-	data := serializable.NewMap(
-		serializable.ObjectProperty{
-			Key:   "input",
-			Value: req.Input,
-		},
-		serializable.ObjectProperty{
-			Key:   "task_type",
-			Value: serializable.VString(taskType),
-		},
-		serializable.ObjectProperty{
-			Key:   "output_schema",
-			Value: serializable.JsonSchemaFromType(def.OutputType).AsVMap(),
-		},
-		serializable.ObjectProperty{
-			Key:   "presentations",
-			Value: presentations,
-		},
-	)
+	data := conversation.TaskData{
+		Kind:           conversation.TaskKindClientTask,
+		ResponseSchema: serializable.JsonSchemaFromType(def.OutputType).AsVMap(),
+		Details: serializable.NewMap(
+			serializable.ObjectProperty{Key: "name", Value: serializable.VString(taskType)},
+			serializable.ObjectProperty{Key: "input", Value: req.Input},
+			serializable.ObjectProperty{Key: "presentations", Value: presentations},
+		),
+	}
+	return &taskRequest{data: data.Value()}, nil
+}
 
-	return &taskRequest{data: data}, nil
+// answeredTask replies with the answer to the client task the call waited on.
+type answeredTask struct {
+	reply *externaltool.CallResponse
+}
+
+func (t answeredTask) Perform(context.Context) error {
+	return nil
+}
+
+func (t answeredTask) Commit(context.Context, conversation.Request, externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	return externaltool.ToolCallResultOf(t.reply), nil
 }
 
 // taskRequest is a task that waits for the user.
@@ -91,7 +103,7 @@ func (t *taskRequest) Perform(context.Context) error {
 }
 
 func (t *taskRequest) Commit(ctx context.Context, req conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
-	token, result := suspend()
+	token, result := suspend(responseWaitName, nil)
 	if err := req.AddTask(ctx, t.data, token); err != nil {
 		return nil, err
 	}

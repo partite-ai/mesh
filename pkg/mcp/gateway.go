@@ -108,6 +108,11 @@ func (g *Gateway) prepareConnection(ctx context.Context, connectionID string, co
 	return &preparedConnection{id: connectionID, connection: connection, request: request}, nil
 }
 
+// ResumeToolRequest makes a queued call's reply its result.
+func (g *Gateway) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return &queuedReplyRequest{gateway: g, connectionID: resume.ToolURL.Host, reply: resume.Response}, nil
+}
+
 func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	input := req.Input
 	if parameters := resourceParametersFromURL(req.ToolURL); len(parameters) > 0 && input != nil {
@@ -171,8 +176,8 @@ func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.Call
 }
 
 // toolCallRequest is one call to an MCP tool. A transport that queues the call
-// writes it to the queue when the call commits, and the reply resumes the run;
-// any other transport makes the call before it commits.
+// writes it to the queue when the call commits, and the call waits for the
+// reply; any other transport makes the call before it commits.
 type toolCallRequest struct {
 	gateway  *Gateway
 	prepared *preparedConnection
@@ -209,8 +214,8 @@ func (r *toolCallRequest) Perform(ctx context.Context) error {
 func (r *toolCallRequest) Commit(ctx context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
 	if r.async != nil {
 		defer r.release()
-		token, result := suspend()
-		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token, nil)
+		token, result := suspend(replyWaitName, nil)
+		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token)
 		if err := r.async.callToolAsync(ctx, r.call, key); err != nil {
 			return nil, err
 		}

@@ -3,6 +3,7 @@ package boundary
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,9 +12,13 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 )
 
+// parsed counts the boundaries tests parse, so each gets its own ID.
+var parsed int
+
 func mustParse(t *testing.T, source string) *Boundary {
 	t.Helper()
-	boundary, err := Parse("b", source)
+	parsed++
+	boundary, err := Parse(fmt.Sprintf("b%d", parsed), source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -749,5 +754,36 @@ modifications:
 	notJSON := mustParse(t, "name: keys\nmodifications:\n  - name: int-keys\n    action: tool.call\n    set_arguments:\n      m: '{1: 2}'\n")
 	if d := input.check([]*Boundary{notJSON}); d.Outcome != Denied || !strings.Contains(d.Modifications[0].Error, "must be a string") {
 		t.Errorf("a map with an int key: %s, %+v", d.Outcome, d.Modifications)
+	}
+}
+
+// A deny beats an ask, an ask beats report-only rules, and an ask is only
+// for tool calls.
+func TestAskRules(t *testing.T) {
+	ask := mustParse(t, "name: a\nrules:\n  - name: confirm\n    action: tool.call\n    effect: ask\n    message: Sure?\n")
+	deny := mustParse(t, "name: b\nrules:\n  - name: never\n    action: tool.call\n    effect: deny\n")
+	reportOnlyDeny := mustParse(t, "name: c\nreport_only: true\nrules:\n  - name: maybe\n    action: tool.call\n    effect: deny\n")
+	reportOnlyAsk := mustParse(t, "name: d\nreport_only: true\nrules:\n  - name: perhaps\n    action: tool.call\n    effect: ask\n")
+	input := supportInput(ToolCall)
+	input.Tool = Task{Name: "t"}.Tool()
+	for name, tc := range map[string]struct {
+		boundaries []*Boundary
+		outcome    Outcome
+	}{
+		"ask":                   {[]*Boundary{ask}, Asked},
+		"deny beats ask":        {[]*Boundary{ask, deny}, Denied},
+		"ask beats report-only": {[]*Boundary{ask, reportOnlyDeny}, Asked},
+		"report-only deny":      {[]*Boundary{reportOnlyDeny, reportOnlyAsk}, WouldDeny},
+		"report-only ask":       {[]*Boundary{reportOnlyAsk}, WouldAsk},
+	} {
+		if d := input.check(tc.boundaries); d.Outcome != tc.outcome || d.Refused() != (tc.outcome == Denied) {
+			t.Errorf("%s: %s, want %s", name, d.Outcome, tc.outcome)
+		}
+	}
+	if d := input.check([]*Boundary{ask}); d.Message != "Sure?" || d.Rule != "confirm" {
+		t.Errorf("ask decision %+v", d)
+	}
+	if _, err := Parse("b", "name: x\nrules:\n  - name: a\n    action: request.create\n    effect: ask\n"); err == nil || !strings.Contains(err.Error(), "effect ask is only for tool.call") {
+		t.Errorf("ask on request.create: %v", err)
 	}
 }

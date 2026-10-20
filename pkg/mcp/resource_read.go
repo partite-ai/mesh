@@ -76,6 +76,15 @@ func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conv
 	return agentcontext.Static{Tools: []*externaltool.Definition{readResourceDefinition}}, nil
 }
 
+// ResumeToolRequest makes a queued read's reply its result, with the part of
+// the resource the read saved when it was queued.
+func (t *ResourceReadTool) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	handle, _ := serializable.GetMapValue[string](resume.State, "handle")
+	offset, _ := serializable.GetMapValue[int](resume.State, "offset")
+	limit, _ := serializable.GetMapValue[int](resume.State, "limit")
+	return &queuedReplyRequest{gateway: t.gateway, read: &queuedRead{Handle: handle, Offset: offset, Limit: limit}, reply: resume.Response}, nil
+}
+
 func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	handle, _ := serializable.GetMapValue[string](req.Input, "handle")
 	offset, _ := serializable.GetMapValue[int](req.Input, "offset")
@@ -174,8 +183,12 @@ func (r *resourceReadRequest) Perform(ctx context.Context) error {
 func (r *resourceReadRequest) Commit(ctx context.Context, _ conversation.Request, suspend externaltool.Suspend) (externaltool.ToolCallResult, error) {
 	if r.async != nil {
 		defer r.release()
-		token, result := suspend()
-		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token, r.read)
+		token, result := suspend(replyWaitName, serializable.NewMap(
+			serializable.ObjectProperty{Key: "handle", Value: serializable.VString(r.read.Handle)},
+			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(r.read.Offset)},
+			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(r.read.Limit)},
+		))
+		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token)
 		if err := r.async.readResourceAsync(ctx, r.uri, key); err != nil {
 			return nil, fmt.Errorf("resource %s could not be queued: %w", r.read.Handle, err)
 		}

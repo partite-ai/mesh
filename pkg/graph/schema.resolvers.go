@@ -204,8 +204,8 @@ func (r *agentVersionResolver) Particles(ctx context.Context, obj *configuration
 	).LogError(ctx, "failed to get particle associations")
 }
 
-// Tasks is the resolver for the tasks field.
-func (r *agentVersionResolver) Tasks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.TaskAgentAssociation, error) {
+// ClientTasks is the resolver for the clientTasks field.
+func (r *agentVersionResolver) ClientTasks(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.TaskAgentAssociation, error) {
 	return log.Check(
 		r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, obj.ID),
 	).LogError(ctx, "failed to get task associations")
@@ -266,6 +266,32 @@ func (r *boundaryResolver) AccessPoints(ctx context.Context, obj *configuration.
 		accessPoints = append(accessPoints, accessPoint)
 	}
 	return accessPoints, nil
+}
+
+// ClientTaskDefinition is the resolver for the clientTaskDefinition field on ClientTaskAgentAssociation.
+func (r *clientTaskAgentAssociationResolver) ClientTaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error) {
+	return log.Check(
+		r.taskDefinitionQueries.GetTaskDefinition(ctx, obj.TaskDefinitionID),
+	).LogError(ctx, "failed to get task definition")
+}
+
+// UIForms is the resolver for the uiForms field.
+func (r *clientTaskDefinitionResolver) UIForms(ctx context.Context, obj *configuration.TaskDefinition) ([]*configuration.TaskDefinitionUIForm, error) {
+	return log.Check(
+		r.taskDefinitionUIFormQueries.FindTaskDefinitionUIFormsForTaskDefinition(ctx, obj.ID),
+	).LogError(ctx, "failed to get task UI forms")
+}
+
+// AgentUsageCount is the resolver for the agentUsageCount field.
+func (r *clientTaskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error) {
+	return log.Check(
+		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
+	).LogError(ctx, "failed to get task definition agent count")
+}
+
+// Type is the resolver for the type field.
+func (r *clientTaskUIFormResolver) Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.ClientTaskUIFormType, error) {
+	return model.ClientTaskUIFormType(strings.ToUpper(obj.Type)), nil
 }
 
 // Configuration is the resolver for the configuration field.
@@ -1243,17 +1269,17 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 		}
 	}
 
-	if input.Tasks.IsSet() {
-		for _, taskAssoc := range input.Tasks.Value() {
+	if input.ClientTasks.IsSet() {
+		for _, taskAssoc := range input.ClientTasks.Value() {
 			_, err := r.taskAgentAssociationQueries.CreateTaskAgentAssociation(
 				ctx,
 				&configuration.TaskAgentAssociationCreateParams{
 					AgentVersionID:   version.ID,
-					TaskDefinitionID: taskAssoc.TaskDefinitionID,
+					TaskDefinitionID: taskAssoc.ClientTaskDefinitionID,
 				},
 			)
 			if err != nil {
-				log.Error(ctx, "failed to associate task with agent", "agent", agent.ID, "task", taskAssoc.TaskDefinitionID, "error", err)
+				log.Error(ctx, "failed to associate task with agent", "agent", agent.ID, "task", taskAssoc.ClientTaskDefinitionID, "error", err)
 				return nil, err
 			}
 		}
@@ -1322,7 +1348,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		input.SendMessagesToUser.IsSet() ||
 		input.McpConnections.IsSet() ||
 		input.Particles.IsSet() ||
-		input.Tasks.IsSet() ||
+		input.ClientTasks.IsSet() ||
 		input.Skills.IsSet() ||
 		input.MemoryInteractionProfiles.IsSet()) {
 		// No version-related fields to update, return the latest version
@@ -1480,7 +1506,7 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		}
 	}
 
-	if input.Tasks.IsSet() {
+	if input.ClientTasks.IsSet() {
 		taskAssociations, err := r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, agentVersion.ID)
 		if err != nil {
 			log.Error(ctx, "failed to retrieve task associations", "agent", agentID, "error", err)
@@ -1491,19 +1517,19 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 			currentTasks[a.TaskDefinitionID] = a
 		}
 
-		inputTasks := make(map[configuration.TaskDefinitionID]struct{}, len(input.Tasks.Value()))
-		for _, taskAssoc := range input.Tasks.Value() {
-			if _, ok := currentTasks[taskAssoc.TaskDefinitionID]; !ok {
+		inputTasks := make(map[configuration.TaskDefinitionID]struct{}, len(input.ClientTasks.Value()))
+		for _, taskAssoc := range input.ClientTasks.Value() {
+			if _, ok := currentTasks[taskAssoc.ClientTaskDefinitionID]; !ok {
 				_, err := r.taskAgentAssociationQueries.CreateTaskAgentAssociation(ctx, &configuration.TaskAgentAssociationCreateParams{
 					AgentVersionID:   agentVersion.ID,
-					TaskDefinitionID: taskAssoc.TaskDefinitionID,
+					TaskDefinitionID: taskAssoc.ClientTaskDefinitionID,
 				})
 				if err != nil {
-					log.Error(ctx, "failed to associate task with agent", "agent", agentID, "task", taskAssoc.TaskDefinitionID, "error", err)
+					log.Error(ctx, "failed to associate task with agent", "agent", agentID, "task", taskAssoc.ClientTaskDefinitionID, "error", err)
 					return nil, err
 				}
 			}
-			inputTasks[taskAssoc.TaskDefinitionID] = struct{}{}
+			inputTasks[taskAssoc.ClientTaskDefinitionID] = struct{}{}
 		}
 
 		for taskDefinitionID, assoc := range currentTasks {
@@ -1646,9 +1672,9 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 	if err != nil {
 		return nil, err
 	}
-	newTasks := make([]*model.NewTaskAgentAssociation, 0, len(taskAssocs))
+	newTasks := make([]*model.NewClientTaskAgentAssociation, 0, len(taskAssocs))
 	for _, assoc := range taskAssocs {
-		newTasks = append(newTasks, &model.NewTaskAgentAssociation{TaskDefinitionID: assoc.TaskDefinitionID})
+		newTasks = append(newTasks, &model.NewClientTaskAgentAssociation{ClientTaskDefinitionID: assoc.TaskDefinitionID})
 	}
 
 	profileAssocs, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, av.ID)
@@ -1758,7 +1784,7 @@ func (r *mutationResolver) CopyAgent(ctx context.Context, agentID common.EntityI
 		SendMessagesToUser: graphql.OmittableOf(sendMessagesPtr),
 		McpConnections:     graphql.OmittableOf(newMCPs),
 		Particles:          graphql.OmittableOf(newParticles),
-		Tasks:              graphql.OmittableOf(newTasks),
+		ClientTasks:        graphql.OmittableOf(newTasks),
 		Skills:             graphql.OmittableOf(newSkills),
 
 		MemoryInteractionProfiles: graphql.OmittableOf(newProfiles),
@@ -2368,20 +2394,20 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 		updateAgent.Particles = graphql.OmittableOf(modelParticleAssocs)
 	}
 
-	if input.Tasks.IsSet() {
-		updateAgent.Tasks = input.Tasks
+	if input.ClientTasks.IsSet() {
+		updateAgent.ClientTasks = input.ClientTasks
 	} else {
 		taskAssocs, err := r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, av.ID)
 		if err != nil {
 			return nil, err
 		}
-		modelTaskAssocs := make([]*model.NewTaskAgentAssociation, 0, len(taskAssocs))
+		modelTaskAssocs := make([]*model.NewClientTaskAgentAssociation, 0, len(taskAssocs))
 		for _, assoc := range taskAssocs {
-			modelTaskAssocs = append(modelTaskAssocs, &model.NewTaskAgentAssociation{
-				TaskDefinitionID: assoc.TaskDefinitionID,
+			modelTaskAssocs = append(modelTaskAssocs, &model.NewClientTaskAgentAssociation{
+				ClientTaskDefinitionID: assoc.TaskDefinitionID,
 			})
 		}
-		updateAgent.Tasks = graphql.OmittableOf(modelTaskAssocs)
+		updateAgent.ClientTasks = graphql.OmittableOf(modelTaskAssocs)
 	}
 
 	if input.Skills.IsSet() {
@@ -4099,14 +4125,14 @@ func (r *mutationResolver) BeginParticleOAuthExchange(ctx context.Context, input
 	}
 }
 
-// CreateTaskDefinition is the resolver for the createTaskDefinition field.
+// CreateClientTaskDefinition is the resolver for the createClientTaskDefinition field.
 // With overwriteExisting, a definition that already has the name is updated in
 // place instead. This is a lookup followed by a write rather than an
 // INSERT ... ON CONFLICT because the unique name index is per-org in the
 // enterprise schema, on a column this shared query can't name. Both run in the
 // request's transaction, and a concurrent create of the same name still fails
 // on the unique index rather than duplicating.
-func (r *mutationResolver) CreateTaskDefinition(ctx context.Context, input model.NewTaskDefinition) (*configuration.TaskDefinition, error) {
+func (r *mutationResolver) CreateClientTaskDefinition(ctx context.Context, input model.NewClientTaskDefinition) (*configuration.TaskDefinition, error) {
 	forms := taskUIFormsFromInput(input.UIForms.Value())
 	if err := checkTaskUIForms(forms, input.InputMessageType, input.OutputMessageType); err != nil {
 		return nil, err
@@ -4142,13 +4168,13 @@ func (r *mutationResolver) CreateTaskDefinition(ctx context.Context, input model
 	})).LogError(ctx, "failed to create task definition")
 }
 
-// UpdateTaskDefinition is the resolver for the updateTaskDefinition field.
+// UpdateClientTaskDefinition is the resolver for the updateClientTaskDefinition field.
 //
 // The UI forms are checked against the schemas the definition has after the
 // update, so a change to either schema must keep the forms valid.
-func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateTaskDefinition) (*configuration.TaskDefinition, error) {
+func (r *mutationResolver) UpdateClientTaskDefinition(ctx context.Context, clientTaskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateClientTaskDefinition) (*configuration.TaskDefinition, error) {
 	return log.Check(tx.DoTx(ctx, r.db, &tx.Opts{NestedTransaction: true}, func(ctx context.Context) (*configuration.TaskDefinition, error) {
-		updated, err := r.taskDefinitionQueries.UpdateTaskDefinition(ctx, taskDefinitionID, &configuration.TaskDefinitionUpdateParams{
+		updated, err := r.taskDefinitionQueries.UpdateTaskDefinition(ctx, clientTaskDefinitionID, &configuration.TaskDefinitionUpdateParams{
 			Name:              OptOfOmittable(input.Name),
 			Description:       OptOfOmittable(input.Description),
 			InputMessageType:  OptOfOmittablePtr(input.InputMessageType),
@@ -4158,7 +4184,7 @@ func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinit
 			return nil, err
 		}
 
-		forms, err := r.taskUIFormsAfterUpdate(ctx, taskDefinitionID, input.UIForms)
+		forms, err := r.taskUIFormsAfterUpdate(ctx, clientTaskDefinitionID, input.UIForms)
 		if err != nil {
 			return nil, err
 		}
@@ -4166,7 +4192,7 @@ func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinit
 			return nil, err
 		}
 		if input.UIForms.IsSet() {
-			if err := r.replaceTaskUIForms(ctx, taskDefinitionID, forms); err != nil {
+			if err := r.replaceTaskUIForms(ctx, clientTaskDefinitionID, forms); err != nil {
 				return nil, err
 			}
 		}
@@ -4174,18 +4200,18 @@ func (r *mutationResolver) UpdateTaskDefinition(ctx context.Context, taskDefinit
 	})).LogError(ctx, "failed to update task definition")
 }
 
-// DeleteTaskDefinitions is the resolver for the deleteTaskDefinitions field.
+// DeleteClientTaskDefinitions is the resolver for the deleteClientTaskDefinitions field.
 // Returns an error if any definition is still associated with an agent — the
 // ON DELETE RESTRICT FK on task_agent_association.task_definition_id surfaces
 // as a ForeignKeyConstraintError.
-func (r *mutationResolver) DeleteTaskDefinitions(ctx context.Context, taskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) (*model.DeleteResults, error) {
-	results := make([]string, len(taskDefinitionIDs))
-	for i, taskDefinitionID := range taskDefinitionIDs {
-		if err := r.taskDefinitionQueries.DeleteTaskDefinition(ctx, taskDefinitionID); err != nil {
-			log.Error(ctx, "failed to delete task definition", "taskDefinitionID", taskDefinitionID, "error", err)
+func (r *mutationResolver) DeleteClientTaskDefinitions(ctx context.Context, clientTaskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) (*model.DeleteResults, error) {
+	results := make([]string, len(clientTaskDefinitionIDs))
+	for i, clientTaskDefinitionID := range clientTaskDefinitionIDs {
+		if err := r.taskDefinitionQueries.DeleteTaskDefinition(ctx, clientTaskDefinitionID); err != nil {
+			log.Error(ctx, "failed to delete task definition", "clientTaskDefinitionID", clientTaskDefinitionID, "error", err)
 			return nil, err
 		}
-		results[i] = taskDefinitionID.ExternalRepresentation()
+		results[i] = clientTaskDefinitionID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }
@@ -5985,8 +6011,8 @@ func (r *queryResolver) ParticleOAuthExchange(ctx context.Context, id string) (*
 	return out, nil
 }
 
-// TaskDefinitions is the resolver for the taskDefinitions field.
-func (r *queryResolver) TaskDefinitions(ctx context.Context, first int, after *string, orderBy model.TaskDefinitionOrderBy, order model.Order, query *string) (*model.TaskDefinitionConnection, error) {
+// ClientTaskDefinitions is the resolver for the clientTaskDefinitions field.
+func (r *queryResolver) ClientTaskDefinitions(ctx context.Context, first int, after *string, orderBy model.ClientTaskDefinitionOrderBy, order model.Order, query *string) (*model.ClientTaskDefinitionConnection, error) {
 	var queryOpt optional.Optional[string]
 	if query != nil && *query != "" {
 		queryOpt = optional.Of(*query)
@@ -6002,11 +6028,11 @@ func (r *queryResolver) TaskDefinitions(ctx context.Context, first int, after *s
 		first,
 		after,
 	)).LogError(ctx, "failed to query task definitions")
-	return (*model.TaskDefinitionConnection)(conn), err
+	return (*model.ClientTaskDefinitionConnection)(conn), err
 }
 
-// TaskDefinition is the resolver for the taskDefinition field.
-func (r *queryResolver) TaskDefinition(ctx context.Context, id common.EntityID[configuration.TaskDefinition]) (*configuration.TaskDefinition, error) {
+// ClientTaskDefinition is the resolver for the clientTaskDefinition field.
+func (r *queryResolver) ClientTaskDefinition(ctx context.Context, id common.EntityID[configuration.TaskDefinition]) (*configuration.TaskDefinition, error) {
 	td, err := r.taskDefinitionQueries.GetTaskDefinition(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -6014,8 +6040,8 @@ func (r *queryResolver) TaskDefinition(ctx context.Context, id common.EntityID[c
 	return log.Check(td, err).LogError(ctx, "failed to get task definition")
 }
 
-// TaskDefinitionByName is the resolver for the taskDefinitionByName field.
-func (r *queryResolver) TaskDefinitionByName(ctx context.Context, name string) (*configuration.TaskDefinition, error) {
+// ClientTaskDefinitionByName is the resolver for the clientTaskDefinitionByName field.
+func (r *queryResolver) ClientTaskDefinitionByName(ctx context.Context, name string) (*configuration.TaskDefinition, error) {
 	td, err := r.taskDefinitionQueries.GetTaskDefinitionByName(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -6828,32 +6854,6 @@ func (r *skillFileResolver) Content(ctx context.Context, obj *configuration.Skil
 	return f.Content, nil
 }
 
-// TaskDefinition is the resolver for the taskDefinition field on TaskAgentAssociation.
-func (r *taskAgentAssociationResolver) TaskDefinition(ctx context.Context, obj *configuration.TaskAgentAssociation) (*configuration.TaskDefinition, error) {
-	return log.Check(
-		r.taskDefinitionQueries.GetTaskDefinition(ctx, obj.TaskDefinitionID),
-	).LogError(ctx, "failed to get task definition")
-}
-
-// UIForms is the resolver for the uiForms field.
-func (r *taskDefinitionResolver) UIForms(ctx context.Context, obj *configuration.TaskDefinition) ([]*configuration.TaskDefinitionUIForm, error) {
-	return log.Check(
-		r.taskDefinitionUIFormQueries.FindTaskDefinitionUIFormsForTaskDefinition(ctx, obj.ID),
-	).LogError(ctx, "failed to get task UI forms")
-}
-
-// AgentUsageCount is the resolver for the agentUsageCount field.
-func (r *taskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error) {
-	return log.Check(
-		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
-	).LogError(ctx, "failed to get task definition agent count")
-}
-
-// Type is the resolver for the type field.
-func (r *taskUIFormResolver) Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.TaskUIFormType, error) {
-	return model.TaskUIFormType(strings.ToUpper(obj.Type)), nil
-}
-
 // MeshSnapshot is the resolver for the meshSnapshot field.
 func (r *traceResolver) MeshSnapshot(ctx context.Context, obj *trace.Trace) (*trace1.MeshSnapshot, error) {
 	traceSnapshot, err := r.snapshotQueries.GetByID(ctx, obj.SnapshotID)
@@ -7373,6 +7373,21 @@ func (r *Resolver) AgentVersion() generated.AgentVersionResolver { return &agent
 // Boundary returns generated.BoundaryResolver implementation.
 func (r *Resolver) Boundary() generated.BoundaryResolver { return &boundaryResolver{r} }
 
+// ClientTaskAgentAssociation returns generated.ClientTaskAgentAssociationResolver implementation.
+func (r *Resolver) ClientTaskAgentAssociation() generated.ClientTaskAgentAssociationResolver {
+	return &clientTaskAgentAssociationResolver{r}
+}
+
+// ClientTaskDefinition returns generated.ClientTaskDefinitionResolver implementation.
+func (r *Resolver) ClientTaskDefinition() generated.ClientTaskDefinitionResolver {
+	return &clientTaskDefinitionResolver{r}
+}
+
+// ClientTaskUIForm returns generated.ClientTaskUIFormResolver implementation.
+func (r *Resolver) ClientTaskUIForm() generated.ClientTaskUIFormResolver {
+	return &clientTaskUIFormResolver{r}
+}
+
 // EmbeddingProfile returns generated.EmbeddingProfileResolver implementation.
 func (r *Resolver) EmbeddingProfile() generated.EmbeddingProfileResolver {
 	return &embeddingProfileResolver{r}
@@ -7505,19 +7520,6 @@ func (r *Resolver) SkillAgentAssociation() generated.SkillAgentAssociationResolv
 // SkillFile returns generated.SkillFileResolver implementation.
 func (r *Resolver) SkillFile() generated.SkillFileResolver { return &skillFileResolver{r} }
 
-// TaskAgentAssociation returns generated.TaskAgentAssociationResolver implementation.
-func (r *Resolver) TaskAgentAssociation() generated.TaskAgentAssociationResolver {
-	return &taskAgentAssociationResolver{r}
-}
-
-// TaskDefinition returns generated.TaskDefinitionResolver implementation.
-func (r *Resolver) TaskDefinition() generated.TaskDefinitionResolver {
-	return &taskDefinitionResolver{r}
-}
-
-// TaskUIForm returns generated.TaskUIFormResolver implementation.
-func (r *Resolver) TaskUIForm() generated.TaskUIFormResolver { return &taskUIFormResolver{r} }
-
 // Trace returns generated.TraceResolver implementation.
 func (r *Resolver) Trace() generated.TraceResolver { return &traceResolver{r} }
 
@@ -7559,6 +7561,9 @@ type agentResolver struct{ *Resolver }
 type agentSnapshotResolver struct{ *Resolver }
 type agentVersionResolver struct{ *Resolver }
 type boundaryResolver struct{ *Resolver }
+type clientTaskAgentAssociationResolver struct{ *Resolver }
+type clientTaskDefinitionResolver struct{ *Resolver }
+type clientTaskUIFormResolver struct{ *Resolver }
 type embeddingProfileResolver struct{ *Resolver }
 type embeddingProfileSummaryResolver struct{ *Resolver }
 type inputResolver struct{ *Resolver }
@@ -7593,9 +7598,6 @@ type routeResolver struct{ *Resolver }
 type skillResolver struct{ *Resolver }
 type skillAgentAssociationResolver struct{ *Resolver }
 type skillFileResolver struct{ *Resolver }
-type taskAgentAssociationResolver struct{ *Resolver }
-type taskDefinitionResolver struct{ *Resolver }
-type taskUIFormResolver struct{ *Resolver }
 type traceResolver struct{ *Resolver }
 type traceHopResolver struct{ *Resolver }
 type traceMessageResolver struct{ *Resolver }

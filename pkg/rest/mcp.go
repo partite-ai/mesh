@@ -878,14 +878,17 @@ func mcpTaskElicitation(meshTask conversation.RequestOutput) (*sdk.ElicitParams,
 	}
 
 	meta := sdk.Meta{mcpMetaOutputSchema: schema}
+	data := conversation.ReadTaskData(meshTask.Data)
+	if data.Kind == conversation.TaskKindToolCallApproval {
+		return &sdk.ElicitParams{Meta: meta, Mode: "form", Message: mcpApprovalMessage(data.Details), RequestedSchema: form}, true
+	}
 	message := fmt.Sprintf("Input is needed for task %q.", mcpMeshTaskType(meshTask))
-	data := meshTask.Data.(serializable.VMap)
-	if input, ok := data.Get("input"); ok && input != nil {
+	if input, ok := data.Details.Get("input"); ok && input != nil {
 		if text := mcpText(input); text != "{}" {
 			message += "\n\n" + text
 		}
 	}
-	if presentations, ok := data.Get("presentations"); ok && presentations != nil {
+	if presentations, ok := data.Details.Get("presentations"); ok && presentations != nil {
 		if list, err := serializable.ToDeserializedJSON(presentations); err == nil {
 			if l, ok := list.([]any); ok && len(l) > 0 {
 				meta[mcpMetaPresentations] = l
@@ -895,14 +898,26 @@ func mcpTaskElicitation(meshTask conversation.RequestOutput) (*sdk.ElicitParams,
 	return &sdk.ElicitParams{Meta: meta, Mode: "form", Message: message, RequestedSchema: form}, true
 }
 
-// mcpTaskOutputSchema returns the output schema of a mesh task.
-func mcpTaskOutputSchema(meshTask conversation.RequestOutput) (map[string]any, bool) {
-	data, ok := meshTask.Data.(serializable.VMap)
-	if !ok {
-		return nil, false
+// mcpApprovalMessage asks the user whether a tool call may be made, showing
+// the call.
+func mcpApprovalMessage(approval serializable.VMap) string {
+	message := "May this tool call be made?"
+	if text, ok := serializable.GetMapValue[string](approval, "message"); ok && text != "" {
+		message = text
 	}
-	schemaValue, ok := data.Get("output_schema")
-	if !ok || schemaValue == nil {
+	if tool, ok := approval.Get("tool"); ok && tool != nil {
+		message += "\n\nTool: " + mcpText(tool)
+	}
+	if arguments, ok := approval.Get("arguments"); ok && arguments != nil {
+		message += "\nArguments: " + mcpText(arguments)
+	}
+	return message
+}
+
+// mcpTaskOutputSchema returns the schema of what completes a mesh task.
+func mcpTaskOutputSchema(meshTask conversation.RequestOutput) (map[string]any, bool) {
+	schemaValue := conversation.ReadTaskData(meshTask.Data).ResponseSchema
+	if schemaValue == nil {
 		return nil, false
 	}
 	deserialized, err := serializable.ToDeserializedJSON(schemaValue)
@@ -980,14 +995,11 @@ func mcpDecodeJSONProperties(content map[string]any, jsonProperties map[string]b
 }
 
 func mcpMeshTaskType(meshTask conversation.RequestOutput) string {
-	if data, ok := meshTask.Data.(serializable.VMap); ok {
-		if taskType, ok := data.Get("task_type"); ok {
-			if s, ok := taskType.(serializable.VString); ok {
-				return string(s)
-			}
-		}
+	data := conversation.ReadTaskData(meshTask.Data)
+	if name, ok := serializable.GetMapValue[string](data.Details, "name"); ok && data.Kind == conversation.TaskKindClientTask {
+		return name
 	}
-	return "task"
+	return data.Kind
 }
 
 // mcpClientTakesInputRequests reports whether a tool call can return input

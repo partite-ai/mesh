@@ -2,6 +2,7 @@ package externaltool
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -38,6 +39,34 @@ type CallRequest struct {
 	Input        serializable.VMap
 }
 
+// ResumeRequest resumes a tool call from its latest suspension, with the
+// response it waited for. It has no arguments: the call was already prepared
+// with them, and what the tool needs to go on is in State, as it saved it when
+// it suspended.
+type ResumeRequest struct {
+	Conversation conversation.Conversation
+	RequestID    conversation.RequestID
+	ToolURL      *url.URL
+	// WaitName is what the call waited for, as the tool that suspended named
+	// it.
+	WaitName string
+	// State is what the tool that suspended saved to resume with.
+	State    serializable.Value
+	Response ResumeResponse
+}
+
+// ResumeResponse is what a suspended tool call is resumed with, such as a
+// user's reply to a task. An error response's Value is what the model is
+// told.
+type ResumeResponse struct {
+	Value   serializable.Value
+	IsError bool
+}
+
+// ErrNeverSuspends is what an executor whose calls never suspend returns when
+// asked to resume one.
+var ErrNeverSuspends = errors.New("the tool never suspends, so there is no call to resume")
+
 // CallResponse represents the response from an external tool call. It contains the output of the
 // tool, each item either a serializable.Value or a *resource.Returned, and a boolean indicating
 // whether the call resulted in an error.
@@ -46,10 +75,14 @@ type CallResponse struct {
 	IsError bool
 }
 
-// A ToolExecutor prepares tool calls. PrepareToolRequest runs in the
-// transaction of the work that makes the call, and only reads.
+// A ToolExecutor prepares tool calls. PrepareToolRequest prepares a new call,
+// with the agent's arguments. ResumeToolRequest prepares a call that suspended
+// to go on, once the response it waited for came; an executor that wraps
+// another and didn't suspend the call itself passes the resume on. Both run
+// in the transaction of the work that makes the call, and only read.
 type ToolExecutor interface {
 	PrepareToolRequest(ctx context.Context, request *CallRequest) (ToolRequest, error)
+	ResumeToolRequest(ctx context.Context, request *ResumeRequest) (ToolRequest, error)
 }
 
 // A ToolRequest is one prepared tool call.
@@ -75,6 +108,10 @@ type ToolCallResult interface {
 	// IsSuspended reports whether the result is a suspension.
 	IsSuspended() bool
 
+	// Suspension is what a suspension waits for and the state the tool saved
+	// to resume with. It reports empty for a reply.
+	Suspension() (waitName string, state serializable.Value)
+
 	toolCallResult()
 }
 
@@ -84,30 +121,43 @@ type replyResult struct {
 
 func (r replyResult) Reply() (*CallResponse, bool) { return r.response, true }
 func (replyResult) IsSuspended() bool              { return false }
-func (replyResult) toolCallResult()                {}
+func (replyResult) Suspension() (string, serializable.Value) {
+	return "", nil
+}
+func (replyResult) toolCallResult() {}
 
-type suspendedResult struct{}
+type suspendedResult struct {
+	waitName string
+	state    serializable.Value
+}
 
 func (suspendedResult) Reply() (*CallResponse, bool) { return nil, false }
 func (suspendedResult) IsSuspended() bool            { return true }
 func (suspendedResult) toolCallResult()              {}
+
+func (r suspendedResult) Suspension() (string, serializable.Value) {
+	return r.waitName, r.state
+}
 
 // ToolCallResultOf is a reply. A tool that failed replies with IsError set.
 func ToolCallResultOf(response *CallResponse) ToolCallResult {
 	return replyResult{response: response}
 }
 
-// Suspend says the reply comes later. It returns the token the reply must carry
-// back, and the result that says the call is waiting for it.
-type Suspend func() (resumeToken serializable.Value, result ToolCallResult)
+// Suspend says the call waits for a response that comes later. waitName says
+// what it waits for, prefixed with the package that waits, such as mcp.reply,
+// and state is what the tool needs to resume, or nil. It returns the token
+// the response must carry back, and the result that says the call is waiting.
+// Once the response comes, the call is resumed with it, waitName and state.
+type Suspend func(waitName string, state serializable.Value) (resumeToken serializable.Value, result ToolCallResult)
 
 // NewSuspend makes the Suspend for one tool call. Its second result reports
 // whether the Suspend was called.
 func NewSuspend(resumeToken serializable.Value) (Suspend, func() bool) {
 	called := false
-	return func() (serializable.Value, ToolCallResult) {
+	return func(waitName string, state serializable.Value) (serializable.Value, ToolCallResult) {
 			called = true
-			return resumeToken, suspendedResult{}
+			return resumeToken, suspendedResult{waitName: waitName, state: state}
 		}, func() bool {
 			return called
 		}
@@ -134,6 +184,17 @@ func (e *SchemeToolExecutor) PrepareToolRequest(ctx context.Context, request *Ca
 	}
 
 	return executor.PrepareToolRequest(ctx, request)
+}
+
+func (e *SchemeToolExecutor) ResumeToolRequest(ctx context.Context, request *ResumeRequest) (ToolRequest, error) {
+	if request.ToolURL == nil {
+		return nil, fmt.Errorf("tool URL is required")
+	}
+	executor, ok := e.m[request.ToolURL.Scheme]
+	if !ok {
+		return nil, fmt.Errorf("no executor found for tool URL scheme: %s", request.ToolURL.Scheme)
+	}
+	return executor.ResumeToolRequest(ctx, request)
 }
 
 // NoCommitToolRequest is a ToolRequest with nothing to commit: Perform runs

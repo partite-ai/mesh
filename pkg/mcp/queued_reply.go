@@ -9,43 +9,60 @@ import (
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
+// replyWaitName is the wait of a queued call or read for the server's reply.
+// The call is resumed with the raw JSON-RPC message, in a string.
+const replyWaitName = "mcp.reply"
+
 // resumeTokenFor is the correlation key a queued request carries: the run to
-// resume, the connection the reply comes from and, for a read, what the read
-// output needs.
-func resumeTokenFor(conversationID, connectionID string, token serializable.Value, read *queuedRead) serializable.Value {
-	properties := []serializable.ObjectProperty{
-		{Key: "conversation_id", Value: serializable.VString(conversationID)},
-		{Key: "connection_id", Value: serializable.VString(connectionID)},
-		{Key: "token", Value: token},
-	}
-	if read != nil {
-		properties = append(properties, serializable.ObjectProperty{Key: "resource_read", Value: serializable.NewMap(
-			serializable.ObjectProperty{Key: "handle", Value: serializable.VString(read.Handle)},
-			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(read.Offset)},
-			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(read.Limit)},
-		)})
-	}
-	return serializable.NewMap(properties...)
+// resume, and the connection the reply comes from.
+func resumeTokenFor(conversationID, connectionID string, token serializable.Value) serializable.Value {
+	return serializable.NewMap(
+		serializable.ObjectProperty{Key: "conversation_id", Value: serializable.VString(conversationID)},
+		serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString(connectionID)},
+		serializable.ObjectProperty{Key: "token", Value: token},
+	)
 }
 
-// CreateQueuedReplyResponse turns a relay's reply to a queued request into the
-// response that resumes the run waiting on it. The correlation key says whether
-// the request was a tool call or a resource read.
+// queuedReplyRequest is a queued call or read whose reply came. The call was
+// made, and the reply is its result.
+type queuedReplyRequest struct {
+	gateway      *Gateway
+	connectionID string
+	// read is what a read's output needs, or nil for a tool call.
+	read  *queuedRead
+	reply externaltool.ResumeResponse
+}
+
+func (r *queuedReplyRequest) Perform(context.Context) error {
+	return nil
+}
+
+func (r *queuedReplyRequest) Commit(ctx context.Context, _ conversation.Request, _ externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	message, ok := r.reply.Value.(serializable.VString)
+	if r.reply.IsError || !ok {
+		return externaltool.ToolCallResultOf(&externaltool.CallResponse{Output: []any{r.reply.Value}, IsError: true}), nil
+	}
+	response, err := r.gateway.queuedReplyResponse(ctx, json.RawMessage(message), r.connectionID, r.read)
+	if err != nil {
+		return nil, err
+	}
+	return externaltool.ToolCallResultOf(response), nil
+}
+
+// queuedReplyResponse turns a relay's reply to a queued request into the
+// call's response: a tool call's when read is nil, a resource read's
+// otherwise.
 //
 // An error the server answered with is a failed call or read, so it becomes an
 // error response the agent sees, not a failure to deliver. So does a reply that
 // cannot be read: reading it again would fail the same way.
-func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueRequest, correlationKey serializable.Value) (*externaltool.CallResponse, error) {
-	connectionID, ok := serializable.GetMapValue[string](correlationKey, "connection_id")
-	if !ok {
-		return nil, fmt.Errorf("queued reply has no connection_id")
-	}
-
-	response, err := decodeQueuedResponse(reply.Message)
+func (g *Gateway) queuedReplyResponse(ctx context.Context, message json.RawMessage, connectionID string, read *queuedRead) (*externaltool.CallResponse, error) {
+	response, err := decodeQueuedResponse(message)
 	if err != nil {
 		var wire *sdkjsonrpc.Error
 		if !errors.As(err, &wire) {
@@ -57,8 +74,7 @@ func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueReq
 		}, nil
 	}
 
-	read, isRead := serializable.GetMapValue[serializable.VMap](correlationKey, "resource_read")
-	if !isRead {
+	if read == nil {
 		var result sdk.CallToolResult
 		if err := json.Unmarshal(response.Result, &result); err != nil {
 			return unreadableReply(fmt.Errorf("the tool result: %w", err)), nil
@@ -66,14 +82,11 @@ func (g *Gateway) CreateQueuedReplyResponse(ctx context.Context, reply *QueueReq
 		return g.CreateToolCallResponse(ctx, connectionID, &result)
 	}
 
-	handle, _ := serializable.GetMapValue[string](read, "handle")
-	offset, _ := serializable.GetMapValue[int](read, "offset")
-	limit, _ := serializable.GetMapValue[int](read, "limit")
 	var result sdk.ReadResourceResult
 	if err := json.Unmarshal(response.Result, &result); err != nil {
 		return unreadableReply(fmt.Errorf("the resource read result: %w", err)), nil
 	}
-	output, err := g.readOutput(ctx, handle, &result, offset, limit)
+	output, err := g.readOutput(ctx, read.Handle, &result, read.Offset, read.Limit)
 	if err != nil {
 		return nil, err
 	}

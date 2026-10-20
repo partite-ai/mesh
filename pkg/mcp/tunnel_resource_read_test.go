@@ -3,6 +3,9 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -58,18 +61,6 @@ func TestTunnelReadResourceAsyncQueuesWithItsKey(t *testing.T) {
 	}
 }
 
-func readKey(handle string, offset, limit int) serializable.Value {
-	return serializable.NewMap(
-		serializable.ObjectProperty{Key: "conversation_id", Value: serializable.VString("convo-1")},
-		serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString("conn-1")},
-		serializable.ObjectProperty{Key: "resource_read", Value: serializable.NewMap(
-			serializable.ObjectProperty{Key: "handle", Value: serializable.VString(handle)},
-			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(offset)},
-			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(limit)},
-		)},
-	)
-}
-
 // A read's reply becomes the read output: the resource, then the part of its
 // text that was asked for.
 func TestQueuedReadReplyBecomesTheReadOutput(t *testing.T) {
@@ -77,7 +68,7 @@ func TestQueuedReadReplyBecomesTheReadOutput(t *testing.T) {
 	reply := &QueueRequest{Message: json.RawMessage(
 		`{"jsonrpc":"2.0","id":"req-1","result":{"contents":[{"uri":"doc://1","mimeType":"text/plain","text":"hello world"}]}}`)}
 
-	response, err := gateway.CreateQueuedReplyResponse(context.Background(), reply, readKey("r3", 6, 5))
+	response, err := gateway.queuedReplyResponse(context.Background(), reply.Message, "conn-1", &queuedRead{Handle: "r3", Offset: 6, Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +90,11 @@ func TestQueuedErrorReplyIsAnErrorResponse(t *testing.T) {
 	reply := &QueueRequest{Message: json.RawMessage(
 		`{"jsonrpc":"2.0","id":"req-1","error":{"code":-32002,"message":"Resource not found"}}`)}
 
-	for name, key := range map[string]serializable.Value{
-		"read":      readKey("r1", 0, 0),
-		"tool call": serializable.NewMap(serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString("conn-1")}),
+	for name, read := range map[string]*queuedRead{
+		"read":      {Handle: "r1"},
+		"tool call": nil,
 	} {
-		response, err := gateway.CreateQueuedReplyResponse(context.Background(), reply, key)
+		response, err := gateway.queuedReplyResponse(context.Background(), reply.Message, "conn-1", read)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -121,13 +112,98 @@ func TestQueuedToolReplyBecomesTheToolResult(t *testing.T) {
 	gateway := &Gateway{}
 	reply := &QueueRequest{Message: json.RawMessage(
 		`{"jsonrpc":"2.0","id":"req-1","result":{"content":[{"type":"text","text":"done"}]}}`)}
-	key := serializable.NewMap(serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString("conn-1")})
-
-	response, err := gateway.CreateQueuedReplyResponse(context.Background(), reply, key)
+	response, err := gateway.queuedReplyResponse(context.Background(), reply.Message, "conn-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(response.Output) != 1 || response.Output[0] != serializable.VString("done") {
 		t.Fatalf("response = %+v", response)
+	}
+}
+
+// A reply that cannot be read fails the call, so the run goes on.
+func TestUnreadableQueuedReplyFailsTheCall(t *testing.T) {
+	gateway := &Gateway{}
+	request := &queuedReplyRequest{gateway: gateway, connectionID: "conn-1",
+		reply: externaltool.ResumeResponse{Value: serializable.VString(`{"jsonrpc":"2.0","id":"rpc-1","result":{"content":"not a list"}}`)}}
+	result, err := request.Commit(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, ok := result.Reply()
+	if !ok || !response.IsError || len(response.Output) == 0 || !strings.Contains(fmt.Sprint(response.Output[0]), "could not be read") {
+		t.Errorf("response = %+v, want a failed call that says the reply could not be read", response)
+	}
+}
+
+// A queued call resumed with its reply is not made again: the gateway opens
+// no connection, and the reply is the call's result.
+func TestAQueuedCallResumedWithItsReplyIsNotMadeAgain(t *testing.T) {
+	gateway := &Gateway{}
+	toolURL, err := url.Parse("mcp://conn-1/slow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := gateway.ResumeToolRequest(context.Background(), &externaltool.ResumeRequest{
+		ToolURL:  toolURL,
+		WaitName: replyWaitName,
+		Response: externaltool.ResumeResponse{
+			Value: serializable.VString(`{"jsonrpc":"2.0","id":"req-1","result":{"content":[{"type":"text","text":"done"}]}}`),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := request.Perform(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := request.Commit(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, ok := result.Reply()
+	if !ok || len(response.Output) != 1 || response.Output[0] != serializable.VString("done") {
+		t.Errorf("response = %+v, want the reply's result", response)
+	}
+}
+
+// A queued read resumed with its reply reads the part of the resource it
+// saved when it was queued.
+func TestAQueuedReadResumesWithWhatItSaved(t *testing.T) {
+	tool := &ResourceReadTool{gateway: &Gateway{}}
+	request, err := tool.ResumeToolRequest(context.Background(), &externaltool.ResumeRequest{
+		WaitName: replyWaitName,
+		State: serializable.NewMap(
+			serializable.ObjectProperty{Key: "handle", Value: serializable.VString("r3")},
+			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(6)},
+			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(5)},
+		),
+		Response: externaltool.ResumeResponse{Value: serializable.VString(
+			`{"jsonrpc":"2.0","id":"req-1","result":{"contents":[{"uri":"doc://1","mimeType":"text/plain","text":"hello world"}]}}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := request.Commit(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, ok := result.Reply()
+	if !ok || response.IsError || len(response.Output) != 2 || response.Output[1] != serializable.VString("world") {
+		t.Errorf("response = %+v, want r3's text from offset 6 for 5", response)
+	}
+}
+
+// A queued call's reply that the server marked an error is a failed call.
+func TestAQueuedReplyKeepsTheToolsError(t *testing.T) {
+	request := &queuedReplyRequest{gateway: &Gateway{}, connectionID: "conn-1",
+		reply: externaltool.ResumeResponse{Value: serializable.VString(`{"jsonrpc":"2.0","id":"req-1","result":{"isError":true,"content":[{"type":"text","text":"no such order"}]}}`)}}
+	result, err := request.Commit(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, ok := result.Reply()
+	if !ok || !response.IsError || len(response.Output) != 1 || response.Output[0] != serializable.VString("no such order") {
+		t.Errorf("response = %+v, want a failed call with the tool's text", response)
 	}
 }

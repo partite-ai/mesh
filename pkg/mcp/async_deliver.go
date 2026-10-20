@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -30,7 +31,6 @@ type AsyncDeliveryHandler struct {
 	queueDB      *tx.DB
 	queueStore   QueueRequestStore
 	meshProvider ConversationMeshProvider
-	gateway      *Gateway
 	done         chan struct{}
 }
 
@@ -41,14 +41,12 @@ func NewAsyncDeliveryHandler(
 	queueDB *tx.DB,
 	queueStore QueueRequestStore,
 	meshProvider ConversationMeshProvider,
-	gateway *Gateway,
 ) *AsyncDeliveryHandler {
 	h := &AsyncDeliveryHandler{
 		db:           db,
 		queueDB:      queueDB,
 		queueStore:   queueStore,
 		meshProvider: meshProvider,
-		gateway:      gateway,
 		done:         make(chan struct{}),
 	}
 
@@ -208,14 +206,10 @@ func (h *AsyncDeliveryHandler) deliver(ctx context.Context, resp *QueueRequest, 
 		return fmt.Errorf("failed to get conversation mesh: %w", err)
 	}
 
-	toolResponse, err := h.gateway.CreateQueuedReplyResponse(ctx, resp, corr)
+	// The call runs again with the reply, and turns it into its result.
+	err = meshInstance.Resume(ctx, conversation, token, externaltool.ResumeResponse{Value: serializable.VString(resp.Message)})
 	if err != nil {
-		return fmt.Errorf("failed to create tool call response: %w", err)
-	}
-
-	err = meshInstance.Resume(ctx, conversation, token, toolResponse)
-	if err != nil {
-		return fmt.Errorf("failed to resume mesh instance: %w", err)
+		return fmt.Errorf("failed to resume the call: %w", err)
 	}
 	return nil
 }

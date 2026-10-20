@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -132,12 +133,54 @@ func (s *Checkpointer) AddResult(ctx context.Context, convo conversation.Convers
 	return nil
 }
 
-func (s *Checkpointer) AddSuspension(ctx context.Context, convo conversation.Conversation, id checkpoint.ID, actionID string) error {
+func (s *Checkpointer) AddSuspension(ctx context.Context, convo conversation.Conversation, id checkpoint.ID, actionID string, waitName string, state serializable.Value) error {
 	_, cp, err := s.find(ctx, convo, id)
 	if err != nil {
 		return err
 	}
-	added, err := s.store.checkpointActionSuspensionQueries.AddSuspension(ctx, cp.ID, actionID)
+	// The suspension is numbered by the responses the action has had, so a
+	// resumed action can suspend again, and one that waits can't.
+	responses, err := s.store.checkpointActionResumeResponseQueries.FindResumeResponses(ctx, cp.ID)
+	if err != nil {
+		return err
+	}
+	seq := 0
+	for _, r := range responses {
+		if r.ActionID == actionID {
+			seq++
+		}
+	}
+	added, err := s.store.checkpointActionSuspensionQueries.AddSuspension(ctx, cp.ID, actionID, seq, waitName, state)
+	if err != nil {
+		return err
+	}
+	if !added {
+		return checkpoint.ErrNotDue
+	}
+	return nil
+}
+
+func (s *Checkpointer) AddResumeResponse(ctx context.Context, convo conversation.Conversation, id checkpoint.ID, actionID string, response externaltool.ResumeResponse) error {
+	_, cp, err := s.find(ctx, convo, id)
+	if err != nil {
+		return err
+	}
+	suspensions, err := s.store.checkpointActionSuspensionQueries.FindSuspensions(ctx, cp.ID)
+	if err != nil {
+		return err
+	}
+	// The response is to the action's latest suspension; one that already
+	// has a response isn't waiting.
+	seq := -1
+	for _, sp := range suspensions {
+		if sp.ActionID == actionID {
+			seq = max(seq, sp.Seq)
+		}
+	}
+	if seq < 0 {
+		return checkpoint.ErrNotDue
+	}
+	added, err := s.store.checkpointActionResumeResponseQueries.AddResumeResponse(ctx, cp.ID, actionID, seq, response.Value, response.IsError)
 	if err != nil {
 		return err
 	}
@@ -164,6 +207,10 @@ func (s *Checkpointer) Load(ctx context.Context, convo conversation.Conversation
 	if err != nil {
 		return nil, err
 	}
+	storedResponses, err := s.store.checkpointActionResumeResponseQueries.FindResumeResponses(ctx, cp.ID)
+	if err != nil {
+		return nil, err
+	}
 	hasChild, err := s.store.checkpointQueries.HasChild(ctx, cp.ID)
 	if err != nil {
 		return nil, err
@@ -179,9 +226,10 @@ func (s *Checkpointer) Load(ctx context.Context, convo conversation.Conversation
 			Depth:         cp.Depth,
 			Final:         cp.Final,
 		},
-		Results:   make(map[string]*checkpoint.Result, len(results)),
-		Suspended: make(map[string]bool, len(suspensions)),
-		HasChild:  hasChild,
+		Results:     make(map[string]*checkpoint.Result, len(results)),
+		Suspended:   make(map[string]bool, len(suspensions)),
+		Resumptions: make(map[string]*checkpoint.Resumption, len(storedResponses)),
+		HasChild:    hasChild,
 	}
 	if cp.ParentID.HasValue() {
 		st.Parent = checkpoint.ID(cp.ParentID.Value().ExternalRepresentation())
@@ -212,8 +260,31 @@ func (s *Checkpointer) Load(ctx context.Context, convo conversation.Conversation
 		}
 		st.Results[r.ActionID] = &checkpoint.Result{ActionID: r.ActionID, Results: values, IsError: r.IsError}
 	}
+	type suspensionKey struct {
+		actionID string
+		seq      int
+	}
+	responses := make(map[suspensionKey]*convdb.CheckpointActionResumeResponse, len(storedResponses))
+	for _, r := range storedResponses {
+		responses[suspensionKey{r.ActionID, r.Seq}] = r
+	}
+	// Suspensions are ordered by action and seq, so the latest of each
+	// action comes last.
+	latest := make(map[string]*convdb.CheckpointActionSuspension)
 	for _, sp := range suspensions {
-		st.Suspended[sp.ActionID] = true
+		latest[sp.ActionID] = sp
+	}
+	for actionID, sp := range latest {
+		response, ok := responses[suspensionKey{actionID, sp.Seq}]
+		if !ok {
+			st.Suspended[actionID] = true
+			continue
+		}
+		st.Resumptions[actionID] = &checkpoint.Resumption{
+			WaitName: sp.WaitName,
+			State:    sp.State,
+			Response: externaltool.ResumeResponse{Value: response.Response, IsError: response.IsError},
+		}
 	}
 	return st, nil
 }
