@@ -93,3 +93,29 @@ func TestRemoteResolveClient(t *testing.T) {
 		t.Errorf("wrong secret: err = %v", err)
 	}
 }
+
+// A client is read by its client ID alone for the authorization endpoint, and
+// is invalid when the configuration server has none.
+func TestRemoteResolveClientForAuthorization(t *testing.T) {
+	resolver := accessPointResolverAgainst(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/remotestore/configuration/accesspoints/capt_1/clients/C1" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(remotestore.AccessPointClient{ClientID: "C1", TokenLifetimeSeconds: 600, RedirectURIs: []string{"https://app.example/callback"}})
+	}))
+	ctx := context.Background()
+
+	exec, err := resolver.ResolveClientForAuthorization(ctx, "capt_1", "C1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(ctx, func(ctx context.Context, client *accesspoint.Client) {
+		if client.AccessPointID != "capt_1" || client.ClientID != "C1" || len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != "https://app.example/callback" {
+			t.Errorf("client = %+v", client)
+		}
+	})
+	if _, err := resolver.ResolveClientForAuthorization(ctx, "capt_1", "C9"); !errors.Is(err, accesspoint.ErrInvalidClient) {
+		t.Errorf("unknown client: err = %v", err)
+	}
+}

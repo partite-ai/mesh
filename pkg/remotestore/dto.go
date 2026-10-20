@@ -612,11 +612,13 @@ type AccessPointClientPresentation struct {
 	Secret   string `json:"secret"`
 }
 
-// AccessPointClient is what a presented client ID and secret resolved to.
+// AccessPointClient is what a presented client ID and secret, or for the
+// authorization endpoint a client ID alone, resolved to.
 type AccessPointClient struct {
 	ClientID             string         `json:"client_id"`
 	Claims               map[string]any `json:"claims"`
 	TokenLifetimeSeconds int            `json:"token_lifetime_seconds"`
+	RedirectURIs         []string       `json:"redirect_uris"`
 }
 
 // BoundaryTarget is a boundary target resolved on the configuration server:

@@ -30,10 +30,27 @@ func (f *fakeResolver) ResolveClient(ctx context.Context, accessPointID, clientI
 	if accessPointID != f.accessPoint.ID || clientID != "C1" || secret != "s3cret" {
 		return nil, ErrInvalidClient
 	}
-	client := &Client{AccessPointID: accessPointID, ClientID: "C1", Claims: map[string]any{"tier": "gold"}, TokenLifetime: time.Hour}
+	return f.client(accessPointID), nil
+}
+
+func (f *fakeResolver) ResolveClientForAuthorization(ctx context.Context, accessPointID, clientID string) (ClientExecutor, error) {
+	if accessPointID != f.accessPoint.ID || clientID != "C1" {
+		return nil, ErrInvalidClient
+	}
+	return f.client(accessPointID), nil
+}
+
+func (f *fakeResolver) client(accessPointID string) ClientExecutor {
+	client := &Client{
+		AccessPointID: accessPointID,
+		ClientID:      "C1",
+		Claims:        map[string]any{"tier": "gold"},
+		TokenLifetime: time.Hour,
+		RedirectURIs:  []string{"https://app.example/callback", "http://localhost/oauth/callback"},
+	}
 	return func(ctx context.Context, fn func(ctx context.Context, client *Client)) {
 		fn(ctx, client)
-	}, nil
+	}
 }
 
 // seenRequest is what the API was handed.

@@ -5148,6 +5148,11 @@ type AccessPointClient
   name: String!
   "Copied into every token the client gets."
   claims: JSON!
+  """
+  Where the access point's authorization endpoint may send the client back to
+  with a code. A client with none can't use the authorization code flow.
+  """
+  redirectUris: [String!]!
   secrets: [AccessPointClientSecret!]!
   createdAt: Time!
   updatedAt: Time!
@@ -5237,6 +5242,12 @@ input NewAccessPointClientSettings {
   claims: JSON
   "Unattached secrets, from createAccessPointClientSecret, for the client to take."
   secretIDs: [AccessPointClientSecretID!]
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port.
+  """
+  redirectUris: [String!]
 }
 
 "A change to one client of the access point updated."
@@ -5244,6 +5255,12 @@ input AccessPointClientEdit {
   id: AccessPointClientID!
   name: String
   claims: JSON
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port. Replaces the client's redirect URIs; null removes them all.
+  """
+  redirectUris: [String!]
 
   "Secrets of the client to delete."
   deleteSecretIDs: [AccessPointClientSecretID!]
@@ -5257,11 +5274,23 @@ input NewAccessPointClient {
   name: String!
   "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
   claims: JSON
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port.
+  """
+  redirectUris: [String!]
 }
 
 input UpdateAccessPointClient {
   name: String
   claims: JSON
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port. Replaces the client's redirect URIs; null removes them all.
+  """
+  redirectUris: [String!]
 }
 
 enum BoundaryOrderBy {

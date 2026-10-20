@@ -65,6 +65,11 @@ type Client struct {
 
 	// TokenLifetime is how long the token lasts.
 	TokenLifetime time.Duration
+
+	// RedirectURIs are where the authorization endpoint may send the client
+	// back to with a code. A client with none can't use the authorization
+	// code flow.
+	RedirectURIs []string
 }
 
 // Executor runs fn in the context an access point belongs to.
@@ -82,6 +87,11 @@ type Resolver interface {
 	// ResolveClient returns ErrInvalidClient for a client ID and secret that
 	// do not sign in to the access point.
 	ResolveClient(ctx context.Context, accessPointID, clientID, secret string) (ClientExecutor, error)
+	// ResolveClientForAuthorization returns a client by its ID alone, with
+	// no secret, or ErrInvalidClient for one that does not exist. It is only
+	// for the authorization endpoint, which gives out codes that are worth
+	// nothing without the client's secret, never tokens.
+	ResolveClientForAuthorization(ctx context.Context, accessPointID, clientID string) (ClientExecutor, error)
 }
 
 // CredentialOwnerKind owns access points' signing keys in the credential

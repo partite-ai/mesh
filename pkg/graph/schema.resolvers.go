@@ -90,6 +90,20 @@ func (r *accessPointClientResolver) Claims(ctx context.Context, obj *configurati
 	return claims, nil
 }
 
+// RedirectUris is the resolver for the redirectUris field.
+func (r *accessPointClientResolver) RedirectUris(ctx context.Context, obj *configuration.AccessPointClient) ([]string, error) {
+	stored, err := r.accessPointClientRedirectUriQueries.FindAccessPointClientRedirectUris(ctx, obj.ID)
+	if err != nil {
+		log.Error(ctx, "failed to get access point client redirect URIs", "error", err)
+		return nil, err
+	}
+	uris := make([]string, 0, len(stored))
+	for _, redirectURI := range stored {
+		uris = append(uris, redirectURI.URI)
+	}
+	return uris, nil
+}
+
 // Secrets is the resolver for the secrets field.
 func (r *accessPointClientResolver) Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error) {
 	return log.Check(r.accessPointClientSecretQueries.FindAccessPointClientSecrets(ctx, obj.ID)).LogError(ctx, "failed to get access point client secrets")
@@ -5142,7 +5156,7 @@ func (r *mutationResolver) CreateAccessPoint(ctx context.Context, input model.Ne
 		return nil, err
 	}
 	for _, settings := range input.Clients.Value() {
-		if _, err := r.createAccessPointClient(ctx, created.ID, settings.Name, settings.Claims, settings.SecretIDs.Value()); err != nil {
+		if _, err := r.createAccessPointClient(ctx, created.ID, settings.Name, settings.Claims, settings.SecretIDs.Value(), settings.RedirectUris.Value()); err != nil {
 			return nil, err
 		}
 	}
@@ -5211,7 +5225,7 @@ func (r *mutationResolver) DeleteAccessPoints(ctx context.Context, accessPointID
 
 // CreateAccessPointClient is the resolver for the createAccessPointClient field.
 func (r *mutationResolver) CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*configuration.AccessPointClient, error) {
-	return r.createAccessPointClient(ctx, input.AccessPointID, input.Name, input.Claims, nil)
+	return r.createAccessPointClient(ctx, input.AccessPointID, input.Name, input.Claims, nil, input.RedirectUris.Value())
 }
 
 // UpdateAccessPointClient is the resolver for the updateAccessPointClient field.
@@ -5224,9 +5238,17 @@ func (r *mutationResolver) UpdateAccessPointClient(ctx context.Context, id commo
 		}
 		claims = optional.Of(encoded)
 	}
-	return log.Check(
-		r.accessPointClientQueries.UpdateAccessPointClient(ctx, id, OptOfOmittable(input.Name), claims),
-	).LogError(ctx, "failed to update access point client")
+	client, err := r.accessPointClientQueries.UpdateAccessPointClient(ctx, id, OptOfOmittable(input.Name), claims)
+	if err != nil {
+		log.Error(ctx, "failed to update access point client", "error", err)
+		return nil, err
+	}
+	if input.RedirectUris.IsSet() {
+		if err := r.setAccessPointClientRedirectURIs(ctx, id, input.RedirectUris.Value()); err != nil {
+			return nil, err
+		}
+	}
+	return client, nil
 }
 
 // DeleteAccessPointClients is the resolver for the deleteAccessPointClients field.

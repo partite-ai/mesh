@@ -25,6 +25,7 @@ type AccessPointResolver struct {
 	issuers      configuration.AccessPointIssuerQueries
 	clients      configuration.AccessPointClientQueries
 	secrets      configuration.AccessPointClientSecretQueries
+	redirectURIs configuration.AccessPointClientRedirectUriQueries
 }
 
 var _ accesspoint.Resolver = (*AccessPointResolver)(nil)
@@ -36,6 +37,7 @@ func NewAccessPointResolver(db *tx.DB) *AccessPointResolver {
 		issuers:      configuration.NewAccessPointIssuerQueries(db),
 		clients:      configuration.NewAccessPointClientQueries(db),
 		secrets:      configuration.NewAccessPointClientSecretQueries(db),
+		redirectURIs: configuration.NewAccessPointClientRedirectUriQueries(db),
 	}
 }
 
@@ -150,20 +152,74 @@ func (r *AccessPointResolver) MatchClient(ctx context.Context, accessPointID, cl
 		return nil, none, accesspoint.ErrInvalidClient
 	}
 
-	accessPoint, err := r.accessPoints.GetAccessPoint(ctx, id)
+	resolved, err := r.resolvedClient(ctx, client)
 	if err != nil {
 		return nil, none, err
 	}
+	return resolved, secrets[i].ID, nil
+}
+
+func (r *AccessPointResolver) ResolveClientForAuthorization(ctx context.Context, accessPointID, clientID string) (accesspoint.ClientExecutor, error) {
+	client, err := r.FindClient(ctx, accessPointID, clientID)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, fn func(ctx context.Context, client *accesspoint.Client)) {
+		fn(ctx, client)
+	}, nil
+}
+
+// FindClient returns a client of an access point by its client ID, with no
+// secret, or accesspoint.ErrInvalidClient. It is only for the authorization
+// endpoint; signing in is MatchClient.
+func (r *AccessPointResolver) FindClient(ctx context.Context, accessPointID, clientID string) (*accesspoint.Client, error) {
+	id, err := common.ParseID[configuration.AccessPoint](accessPointID)
+	if err != nil {
+		return nil, accesspoint.ErrInvalidClient
+	}
+
+	ctx, _, done, err := r.db.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	client, err := r.clients.GetAccessPointClientByClientID(ctx, id, clientID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, accesspoint.ErrInvalidClient
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.resolvedClient(ctx, client)
+}
+
+// resolvedClient is a stored client as the access point uses it, with its
+// access point's token lifetime and its redirect URIs.
+func (r *AccessPointResolver) resolvedClient(ctx context.Context, client *configuration.AccessPointClient) (*accesspoint.Client, error) {
+	accessPoint, err := r.accessPoints.GetAccessPoint(ctx, client.AccessPointID)
+	if err != nil {
+		return nil, err
+	}
 	var claims map[string]any
 	if err := json.Unmarshal(client.Claims, &claims); err != nil {
-		return nil, none, fmt.Errorf("reading client claims: %w", err)
+		return nil, fmt.Errorf("reading client claims: %w", err)
+	}
+	stored, err := r.redirectURIs.FindAccessPointClientRedirectUris(ctx, client.ID)
+	if err != nil {
+		return nil, err
+	}
+	redirectURIs := make([]string, 0, len(stored))
+	for _, redirectURI := range stored {
+		redirectURIs = append(redirectURIs, redirectURI.URI)
 	}
 	return &accesspoint.Client{
-		AccessPointID: accessPointID,
+		AccessPointID: client.AccessPointID.ExternalRepresentation(),
 		ClientID:      client.ClientID,
 		Claims:        claims,
 		TokenLifetime: time.Duration(accessPoint.ClientTokenLifetimeSeconds) * time.Second,
-	}, secrets[i].ID, nil
+		RedirectURIs:  redirectURIs,
+	}, nil
 }
 
 // TouchClientSecret records that a client secret was used.

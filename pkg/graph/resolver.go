@@ -91,6 +91,7 @@ type Resolver struct {
 	accessPointIssuerQueries                        configuration.AccessPointIssuerQueries
 	accessPointClientQueries                        configuration.AccessPointClientQueries
 	accessPointClientSecretQueries                  configuration.AccessPointClientSecretQueries
+	accessPointClientRedirectUriQueries             configuration.AccessPointClientRedirectUriQueries
 	boundaryQueries                                 configuration.BoundaryQueries
 	boundarySource                                  *confruntime.BoundarySource
 	boundaryDefinitions                             *confruntime.BoundaryDefinitions
@@ -181,6 +182,7 @@ func NewResolver(
 		accessPointIssuerQueries:             configuration.NewAccessPointIssuerQueries(db),
 		accessPointClientQueries:             configuration.NewAccessPointClientQueries(db),
 		accessPointClientSecretQueries:       configuration.NewAccessPointClientSecretQueries(db),
+		accessPointClientRedirectUriQueries:  configuration.NewAccessPointClientRedirectUriQueries(db),
 		boundaryQueries:                      configuration.NewBoundaryQueries(db),
 		boundarySource:                       confruntime.NewBoundarySource(db),
 		boundaryDefinitions:                  confruntime.NewBoundaryDefinitions(db),

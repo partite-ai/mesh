@@ -87,6 +87,10 @@ models:
     skip_create_parameters: true
     skip_update_parameters: true
     display_name: Access Point Client Secret
+  - name: AccessPointClientRedirectUri
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Access Point Client Redirect URI
   - name: Boundary
     skip_create_parameters: true
     skip_update_parameters: true

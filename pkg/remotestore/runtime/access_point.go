@@ -104,13 +104,33 @@ func (s *AccessPointResolver) ResolveClient(ctx context.Context, accessPointID, 
 	if err != nil {
 		return nil, fmt.Errorf("error resolving access point client: %w", err)
 	}
+	return resolvedClientExecutor(accessPointID, resolved), nil
+}
+
+func (s *AccessPointResolver) ResolveClientForAuthorization(ctx context.Context, accessPointID, clientID string) (accesspoint.ClientExecutor, error) {
+	var resolved remotestore.AccessPointClient
+	err := s.rsc.Get(ctx, requestInfo{
+		Path:   fmt.Sprintf("/accesspoints/%s/clients/%s", url.PathEscape(accessPointID), url.PathEscape(clientID)),
+		Target: &resolved,
+	})
+	if statusErr := (*statusError)(nil); errors.As(err, &statusErr) && statusErr.code == http.StatusNotFound {
+		return nil, accesspoint.ErrInvalidClient
+	}
+	if err != nil {
+		return nil, fmt.Errorf("error fetching access point client: %w", err)
+	}
+	return resolvedClientExecutor(accessPointID, resolved), nil
+}
+
+func resolvedClientExecutor(accessPointID string, resolved remotestore.AccessPointClient) accesspoint.ClientExecutor {
 	client := &accesspoint.Client{
 		AccessPointID: accessPointID,
 		ClientID:      resolved.ClientID,
 		Claims:        resolved.Claims,
 		TokenLifetime: time.Duration(resolved.TokenLifetimeSeconds) * time.Second,
+		RedirectURIs:  resolved.RedirectURIs,
 	}
 	return func(ctx context.Context, fn func(ctx context.Context, client *accesspoint.Client)) {
 		fn(ctx, client)
-	}, nil
+	}
 }

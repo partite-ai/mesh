@@ -160,3 +160,37 @@ func TestDeletingAnAccessPointDeletesWhatBelongsToIt(t *testing.T) {
 		t.Errorf("secrets after delete = %v, err = %v", secrets, err)
 	}
 }
+
+// A client is found by its client ID alone for the authorization endpoint,
+// with its redirect URIs. An unknown client is invalid.
+func TestFindClient(t *testing.T) {
+	f := newAccessPointFixture(t)
+	ctx := context.Background()
+	accessPointID := f.accessPointID.ExternalRepresentation()
+
+	_, err := tx.DoTx(ctx, f.txDB, nil, func(ctx context.Context) (struct{}, error) {
+		_, err := configuration.NewAccessPointClientRedirectUriQueries(f.txDB).CreateAccessPointClientRedirectUri(ctx, f.client.ID, "https://app.example/callback")
+		return struct{}{}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := f.resolver.FindClient(ctx, accessPointID, f.client.ClientID)
+	if err != nil {
+		t.Fatalf("FindClient: %v", err)
+	}
+	if client.ClientID != f.client.ClientID || client.Claims["team"] != "ops" || client.TokenLifetime != time.Hour ||
+		len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != "https://app.example/callback" {
+		t.Errorf("client = %+v", client)
+	}
+	for _, tc := range []struct{ accessPointID, clientID string }{
+		{accessPointID, "UNKNOWN"},
+		{"capt_999999", f.client.ClientID},
+		{"not-an-id", f.client.ClientID},
+	} {
+		if _, err := f.resolver.FindClient(ctx, tc.accessPointID, tc.clientID); !errors.Is(err, accesspoint.ErrInvalidClient) {
+			t.Errorf("FindClient(%s, %s) = %v, want ErrInvalidClient", tc.accessPointID, tc.clientID, err)
+		}
+	}
+}

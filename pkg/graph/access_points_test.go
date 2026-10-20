@@ -403,3 +403,97 @@ func TestUnattachedClientSecretsAreDiscarded(t *testing.T) {
 		t.Error("the claimed secret was discarded")
 	}
 }
+
+// A client's redirect URIs are set when it is made, replaced by an update,
+// cleared by null and kept when left out. Each is checked.
+func TestAccessPointClientRedirectURIs(t *testing.T) {
+	r := accessPointTestResolver(t)
+	accessPoint, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+		return r.Mutation().CreateAccessPoint(ctx, model.NewAccessPoint{Name: "partners"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	redirectURIs := func(client *configuration.AccessPointClient) []string {
+		t.Helper()
+		uris, err := inTx(t, r.db, func(ctx context.Context) ([]string, error) {
+			return r.AccessPointClient().RedirectUris(ctx, client)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uris
+	}
+
+	for _, tc := range []struct {
+		uris []string
+		want string
+	}{
+		{[]string{"http://app.example/callback"}, "must be https"},
+		{[]string{"https://app.example/callback#x"}, "fragment"},
+		{[]string{"https://app.example/callback", "https://app.example/callback"}, "given twice"},
+	} {
+		_, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClient, error) {
+			return r.Mutation().CreateAccessPointClient(ctx, model.NewAccessPointClient{
+				AccessPointID: accessPoint.ID, Name: "inspector", RedirectUris: graphql.OmittableOf(tc.uris),
+			})
+		})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("redirect URIs %v: err = %v, want %q", tc.uris, err, tc.want)
+		}
+	}
+
+	client, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClient, error) {
+		return r.Mutation().CreateAccessPointClient(ctx, model.NewAccessPointClient{
+			AccessPointID: accessPoint.ID, Name: "inspector",
+			RedirectUris: graphql.OmittableOf([]string{"http://localhost/oauth/callback", "https://app.example/callback"}),
+		})
+	})
+	if err != nil {
+		t.Fatalf("CreateAccessPointClient: %v", err)
+	}
+	if got := strings.Join(redirectURIs(client), " "); got != "http://localhost/oauth/callback https://app.example/callback" {
+		t.Errorf("created redirect URIs = %s", got)
+	}
+
+	update := func(input model.UpdateAccessPointClient) {
+		t.Helper()
+		if _, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClient, error) {
+			return r.Mutation().UpdateAccessPointClient(ctx, client.ID, input)
+		}); err != nil {
+			t.Fatalf("UpdateAccessPointClient: %v", err)
+		}
+	}
+	update(model.UpdateAccessPointClient{RedirectUris: graphql.OmittableOf([]string{"https://claude.ai/api/mcp/auth_callback"})})
+	if got := strings.Join(redirectURIs(client), " "); got != "https://claude.ai/api/mcp/auth_callback" {
+		t.Errorf("replaced redirect URIs = %s", got)
+	}
+	update(model.UpdateAccessPointClient{Name: graphql.OmittableOf(strPtr("renamed"))})
+	if got := strings.Join(redirectURIs(client), " "); got != "https://claude.ai/api/mcp/auth_callback" {
+		t.Errorf("redirect URIs after an update that leaves them out = %s", got)
+	}
+
+	found, err := confruntime.NewAccessPointResolver(r.db).FindClient(context.Background(), accessPoint.ID.ExternalRepresentation(), client.ClientID)
+	if err != nil || strings.Join(found.RedirectURIs, " ") != "https://claude.ai/api/mcp/auth_callback" {
+		t.Errorf("FindClient = %+v, %v", found, err)
+	}
+
+	update(model.UpdateAccessPointClient{RedirectUris: graphql.OmittableOf[[]string](nil)})
+	if got := redirectURIs(client); len(got) != 0 {
+		t.Errorf("redirect URIs after null = %v", got)
+	}
+
+	// The same through updateAccessPoint's client edits.
+	if _, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+		return r.Mutation().UpdateAccessPoint(ctx, accessPoint.ID, model.UpdateAccessPoint{
+			UpdateClients: graphql.OmittableOf([]*model.AccessPointClientEdit{{
+				ID: client.ID, RedirectUris: graphql.OmittableOf([]string{"https://app.example/callback"}),
+			}}),
+		})
+	}); err != nil {
+		t.Fatalf("UpdateAccessPoint: %v", err)
+	}
+	if got := strings.Join(redirectURIs(client), " "); got != "https://app.example/callback" {
+		t.Errorf("redirect URIs after an access point edit = %s", got)
+	}
+}

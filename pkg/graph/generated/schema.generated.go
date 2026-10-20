@@ -37,6 +37,7 @@ type AccessPointResolver interface {
 }
 type AccessPointClientResolver interface {
 	Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error)
+	RedirectUris(ctx context.Context, obj *configuration.AccessPointClient) ([]string, error)
 	Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error)
 }
 type AccessPointClientSecretResolver interface {
@@ -5483,6 +5484,29 @@ func (ec *executionContext) _AccessPointClient_claims(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_AccessPointClient_claims(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AccessPointClient", field, true, true, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _AccessPointClient_redirectUris(ctx context.Context, field graphql.CollectedField, obj *configuration.AccessPointClient) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AccessPointClient_redirectUris(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.AccessPointClient().RedirectUris(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AccessPointClient_redirectUris(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AccessPointClient", field, true, true, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _AccessPointClient_secrets(ctx context.Context, field graphql.CollectedField, obj *configuration.AccessPointClient) (ret graphql.Marshaler) {
@@ -36957,7 +36981,7 @@ func (ec *executionContext) unmarshalInputAccessPointClientEdit(ctx context.Cont
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id", "name", "claims", "deleteSecretIDs", "addSecretIDs"}
+	fieldsInOrder := [...]string{"id", "name", "claims", "redirectUris", "deleteSecretIDs", "addSecretIDs"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36985,6 +37009,13 @@ func (ec *executionContext) unmarshalInputAccessPointClientEdit(ctx context.Cont
 				return it, err
 			}
 			it.Claims = graphql.OmittableOf(data)
+		case "redirectUris":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("redirectUris"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RedirectUris = graphql.OmittableOf(data)
 		case "deleteSecretIDs":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deleteSecretIDs"))
 			data, err := ec.unmarshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
@@ -39514,7 +39545,7 @@ func (ec *executionContext) unmarshalInputNewAccessPointClient(ctx context.Conte
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"accessPointID", "name", "claims"}
+	fieldsInOrder := [...]string{"accessPointID", "name", "claims", "redirectUris"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -39542,6 +39573,13 @@ func (ec *executionContext) unmarshalInputNewAccessPointClient(ctx context.Conte
 				return it, err
 			}
 			it.Claims = graphql.OmittableOf(data)
+		case "redirectUris":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("redirectUris"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RedirectUris = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -39558,7 +39596,7 @@ func (ec *executionContext) unmarshalInputNewAccessPointClientSettings(ctx conte
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "claims", "secretIDs"}
+	fieldsInOrder := [...]string{"name", "claims", "secretIDs", "redirectUris"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -39586,6 +39624,13 @@ func (ec *executionContext) unmarshalInputNewAccessPointClientSettings(ctx conte
 				return it, err
 			}
 			it.SecretIDs = graphql.OmittableOf(data)
+		case "redirectUris":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("redirectUris"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RedirectUris = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -42034,7 +42079,7 @@ func (ec *executionContext) unmarshalInputUpdateAccessPointClient(ctx context.Co
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "claims"}
+	fieldsInOrder := [...]string{"name", "claims", "redirectUris"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -42055,6 +42100,13 @@ func (ec *executionContext) unmarshalInputUpdateAccessPointClient(ctx context.Co
 				return it, err
 			}
 			it.Claims = graphql.OmittableOf(data)
+		case "redirectUris":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("redirectUris"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RedirectUris = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -43911,6 +43963,42 @@ func (ec *executionContext) _AccessPointClient(ctx context.Context, sel ast.Sele
 					}
 				}()
 				res = ec._AccessPointClient_claims(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "redirectUris":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._AccessPointClient_redirectUris(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}

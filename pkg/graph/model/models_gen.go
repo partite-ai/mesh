@@ -26,6 +26,10 @@ type AccessPointClientEdit struct {
 	ID     common.EntityID[configuration.AccessPointClient] `json:"id"`
 	Name   graphql.Omittable[*string]                       `json:"name,omitempty"`
 	Claims graphql.Omittable[any]                           `json:"claims,omitempty"`
+	// Where the authorization endpoint may send the client back to with a code:
+	// https URLs, or http URLs to localhost or a loopback address, which match on
+	// any port. Replaces the client's redirect URIs; null removes them all.
+	RedirectUris graphql.Omittable[[]string] `json:"redirectUris,omitempty"`
 	// Secrets of the client to delete.
 	DeleteSecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"deleteSecretIDs,omitempty"`
 	// Unattached secrets, from createAccessPointClientSecret, for the client to take.
@@ -1441,6 +1445,10 @@ type NewAccessPointClient struct {
 	Name          string                                     `json:"name"`
 	// Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti.
 	Claims graphql.Omittable[any] `json:"claims,omitempty"`
+	// Where the authorization endpoint may send the client back to with a code:
+	// https URLs, or http URLs to localhost or a loopback address, which match on
+	// any port.
+	RedirectUris graphql.Omittable[[]string] `json:"redirectUris,omitempty"`
 }
 
 // A client created with its access point, or with an update of it.
@@ -1450,6 +1458,10 @@ type NewAccessPointClientSettings struct {
 	Claims graphql.Omittable[any] `json:"claims,omitempty"`
 	// Unattached secrets, from createAccessPointClientSecret, for the client to take.
 	SecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"secretIDs,omitempty"`
+	// Where the authorization endpoint may send the client back to with a code:
+	// https URLs, or http URLs to localhost or a loopback address, which match on
+	// any port.
+	RedirectUris graphql.Omittable[[]string] `json:"redirectUris,omitempty"`
 }
 
 type NewAgent struct {
@@ -2203,6 +2215,10 @@ type UpdateAccessPoint struct {
 type UpdateAccessPointClient struct {
 	Name   graphql.Omittable[*string] `json:"name,omitempty"`
 	Claims graphql.Omittable[any]     `json:"claims,omitempty"`
+	// Where the authorization endpoint may send the client back to with a code:
+	// https URLs, or http URLs to localhost or a loopback address, which match on
+	// any port. Replaces the client's redirect URIs; null removes them all.
+	RedirectUris graphql.Omittable[[]string] `json:"redirectUris,omitempty"`
 }
 
 type UpdateAgent struct {

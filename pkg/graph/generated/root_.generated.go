@@ -110,6 +110,7 @@ type ComplexityRoot struct {
 		CreatedAt     func(childComplexity int) int
 		ID            func(childComplexity int) int
 		Name          func(childComplexity int) int
+		RedirectUris  func(childComplexity int) int
 		Secrets       func(childComplexity int) int
 		UpdatedAt     func(childComplexity int) int
 	}
@@ -1954,6 +1955,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AccessPointClient.Name(childComplexity), true
+
+	case "AccessPointClient.redirectUris":
+		if e.ComplexityRoot.AccessPointClient.RedirectUris == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessPointClient.RedirectUris(childComplexity), true
 
 	case "AccessPointClient.secrets":
 		if e.ComplexityRoot.AccessPointClient.Secrets == nil {
@@ -15975,6 +15983,11 @@ type AccessPointClient
   name: String!
   "Copied into every token the client gets."
   claims: JSON!
+  """
+  Where the access point's authorization endpoint may send the client back to
+  with a code. A client with none can't use the authorization code flow.
+  """
+  redirectUris: [String!]!
   secrets: [AccessPointClientSecret!]!
   createdAt: Time!
   updatedAt: Time!
@@ -16064,6 +16077,12 @@ input NewAccessPointClientSettings {
   claims: JSON
   "Unattached secrets, from createAccessPointClientSecret, for the client to take."
   secretIDs: [AccessPointClientSecretID!]
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port.
+  """
+  redirectUris: [String!]
 }
 
 "A change to one client of the access point updated."
@@ -16071,6 +16090,12 @@ input AccessPointClientEdit {
   id: AccessPointClientID!
   name: String
   claims: JSON
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port. Replaces the client's redirect URIs; null removes them all.
+  """
+  redirectUris: [String!]
 
   "Secrets of the client to delete."
   deleteSecretIDs: [AccessPointClientSecretID!]
@@ -16084,11 +16109,23 @@ input NewAccessPointClient {
   name: String!
   "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
   claims: JSON
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port.
+  """
+  redirectUris: [String!]
 }
 
 input UpdateAccessPointClient {
   name: String
   claims: JSON
+  """
+  Where the authorization endpoint may send the client back to with a code:
+  https URLs, or http URLs to localhost or a loopback address, which match on
+  any port. Replaces the client's redirect URIs; null removes them all.
+  """
+  redirectUris: [String!]
 }
 
 enum BoundaryOrderBy {
@@ -16489,6 +16526,8 @@ func (ec *executionContext) childFields_AccessPointClient(ctx context.Context, f
 		return ec.fieldContext_AccessPointClient_name(ctx, field)
 	case "claims":
 		return ec.fieldContext_AccessPointClient_claims(ctx, field)
+	case "redirectUris":
+		return ec.fieldContext_AccessPointClient_redirectUris(ctx, field)
 	case "secrets":
 		return ec.fieldContext_AccessPointClient_secrets(ctx, field)
 	case "createdAt":

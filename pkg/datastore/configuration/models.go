@@ -59,6 +59,7 @@ type AccessPointID = common.EntityID[AccessPoint]
 type AccessPointIssuerID = common.EntityID[AccessPointIssuer]
 type AccessPointClientID = common.EntityID[AccessPointClient]
 type AccessPointClientSecretID = common.EntityID[AccessPointClientSecret]
+type AccessPointClientRedirectUriID = common.EntityID[AccessPointClientRedirectUri]
 type BoundaryID = common.EntityID[Boundary]
 type BoundaryRuleID = common.EntityID[BoundaryRule]
 type BoundaryModificationID = common.EntityID[BoundaryModification]
@@ -126,6 +127,7 @@ func init() {
 	common.RegisterIDType[AccessPointIssuer]("capi")
 	common.RegisterIDType[AccessPointClient]("capc")
 	common.RegisterIDType[AccessPointClientSecret]("caps")
+	common.RegisterIDType[AccessPointClientRedirectUri]("capr")
 	common.RegisterIDType[Boundary]("cbnd")
 	common.RegisterIDType[BoundaryRule]("cbru")
 	common.RegisterIDType[BoundaryModification]("cbmo")
@@ -1454,6 +1456,22 @@ type accessPointClientSecretQueries interface {
 	// DeleteUnattachedAccessPointClientSecrets discards secrets nothing
 	// claimed, for the form that was filled in and then abandoned.
 	DeleteUnattachedAccessPointClientSecrets(ctx context.Context, createdBefore time.Time) error
+}
+
+// AccessPointClientRedirectUri is a URI the access point's authorization
+// endpoint may send a client back to with a code. A client with none can't
+// use the authorization code flow.
+type AccessPointClientRedirectUri struct {
+	ID                  AccessPointClientRedirectUriID `modelg:"pk,computed"`
+	AccessPointClientID AccessPointClientID            `modelg:"immutable"`
+	URI                 string                         `modelg:"immutable"`
+	CreatedAt           time.Time                      `modelg:"computed"`
+}
+
+type accessPointClientRedirectUriQueries interface {
+	CreateAccessPointClientRedirectUri(ctx context.Context, accessPointClientID AccessPointClientID, uri string) (*AccessPointClientRedirectUri, error)
+	FindAccessPointClientRedirectUris(ctx context.Context, accessPointClientID AccessPointClientID) ([]*AccessPointClientRedirectUri, error)
+	DeleteAccessPointClientRedirectUris(ctx context.Context, accessPointClientID AccessPointClientID) error
 }
 
 // Boundary is a set of rules that decide what callers may do with the meshes

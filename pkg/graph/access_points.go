@@ -125,8 +125,8 @@ func clientClaims(input graphql.Omittable[any]) (json.RawMessage, error) {
 }
 
 // createAccessPointClient creates a client of an access point, which takes
-// the unattached secrets secretIDs.
-func (r *Resolver) createAccessPointClient(ctx context.Context, accessPointID configuration.AccessPointID, name string, claimsInput graphql.Omittable[any], secretIDs []configuration.AccessPointClientSecretID) (*configuration.AccessPointClient, error) {
+// the unattached secrets secretIDs and has the redirect URIs redirectURIs.
+func (r *Resolver) createAccessPointClient(ctx context.Context, accessPointID configuration.AccessPointID, name string, claimsInput graphql.Omittable[any], secretIDs []configuration.AccessPointClientSecretID, redirectURIs []string) (*configuration.AccessPointClient, error) {
 	claims, err := clientClaims(claimsInput)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,34 @@ func (r *Resolver) createAccessPointClient(ctx context.Context, accessPointID co
 	if err := r.attachAccessPointClientSecrets(ctx, client.ID, secretIDs); err != nil {
 		return nil, err
 	}
+	if err := r.setAccessPointClientRedirectURIs(ctx, client.ID, redirectURIs); err != nil {
+		return nil, err
+	}
 	return client, nil
+}
+
+// setAccessPointClientRedirectURIs replaces a client's redirect URIs with
+// redirectURIs.
+func (r *Resolver) setAccessPointClientRedirectURIs(ctx context.Context, clientID configuration.AccessPointClientID, redirectURIs []string) error {
+	for i, uri := range redirectURIs {
+		if err := accesspoint.CheckRedirectURI(uri); err != nil {
+			return validationError("redirectUris: %s: %v", uri, err)
+		}
+		if slices.Contains(redirectURIs[:i], uri) {
+			return validationError("redirectUris: %s is given twice", uri)
+		}
+	}
+	if err := r.accessPointClientRedirectUriQueries.DeleteAccessPointClientRedirectUris(ctx, clientID); err != nil {
+		log.Error(ctx, "failed to delete access point client redirect URIs", "error", err)
+		return err
+	}
+	for _, uri := range redirectURIs {
+		if _, err := r.accessPointClientRedirectUriQueries.CreateAccessPointClientRedirectUri(ctx, clientID, uri); err != nil {
+			log.Error(ctx, "failed to create access point client redirect URI", "error", err)
+			return err
+		}
+	}
+	return nil
 }
 
 // attachAccessPointClientSecrets has a client take unattached secrets. A
@@ -208,10 +235,15 @@ func (r *Resolver) changeAccessPointClients(ctx context.Context, accessPointID c
 		if err := r.attachAccessPointClientSecrets(ctx, client.ID, edit.AddSecretIDs.Value()); err != nil {
 			return err
 		}
+		if edit.RedirectUris.IsSet() {
+			if err := r.setAccessPointClientRedirectURIs(ctx, client.ID, edit.RedirectUris.Value()); err != nil {
+				return err
+			}
+		}
 	}
 
 	for _, settings := range input.CreateClients.Value() {
-		if _, err := r.createAccessPointClient(ctx, accessPointID, settings.Name, settings.Claims, settings.SecretIDs.Value()); err != nil {
+		if _, err := r.createAccessPointClient(ctx, accessPointID, settings.Name, settings.Claims, settings.SecretIDs.Value(), settings.RedirectUris.Value()); err != nil {
 			return err
 		}
 	}
