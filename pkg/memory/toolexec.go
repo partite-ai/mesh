@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mnemonic"
@@ -59,21 +60,70 @@ func profileToolURL(
 	}
 }
 
-// DescribeTool says what memory tool a URL of one of the memory schemes
-// calls, as boundary rules see it.
-func DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
-	operations := map[string]string{QueryURLScheme: "query", WriteURLScheme: "write", ExpandURLScheme: "expand"}
+// ToolDescriber says what memory tool a URL of one of the memory schemes
+// calls, as boundary rules see it, and what input it takes. profileNames are
+// the names of the memory interaction profiles a mesh's agents have, by ID;
+// the mesh fills it in as it is built. A tool's input is read as a call reads
+// the tool: from its profile as it stands now.
+func (s *Service) ToolDescriber(profileNames map[string]string) boundary.ToolDescriber {
+	return toolDescriber{service: s, profileNames: profileNames}
+}
+
+type toolDescriber struct {
+	service      *Service
+	profileNames map[string]string
+}
+
+func (d toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	operations := map[string]string{QueryURLScheme: boundary.MemoryOperationQuery, WriteURLScheme: boundary.MemoryOperationWrite, ExpandURLScheme: boundary.MemoryOperationExpand}
 	operation, ok := operations[toolURL.Scheme]
 	if !ok {
 		return boundary.Tool{}, fmt.Errorf("not a memory tool: %s", toolURL)
 	}
-	tool := boundary.MemoryTool{Operation: operation}
 	if toolURL.Scheme == ExpandURLScheme {
-		tool.Name = strings.TrimPrefix(toolURL.Path, "/")
-	} else {
-		tool.ProfileID, tool.Name, _ = strings.Cut(strings.TrimPrefix(toolURL.Path, "/"), "/")
+		_, name, err := parseExpandToolURL(toolURL)
+		if err != nil {
+			return boundary.Tool{}, err
+		}
+		return boundary.MemoryTool(nil, operation, name), nil
 	}
-	return tool.Tool(), nil
+	_, profileID, name, err := parseProfileToolURL(toolURL)
+	if err != nil {
+		return boundary.Tool{}, err
+	}
+	return boundary.MemoryTool(&boundary.MemoryProfile{ID: string(profileID), Name: d.profileNames[string(profileID)]}, operation, name), nil
+}
+
+func (d toolDescriber) PrepareToolInput(_ context.Context, _ conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
+	if toolURL.Scheme == ExpandURLScheme {
+		_, name, err := parseExpandToolURL(toolURL)
+		if err != nil {
+			return nil, err
+		}
+		input, ok := expansionToolInputs[name]
+		if !ok {
+			return nil, fmt.Errorf("memory: no expand tool %q", name)
+		}
+		return boundary.FixedToolInput(input), nil
+	}
+	_, profileID, name, err := parseProfileToolURL(toolURL)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (messagetype.MessageType, error) {
+		profile, err := d.service.config.InteractionProfile(ctx, profileID)
+		if err != nil {
+			return nil, fmt.Errorf("memory: read the memory interaction profile %s: %w", string(profileID), err)
+		}
+		if toolURL.Scheme == WriteURLScheme {
+			if _, ok := profile.writeTool(name); ok {
+				return writeToolType{}, nil
+			}
+		} else if tool, ok := profile.queryTool(name); ok {
+			return tool.input(), nil
+		}
+		return nil, errors.New(toolGoneMessage(name))
+	}, nil
 }
 
 type ToolExecutor struct {

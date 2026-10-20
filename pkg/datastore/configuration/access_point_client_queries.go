@@ -27,9 +27,10 @@ func (q AccessPointClientQueries) CreateAccessPointClient(ctx context.Context, a
 	return q.createAccessPointClient(ctx, accessPointID, clientID, name, claims)
 }
 
-// CreateAccessPointClientSecret adds a new secret to a client and returns it,
-// the only time it is seen outside its hash.
-func (q AccessPointClientSecretQueries) CreateAccessPointClientSecret(ctx context.Context, accessPointClientID AccessPointClientID, expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, string, error) {
+// CreateAccessPointClientSecret makes a new secret and returns it, the only
+// time it is seen outside its hash. With no client, the secret is unattached
+// until a client takes it.
+func (q AccessPointClientSecretQueries) CreateAccessPointClientSecret(ctx context.Context, accessPointClientID optional.Optional[AccessPointClientID], expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, string, error) {
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, "", err

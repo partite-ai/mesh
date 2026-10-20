@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/optional"
 )
 
@@ -120,4 +122,109 @@ func clientClaims(input graphql.Omittable[any]) (json.RawMessage, error) {
 		}
 	}
 	return json.Marshal(object)
+}
+
+// createAccessPointClient creates a client of an access point, which takes
+// the unattached secrets secretIDs.
+func (r *Resolver) createAccessPointClient(ctx context.Context, accessPointID configuration.AccessPointID, name string, claimsInput graphql.Omittable[any], secretIDs []configuration.AccessPointClientSecretID) (*configuration.AccessPointClient, error) {
+	claims, err := clientClaims(claimsInput)
+	if err != nil {
+		return nil, err
+	}
+	client, err := r.accessPointClientQueries.CreateAccessPointClient(ctx, accessPointID, name, claims)
+	if err != nil {
+		log.Error(ctx, "failed to create access point client", "error", err)
+		return nil, err
+	}
+	if err := r.attachAccessPointClientSecrets(ctx, client.ID, secretIDs); err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
+// attachAccessPointClientSecrets has a client take unattached secrets. A
+// secret that is not there, or that a client took already, is not found.
+func (r *Resolver) attachAccessPointClientSecrets(ctx context.Context, clientID configuration.AccessPointClientID, secretIDs []configuration.AccessPointClientSecretID) error {
+	for _, secretID := range secretIDs {
+		_, err := r.accessPointClientSecretQueries.AttachAccessPointClientSecret(ctx, secretID, clientID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.Enhanced(fmt.Errorf("no unattached secret %s", secretID.ExternalRepresentation())).
+				WithCategory(errors.ErrorCategoryNotFound).WithUserMessage("secret not found")
+		}
+		if err != nil {
+			log.Error(ctx, "failed to attach access point client secret", "error", err)
+			return err
+		}
+	}
+	return nil
+}
+
+// changeAccessPointClients deletes, changes and creates the clients of an
+// access point as an update asks.
+func (r *Resolver) changeAccessPointClients(ctx context.Context, accessPointID configuration.AccessPointID, input model.UpdateAccessPoint) error {
+	for _, clientID := range input.DeleteClientIDs.Value() {
+		if _, err := r.accessPointClientOf(ctx, accessPointID, clientID); err != nil {
+			return err
+		}
+		if err := r.accessPointClientQueries.DeleteAccessPointClient(ctx, clientID); err != nil {
+			log.Error(ctx, "failed to delete access point client", "accessPointClientID", clientID, "error", err)
+			return err
+		}
+	}
+
+	for _, edit := range input.UpdateClients.Value() {
+		client, err := r.accessPointClientOf(ctx, accessPointID, edit.ID)
+		if err != nil {
+			return err
+		}
+		if edit.Name.IsSet() || edit.Claims.IsSet() {
+			var claims optional.Optional[json.RawMessage]
+			if edit.Claims.IsSet() {
+				encoded, err := clientClaims(edit.Claims)
+				if err != nil {
+					return err
+				}
+				claims = optional.Of(encoded)
+			}
+			if _, err := r.accessPointClientQueries.UpdateAccessPointClient(ctx, edit.ID, OptOfOmittable(edit.Name), claims); err != nil {
+				log.Error(ctx, "failed to update access point client", "error", err)
+				return err
+			}
+		}
+		for _, secretID := range edit.DeleteSecretIDs.Value() {
+			secret, err := r.accessPointClientSecretQueries.GetAccessPointClientSecret(ctx, secretID)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && secret.AccessPointClientID != optional.Of(client.ID)) {
+				return errors.Enhanced(fmt.Errorf("client %s has no secret %s", client.ID.ExternalRepresentation(), secretID.ExternalRepresentation())).
+					WithCategory(errors.ErrorCategoryNotFound).WithUserMessage("secret not found")
+			}
+			if err != nil {
+				return err
+			}
+			if err := r.accessPointClientSecretQueries.DeleteAccessPointClientSecret(ctx, secretID); err != nil {
+				log.Error(ctx, "failed to delete access point client secret", "accessPointClientSecretID", secretID, "error", err)
+				return err
+			}
+		}
+		if err := r.attachAccessPointClientSecrets(ctx, client.ID, edit.AddSecretIDs.Value()); err != nil {
+			return err
+		}
+	}
+
+	for _, settings := range input.CreateClients.Value() {
+		if _, err := r.createAccessPointClient(ctx, accessPointID, settings.Name, settings.Claims, settings.SecretIDs.Value()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// accessPointClientOf returns a client of an access point. A client of
+// another access point is not found.
+func (r *Resolver) accessPointClientOf(ctx context.Context, accessPointID configuration.AccessPointID, clientID configuration.AccessPointClientID) (*configuration.AccessPointClient, error) {
+	client, err := r.accessPointClientQueries.GetAccessPointClient(ctx, clientID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && client.AccessPointID != accessPointID) {
+		return nil, errors.Enhanced(fmt.Errorf("access point %s has no client %s", accessPointID.ExternalRepresentation(), clientID.ExternalRepresentation())).
+			WithCategory(errors.ErrorCategoryNotFound).WithUserMessage("client not found")
+	}
+	return client, err
 }

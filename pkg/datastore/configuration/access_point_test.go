@@ -49,7 +49,7 @@ func newAccessPointFixture(t *testing.T) *accessPointFixture {
 		if err != nil {
 			return struct{}{}, err
 		}
-		_, f.secret, err = configuration.NewAccessPointClientSecretQueries(f.txDB).CreateAccessPointClientSecret(ctx, f.client.ID, optional.Uninitialized[time.Time]())
+		_, f.secret, err = configuration.NewAccessPointClientSecretQueries(f.txDB).CreateAccessPointClientSecret(ctx, optional.Of(f.client.ID), optional.Uninitialized[time.Time]())
 		return struct{}{}, err
 	})
 	if err != nil {
@@ -95,14 +95,14 @@ func TestResolveClient(t *testing.T) {
 	}
 
 	second, err := tx.DoTx(ctx, f.txDB, nil, func(ctx context.Context) (string, error) {
-		_, secret, err := configuration.NewAccessPointClientSecretQueries(f.txDB).CreateAccessPointClientSecret(ctx, f.client.ID, optional.Uninitialized[time.Time]())
+		_, secret, err := configuration.NewAccessPointClientSecretQueries(f.txDB).CreateAccessPointClientSecret(ctx, optional.Of(f.client.ID), optional.Uninitialized[time.Time]())
 		return secret, err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	expired, err := tx.DoTx(ctx, f.txDB, nil, func(ctx context.Context) (string, error) {
-		_, secret, err := configuration.NewAccessPointClientSecretQueries(f.txDB).CreateAccessPointClientSecret(ctx, f.client.ID, optional.Of(time.Now().Add(-time.Minute)))
+		_, secret, err := configuration.NewAccessPointClientSecretQueries(f.txDB).CreateAccessPointClientSecret(ctx, optional.Of(f.client.ID), optional.Of(time.Now().Add(-time.Minute)))
 		return secret, err
 	})
 	if err != nil {

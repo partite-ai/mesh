@@ -93,6 +93,7 @@ type Resolver struct {
 	accessPointClientSecretQueries                  configuration.AccessPointClientSecretQueries
 	boundaryQueries                                 configuration.BoundaryQueries
 	boundarySource                                  *confruntime.BoundarySource
+	boundaryDefinitions                             *confruntime.BoundaryDefinitions
 	routeProvider                                   *confruntime.RouteProvider
 
 	// publicBaseURL is the scheme and host access point URLs start with. When
@@ -182,6 +183,7 @@ func NewResolver(
 		accessPointClientSecretQueries:       configuration.NewAccessPointClientSecretQueries(db),
 		boundaryQueries:                      configuration.NewBoundaryQueries(db),
 		boundarySource:                       confruntime.NewBoundarySource(db),
+		boundaryDefinitions:                  confruntime.NewBoundaryDefinitions(db),
 		routeProvider:                        confruntime.NewRouteProvider(db),
 		publicBaseURL:                        publicBaseURL,
 		apiKeyQueries:                        apiKeyQueries,

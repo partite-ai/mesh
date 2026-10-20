@@ -57,16 +57,24 @@ var readResourceDefinition = func() *externaltool.Definition {
 	}
 }()
 
-// DescribeResourceReader says a resource: URL calls read_resource, as
-// boundary rules see it.
-func DescribeResourceReader(*url.URL) (boundary.Tool, error) {
-	return boundary.ResourceReader{}.Tool(), nil
+// ResourceReaderDescriber says a resource: URL calls read_resource, as
+// boundary rules see it, and what input it takes.
+var ResourceReaderDescriber boundary.ToolDescriber = resourceReaderDescriber{}
+
+type resourceReaderDescriber struct{}
+
+func (resourceReaderDescriber) DescribeTool(*url.URL) (boundary.Tool, error) {
+	return boundary.ResourceReaderTool(), nil
+}
+
+func (resourceReaderDescriber) PrepareToolInput(context.Context, conversation.Conversation, *url.URL) (boundary.ToolInputFetch, error) {
+	return boundary.FixedToolInput(readResourceDefinition.MessageType), nil
 }
 
 // PrepareAllowedContext offers read_resource once the conversation holds a
 // resource to read, when allowed reports true for it.
-func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
-	if !allowed(boundary.ResourceReader{}.Injection()) {
+func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
+	if !allowed(boundary.ResourceReaderTool()) {
 		return agentcontext.Static{}, nil
 	}
 	held, err := convo.Resources(ctx)

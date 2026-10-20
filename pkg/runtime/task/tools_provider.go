@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -24,10 +25,10 @@ func NewConfiguredToolsProvider(tasks []TaskDefinition) ConfiguredToolsProvider 
 }
 
 // PrepareAllowedContext gives the tasks allowed reports true for, as tools.
-func (p ConfiguredToolsProvider) PrepareAllowedContext(_ context.Context, _ conversation.Conversation, _ conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
+func (p ConfiguredToolsProvider) PrepareAllowedContext(_ context.Context, _ conversation.Conversation, _ conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
 	defs := make([]*externaltool.Definition, 0, len(p.tasks))
 	for _, t := range p.tasks {
-		if !allowed(boundary.Task{Name: t.Name}.Injection()) {
+		if !allowed(boundary.ClientTaskTool(t.Name)) {
 			continue
 		}
 		defs = append(defs, &externaltool.Definition{
@@ -44,7 +45,26 @@ func (p ConfiguredToolsProvider) PrepareAllowedContext(_ context.Context, _ conv
 	return agentcontext.Static{Tools: defs}, nil
 }
 
-// DescribeTool says what task a task:// URL starts, as boundary rules see it.
-func DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
-	return boundary.Task{Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
+// ToolDescriber says what task a task:// URL starts, as boundary rules see
+// it, and what input it takes. definitions are the tasks a mesh's agents
+// have, by name; the mesh fills it in as it is built.
+func ToolDescriber(definitions map[string]TaskDefinition) boundary.ToolDescriber {
+	return toolDescriber{definitions: definitions}
+}
+
+type toolDescriber struct {
+	definitions map[string]TaskDefinition
+}
+
+func (toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	return boundary.ClientTaskTool(strings.TrimPrefix(toolURL.Path, "/")), nil
+}
+
+func (d toolDescriber) PrepareToolInput(_ context.Context, _ conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
+	name := strings.TrimPrefix(toolURL.Path, "/")
+	definition, ok := d.definitions[name]
+	if !ok {
+		return nil, fmt.Errorf("no task %q", name)
+	}
+	return boundary.FixedToolInput(definition.InputMessageType), nil
 }

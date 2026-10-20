@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -26,9 +27,10 @@ type DecisionRecorder interface {
 
 // ContextSource is one source of an agent's context, such as its skills or
 // the tools of an MCP connection. It gives only what allowed reports true
-// for, and leaves out with each injection everything that injection brings.
+// for, and leaves out with each thing it doesn't provide everything that
+// thing brings.
 type ContextSource interface {
-	PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(Injection) bool) (agentcontext.Context, error)
+	PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(Provided) bool) (agentcontext.Context, error)
 }
 
 // ConversationScope is the boundaries of one conversation, with what their
@@ -100,9 +102,9 @@ func (p contextProvider) PrepareAgentContext(ctx context.Context, convo conversa
 	if err != nil {
 		return nil, err
 	}
-	allowed := func(injection Injection) bool {
+	allowed := func(provided Provided) bool {
 		s := p.scope
-		return !CheckContextInject(s.boundaries, s.mesh, s.route, s.conversation, req, injection).Refused()
+		return !CheckProvide(s.boundaries, s.mesh, s.route, s.conversation, req, provided).Refused()
 	}
 	contexts := make(agentcontext.Contexts, 0, len(p.sources))
 	for _, source := range p.sources {
@@ -137,7 +139,7 @@ func (c fixedArgumentsContext) ToolDefinitions(ctx context.Context) ([]*external
 			offered = append(offered, def)
 			continue
 		}
-		tool, err := describe(def.URL)
+		tool, err := describe.DescribeTool(def.URL)
 		if err != nil {
 			return nil, err
 		}
@@ -266,7 +268,7 @@ func (e toolExecutor) check(ctx context.Context, call *externaltool.CallRequest,
 	if !ok {
 		return nil, fmt.Errorf("no tool of kind %q can be checked against boundaries", call.ToolURL.Scheme)
 	}
-	tool, err := describe(call.ToolURL)
+	tool, err := describe.DescribeTool(call.ToolURL)
 	if err != nil {
 		return nil, err
 	}
@@ -291,21 +293,28 @@ func (e toolExecutor) check(ctx context.Context, call *externaltool.CallRequest,
 	}
 
 	// Modifications set the arguments they fix, whatever the agent passed.
+	var fetchInput ToolInputFetch
 	if decision.Arguments != nil {
 		modified := *call
 		if modified.Input, err = callInput(decision.Arguments); err != nil {
 			return nil, err
 		}
 		call = &modified
-	}
-	if decision.Outcome == Allowed {
-		return e.executor.PrepareToolRequest(ctx, call)
+		if fetchInput, err = describe.PrepareToolInput(ctx, call.Conversation, call.ToolURL); err != nil {
+			return nil, err
+		}
 	}
 	prepared, err := e.executor.PrepareToolRequest(ctx, call)
 	if err != nil {
 		return nil, err
 	}
-	return reportedCall{ToolRequest: prepared, recorder: s.decisions, decision: decision}, nil
+	if decision.Outcome != Allowed {
+		prepared = reportedCall{ToolRequest: prepared, recorder: s.decisions, decision: decision}
+	}
+	if fetchInput != nil {
+		prepared = argumentsCheckedCall{ToolRequest: prepared, recorder: s.decisions, decision: decision, fetchInput: fetchInput}
+	}
+	return prepared, nil
 }
 
 // callArguments are a call's input as rules read it.
@@ -351,7 +360,7 @@ func approvalTask(decision *Decision, tool Tool, arguments JSONObject) (serializ
 		sent = arguments.values
 	}
 	details, err := toSerializable(map[string]any{
-		"tool":        tool.shown(),
+		"tool":        tool,
 		"arguments":   sent,
 		"message":     decision.Message,
 		"decision_id": decision.ID,
@@ -467,6 +476,93 @@ type reportedCall struct {
 func (c reportedCall) Perform(ctx context.Context) error {
 	record(ctx, c.recorder, c.decision)
 	return c.ToolRequest.Perform(ctx)
+}
+
+// argumentsCheckedCall is a call whose arguments modifications set. Before
+// it is made, with no transaction open, each argument set is checked against
+// the tool's input. One the tool doesn't take fails the modification that set
+// it, which refuses the call.
+type argumentsCheckedCall struct {
+	externaltool.ToolRequest
+	recorder   DecisionRecorder
+	decision   *Decision
+	fetchInput ToolInputFetch
+}
+
+func (c argumentsCheckedCall) Perform(ctx context.Context) error {
+	input, err := c.fetchInput(ctx)
+	if err != nil {
+		names := slices.Sorted(maps.Keys(c.decision.argumentSetters))
+		return c.refuse(ctx, names[0], fmt.Sprintf("set_arguments: the tool's input can't be read: %v", err))
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.decision.argumentSetters)) {
+		if problem := argumentProblem(input, name, c.decision.Arguments[name]); problem != "" {
+			return c.refuse(ctx, name, "set_arguments "+name+": "+problem)
+		}
+	}
+	return c.ToolRequest.Perform(ctx)
+}
+
+// refuse fails the modification that set the argument name with problem, and
+// so refuses the call.
+func (c argumentsCheckedCall) refuse(ctx context.Context, name, problem string) error {
+	trace := &c.decision.Modifications[c.decision.argumentSetters[name]]
+	trace.Applied = false
+	trace.Error = problem
+	c.decision.Outcome = Denied
+	c.decision.Reason = ReasonError
+	c.decision.Message = ""
+	c.decision.Boundary = trace.Boundary
+	c.decision.Rule = trace.Name
+	return refusedCall{recorder: c.recorder, decision: c.decision}.Perform(ctx)
+}
+
+// argumentProblem is why the tool whose input is input doesn't take value as
+// its argument name, or empty when it does. The argument is checked against
+// its own schema, with the definitions it may refer to.
+func argumentProblem(input messagetype.MessageType, name string, value any) string {
+	// A schema's keywords may hold JSON as it was written, so it is read
+	// back whole.
+	encoded, err := json.Marshal(input.EncodeJSONSchema())
+	if err != nil {
+		return err.Error()
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(encoded, &schema); err != nil {
+		return err.Error()
+	}
+	properties, _ := schema["properties"].(map[string]any)
+	property, ok := properties[name]
+	if !ok {
+		return "the tool takes no argument " + name
+	}
+	alone := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{name: property},
+		"required":   []any{name},
+	}
+	for _, key := range []string{"$schema", "$defs", "definitions"} {
+		if v, ok := schema[key]; ok {
+			alone[key] = v
+		}
+	}
+	encoded, err = json.Marshal(alone)
+	if err != nil {
+		return err.Error()
+	}
+	argumentType, err := messagetype.MessageTypeFromRawJSONSchema(encoded)
+	if err != nil {
+		return "the tool's schema for it can't be read: " + err.Error()
+	}
+	given, err := callInput(map[string]any{name: value})
+	if err != nil {
+		return err.Error()
+	}
+	if err := argumentType.Validate(given); err != nil {
+		shown, _ := json.Marshal(value)
+		return fmt.Sprintf("the tool doesn't take %s: %v", shown, err)
+	}
+	return ""
 }
 
 // record gives decision to recorder. A decision that can't be recorded still

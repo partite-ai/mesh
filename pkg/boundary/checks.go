@@ -5,7 +5,7 @@ package boundary
 func CheckConversationCreate(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation) *Decision {
 	return evaluate(ConversationCreate, boundaries, map[string]any{
 		"mesh":         mesh,
-		"route":        routeVariable(route),
+		"route":        route,
 		"conversation": conversation,
 		"caller":       caller,
 	})
@@ -16,7 +16,7 @@ func CheckConversationCreate(boundaries []*Boundary, caller CallerAttributes, me
 func CheckRequestCreate(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation, intent string, request Request) *Decision {
 	return evaluate(RequestCreate, boundaries, map[string]any{
 		"mesh":         mesh,
-		"route":        routeVariable(route),
+		"route":        route,
 		"intent":       Intent{Name: intent},
 		"conversation": conversation,
 		"request":      request,
@@ -36,13 +36,14 @@ func ListedIntents(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, r
 	return listed
 }
 
-// CheckContextInject decides whether an agent answering request in
-// conversation on mesh may be given injection.
-func CheckContextInject(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, injection Injection) *Decision {
-	return evaluate(ContextInject, boundaries, map[string]any{
+// CheckProvide decides whether an agent answering request in conversation on
+// mesh may be provided provided.
+func CheckProvide(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, provided Provided) *Decision {
+	action, name := provided.providedAs()
+	return evaluate(action, boundaries, map[string]any{
 		"mesh":         mesh,
-		"route":        routeVariable(route),
-		"injection":    injection,
+		"route":        route,
+		name:           provided,
 		"conversation": conversation,
 		"request":      request,
 	})
@@ -53,7 +54,7 @@ func CheckContextInject(boundaries []*Boundary, mesh Mesh, route *Route, convers
 func CheckToolCall(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, tool Tool, arguments JSONObject) *Decision {
 	return evaluate(ToolCall, boundaries, map[string]any{
 		"mesh":         mesh,
-		"route":        routeVariable(route),
+		"route":        route,
 		"tool":         tool,
 		"arguments":    arguments,
 		"conversation": conversation,

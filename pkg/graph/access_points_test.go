@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 
@@ -165,5 +166,215 @@ func TestDeleteAccessPointDeletesItsSigningKeys(t *testing.T) {
 		return r.Query().AccessPoint(ctx, created.ID)
 	}); got != nil || err != nil {
 		t.Errorf("access point after delete = %v, err = %v", got, err)
+	}
+}
+
+// newSecret makes an unattached client secret.
+func newSecret(t *testing.T, r *Resolver) *model.CreateAccessPointClientSecretResult {
+	t.Helper()
+	created, err := inTx(t, r.db, func(ctx context.Context) (*model.CreateAccessPointClientSecretResult, error) {
+		return r.Mutation().CreateAccessPointClientSecret(ctx, nil, nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created
+}
+
+// clientsOf are the clients of an access point, by name.
+func clientsOf(t *testing.T, r *Resolver, accessPoint *configuration.AccessPoint) map[string]*configuration.AccessPointClient {
+	t.Helper()
+	clients, err := inTx(t, r.db, func(ctx context.Context) ([]*configuration.AccessPointClient, error) {
+		return r.AccessPoint().Clients(ctx, accessPoint)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]*configuration.AccessPointClient, len(clients))
+	for _, c := range clients {
+		byName[c.Name] = c
+	}
+	return byName
+}
+
+// signsIn reports whether a client's secret gets it a token.
+func signsIn(r *Resolver, accessPoint *configuration.AccessPoint, client *configuration.AccessPointClient, secret string) bool {
+	_, _, err := confruntime.NewAccessPointResolver(r.db).MatchClient(context.Background(), accessPoint.ID.ExternalRepresentation(), client.ClientID, secret)
+	return err == nil
+}
+
+// A secret made with no client signs nothing in until a client created with
+// the access point takes it.
+func TestCreateAccessPointWithClients(t *testing.T) {
+	r := accessPointTestResolver(t)
+	secret := newSecret(t, r)
+	created, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+		return r.Mutation().CreateAccessPoint(ctx, model.NewAccessPoint{
+			Name: "partners",
+			Clients: graphql.OmittableOf([]*model.NewAccessPointClientSettings{
+				{
+					Name:      "backend",
+					Claims:    graphql.OmittableOf[any](map[string]any{"team": "ops"}),
+					SecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{secret.ClientSecret.ID}),
+				},
+				{Name: "reports"},
+			}),
+		})
+	})
+	if err != nil {
+		t.Fatalf("CreateAccessPoint: %v", err)
+	}
+	clients := clientsOf(t, r, created)
+	if len(clients) != 2 || clients["backend"] == nil || clients["reports"] == nil {
+		t.Fatalf("clients = %v, want backend and reports", clients)
+	}
+	client, _, err := confruntime.NewAccessPointResolver(r.db).MatchClient(context.Background(), created.ID.ExternalRepresentation(), clients["backend"].ClientID, secret.Secret)
+	if err != nil || client.Claims["team"] != "ops" {
+		t.Errorf("backend's secret: client = %+v, err = %v", client, err)
+	}
+	if signsIn(r, created, clients["reports"], secret.Secret) {
+		t.Error("backend's secret signs reports in")
+	}
+}
+
+// An update deletes, changes and creates an access point's clients, and moves
+// secrets on and off them.
+func TestUpdateAccessPointChangesItsClients(t *testing.T) {
+	r := accessPointTestResolver(t)
+	oldSecret, keptSecret := newSecret(t, r), newSecret(t, r)
+	created, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+		return r.Mutation().CreateAccessPoint(ctx, model.NewAccessPoint{
+			Name: "partners",
+			Clients: graphql.OmittableOf([]*model.NewAccessPointClientSettings{
+				{Name: "old", SecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{oldSecret.ClientSecret.ID})},
+				{Name: "kept", SecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{keptSecret.ClientSecret.ID})},
+			}),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := clientsOf(t, r, created)
+
+	replacement, newClientSecret := newSecret(t, r), newSecret(t, r)
+	_, err = inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+		return r.Mutation().UpdateAccessPoint(ctx, created.ID, model.UpdateAccessPoint{
+			DeleteClientIDs: graphql.OmittableOf([]configuration.AccessPointClientID{before["old"].ID}),
+			UpdateClients: graphql.OmittableOf([]*model.AccessPointClientEdit{{
+				ID:              before["kept"].ID,
+				Name:            graphql.OmittableOf(strPtr("renamed")),
+				DeleteSecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{keptSecret.ClientSecret.ID}),
+				AddSecretIDs:    graphql.OmittableOf([]configuration.AccessPointClientSecretID{replacement.ClientSecret.ID}),
+			}}),
+			CreateClients: graphql.OmittableOf([]*model.NewAccessPointClientSettings{
+				{Name: "new", SecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{newClientSecret.ClientSecret.ID})},
+			}),
+		})
+	})
+	if err != nil {
+		t.Fatalf("UpdateAccessPoint: %v", err)
+	}
+
+	after := clientsOf(t, r, created)
+	if len(after) != 2 || after["renamed"] == nil || after["new"] == nil {
+		t.Fatalf("clients = %v, want renamed and new", after)
+	}
+	if signsIn(r, created, after["renamed"], keptSecret.Secret) {
+		t.Error("the deleted secret still signs in")
+	}
+	if !signsIn(r, created, after["renamed"], replacement.Secret) {
+		t.Error("the added secret doesn't sign in")
+	}
+	if !signsIn(r, created, after["new"], newClientSecret.Secret) {
+		t.Error("the new client's secret doesn't sign in")
+	}
+}
+
+// An update can't change another access point's clients, delete another
+// client's secret, or take a secret a client took already.
+func TestUpdateAccessPointRefusesAnotherAccessPointsClients(t *testing.T) {
+	r := accessPointTestResolver(t)
+	create := func(name string) (*configuration.AccessPoint, *configuration.AccessPointClient, *model.CreateAccessPointClientSecretResult) {
+		t.Helper()
+		secret := newSecret(t, r)
+		created, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+			return r.Mutation().CreateAccessPoint(ctx, model.NewAccessPoint{
+				Name: name,
+				Clients: graphql.OmittableOf([]*model.NewAccessPointClientSettings{
+					{Name: "client", SecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{secret.ClientSecret.ID})},
+				}),
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created, clientsOf(t, r, created)["client"], secret
+	}
+	mine, myClient, _ := create("mine")
+	theirs, theirClient, theirSecret := create("theirs")
+
+	for name, input := range map[string]model.UpdateAccessPoint{
+		"delete their client": {DeleteClientIDs: graphql.OmittableOf([]configuration.AccessPointClientID{theirClient.ID})},
+		"change their client": {UpdateClients: graphql.OmittableOf([]*model.AccessPointClientEdit{{ID: theirClient.ID, Name: graphql.OmittableOf(strPtr("taken"))}})},
+		"delete their secret": {UpdateClients: graphql.OmittableOf([]*model.AccessPointClientEdit{{
+			ID:              myClient.ID,
+			DeleteSecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{theirSecret.ClientSecret.ID}),
+		}})},
+		"take their secret": {UpdateClients: graphql.OmittableOf([]*model.AccessPointClientEdit{{
+			ID:           myClient.ID,
+			AddSecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{theirSecret.ClientSecret.ID}),
+		}})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+				return r.Mutation().UpdateAccessPoint(ctx, mine.ID, input)
+			})
+			if err == nil || !strings.Contains(err.Error(), "no ") {
+				t.Errorf("err = %v, want not found", err)
+			}
+		})
+	}
+	if !signsIn(r, theirs, theirClient, theirSecret.Secret) {
+		t.Error("their client stopped signing in")
+	}
+	if signsIn(r, mine, myClient, theirSecret.Secret) {
+		t.Error("their secret signs my client in")
+	}
+}
+
+// A secret nothing claimed is discarded after a day; one a client took is
+// kept.
+func TestUnattachedClientSecretsAreDiscarded(t *testing.T) {
+	r := accessPointTestResolver(t)
+	kept := newSecret(t, r)
+	created, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
+		return r.Mutation().CreateAccessPoint(ctx, model.NewAccessPoint{
+			Name: "partners",
+			Clients: graphql.OmittableOf([]*model.NewAccessPointClientSettings{
+				{Name: "client", SecretIDs: graphql.OmittableOf([]configuration.AccessPointClientSecretID{kept.ClientSecret.ID})},
+			}),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	abandoned := newSecret(t, r)
+	if _, err := inTx(t, r.db, func(ctx context.Context) (struct{}, error) {
+		_, err := r.db.Exec(ctx, "UPDATE access_point_client_secret SET created_at = ?", time.Now().Add(-48*time.Hour))
+		return struct{}{}, err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := confruntime.NewAccessPointResolver(r.db).DiscardUnattachedClientSecrets(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClientSecret, error) {
+		return r.accessPointClientSecretQueries.GetAccessPointClientSecret(ctx, abandoned.ClientSecret.ID)
+	}); err == nil {
+		t.Error("the abandoned secret was kept")
+	}
+	if !signsIn(r, created, clientsOf(t, r, created)["client"], kept.Secret) {
+		t.Error("the claimed secret was discarded")
 	}
 }

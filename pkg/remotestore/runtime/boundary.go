@@ -12,16 +12,15 @@ import (
 	"github.com/partite-ai/mesh/pkg/remotestore"
 )
 
-// boundaryTTL bounds how stale cached boundaries may be, so a change reaches this
-// node within a few seconds while a busy mesh costs one round trip per few
-// seconds rather than per request.
-const boundaryTTL = 5 * time.Second
-
 // BoundarySource resolves boundary targets on the configuration server, and
 // compiles the boundaries here.
 type BoundarySource struct {
 	rsc      *remoteStoreClient
 	compiled *boundary.Cache
+	// ttl bounds how stale cached boundaries may be, so a change reaches this
+	// node within ttl while a busy mesh costs one round trip per ttl rather
+	// than per check. Zero fetches them for every check.
+	ttl time.Duration
 
 	mu       sync.Mutex
 	resolved map[resolvedKey]resolvedTarget
@@ -39,10 +38,11 @@ type resolvedTarget struct {
 	at              time.Time
 }
 
-func NewBoundarySource(serverURL *url.URL, apiToken string) *BoundarySource {
+func NewBoundarySource(serverURL *url.URL, apiToken string, ttl time.Duration) *BoundarySource {
 	return &BoundarySource{
 		rsc:      &remoteStoreClient{baseURL: serverURL, apiToken: apiToken},
 		compiled: boundary.NewCache(),
+		ttl:      ttl,
 		resolved: map[resolvedKey]resolvedTarget{},
 	}
 }
@@ -57,7 +57,7 @@ func (s *BoundarySource) ResolveBoundaryTarget(ctx context.Context, meshVersionI
 	s.mu.Lock()
 	cached, ok := s.resolved[key]
 	s.mu.Unlock()
-	if ok && time.Since(cached.at) < boundaryTTL {
+	if ok && time.Since(cached.at) < s.ttl {
 		return cached.mesh, cached.route, boundary.NewCallerAttributes(caller, accessPointID, cached.accessPointTags), cached.boundaries, nil
 	}
 
@@ -74,8 +74,10 @@ func (s *BoundarySource) ResolveBoundaryTarget(ctx context.Context, meshVersionI
 	}
 
 	boundaries := make([]*boundary.Boundary, 0, len(stored.Boundaries))
-	for _, document := range stored.Boundaries {
-		compiled, err := s.compiled.Boundary(document.ID, document.UpdatedAt, document.Document)
+	for _, served := range stored.Boundaries {
+		compiled, err := s.compiled.Boundary(served.ID, served.UpdatedAt, func() (*boundary.Definition, error) {
+			return served.Definition, nil
+		})
 		if err != nil {
 			return boundary.Mesh{}, nil, boundary.CallerAttributes{}, nil, err
 		}

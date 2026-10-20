@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,6 +57,15 @@ func (s *ResourceServer) serveAPI(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrInvalidToken) {
 			log.Info(ctx, "access point token refused", "access_point_id", accessPoint.ID, "error", err)
 			s.challenge(w, r, "invalid_token")
+			return
+		}
+		if errors.Is(err, ErrIssuerUnreachable) {
+			// The token may be good; the caller can try again once the
+			// issuer can be reached, which mesh checks again after
+			// keySetRetryAfter.
+			log.Warn(ctx, "access point token not checked", "access_point_id", accessPoint.ID, "error", err)
+			w.Header().Set("Retry-After", strconv.Itoa(int(keySetRetryAfter.Seconds())))
+			http.Error(w, "the token's issuer can't be reached; try again later", http.StatusServiceUnavailable)
 			return
 		}
 		if err != nil {

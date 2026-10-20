@@ -21,6 +21,17 @@ type ModelProviderConfig interface {
 	IsModelProviderConfig()
 }
 
+// A change to one client of the access point updated.
+type AccessPointClientEdit struct {
+	ID     common.EntityID[configuration.AccessPointClient] `json:"id"`
+	Name   graphql.Omittable[*string]                       `json:"name,omitempty"`
+	Claims graphql.Omittable[any]                           `json:"claims,omitempty"`
+	// Secrets of the client to delete.
+	DeleteSecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"deleteSecretIDs,omitempty"`
+	// Unattached secrets, from createAccessPointClientSecret, for the client to take.
+	AddSecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"addSecretIDs,omitempty"`
+}
+
 type AccessPointEdge struct {
 	Node   *configuration.AccessPoint `json:"node"`
 	Cursor string                     `json:"cursor"`
@@ -129,6 +140,49 @@ type BoundaryCallerInput struct {
 	Claims  graphql.Omittable[any]     `json:"claims,omitempty"`
 }
 
+// What checking an action against the boundaries that apply to it came to, with
+// how each rule and modification evaluated.
+type BoundaryDecision struct {
+	// The decision ID a refused caller is given.
+	ID      string                  `json:"id"`
+	Action  BoundaryAction          `json:"action"`
+	Outcome BoundaryDecisionOutcome `json:"outcome"`
+	// Why the decision refused, or would have. Null when it allowed.
+	Reason *BoundaryDecisionReason `json:"reason,omitempty"`
+	// The boundary and rule or modification that decided: the first rule that
+	// refused, by boundary name, then by the rule's place in its boundary, or a
+	// modification that failed. Null when none did.
+	Boundary *string `json:"boundary,omitempty"`
+	Rule     *string `json:"rule,omitempty"`
+	// The message of the rule that decided. Null for an expression that failed.
+	Message *string `json:"message,omitempty"`
+	// The tags of what CONVERSATION_CREATE or REQUEST_CREATE creates, once
+	// modifications set theirs. Null when no modification applied. Rules read the
+	// tags the caller gave, not these.
+	Tags []*common.Tag `json:"tags,omitempty"`
+	// Whether a new conversation is traced, when a modification set it.
+	Tracing *bool `json:"tracing,omitempty"`
+	// The arguments of a tool call, once modifications set theirs. Null when no
+	// modification applied. Rules read the arguments the agent gave.
+	Arguments any `json:"arguments,omitempty"`
+	// The boundaries checked, by name.
+	Boundaries []*BoundaryDecisionBoundary `json:"boundaries"`
+	// Every rule for the action, in the order they were checked.
+	Rules []*BoundaryRuleEvaluation `json:"rules"`
+	// The modifications for the action, in the order they were made, up to one that failed.
+	Modifications []*BoundaryModificationEvaluation `json:"modifications"`
+	// The values the expressions read. See boundaryExpressionVariables for their fields.
+	Variables any       `json:"variables"`
+	DecidedAt time.Time `json:"decidedAt"`
+}
+
+// A boundary a decision checked, as it was then. The boundary may since have
+// been renamed or deleted.
+type BoundaryDecisionBoundary struct {
+	ID   common.EntityID[configuration.Boundary] `json:"id"`
+	Name string                                  `json:"name"`
+}
+
 type BoundaryEdge struct {
 	Node   *configuration.Boundary `json:"node"`
 	Cursor string                  `json:"cursor"`
@@ -150,45 +204,128 @@ type BoundaryExplainInput struct {
 	ConversationExternalID graphql.Omittable[*string]       `json:"conversationExternalID,omitempty"`
 	ConversationTracing    bool                             `json:"conversationTracing"`
 	RequestTags            graphql.Omittable[[]*common.Tag] `json:"requestTags,omitempty"`
-	// For CONTEXT_INJECT, what an agent could be given.
-	Injection graphql.Omittable[*BoundaryInjectionInput] `json:"injection,omitempty"`
-	// For TOOL_CALL, the tool the agent calls.
+	// For SKILL_PROVIDE, the skill. Its name is looked up.
+	SkillID graphql.Omittable[*common.EntityID[configuration.Skill]] `json:"skillID,omitempty"`
+	// For TOOL_PROVIDE and TOOL_CALL, the tool.
 	Tool graphql.Omittable[*BoundaryToolInput] `json:"tool,omitempty"`
+	// For MEMORY_SEARCH_PROVIDE and CONVERSATION_HISTORY_PROVIDE, the memory
+	// interaction profile. Its name is looked up.
+	MemoryProfileID graphql.Omittable[*common.EntityID[configuration.MemoryInteractionProfile]] `json:"memoryProfileID,omitempty"`
+	// For MEMORY_SEARCH_PROVIDE, the search's name.
+	MemorySearchName graphql.Omittable[*string] `json:"memorySearchName,omitempty"`
 	// For TOOL_CALL, the arguments of the call, a JSON object.
 	Arguments graphql.Omittable[any] `json:"arguments,omitempty"`
 	// The access point the conversation is created or was created through. Its
 	// boundaries apply to everything in the conversation.
 	AccessPointID graphql.Omittable[*common.EntityID[configuration.AccessPoint]] `json:"accessPointID,omitempty"`
 	// For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
-	// left out. CONTEXT_INJECT and TOOL_CALL happen in the background, with no
-	// caller.
+	// left out. The other actions happen in the background, with no caller.
 	Caller graphql.Omittable[*BoundaryCallerInput] `json:"caller,omitempty"`
 }
 
-// What an agent could be given, for explaining CONTEXT_INJECT. Give what its
-// kind has: id and name for a skill or a memory profile, connectionID and name
-// for an MCP tool, installedParticleID and name for a particle tool, name for a
-// task, and nothing more for read_resource.
-type BoundaryInjectionInput struct {
-	Kind                BoundaryInjectionKind      `json:"kind"`
-	ID                  graphql.Omittable[*string] `json:"id,omitempty"`
-	Name                graphql.Omittable[*string] `json:"name,omitempty"`
-	ConnectionID        graphql.Omittable[*string] `json:"connectionID,omitempty"`
-	InstalledParticleID graphql.Omittable[*string] `json:"installedParticleID,omitempty"`
+// A modification of a boundary: what the system sets on an action its rules
+// allowed. when is a CEL expression that decides whether the modification
+// applies, and can't read a tool call's arguments; a modification that leaves it
+// out applies to every action of its kind. Each set expression is CEL.
+type BoundaryModification struct {
+	Name string `json:"name"`
+	// CONVERSATION_CREATE, REQUEST_CREATE or TOOL_CALL.
+	Action BoundaryAction `json:"action"`
+	When   *string        `json:"when,omitempty"`
+	// Tags set on what CONVERSATION_CREATE or REQUEST_CREATE creates, each with an expression that gives its values.
+	SetTags []*BoundaryNamedExpression `json:"setTags"`
+	// For CONVERSATION_CREATE: an expression that gives whether the conversation is traced.
+	SetTracing *string `json:"setTracing,omitempty"`
+	// For TOOL_CALL: arguments set on the call, each with an expression that gives its value.
+	SetArguments []*BoundaryNamedExpression `json:"setArguments"`
 }
 
-// A tool an agent calls, for explaining TOOL_CALL. Give what its kind has:
-// connectionID and name for an MCP tool, installedParticleID and name for a
-// particle tool, name for a task or a skill tool, profileID, operation and name
-// for a memory tool, and nothing more for read_resource.
+// How one modification evaluated.
+type BoundaryModificationEvaluation struct {
+	// The name of the modification's boundary.
+	Boundary string `json:"boundary"`
+	Name     string `json:"name"`
+	// Whether the modification set its values.
+	Applied bool `json:"applied"`
+	// The error its when or one of its expressions failed with. A modification that fails refuses.
+	Error *string `json:"error,omitempty"`
+}
+
+type BoundaryModificationInput struct {
+	Name         string                                             `json:"name"`
+	Action       BoundaryAction                                     `json:"action"`
+	When         graphql.Omittable[*string]                         `json:"when,omitempty"`
+	SetTags      graphql.Omittable[[]*BoundaryNamedExpressionInput] `json:"setTags,omitempty"`
+	SetTracing   graphql.Omittable[*string]                         `json:"setTracing,omitempty"`
+	SetArguments graphql.Omittable[[]*BoundaryNamedExpressionInput] `json:"setArguments,omitempty"`
+}
+
+type BoundaryNamedExpression struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
+type BoundaryNamedExpressionInput struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
+// A rule of a boundary. when is a CEL expression that decides whether the rule
+// applies; a rule that leaves it out applies to every action of its kind.
+type BoundaryRule struct {
+	Name   string         `json:"name"`
+	Action BoundaryAction `json:"action"`
+	When   *string        `json:"when,omitempty"`
+	Effect BoundaryEffect `json:"effect"`
+	// Told to whoever the rule refuses, or asks to approve. It can embed CEL
+	// expressions as ${...}, which read what the rule's when reads, such as
+	// "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+	// A string value is put in as it is, anything else as JSON, and an expression
+	// that fails as ?.
+	Message *string `json:"message,omitempty"`
+	// The rule reports what it would refuse rather than refusing it.
+	ReportOnly bool `json:"reportOnly"`
+}
+
+// How one rule evaluated.
+type BoundaryRuleEvaluation struct {
+	// The name of the rule's boundary.
+	Boundary string         `json:"boundary"`
+	Name     string         `json:"name"`
+	Effect   BoundaryEffect `json:"effect"`
+	// Whether the rule's when was true.
+	Applies bool `json:"applies"`
+	// The error the rule's when failed with. A rule that fails refuses.
+	Error *string `json:"error,omitempty"`
+	// The rule, or its boundary, only reports what it would refuse.
+	ReportOnly bool `json:"reportOnly"`
+}
+
+type BoundaryRuleInput struct {
+	Name   string                     `json:"name"`
+	Action BoundaryAction             `json:"action"`
+	When   graphql.Omittable[*string] `json:"when,omitempty"`
+	Effect BoundaryEffect             `json:"effect"`
+	// Told to whoever the rule refuses, or asks to approve. It can embed CEL
+	// expressions as ${...}, which read what the rule's when reads, such as
+	// "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+	// A string value is put in as it is, anything else as JSON, and an expression
+	// that fails as ?.
+	Message    graphql.Omittable[*string] `json:"message,omitempty"`
+	ReportOnly graphql.Omittable[*bool]   `json:"reportOnly,omitempty"`
+}
+
+// A tool, for explaining TOOL_PROVIDE and TOOL_CALL. sourceID is the ID of what
+// the tool comes from: an MCP connection, an installed particle, or a memory
+// interaction profile. It is left out for the other kinds and for a memory
+// expand tool. Its name is looked up, as it is when a conversation runs.
 type BoundaryToolInput struct {
-	Kind                BoundaryToolKind           `json:"kind"`
-	Name                graphql.Omittable[*string] `json:"name,omitempty"`
-	ConnectionID        graphql.Omittable[*string] `json:"connectionID,omitempty"`
-	InstalledParticleID graphql.Omittable[*string] `json:"installedParticleID,omitempty"`
-	ProfileID           graphql.Omittable[*string] `json:"profileID,omitempty"`
-	// For a memory tool, what it does: query, write or expand.
-	Operation graphql.Omittable[*string] `json:"operation,omitempty"`
+	// The tool's name, as the agent sees it. Left out for RESOURCE_READER.
+	Name       graphql.Omittable[*string] `json:"name,omitempty"`
+	SourceKind BoundaryToolSourceKind     `json:"sourceKind"`
+	SourceID   graphql.Omittable[*string] `json:"sourceID,omitempty"`
+	// Required for a MEMORY tool.
+	MemoryOperation graphql.Omittable[*BoundaryMemoryOperation] `json:"memoryOperation,omitempty"`
 }
 
 type ClientTaskDefinitionConnection struct {
@@ -1301,6 +1438,8 @@ type NewAccessPoint struct {
 	ClientTokenLifetimeSeconds graphql.Omittable[*int]                                 `json:"clientTokenLifetimeSeconds,omitempty"`
 	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]            `json:"issuers,omitempty"`
 	Boundaries                 graphql.Omittable[[]*NewBoundaryAccessPointAssociation] `json:"boundaries,omitempty"`
+	// Clients to create with the access point.
+	Clients graphql.Omittable[[]*NewAccessPointClientSettings] `json:"clients,omitempty"`
 }
 
 type NewAccessPointClient struct {
@@ -1310,6 +1449,15 @@ type NewAccessPointClient struct {
 	Claims graphql.Omittable[any] `json:"claims,omitempty"`
 	// When the client's first secret expires.
 	SecretExpiresAt graphql.Omittable[*time.Time] `json:"secretExpiresAt,omitempty"`
+}
+
+// A client created with its access point, or with an update of it.
+type NewAccessPointClientSettings struct {
+	Name string `json:"name"`
+	// Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti.
+	Claims graphql.Omittable[any] `json:"claims,omitempty"`
+	// Unattached secrets, from createAccessPointClientSecret, for the client to take.
+	SecretIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClientSecret]] `json:"secretIDs,omitempty"`
 }
 
 type NewAgent struct {
@@ -1327,6 +1475,14 @@ type NewAgent struct {
 	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+type NewBoundary struct {
+	Name          string                                          `json:"name"`
+	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
+	ReportOnly    graphql.Omittable[*bool]                        `json:"reportOnly,omitempty"`
+	Rules         graphql.Omittable[[]*BoundaryRuleInput]         `json:"rules,omitempty"`
+	Modifications graphql.Omittable[[]*BoundaryModificationInput] `json:"modifications,omitempty"`
 }
 
 type NewBoundaryAccessPointAssociation struct {
@@ -2044,6 +2200,12 @@ type UpdateAccessPoint struct {
 	ClientTokenLifetimeSeconds graphql.Omittable[*int]                                 `json:"clientTokenLifetimeSeconds,omitempty"`
 	Issuers                    graphql.Omittable[[]*AccessPointIssuerInput]            `json:"issuers,omitempty"`
 	Boundaries                 graphql.Omittable[[]*NewBoundaryAccessPointAssociation] `json:"boundaries,omitempty"`
+	// Clients to delete with this update, with their secrets.
+	DeleteClientIDs graphql.Omittable[[]common.EntityID[configuration.AccessPointClient]] `json:"deleteClientIDs,omitempty"`
+	// Clients to change with this update.
+	UpdateClients graphql.Omittable[[]*AccessPointClientEdit] `json:"updateClients,omitempty"`
+	// Clients to create with this update.
+	CreateClients graphql.Omittable[[]*NewAccessPointClientSettings] `json:"createClients,omitempty"`
 }
 
 type UpdateAccessPointClient struct {
@@ -2068,6 +2230,15 @@ type UpdateAgent struct {
 	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
 	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
 	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+}
+
+// Rules and modifications, when given, replace the boundary's whole list.
+type UpdateBoundary struct {
+	Name          graphql.Omittable[*string]                      `json:"name,omitempty"`
+	Description   graphql.Omittable[*string]                      `json:"description,omitempty"`
+	ReportOnly    graphql.Omittable[*bool]                        `json:"reportOnly,omitempty"`
+	Rules         graphql.Omittable[[]*BoundaryRuleInput]         `json:"rules,omitempty"`
+	Modifications graphql.Omittable[[]*BoundaryModificationInput] `json:"modifications,omitempty"`
 }
 
 type UpdateClientTaskDefinition struct {
@@ -2533,20 +2704,30 @@ type BoundaryAction string
 const (
 	BoundaryActionConversationCreate BoundaryAction = "CONVERSATION_CREATE"
 	BoundaryActionRequestCreate      BoundaryAction = "REQUEST_CREATE"
-	BoundaryActionContextInject      BoundaryAction = "CONTEXT_INJECT"
-	BoundaryActionToolCall           BoundaryAction = "TOOL_CALL"
+	// Runs for each skill an agent could be provided for a step.
+	BoundaryActionSkillProvide BoundaryAction = "SKILL_PROVIDE"
+	// Runs for each tool an agent could be provided for a step.
+	BoundaryActionToolProvide BoundaryAction = "TOOL_PROVIDE"
+	// Runs for each memory search whose results an agent could be provided for a step.
+	BoundaryActionMemorySearchProvide BoundaryAction = "MEMORY_SEARCH_PROVIDE"
+	// Runs for the conversation's history, when an agent could be provided it for a step.
+	BoundaryActionConversationHistoryProvide BoundaryAction = "CONVERSATION_HISTORY_PROVIDE"
+	BoundaryActionToolCall                   BoundaryAction = "TOOL_CALL"
 )
 
 var AllBoundaryAction = []BoundaryAction{
 	BoundaryActionConversationCreate,
 	BoundaryActionRequestCreate,
-	BoundaryActionContextInject,
+	BoundaryActionSkillProvide,
+	BoundaryActionToolProvide,
+	BoundaryActionMemorySearchProvide,
+	BoundaryActionConversationHistoryProvide,
 	BoundaryActionToolCall,
 }
 
 func (e BoundaryAction) IsValid() bool {
 	switch e {
-	case BoundaryActionConversationCreate, BoundaryActionRequestCreate, BoundaryActionContextInject, BoundaryActionToolCall:
+	case BoundaryActionConversationCreate, BoundaryActionRequestCreate, BoundaryActionSkillProvide, BoundaryActionToolProvide, BoundaryActionMemorySearchProvide, BoundaryActionConversationHistoryProvide, BoundaryActionToolCall:
 		return true
 	}
 	return false
@@ -2644,56 +2825,57 @@ func (e BoundaryCallerKind) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-type BoundaryInjectionKind string
+type BoundaryDecisionOutcome string
 
 const (
-	BoundaryInjectionKindSkill          BoundaryInjectionKind = "SKILL"
-	BoundaryInjectionKindMemoryProfile  BoundaryInjectionKind = "MEMORY_PROFILE"
-	BoundaryInjectionKindMcpTool        BoundaryInjectionKind = "MCP_TOOL"
-	BoundaryInjectionKindParticleTool   BoundaryInjectionKind = "PARTICLE_TOOL"
-	BoundaryInjectionKindTask           BoundaryInjectionKind = "TASK"
-	BoundaryInjectionKindResourceReader BoundaryInjectionKind = "RESOURCE_READER"
+	BoundaryDecisionOutcomeAllow BoundaryDecisionOutcome = "ALLOW"
+	BoundaryDecisionOutcomeDeny  BoundaryDecisionOutcome = "DENY"
+	// Allowed, but a report-only rule or boundary would have denied it.
+	BoundaryDecisionOutcomeWouldDeny BoundaryDecisionOutcome = "WOULD_DENY"
+	// A tool call that waits for the user to approve it.
+	BoundaryDecisionOutcomeAsk BoundaryDecisionOutcome = "ASK"
+	// An allowed tool call that a report-only rule would have made wait for approval.
+	BoundaryDecisionOutcomeWouldAsk BoundaryDecisionOutcome = "WOULD_ASK"
 )
 
-var AllBoundaryInjectionKind = []BoundaryInjectionKind{
-	BoundaryInjectionKindSkill,
-	BoundaryInjectionKindMemoryProfile,
-	BoundaryInjectionKindMcpTool,
-	BoundaryInjectionKindParticleTool,
-	BoundaryInjectionKindTask,
-	BoundaryInjectionKindResourceReader,
+var AllBoundaryDecisionOutcome = []BoundaryDecisionOutcome{
+	BoundaryDecisionOutcomeAllow,
+	BoundaryDecisionOutcomeDeny,
+	BoundaryDecisionOutcomeWouldDeny,
+	BoundaryDecisionOutcomeAsk,
+	BoundaryDecisionOutcomeWouldAsk,
 }
 
-func (e BoundaryInjectionKind) IsValid() bool {
+func (e BoundaryDecisionOutcome) IsValid() bool {
 	switch e {
-	case BoundaryInjectionKindSkill, BoundaryInjectionKindMemoryProfile, BoundaryInjectionKindMcpTool, BoundaryInjectionKindParticleTool, BoundaryInjectionKindTask, BoundaryInjectionKindResourceReader:
+	case BoundaryDecisionOutcomeAllow, BoundaryDecisionOutcomeDeny, BoundaryDecisionOutcomeWouldDeny, BoundaryDecisionOutcomeAsk, BoundaryDecisionOutcomeWouldAsk:
 		return true
 	}
 	return false
 }
 
-func (e BoundaryInjectionKind) String() string {
+func (e BoundaryDecisionOutcome) String() string {
 	return string(e)
 }
 
-func (e *BoundaryInjectionKind) UnmarshalGQL(v any) error {
+func (e *BoundaryDecisionOutcome) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = BoundaryInjectionKind(str)
+	*e = BoundaryDecisionOutcome(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid BoundaryInjectionKind", str)
+		return fmt.Errorf("%s is not a valid BoundaryDecisionOutcome", str)
 	}
 	return nil
 }
 
-func (e BoundaryInjectionKind) MarshalGQL(w io.Writer) {
+func (e BoundaryDecisionOutcome) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *BoundaryInjectionKind) UnmarshalJSON(b []byte) error {
+func (e *BoundaryDecisionOutcome) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2701,7 +2883,178 @@ func (e *BoundaryInjectionKind) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e BoundaryInjectionKind) MarshalJSON() ([]byte, error) {
+func (e BoundaryDecisionOutcome) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryDecisionReason string
+
+const (
+	// A rule applied.
+	BoundaryDecisionReasonRule BoundaryDecisionReason = "RULE"
+	// An expression or a modification failed, which refuses like a rule that applies.
+	BoundaryDecisionReasonError BoundaryDecisionReason = "ERROR"
+)
+
+var AllBoundaryDecisionReason = []BoundaryDecisionReason{
+	BoundaryDecisionReasonRule,
+	BoundaryDecisionReasonError,
+}
+
+func (e BoundaryDecisionReason) IsValid() bool {
+	switch e {
+	case BoundaryDecisionReasonRule, BoundaryDecisionReasonError:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryDecisionReason) String() string {
+	return string(e)
+}
+
+func (e *BoundaryDecisionReason) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryDecisionReason(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryDecisionReason", str)
+	}
+	return nil
+}
+
+func (e BoundaryDecisionReason) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryDecisionReason) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryDecisionReason) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryEffect string
+
+const (
+	// Refuses the action.
+	BoundaryEffectDeny BoundaryEffect = "DENY"
+	// Makes a tool call wait for the user to approve it. Only for TOOL_CALL.
+	BoundaryEffectAsk BoundaryEffect = "ASK"
+)
+
+var AllBoundaryEffect = []BoundaryEffect{
+	BoundaryEffectDeny,
+	BoundaryEffectAsk,
+}
+
+func (e BoundaryEffect) IsValid() bool {
+	switch e {
+	case BoundaryEffectDeny, BoundaryEffectAsk:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryEffect) String() string {
+	return string(e)
+}
+
+func (e *BoundaryEffect) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryEffect(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryEffect", str)
+	}
+	return nil
+}
+
+func (e BoundaryEffect) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryEffect) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryEffect) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BoundaryMemoryOperation string
+
+const (
+	BoundaryMemoryOperationQuery  BoundaryMemoryOperation = "QUERY"
+	BoundaryMemoryOperationWrite  BoundaryMemoryOperation = "WRITE"
+	BoundaryMemoryOperationExpand BoundaryMemoryOperation = "EXPAND"
+)
+
+var AllBoundaryMemoryOperation = []BoundaryMemoryOperation{
+	BoundaryMemoryOperationQuery,
+	BoundaryMemoryOperationWrite,
+	BoundaryMemoryOperationExpand,
+}
+
+func (e BoundaryMemoryOperation) IsValid() bool {
+	switch e {
+	case BoundaryMemoryOperationQuery, BoundaryMemoryOperationWrite, BoundaryMemoryOperationExpand:
+		return true
+	}
+	return false
+}
+
+func (e BoundaryMemoryOperation) String() string {
+	return string(e)
+}
+
+func (e *BoundaryMemoryOperation) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BoundaryMemoryOperation(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BoundaryMemoryOperation", str)
+	}
+	return nil
+}
+
+func (e BoundaryMemoryOperation) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BoundaryMemoryOperation) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BoundaryMemoryOperation) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -2762,56 +3115,57 @@ func (e BoundaryOrderBy) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-type BoundaryToolKind string
+// Where a tool comes from.
+type BoundaryToolSourceKind string
 
 const (
-	BoundaryToolKindMcpTool        BoundaryToolKind = "MCP_TOOL"
-	BoundaryToolKindParticleTool   BoundaryToolKind = "PARTICLE_TOOL"
-	BoundaryToolKindTask           BoundaryToolKind = "TASK"
-	BoundaryToolKindResourceReader BoundaryToolKind = "RESOURCE_READER"
-	BoundaryToolKindSkillTool      BoundaryToolKind = "SKILL_TOOL"
-	BoundaryToolKindMemoryTool     BoundaryToolKind = "MEMORY_TOOL"
+	BoundaryToolSourceKindMcp            BoundaryToolSourceKind = "MCP"
+	BoundaryToolSourceKindParticle       BoundaryToolSourceKind = "PARTICLE"
+	BoundaryToolSourceKindClientTask     BoundaryToolSourceKind = "CLIENT_TASK"
+	BoundaryToolSourceKindResourceReader BoundaryToolSourceKind = "RESOURCE_READER"
+	BoundaryToolSourceKindSkill          BoundaryToolSourceKind = "SKILL"
+	BoundaryToolSourceKindMemory         BoundaryToolSourceKind = "MEMORY"
 )
 
-var AllBoundaryToolKind = []BoundaryToolKind{
-	BoundaryToolKindMcpTool,
-	BoundaryToolKindParticleTool,
-	BoundaryToolKindTask,
-	BoundaryToolKindResourceReader,
-	BoundaryToolKindSkillTool,
-	BoundaryToolKindMemoryTool,
+var AllBoundaryToolSourceKind = []BoundaryToolSourceKind{
+	BoundaryToolSourceKindMcp,
+	BoundaryToolSourceKindParticle,
+	BoundaryToolSourceKindClientTask,
+	BoundaryToolSourceKindResourceReader,
+	BoundaryToolSourceKindSkill,
+	BoundaryToolSourceKindMemory,
 }
 
-func (e BoundaryToolKind) IsValid() bool {
+func (e BoundaryToolSourceKind) IsValid() bool {
 	switch e {
-	case BoundaryToolKindMcpTool, BoundaryToolKindParticleTool, BoundaryToolKindTask, BoundaryToolKindResourceReader, BoundaryToolKindSkillTool, BoundaryToolKindMemoryTool:
+	case BoundaryToolSourceKindMcp, BoundaryToolSourceKindParticle, BoundaryToolSourceKindClientTask, BoundaryToolSourceKindResourceReader, BoundaryToolSourceKindSkill, BoundaryToolSourceKindMemory:
 		return true
 	}
 	return false
 }
 
-func (e BoundaryToolKind) String() string {
+func (e BoundaryToolSourceKind) String() string {
 	return string(e)
 }
 
-func (e *BoundaryToolKind) UnmarshalGQL(v any) error {
+func (e *BoundaryToolSourceKind) UnmarshalGQL(v any) error {
 	str, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("enums must be strings")
 	}
 
-	*e = BoundaryToolKind(str)
+	*e = BoundaryToolSourceKind(str)
 	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid BoundaryToolKind", str)
+		return fmt.Errorf("%s is not a valid BoundaryToolSourceKind", str)
 	}
 	return nil
 }
 
-func (e BoundaryToolKind) MarshalGQL(w io.Writer) {
+func (e BoundaryToolSourceKind) MarshalGQL(w io.Writer) {
 	fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
-func (e *BoundaryToolKind) UnmarshalJSON(b []byte) error {
+func (e *BoundaryToolSourceKind) UnmarshalJSON(b []byte) error {
 	s, err := strconv.Unquote(string(b))
 	if err != nil {
 		return err
@@ -2819,7 +3173,7 @@ func (e *BoundaryToolKind) UnmarshalJSON(b []byte) error {
 	return e.UnmarshalGQL(s)
 }
 
-func (e BoundaryToolKind) MarshalJSON() ([]byte, error) {
+func (e BoundaryToolSourceKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

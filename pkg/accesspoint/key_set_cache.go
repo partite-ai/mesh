@@ -2,6 +2,7 @@ package accesspoint
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -93,7 +94,7 @@ func (c *keySetCache) keySet(ctx context.Context, url, kid string, now time.Time
 	defer c.mu.Unlock()
 	entry = c.entries[url]
 	if err != nil {
-		entry.failedAt, entry.err = now, err
+		entry.failedAt, entry.err = now, fmt.Errorf("%w: fetch %s: %v", ErrIssuerUnreachable, url, err)
 		c.entries[url] = entry
 		return entry.usable(now)
 	}

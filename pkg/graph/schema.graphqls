@@ -999,6 +999,11 @@ type ApiKey
   name: String!
   description: String
   kid: String!
+  """
+  The key as it is shown to a person: the token sent as a bearer token, with
+  the secret replaced by an ellipsis, such as prt_ak_abc123_….
+  """
+  displayKey: String!
   scopes: [String!]!
   createdAt: Time!
   updatedAt: Time!
@@ -2081,14 +2086,14 @@ type Query {
   Checks an action against the boundaries that would apply to it, without
   running anything, and returns the trace of the decision.
   """
-  explainBoundaryDecision(input: BoundaryExplainInput!): JSON!
+  explainBoundaryDecision(input: BoundaryExplainInput!): BoundaryDecision!
 
   """
   The trace of a recorded boundary decision, by the decision ID a refused caller
   was given. Refusals are recorded, and so is what report-only rules would
   have refused. Null when no decision has the ID.
   """
-  boundaryDecision(decisionID: String!): JSON
+  boundaryDecision(decisionID: String!): BoundaryDecision
 }
 
 input NewBoundaryMeshAssociation {
@@ -3388,7 +3393,9 @@ type Mutation {
     memoryInteractionProfileIDs: [MemoryInteractionProfileID!]!
   ): DeleteResults!
 
+  "Creates an access point, with its clients."
   createAccessPoint(input: NewAccessPoint!): AccessPoint!
+  "Changes an access point, and creates, changes and deletes its clients."
   updateAccessPoint(id: AccessPointID!, input: UpdateAccessPoint!): AccessPoint!
   "Delete access points with their clients, secrets and signing keys."
   deleteAccessPoints(accessPointIDs: [AccessPointID!]!): DeleteResults!
@@ -3399,11 +3406,17 @@ type Mutation {
   deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
 
   """
-  Adds a secret to a client, so the client's secret can be replaced without
-  changing its client ID. The secret is in the result and is never readable
+  Makes a client secret. The secret is in the result and is never readable
   again.
+
+  Given a client, the secret is added to it, so the client's secret can be
+  replaced without changing its client ID. Left out, the secret is made
+  unattached: it signs nothing in until a client takes it with
+  createAccessPoint or updateAccessPoint. That lets a secret be made before
+  the client it is for has been saved, so it can be shown when it is asked
+  for. An unattached secret is discarded if nothing claims it.
   """
-  createAccessPointClientSecret(accessPointClientID: AccessPointClientID!, expiresAt: Time): CreateAccessPointClientSecretResult!
+  createAccessPointClientSecret(accessPointClientID: AccessPointClientID, expiresAt: Time): CreateAccessPointClientSecretResult!
   deleteAccessPointClientSecrets(accessPointClientSecretIDs: [AccessPointClientSecretID!]!): DeleteResults!
 
   """
@@ -3414,10 +3427,10 @@ type Mutation {
   """
   rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
 
-  "Saves a boundary from its YAML document. The document's name is the boundary's."
-  createBoundary(document: String!): Boundary!
-  "Replaces a boundary's document."
-  updateBoundary(id: BoundaryID!, document: String!): Boundary!
+  "Saves a boundary. A boundary that isn't valid is refused with every problem found, such as an expression that doesn't compile."
+  createBoundary(input: NewBoundary!): Boundary!
+  "Changes a boundary. Rules and modifications, when given, replace the whole list."
+  updateBoundary(id: BoundaryID!, input: UpdateBoundary!): Boundary!
   "Deletes boundaries, detaching them from their meshes and access points."
   deleteBoundaries(boundaryIDs: [BoundaryID!]!): DeleteResults!
 }
@@ -5193,6 +5206,8 @@ input NewAccessPoint {
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
   boundaries: [NewBoundaryAccessPointAssociation!]
+  "Clients to create with the access point."
+  clients: [NewAccessPointClientSettings!]
 }
 
 "Issuers and boundaries, when given, replace the access point's whole list."
@@ -5204,6 +5219,37 @@ input UpdateAccessPoint {
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
   boundaries: [NewBoundaryAccessPointAssociation!]
+
+  "Clients to delete with this update, with their secrets."
+  deleteClientIDs: [AccessPointClientID!]
+
+  "Clients to change with this update."
+  updateClients: [AccessPointClientEdit!]
+
+  "Clients to create with this update."
+  createClients: [NewAccessPointClientSettings!]
+}
+
+"A client created with its access point, or with an update of it."
+input NewAccessPointClientSettings {
+  name: String!
+  "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
+  claims: JSON
+  "Unattached secrets, from createAccessPointClientSecret, for the client to take."
+  secretIDs: [AccessPointClientSecretID!]
+}
+
+"A change to one client of the access point updated."
+input AccessPointClientEdit {
+  id: AccessPointClientID!
+  name: String
+  claims: JSON
+
+  "Secrets of the client to delete."
+  deleteSecretIDs: [AccessPointClientSecretID!]
+
+  "Unattached secrets, from createAccessPointClientSecret, for the client to take."
+  addSecretIDs: [AccessPointClientSecretID!]
 }
 
 input NewAccessPointClient {
@@ -5226,10 +5272,10 @@ enum BoundaryOrderBy {
 }
 
 """
-A YAML document of rules that each refuse something in conversations on the
-meshes, or created through the access points, it is attached to: creating a
-conversation or a request, giving an agent a skill, memory profile or tool, or
-a tool call.
+Rules that each refuse something in conversations on the meshes, or created
+through the access points, it is attached to: creating a conversation or a
+request, giving an agent a skill, memory profile or tool, or a tool call. Its
+modifications set things on what those do.
 """
 type Boundary
   @goModel(
@@ -5237,8 +5283,20 @@ type Boundary
   ) {
   id: BoundaryID!
   name: String!
-  document: String!
-  "What is likely wrong with the stored boundary, such as a document that no longer parses."
+  description: String
+  "Every rule reports what it would refuse rather than refusing it, and no modification is made."
+  reportOnly: Boolean!
+  "The rules, in the order they were written."
+  rules: [BoundaryRule!]!
+  "The modifications, in the order they are made."
+  modifications: [BoundaryModification!]!
+  """
+  What is likely wrong with the stored boundary: an expression that no longer
+  compiles, or one that reads something that can be missing without checking
+  first, such as a field of a route that is null when a conversation names a
+  mesh version directly. Reading a field of null, or a claim or argument that
+  isn't there, fails, and a failing expression refuses the action.
+  """
   warnings: [String!]!
   meshes: [Mesh!]!
   accessPoints: [AccessPoint!]!
@@ -5260,8 +5318,114 @@ type BoundaryEdge {
 enum BoundaryAction {
   CONVERSATION_CREATE
   REQUEST_CREATE
-  CONTEXT_INJECT
+  "Runs for each skill an agent could be provided for a step."
+  SKILL_PROVIDE
+  "Runs for each tool an agent could be provided for a step."
+  TOOL_PROVIDE
+  "Runs for each memory search whose results an agent could be provided for a step."
+  MEMORY_SEARCH_PROVIDE
+  "Runs for the conversation's history, when an agent could be provided it for a step."
+  CONVERSATION_HISTORY_PROVIDE
   TOOL_CALL
+}
+
+enum BoundaryEffect {
+  "Refuses the action."
+  DENY
+  "Makes a tool call wait for the user to approve it. Only for TOOL_CALL."
+  ASK
+}
+
+"""
+A rule of a boundary. when is a CEL expression that decides whether the rule
+applies; a rule that leaves it out applies to every action of its kind.
+"""
+type BoundaryRule {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  effect: BoundaryEffect!
+  """
+  Told to whoever the rule refuses, or asks to approve. It can embed CEL
+  expressions as ${...}, which read what the rule's when reads, such as
+  "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+  A string value is put in as it is, anything else as JSON, and an expression
+  that fails as ?.
+  """
+  message: String
+  "The rule reports what it would refuse rather than refusing it."
+  reportOnly: Boolean!
+}
+
+"""
+A modification of a boundary: what the system sets on an action its rules
+allowed. when is a CEL expression that decides whether the modification
+applies, and can't read a tool call's arguments; a modification that leaves it
+out applies to every action of its kind. Each set expression is CEL.
+"""
+type BoundaryModification {
+  name: String!
+  "CONVERSATION_CREATE, REQUEST_CREATE or TOOL_CALL."
+  action: BoundaryAction!
+  when: String
+  "Tags set on what CONVERSATION_CREATE or REQUEST_CREATE creates, each with an expression that gives its values."
+  setTags: [BoundaryNamedExpression!]!
+  "For CONVERSATION_CREATE: an expression that gives whether the conversation is traced."
+  setTracing: String
+  "For TOOL_CALL: arguments set on the call, each with an expression that gives its value."
+  setArguments: [BoundaryNamedExpression!]!
+}
+
+type BoundaryNamedExpression {
+  name: String!
+  expression: String!
+}
+
+input NewBoundary {
+  name: String!
+  description: String
+  reportOnly: Boolean
+  rules: [BoundaryRuleInput!]
+  modifications: [BoundaryModificationInput!]
+}
+
+"Rules and modifications, when given, replace the boundary's whole list."
+input UpdateBoundary {
+  name: String
+  description: String
+  reportOnly: Boolean
+  rules: [BoundaryRuleInput!]
+  modifications: [BoundaryModificationInput!]
+}
+
+input BoundaryRuleInput {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  effect: BoundaryEffect!
+  """
+  Told to whoever the rule refuses, or asks to approve. It can embed CEL
+  expressions as ${...}, which read what the rule's when reads, such as
+  "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+  A string value is put in as it is, anything else as JSON, and an expression
+  that fails as ?.
+  """
+  message: String
+  reportOnly: Boolean
+}
+
+input BoundaryModificationInput {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  setTags: [BoundaryNamedExpressionInput!]
+  setTracing: String
+  setArguments: [BoundaryNamedExpressionInput!]
+}
+
+input BoundaryNamedExpressionInput {
+  name: String!
+  expression: String!
 }
 
 enum BoundaryCallerKind {
@@ -5288,10 +5452,17 @@ input BoundaryExplainInput {
   conversationExternalID: String
   conversationTracing: Boolean! = true
   requestTags: [Tag!]
-  "For CONTEXT_INJECT, what an agent could be given."
-  injection: BoundaryInjectionInput
-  "For TOOL_CALL, the tool the agent calls."
+  "For SKILL_PROVIDE, the skill. Its name is looked up."
+  skillID: SkillID
+  "For TOOL_PROVIDE and TOOL_CALL, the tool."
   tool: BoundaryToolInput
+  """
+  For MEMORY_SEARCH_PROVIDE and CONVERSATION_HISTORY_PROVIDE, the memory
+  interaction profile. Its name is looked up.
+  """
+  memoryProfileID: MemoryInteractionProfileID
+  "For MEMORY_SEARCH_PROVIDE, the search's name."
+  memorySearchName: String
   "For TOOL_CALL, the arguments of the call, a JSON object."
   arguments: JSON
   """
@@ -5301,58 +5472,136 @@ input BoundaryExplainInput {
   accessPointID: AccessPointID
   """
   For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
-  left out. CONTEXT_INJECT and TOOL_CALL happen in the background, with no
-  caller.
+  left out. The other actions happen in the background, with no caller.
   """
   caller: BoundaryCallerInput
 }
 
-enum BoundaryInjectionKind {
+"""
+What checking an action against the boundaries that apply to it came to, with
+how each rule and modification evaluated.
+"""
+type BoundaryDecision {
+  "The decision ID a refused caller is given."
+  id: String!
+  action: BoundaryAction!
+  outcome: BoundaryDecisionOutcome!
+  "Why the decision refused, or would have. Null when it allowed."
+  reason: BoundaryDecisionReason
+  """
+  The boundary and rule or modification that decided: the first rule that
+  refused, by boundary name, then by the rule's place in its boundary, or a
+  modification that failed. Null when none did.
+  """
+  boundary: String
+  rule: String
+  "The message of the rule that decided. Null for an expression that failed."
+  message: String
+  """
+  The tags of what CONVERSATION_CREATE or REQUEST_CREATE creates, once
+  modifications set theirs. Null when no modification applied. Rules read the
+  tags the caller gave, not these.
+  """
+  tags: [Tag!]
+  "Whether a new conversation is traced, when a modification set it."
+  tracing: Boolean
+  """
+  The arguments of a tool call, once modifications set theirs. Null when no
+  modification applied. Rules read the arguments the agent gave.
+  """
+  arguments: JSON
+  "The boundaries checked, by name."
+  boundaries: [BoundaryDecisionBoundary!]!
+  "Every rule for the action, in the order they were checked."
+  rules: [BoundaryRuleEvaluation!]!
+  "The modifications for the action, in the order they were made, up to one that failed."
+  modifications: [BoundaryModificationEvaluation!]!
+  "The values the expressions read. See boundaryExpressionVariables for their fields."
+  variables: JSON!
+  decidedAt: Time!
+}
+
+enum BoundaryDecisionOutcome {
+  ALLOW
+  DENY
+  "Allowed, but a report-only rule or boundary would have denied it."
+  WOULD_DENY
+  "A tool call that waits for the user to approve it."
+  ASK
+  "An allowed tool call that a report-only rule would have made wait for approval."
+  WOULD_ASK
+}
+
+enum BoundaryDecisionReason {
+  "A rule applied."
+  RULE
+  "An expression or a modification failed, which refuses like a rule that applies."
+  ERROR
+}
+
+"""
+A boundary a decision checked, as it was then. The boundary may since have
+been renamed or deleted.
+"""
+type BoundaryDecisionBoundary {
+  id: BoundaryID!
+  name: String!
+}
+
+"How one rule evaluated."
+type BoundaryRuleEvaluation {
+  "The name of the rule's boundary."
+  boundary: String!
+  name: String!
+  effect: BoundaryEffect!
+  "Whether the rule's when was true."
+  applies: Boolean!
+  "The error the rule's when failed with. A rule that fails refuses."
+  error: String
+  "The rule, or its boundary, only reports what it would refuse."
+  reportOnly: Boolean!
+}
+
+"How one modification evaluated."
+type BoundaryModificationEvaluation {
+  "The name of the modification's boundary."
+  boundary: String!
+  name: String!
+  "Whether the modification set its values."
+  applied: Boolean!
+  "The error its when or one of its expressions failed with. A modification that fails refuses."
+  error: String
+}
+
+"Where a tool comes from."
+enum BoundaryToolSourceKind {
+  MCP
+  PARTICLE
+  CLIENT_TASK
+  RESOURCE_READER
   SKILL
-  MEMORY_PROFILE
-  MCP_TOOL
-  PARTICLE_TOOL
-  TASK
-  RESOURCE_READER
+  MEMORY
+}
+
+enum BoundaryMemoryOperation {
+  QUERY
+  WRITE
+  EXPAND
 }
 
 """
-What an agent could be given, for explaining CONTEXT_INJECT. Give what its
-kind has: id and name for a skill or a memory profile, connectionID and name
-for an MCP tool, installedParticleID and name for a particle tool, name for a
-task, and nothing more for read_resource.
-"""
-input BoundaryInjectionInput {
-  kind: BoundaryInjectionKind!
-  id: String
-  name: String
-  connectionID: String
-  installedParticleID: String
-}
-
-enum BoundaryToolKind {
-  MCP_TOOL
-  PARTICLE_TOOL
-  TASK
-  RESOURCE_READER
-  SKILL_TOOL
-  MEMORY_TOOL
-}
-
-"""
-A tool an agent calls, for explaining TOOL_CALL. Give what its kind has:
-connectionID and name for an MCP tool, installedParticleID and name for a
-particle tool, name for a task or a skill tool, profileID, operation and name
-for a memory tool, and nothing more for read_resource.
+A tool, for explaining TOOL_PROVIDE and TOOL_CALL. sourceID is the ID of what
+the tool comes from: an MCP connection, an installed particle, or a memory
+interaction profile. It is left out for the other kinds and for a memory
+expand tool. Its name is looked up, as it is when a conversation runs.
 """
 input BoundaryToolInput {
-  kind: BoundaryToolKind!
+  "The tool's name, as the agent sees it. Left out for RESOURCE_READER."
   name: String
-  connectionID: String
-  installedParticleID: String
-  profileID: String
-  "For a memory tool, what it does: query, write or expand."
-  operation: String
+  sourceKind: BoundaryToolSourceKind!
+  sourceID: ID
+  "Required for a MEMORY tool."
+  memoryOperation: BoundaryMemoryOperation
 }
 
 """

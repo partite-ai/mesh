@@ -32,6 +32,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -225,9 +226,65 @@ func (r *agentVersionResolver) MemoryInteractionProfiles(ctx context.Context, ob
 	).LogError(ctx, "failed to get the memory interaction profiles of an agent version", "agentVersionID", obj.ID)
 }
 
+// DisplayKey is the resolver for the displayKey field.
+func (r *apiKeyResolver) DisplayKey(ctx context.Context, obj *configuration.ApiKey) (string, error) {
+	return authz.FormatAPIKeyToken(obj.Kid, "…"), nil
+}
+
+// Rules is the resolver for the rules field.
+func (r *boundaryResolver) Rules(ctx context.Context, obj *configuration.Boundary) ([]*model.BoundaryRule, error) {
+	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	if err != nil {
+		return nil, err
+	}
+	rules := make([]*model.BoundaryRule, 0, len(definition.Rules))
+	for _, rule := range definition.Rules {
+		rules = append(rules, &model.BoundaryRule{
+			Name:       rule.Name,
+			Action:     key(boundaryActions, rule.Action),
+			When:       nonEmptyPtr(rule.When),
+			Effect:     key(boundaryEffects, rule.Effect),
+			Message:    nonEmptyPtr(rule.Message),
+			ReportOnly: rule.ReportOnly,
+		})
+	}
+	return rules, nil
+}
+
+// Modifications is the resolver for the modifications field.
+func (r *boundaryResolver) Modifications(ctx context.Context, obj *configuration.Boundary) ([]*model.BoundaryModification, error) {
+	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	if err != nil {
+		return nil, err
+	}
+	modifications := make([]*model.BoundaryModification, 0, len(definition.Modifications))
+	for _, modification := range definition.Modifications {
+		modifications = append(modifications, &model.BoundaryModification{
+			Name:         modification.Name,
+			Action:       key(boundaryActions, modification.Action),
+			When:         nonEmptyPtr(modification.When),
+			SetTags:      namedExpressionsForOutput(modification.SetTags),
+			SetTracing:   nonEmptyPtr(modification.SetTracing),
+			SetArguments: namedExpressionsForOutput(modification.SetArguments),
+		})
+	}
+	return modifications, nil
+}
+
 // Warnings is the resolver for the warnings field.
 func (r *boundaryResolver) Warnings(ctx context.Context, obj *configuration.Boundary) ([]string, error) {
-	return boundaryWarnings(obj), nil
+	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := boundary.Compile(obj.ID.ExternalRepresentation(), definition)
+	if err != nil {
+		return []string{err.Error()}, nil
+	}
+	if compiled.Warnings == nil {
+		return []string{}, nil
+	}
+	return compiled.Warnings, nil
 }
 
 // Meshes is the resolver for the meshes field.
@@ -5079,6 +5136,11 @@ func (r *mutationResolver) CreateAccessPoint(ctx context.Context, input model.Ne
 		log.Error(ctx, "failed to create access point signing key", "error", err)
 		return nil, err
 	}
+	for _, settings := range input.Clients.Value() {
+		if _, err := r.createAccessPointClient(ctx, created.ID, settings.Name, settings.Claims, settings.SecretIDs.Value()); err != nil {
+			return nil, err
+		}
+	}
 	return created, nil
 }
 
@@ -5119,6 +5181,9 @@ func (r *mutationResolver) UpdateAccessPoint(ctx context.Context, id common.Enti
 			return nil, err
 		}
 	}
+	if err := r.changeAccessPointClients(ctx, id, input); err != nil {
+		return nil, err
+	}
 	return updated, nil
 }
 
@@ -5141,16 +5206,11 @@ func (r *mutationResolver) DeleteAccessPoints(ctx context.Context, accessPointID
 
 // CreateAccessPointClient is the resolver for the createAccessPointClient field.
 func (r *mutationResolver) CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*model.CreateAccessPointClientResult, error) {
-	claims, err := clientClaims(input.Claims)
+	client, err := r.createAccessPointClient(ctx, input.AccessPointID, input.Name, input.Claims, nil)
 	if err != nil {
 		return nil, err
 	}
-	client, err := r.accessPointClientQueries.CreateAccessPointClient(ctx, input.AccessPointID, input.Name, claims)
-	if err != nil {
-		log.Error(ctx, "failed to create access point client", "error", err)
-		return nil, err
-	}
-	_, secret, err := r.accessPointClientSecretQueries.CreateAccessPointClientSecret(ctx, client.ID, OptOfOmittable(input.SecretExpiresAt))
+	_, secret, err := r.accessPointClientSecretQueries.CreateAccessPointClientSecret(ctx, optional.Of(client.ID), OptOfOmittable(input.SecretExpiresAt))
 	if err != nil {
 		log.Error(ctx, "failed to create access point client secret", "error", err)
 		return nil, err
@@ -5187,8 +5247,8 @@ func (r *mutationResolver) DeleteAccessPointClients(ctx context.Context, accessP
 }
 
 // CreateAccessPointClientSecret is the resolver for the createAccessPointClientSecret field.
-func (r *mutationResolver) CreateAccessPointClientSecret(ctx context.Context, accessPointClientID common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) (*model.CreateAccessPointClientSecretResult, error) {
-	clientSecret, secret, err := r.accessPointClientSecretQueries.CreateAccessPointClientSecret(ctx, accessPointClientID, optional.OfPtr(expiresAt))
+func (r *mutationResolver) CreateAccessPointClientSecret(ctx context.Context, accessPointClientID *common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) (*model.CreateAccessPointClientSecretResult, error) {
+	clientSecret, secret, err := r.accessPointClientSecretQueries.CreateAccessPointClientSecret(ctx, optional.OfPtr(accessPointClientID), optional.OfPtr(expiresAt))
 	if err != nil {
 		log.Error(ctx, "failed to create access point client secret", "error", err)
 		return nil, err
@@ -5224,25 +5284,78 @@ func (r *mutationResolver) RotateAccessPointSigningKey(ctx context.Context, acce
 }
 
 // CreateBoundary is the resolver for the createBoundary field.
-func (r *mutationResolver) CreateBoundary(ctx context.Context, document string) (*configuration.Boundary, error) {
-	parsed, err := parseBoundary(document)
+func (r *mutationResolver) CreateBoundary(ctx context.Context, input model.NewBoundary) (*configuration.Boundary, error) {
+	modifications, err := boundaryModificationsFromInput(input.Modifications.Value())
 	if err != nil {
 		return nil, err
 	}
-	return log.Check(
-		r.boundaryQueries.CreateBoundary(ctx, parsed.Name, document),
-	).LogError(ctx, "failed to create boundary")
+	definition := &boundary.Definition{
+		Name:          input.Name,
+		Description:   stringValue(input.Description.Value()),
+		ReportOnly:    boolValue(input.ReportOnly.Value()),
+		Rules:         boundaryRulesFromInput(input.Rules.Value()),
+		Modifications: modifications,
+	}
+	if err := checkBoundary(definition); err != nil {
+		return nil, err
+	}
+	created, err := r.boundaryQueries.CreateBoundary(ctx, definition.Name, OptOfOmittable(input.Description), definition.ReportOnly)
+	if err != nil {
+		log.Error(ctx, "failed to create boundary", "error", err)
+		return nil, err
+	}
+	if err := r.boundaryDefinitions.Write(ctx, created.ID, definition); err != nil {
+		log.Error(ctx, "failed to write boundary rules and modifications", "error", err)
+		return nil, err
+	}
+	return created, nil
 }
 
 // UpdateBoundary is the resolver for the updateBoundary field.
-func (r *mutationResolver) UpdateBoundary(ctx context.Context, id common.EntityID[configuration.Boundary], document string) (*configuration.Boundary, error) {
-	parsed, err := parseBoundary(document)
+func (r *mutationResolver) UpdateBoundary(ctx context.Context, id common.EntityID[configuration.Boundary], input model.UpdateBoundary) (*configuration.Boundary, error) {
+	stored, err := r.boundaryQueries.GetBoundary(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, perrors.Enhanced(err).WithCategory(perrors.ErrorCategoryNotFound).WithUserMessage("boundary not found")
+	}
 	if err != nil {
 		return nil, err
 	}
-	return log.Check(
-		r.boundaryQueries.UpdateBoundary(ctx, id, parsed.Name, document),
-	).LogError(ctx, "failed to update boundary")
+	definition, err := r.boundaryDefinitions.Read(ctx, stored)
+	if err != nil {
+		return nil, err
+	}
+	description := stored.Description
+	if input.Name.IsSet() && input.Name.Value() != nil {
+		definition.Name = *input.Name.Value()
+	}
+	if input.Description.IsSet() {
+		description = optional.OfPtr(input.Description.Value())
+		definition.Description = description.Value()
+	}
+	if input.ReportOnly.IsSet() {
+		definition.ReportOnly = boolValue(input.ReportOnly.Value())
+	}
+	if input.Rules.IsSet() {
+		definition.Rules = boundaryRulesFromInput(input.Rules.Value())
+	}
+	if input.Modifications.IsSet() {
+		if definition.Modifications, err = boundaryModificationsFromInput(input.Modifications.Value()); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkBoundary(definition); err != nil {
+		return nil, err
+	}
+	updated, err := r.boundaryQueries.UpdateBoundary(ctx, id, definition.Name, description, definition.ReportOnly)
+	if err != nil {
+		log.Error(ctx, "failed to update boundary", "error", err)
+		return nil, err
+	}
+	if err := r.boundaryDefinitions.Write(ctx, id, definition); err != nil {
+		log.Error(ctx, "failed to write boundary rules and modifications", "error", err)
+		return nil, err
+	}
+	return updated, nil
 }
 
 // DeleteBoundaries is the resolver for the deleteBoundaries field.
@@ -6749,14 +6862,18 @@ func (r *queryResolver) Boundary(ctx context.Context, id common.EntityID[configu
 }
 
 // ExplainBoundaryDecision is the resolver for the explainBoundaryDecision field.
-func (r *queryResolver) ExplainBoundaryDecision(ctx context.Context, input model.BoundaryExplainInput) (interface{}, error) {
-	return log.Check(
+func (r *queryResolver) ExplainBoundaryDecision(ctx context.Context, input model.BoundaryExplainInput) (*model.BoundaryDecision, error) {
+	decision, err := log.Check(
 		r.explainBoundaryDecision(ctx, input),
 	).LogError(ctx, "failed to explain boundary decision")
+	if err != nil {
+		return nil, err
+	}
+	return boundaryDecisionOf(decision)
 }
 
 // BoundaryDecision is the resolver for the boundaryDecision field.
-func (r *queryResolver) BoundaryDecision(ctx context.Context, decisionID string) (interface{}, error) {
+func (r *queryResolver) BoundaryDecision(ctx context.Context, decisionID string) (*model.BoundaryDecision, error) {
 	decision, err := r.boundaryDecisionQueries.GetBoundaryDecision(ctx, decisionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -6765,7 +6882,11 @@ func (r *queryResolver) BoundaryDecision(ctx context.Context, decisionID string)
 		log.Error(ctx, "failed to get boundary decision", "error", err)
 		return nil, err
 	}
-	return decision.Trace, nil
+	var recorded boundary.Decision
+	if err := json.Unmarshal(decision.Trace, &recorded); err != nil {
+		return nil, err
+	}
+	return boundaryDecisionOf(&recorded)
 }
 
 // Meta is the resolver for the meta field.
@@ -7370,6 +7491,9 @@ func (r *Resolver) AgentSnapshot() generated.AgentSnapshotResolver { return &age
 // AgentVersion returns generated.AgentVersionResolver implementation.
 func (r *Resolver) AgentVersion() generated.AgentVersionResolver { return &agentVersionResolver{r} }
 
+// ApiKey returns generated.ApiKeyResolver implementation.
+func (r *Resolver) ApiKey() generated.ApiKeyResolver { return &apiKeyResolver{r} }
+
 // Boundary returns generated.BoundaryResolver implementation.
 func (r *Resolver) Boundary() generated.BoundaryResolver { return &boundaryResolver{r} }
 
@@ -7560,6 +7684,7 @@ type accessPointIssuerResolver struct{ *Resolver }
 type agentResolver struct{ *Resolver }
 type agentSnapshotResolver struct{ *Resolver }
 type agentVersionResolver struct{ *Resolver }
+type apiKeyResolver struct{ *Resolver }
 type boundaryResolver struct{ *Resolver }
 type clientTaskAgentAssociationResolver struct{ *Resolver }
 type clientTaskDefinitionResolver struct{ *Resolver }

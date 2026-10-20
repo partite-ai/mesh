@@ -240,10 +240,12 @@ func (m *ModelComplexityType) UnmarshalJSON(data []byte) error {
 }
 
 type McpConnectionAssociationInfo struct {
-	McpConnectionID string                                    `json:"mcp_connection_id"`
-	FilterType      configuration.McpConnectionToolFilterType `json:"tool_filter_type"`
-	ToolNames       []string                                  `json:"tool_names,omitempty"`
-	ToolNamePattern string                                    `json:"tool_name_pattern,omitempty"`
+	McpConnectionID string `json:"mcp_connection_id"`
+	// McpConnectionName is the connection's name, as boundary rules see it.
+	McpConnectionName string                                    `json:"mcp_connection_name"`
+	FilterType        configuration.McpConnectionToolFilterType `json:"tool_filter_type"`
+	ToolNames         []string                                  `json:"tool_names,omitempty"`
+	ToolNamePattern   string                                    `json:"tool_name_pattern,omitempty"`
 }
 
 // ParticleArtifactInfo is the wire metadata for a particle artifact. The
@@ -280,10 +282,13 @@ type InstalledParticleInfo struct {
 // which installed particles an agent version uses, with tool-level
 // selection.
 type ParticleAgentAssociationInfo struct {
-	InstalledParticleID string                                        `json:"installed_particle_id"`
-	FilterType          configuration.InstalledParticleToolFilterType `json:"tool_filter_type"`
-	ToolNames           []string                                      `json:"tool_names,omitempty"`
-	ToolNamePattern     string                                        `json:"tool_name_pattern,omitempty"`
+	InstalledParticleID string `json:"installed_particle_id"`
+	// InstalledParticleName is the installed particle's name, as boundary
+	// rules see it.
+	InstalledParticleName string                                        `json:"installed_particle_name"`
+	FilterType            configuration.InstalledParticleToolFilterType `json:"tool_filter_type"`
+	ToolNames             []string                                      `json:"tool_names,omitempty"`
+	ToolNamePattern       string                                        `json:"tool_name_pattern,omitempty"`
 }
 
 // InstalledParticleMountInfo is one mount entry in the cloud DTO.
@@ -619,16 +624,16 @@ type AccessPointClient struct {
 // access point the caller came through, and the boundaries that apply. The
 // node compiles the documents.
 type BoundaryTarget struct {
-	Mesh            boundary.Mesh      `json:"mesh"`
-	Route           *boundary.Route    `json:"route,omitempty"`
-	AccessPointTags []*common.Tag      `json:"access_point_tags,omitempty"`
-	Boundaries      []BoundaryDocument `json:"boundaries"`
+	Mesh            boundary.Mesh        `json:"mesh"`
+	Route           *boundary.Route      `json:"route,omitempty"`
+	AccessPointTags []*common.Tag        `json:"access_point_tags,omitempty"`
+	Boundaries      []BoundaryDefinition `json:"boundaries"`
 }
 
-// BoundaryDocument is a boundary as it is stored. UpdatedAt changes each time it
-// is saved, so a node compiles it again only then.
-type BoundaryDocument struct {
-	ID        string    `json:"id"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Document  string    `json:"document"`
+// BoundaryDefinition is a boundary as it is stored. UpdatedAt changes each
+// time it is saved, so a node compiles it again only then.
+type BoundaryDefinition struct {
+	ID         string               `json:"id"`
+	UpdatedAt  time.Time            `json:"updated_at"`
+	Definition *boundary.Definition `json:"definition"`
 }

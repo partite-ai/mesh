@@ -176,6 +176,26 @@ func TestAPIWithoutAUsableTokenIsChallenged(t *testing.T) {
 	}
 }
 
+// A token whose issuer's key set can't be fetched isn't refused as invalid:
+// the caller is told to try again later.
+func TestATokenFromAnUnreachableIssuerIsUnavailable(t *testing.T) {
+	f := newHandlerFixture(t)
+	private, _ := rsaKeys(t, "k1")
+	stub := &issuerStub{}
+	stub.down.Store(true)
+	f.resolver.accessPoint.Issuers = []Issuer{{Issuer: "https://idp.example", JwksURL: stubURL}}
+	f.mux = http.NewServeMux()
+	base, _ := url.Parse("https://mesh.example")
+	credentials, _ := testCredentials(t)
+	NewResourceServer(f.resolver, NewVerifier(&http.Client{Transport: stub}, credentials), base, recordingAPI(&f.api)).Register(f.mux)
+
+	token := issuerToken(t, private, map[string]any{"iss": "https://idp.example", "sub": "u1", "exp": time.Now().Add(time.Hour).Unix()})
+	w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft", "Bearer "+token, "")
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "60" || f.api != nil {
+		t.Errorf("status %d, Retry-After %q, API reached = %v", w.Code, w.Header().Get("Retry-After"), f.api != nil)
+	}
+}
+
 // A request under an access point reaches the API with the access point's
 // prefix taken off its path, its query kept, the caller's owner set and the
 // token removed. An escaped slash stays inside its segment.

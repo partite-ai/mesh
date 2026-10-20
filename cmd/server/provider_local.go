@@ -213,11 +213,12 @@ func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Servi
 		}
 	}()
 
-	// Discard tunnel keys nothing claimed. A key is minted the moment an
-	// operator asks for one, so its secret can be shown then; if the page is
-	// abandoned the key is never attached to a subscription and this removes it.
+	// Discard tunnel keys and access point client secrets nothing claimed. Each
+	// is made the moment an operator asks for one, so its secret can be shown
+	// then; if the page is abandoned it is never attached, and this removes it.
 	go func() {
 		tunnelStore := confruntime.NewMcpTunnelStore(db)
+		accessPoints := confruntime.NewAccessPointResolver(db)
 		ticker := time.NewTicker(1 * time.Hour)
 		defer ticker.Stop()
 		for {
@@ -227,6 +228,9 @@ func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Servi
 			case <-ticker.C:
 				if err := tunnelStore.DiscardUnattachedTunnelKeys(ctx); err != nil {
 					log.Error(ctx, "unattached tunnel key sweep failed", "error", err)
+				}
+				if err := accessPoints.DiscardUnattachedClientSecrets(ctx); err != nil {
+					log.Error(ctx, "unattached access point client secret sweep failed", "error", err)
 				}
 			}
 		}

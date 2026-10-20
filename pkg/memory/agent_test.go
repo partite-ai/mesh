@@ -289,11 +289,11 @@ func TestAgentProviderContributesNoTools(t *testing.T) {
 	}
 }
 
-// A profile the agent isn't allowed adds nothing; the same profile allowed
-// adds the conversation's history.
-func TestAgentProviderLeavesOutARefusedProfile(t *testing.T) {
+// A conversation's history the agent isn't allowed adds nothing; the same
+// history allowed is added.
+func TestAgentProviderLeavesOutRefusedHistory(t *testing.T) {
 	r, profiles := withHistory(t, 4000, said("request:1", "hello", conversation.SpeakerRoleUser, 1))
-	partsAllowing := func(allowed func(boundary.Injection) bool) int {
+	partsAllowing := func(allowed func(boundary.Provided) bool) int {
 		t.Helper()
 		parts, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) ([]model.MessagePart, error) {
 			c, err := r.svc.AgentContextProvider(r.meshID.ExternalRepresentation(), profiles).
@@ -308,17 +308,20 @@ func TestAgentProviderLeavesOutARefusedProfile(t *testing.T) {
 		}
 		return len(parts)
 	}
-	var asked []boundary.Injection
-	if n := partsAllowing(func(injection boundary.Injection) bool {
-		asked = append(asked, injection)
+	var asked []boundary.Provided
+	if n := partsAllowing(func(provided boundary.Provided) bool {
+		asked = append(asked, provided)
 		return false
 	}); n != 0 {
-		t.Errorf("%d parts from refused profiles, want none", n)
+		t.Errorf("%d parts from refused history, want none", n)
 	}
-	if len(asked) != len(profiles) || asked[0].Kind != boundary.KindMemoryProfile || asked[0].ID != string(profiles[0].ID) {
+	if len(asked) == 0 {
+		t.Fatal("asked about nothing")
+	}
+	if history, ok := asked[0].(boundary.ConversationHistory); !ok || history.Profile.ID != string(profiles[0].ID) {
 		t.Errorf("asked about %+v", asked)
 	}
-	if n := partsAllowing(func(boundary.Injection) bool { return true }); n == 0 {
-		t.Error("no parts from allowed profiles")
+	if n := partsAllowing(func(boundary.Provided) bool { return true }); n == 0 {
+		t.Error("no parts from allowed history")
 	}
 }

@@ -18,6 +18,9 @@ type AgentContextProvider struct {
 	service  *Service
 	meshID   string
 	profiles []*InteractionProfile
+	// expandToolAllowed is whether the agent may be given an expand tool, by
+	// its name; nil allows every one.
+	expandToolAllowed func(name string) bool
 }
 
 // turnRequest is the request a turn answers, as memory reads it.
@@ -43,20 +46,52 @@ func (p *AgentContextProvider) prepareContext(ctx context.Context, convo convers
 	return &agentContext{provider: p, convo: convo, request: requestSnapshot{id: requestID, tags: tags}}, nil
 }
 
-// PrepareAllowedContext gives what the profiles allowed reports true for add
-// to the agent's turns: a refused profile adds nothing to the prompt, and none
-// of its tools.
-func (p *AgentContextProvider) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
-	var kept []*InteractionProfile
+// PrepareAllowedContext gives the agent's turns what of the profiles allowed
+// reports true for, each part on its own: the conversation's history, each
+// memory search, and each tool.
+func (p *AgentContextProvider) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
+	kept := make([]*InteractionProfile, 0, len(p.profiles))
 	for _, profile := range p.profiles {
-		if profile != nil && allowed(boundary.MemoryProfile{ID: string(profile.ID), Name: profile.Name}.Injection()) {
-			kept = append(kept, profile)
+		if profile != nil {
+			kept = append(kept, allowedParts(profile, allowed))
 		}
 	}
 	if len(kept) == 0 {
 		return agentcontext.Static{}, nil
 	}
-	return p.service.AgentContextProvider(p.meshID, kept).prepareContext(ctx, convo, requestID)
+	provider := p.service.AgentContextProvider(p.meshID, kept)
+	provider.expandToolAllowed = func(name string) bool {
+		return allowed(boundary.MemoryTool(nil, boundary.MemoryOperationExpand, name))
+	}
+	return provider.prepareContext(ctx, convo, requestID)
+}
+
+// allowedParts is profile with only the parts allowed reports true for.
+func allowedParts(profile *InteractionProfile, allowed func(boundary.Provided) bool) *InteractionProfile {
+	ref := boundary.MemoryProfile{ID: string(profile.ID), Name: profile.Name}
+	kept := *profile
+	if kept.ConversationHistory != nil && !allowed(boundary.ConversationHistory{Profile: ref}) {
+		kept.ConversationHistory = nil
+	}
+	kept.ContextInjections = nil
+	for _, injection := range profile.ContextInjections {
+		if allowed(boundary.MemorySearch{Name: injection.Name, Profile: ref}) {
+			kept.ContextInjections = append(kept.ContextInjections, injection)
+		}
+	}
+	kept.QueryTools = nil
+	for _, tool := range profile.QueryTools {
+		if allowed(boundary.MemoryTool(&ref, boundary.MemoryOperationQuery, tool.ToolName)) {
+			kept.QueryTools = append(kept.QueryTools, tool)
+		}
+	}
+	kept.WriteTools = nil
+	for _, tool := range profile.WriteTools {
+		if allowed(boundary.MemoryTool(&ref, boundary.MemoryOperationWrite, tool.ToolName)) {
+			kept.WriteTools = append(kept.WriteTools, tool)
+		}
+	}
+	return &kept
 }
 
 type agentContext struct {
@@ -490,25 +525,29 @@ func (p *AgentContextProvider) expansionTools(meshID string) []*externaltool.Def
 				"Reads what was said around a quote you have already been given: "+
 					"the quotes before it and after it, in the conversation it came from. "+
 					"Call it when a quote is the middle of something and you need the rest.",
-				aroundQuoteType{})
+				expansionToolInputs[aroundQuoteTool])
 		}},
 		{RecordTypeFact, func() *externaltool.Definition {
 			return expansionTool(meshID, quoteOfFactTool,
 				"Reads the quote that a fact was drawn from, so you can see it said in full "+
 					"and in the words of whoever said it. Call it when you need more information about "+
 					"the exact words spoken than the fact provides.",
-				recordType{parameter: factParameter})
+				expansionToolInputs[quoteOfFactTool])
 		}},
 		{RecordTypeObservation, func() *externaltool.Definition {
 			return expansionTool(meshID, factsOfSummaryTool,
 				"Reads the facts that a summary was drawn from. A summary states what holds "+
 					"across many occasions; this is the record of those occasions. "+
 					"Call it when you need the particulars behind one.",
-				recordType{parameter: summaryParameter})
+				expansionToolInputs[factsOfSummaryTool])
 		}},
 	} {
-		if p.readsRecordType(offer.kind) {
-			defs = append(defs, offer.def())
+		if !p.readsRecordType(offer.kind) {
+			continue
+		}
+		def := offer.def()
+		if p.expandToolAllowed == nil || p.expandToolAllowed(def.Name) {
+			defs = append(defs, def)
 		}
 	}
 	return defs

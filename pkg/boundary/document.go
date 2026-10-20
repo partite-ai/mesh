@@ -3,14 +3,15 @@ package boundary
 import (
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/common/types/traits"
 	"github.com/google/cel-go/ext"
-	"gopkg.in/yaml.v3"
 )
 
 // costLimit bounds the work one expression may do, so a boundary can't make
@@ -28,38 +29,42 @@ const (
 	Ask Effect = "ask"
 )
 
-// document is a boundary as it is written.
-type document struct {
-	Name          string                 `yaml:"name"`
-	Description   string                 `yaml:"description"`
-	ReportOnly    bool                   `yaml:"report_only"`
-	Rules         []documentRule         `yaml:"rules"`
-	Modifications []documentModification `yaml:"modifications"`
+// Definition is a boundary as it is written and stored. Expressions are CEL
+// source, compiled by Compile.
+type Definition struct {
+	Name          string                   `json:"name"`
+	Description   string                   `json:"description,omitempty"`
+	ReportOnly    bool                     `json:"report_only,omitempty"`
+	Rules         []RuleDefinition         `json:"rules,omitempty"`
+	Modifications []ModificationDefinition `json:"modifications,omitempty"`
 }
 
-type documentRule struct {
-	Name       string `yaml:"name"`
-	Action     Action `yaml:"action"`
-	Match      string `yaml:"match"`
-	When       string `yaml:"when"`
-	Effect     Effect `yaml:"effect"`
-	Message    string `yaml:"message"`
-	ReportOnly bool   `yaml:"report_only"`
+// RuleDefinition is a rule as it is written. When is empty when the rule
+// leaves it out, and the rule then applies to every action of its kind.
+type RuleDefinition struct {
+	Name       string `json:"name"`
+	Action     Action `json:"action"`
+	When       string `json:"when,omitempty"`
+	Effect     Effect `json:"effect"`
+	Message    string `json:"message,omitempty"`
+	ReportOnly bool   `json:"report_only,omitempty"`
 }
 
-type documentModification struct {
-	Name   string `yaml:"name"`
-	Action Action `yaml:"action"`
-	Match  string `yaml:"match"`
-	When   string `yaml:"when"`
+// ModificationDefinition is a modification as it is written.
+type ModificationDefinition struct {
+	Name   string `json:"name"`
+	Action Action `json:"action"`
+	// When is empty when the modification leaves it out, and it then applies
+	// to every action of its kind.
+	When string `json:"when,omitempty"`
 	// SetTags are tag names, each with an expression that gives its values.
-	SetTags map[string]string `yaml:"set_tags"`
+	SetTags map[string]string `json:"set_tags,omitempty"`
 	// SetTracing is an expression that gives whether a new conversation is
 	// traced.
-	SetTracing string `yaml:"set_tracing"`
+	SetTracing string `json:"set_tracing,omitempty"`
 	// SetArguments are argument names of a tool, each with an expression
 	// that gives its value.
-	SetArguments map[string]string `yaml:"set_arguments"`
+	SetArguments map[string]string `json:"set_arguments,omitempty"`
 }
 
 // Boundary is a compiled boundary.
@@ -70,6 +75,10 @@ type Boundary struct {
 	ReportOnly    bool
 	Rules         []*Rule
 	Modifications []*Modification
+	// Warnings are what the boundary's expressions read that is likely to
+	// surprise, such as a field of a route they don't check is there. A
+	// boundary with warnings is valid.
+	Warnings []string
 }
 
 // Modification is a compiled modification: what the system sets on an
@@ -78,9 +87,8 @@ type Modification struct {
 	Name   string
 	Action Action
 
-	// match and when are nil when the modification leaves them out.
-	match *expression
-	when  *expression
+	// when is nil when the modification leaves it out.
+	when *expression
 	// setTags are the tag names set, each with an expression that gives a
 	// string or a list of strings.
 	setTags map[string]*expression
@@ -103,40 +111,88 @@ var modifiedActions = []Action{ConversationCreate, RequestCreate, ToolCall}
 
 // Rule is a compiled rule.
 type Rule struct {
-	Name       string
-	Action     Action
-	Effect     Effect
+	Name   string
+	Action Action
+	Effect Effect
+	// Message is the message as it is written, with its ${...}.
 	Message    string
 	ReportOnly bool
 
-	// match and when are nil when the rule leaves them out.
-	match *expression
-	when  *expression
+	// when is nil when the rule leaves it out.
+	when *expression
+	// message renders the message with what it embeds, or is nil when the
+	// rule has none.
+	message *messageTemplate
 }
 
 type expression struct {
 	source  string
+	checked *cel.Ast
 	program cel.Program
 }
 
-// ParseError reports what is wrong with a boundary document.
-type ParseError struct {
+// warn notes the warnings of a compiled expression of action, saying where it
+// is.
+func (b *Boundary) warn(action Action, where string, compiled *expression) {
+	for _, warning := range expressionWarnings(compiled.checked) {
+		b.Warnings = append(b.Warnings, where+": "+warning)
+	}
+}
+
+// CheckExpression compiles one expression of part, for action, as a boundary
+// would, and returns its warnings. An expression that doesn't compile is an
+// error.
+func CheckExpression(action Action, part ExpressionPart, source string) ([]string, error) {
+	envs, ok := environments[action]
+	if !ok {
+		return nil, fmt.Errorf("action must be one of %s", actionList())
+	}
+	if part == ExpressionRuleMessage {
+		warnings := []string{}
+		_, err := compileMessage(envs.when, source, func(embedded string, compiled *expression) {
+			for _, warning := range expressionWarnings(compiled.checked) {
+				warnings = append(warnings, "${"+embedded+"}: "+warning)
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		return warnings, nil
+	}
+	var compiled *expression
+	var err error
+	switch part {
+	case ExpressionRuleWhen:
+		compiled, err = compile(envs.when, source)
+	case ExpressionModificationWhen:
+		compiled, err = compile(envs.modificationWhen, source)
+	case ExpressionModificationSet:
+		compiled, err = compileValue(envs.when, source)
+	default:
+		return nil, fmt.Errorf("no expression part %q", part)
+	}
+	if err != nil {
+		return nil, err
+	}
+	warnings := expressionWarnings(compiled.checked)
+	if warnings == nil {
+		warnings = []string{}
+	}
+	return warnings, nil
+}
+
+// DefinitionError reports what is wrong with a boundary's definition.
+type DefinitionError struct {
 	Problems []string
 }
 
-func (e *ParseError) Error() string {
+func (e *DefinitionError) Error() string {
 	return strings.Join(e.Problems, "; ")
 }
 
-// Parse compiles a boundary document. A document that isn't a valid boundary
-// gets a *ParseError listing every problem found.
-func Parse(id, source string) (*Boundary, error) {
-	var doc document
-	decoder := yaml.NewDecoder(strings.NewReader(source))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		return nil, &ParseError{Problems: []string{yamlProblem(err)}}
-	}
+// Compile compiles a boundary's definition. One that isn't a valid boundary
+// gets a *DefinitionError listing every problem found.
+func Compile(id string, doc *Definition) (*Boundary, error) {
 
 	var problems []string
 	if doc.Name == "" {
@@ -161,7 +217,7 @@ func Parse(id, source string) (*Boundary, error) {
 		}
 		seen[written.Name] = true
 
-		envs, ok := environments[written.Action]
+		env, ok := environments[written.Action]
 		if !ok {
 			problem("action must be one of %s", actionList())
 			continue
@@ -180,14 +236,19 @@ func Parse(id, source string) (*Boundary, error) {
 			ReportOnly: written.ReportOnly,
 		}
 		var err error
-		if written.Match != "" {
-			if rule.match, err = compile(envs.match, written.Match); err != nil {
-				problem("match: %v", err)
+		if written.When != "" {
+			if rule.when, err = compile(env.when, written.When); err != nil {
+				problem("when: %v", err)
+			} else {
+				boundary.warn(written.Action, label+": when", rule.when)
 			}
 		}
-		if written.When != "" {
-			if rule.when, err = compile(envs.when, written.When); err != nil {
-				problem("when: %v", err)
+		if written.Message != "" {
+			rule.message, err = compileMessage(env.when, written.Message, func(embedded string, compiled *expression) {
+				boundary.warn(written.Action, label+": message ${"+embedded+"}", compiled)
+			})
+			if err != nil {
+				problem("message: %v", err)
 			}
 		}
 		boundary.Rules = append(boundary.Rules, rule)
@@ -215,17 +276,11 @@ func Parse(id, source string) (*Boundary, error) {
 		envs := environments[written.Action]
 		modification := &Modification{Name: written.Name, Action: written.Action}
 		var err error
-		if written.Match != "" {
-			if modification.match, err = compile(envs.match, written.Match); err != nil {
-				problem("match: %v", err)
-			}
-		}
-		// A tool's fixed arguments are taken out of it when it is offered,
-		// before there are any arguments, so whether they apply can't read
-		// them.
 		if written.When != "" {
 			if modification.when, err = compile(envs.modificationWhen, written.When); err != nil {
 				problem("when: %v", err)
+			} else {
+				boundary.warn(written.Action, label+": when", modification.when)
 			}
 		}
 
@@ -248,11 +303,15 @@ func Parse(id, source string) (*Boundary, error) {
 			}
 			if modification.setTags[name], err = compileTagValue(envs.when, written.SetTags[name]); err != nil {
 				problem("set_tags %s: %v", name, err)
+			} else {
+				boundary.warn(written.Action, label+": set_tags "+name, modification.setTags[name])
 			}
 		}
 		if written.SetTracing != "" {
 			if modification.setTracing, err = compile(envs.when, written.SetTracing); err != nil {
 				problem("set_tracing: %v", err)
+			} else {
+				boundary.warn(written.Action, label+": set_tracing", modification.setTracing)
 			}
 		}
 		modification.setArguments = make(map[string]*expression, len(written.SetArguments))
@@ -263,19 +322,16 @@ func Parse(id, source string) (*Boundary, error) {
 			}
 			if modification.setArguments[name], err = compileValue(envs.when, written.SetArguments[name]); err != nil {
 				problem("set_arguments %s: %v", name, err)
+			} else {
+				boundary.warn(written.Action, label+": set_arguments "+name, modification.setArguments[name])
 			}
 		}
 		boundary.Modifications = append(boundary.Modifications, modification)
 	}
 	if len(problems) > 0 {
-		return nil, &ParseError{Problems: problems}
+		return nil, &DefinitionError{Problems: problems}
 	}
 	return boundary, nil
-}
-
-// yamlProblem is a YAML error without the library's prefix.
-func yamlProblem(err error) string {
-	return strings.TrimPrefix(err.Error(), "yaml: ")
 }
 
 func actionList() string {
@@ -286,21 +342,38 @@ func actionList() string {
 	return strings.Join(names, ", ")
 }
 
-// actionEnvironments are the CEL environments of one action's rules.
+// actionEnvironments are the CEL environments of one action's expressions.
 type actionEnvironments struct {
-	// match reads only what the action is on.
-	match *cel.Env
-	// when also reads the conversation, the request and the caller.
+	// when reads every variable of the action. A rule's when and what a
+	// modification sets are compiled in it.
 	when *cel.Env
 	// modificationWhen is when without a tool call's arguments, which a
-	// modification can't read.
+	// modification's when can't read.
 	modificationWhen *cel.Env
 }
+
+// onlyFunction is list.only(): the one element of a list. A list of any
+// other size fails, so reading one value from a list, such as a tag's values,
+// fails when there are none or several.
+var onlyFunction = cel.Function("only",
+	cel.MemberOverload("list_only", []*cel.Type{cel.ListType(cel.TypeParamType("T"))}, cel.TypeParamType("T"),
+		cel.UnaryBinding(func(value ref.Val) ref.Val {
+			list, ok := value.(traits.Lister)
+			if !ok {
+				return types.NoSuchOverloadErr()
+			}
+			if size := list.Size().(types.Int); size != 1 {
+				return types.NewErr("only() takes a list of one element, not %d", size)
+			}
+			return list.Get(types.IntZero)
+		})))
 
 var environments = func() map[Action]actionEnvironments {
 	types := ext.NativeTypes(append([]any{ext.ParseStructTags(true)}, objectTypes()...)...)
 	env := func(names []string) *cel.Env {
-		opts := []cel.EnvOption{types, ext.Strings()}
+		// Optional types come before the native types, which are registered
+		// on the provider they set up.
+		opts := []cel.EnvOption{cel.OptionalTypes(), types, ext.Strings(), onlyFunction}
 		for _, name := range names {
 			opts = append(opts, cel.Variable(name, variables[name].celType()))
 		}
@@ -311,9 +384,8 @@ var environments = func() map[Action]actionEnvironments {
 		return e
 	}
 	environments := map[Action]actionEnvironments{}
-	for action, parts := range actionVariables {
-		withoutArguments := slices.DeleteFunc(slices.Clone(parts[ExpressionWhen]), func(name string) bool { return name == "arguments" })
-		environments[action] = actionEnvironments{match: env(parts[ExpressionMatch]), when: env(parts[ExpressionWhen]), modificationWhen: env(withoutArguments)}
+	for action, names := range actionVariables {
+		environments[action] = actionEnvironments{when: env(names), modificationWhen: env(modificationWhenVariables(action))}
 	}
 	return environments
 }()
@@ -331,7 +403,7 @@ func compile(env *cel.Env, source string) (*expression, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expression{source: source, program: program}, nil
+	return &expression{source: source, checked: checked, program: program}, nil
 }
 
 // compileTagValue type-checks an expression that gives a tag's values: a
@@ -353,7 +425,7 @@ func compileTagValue(env *cel.Env, source string) (*expression, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expression{source: source, program: program}, nil
+	return &expression{source: source, checked: checked, program: program}, nil
 }
 
 // compileValue type-checks an expression that gives any JSON value and plans
@@ -370,7 +442,7 @@ func compileValue(env *cel.Env, source string) (*expression, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expression{source: source, program: program}, nil
+	return &expression{source: source, checked: checked, program: program}, nil
 }
 
 // oneLine keeps the errors of CEL's issue report, which also quotes the

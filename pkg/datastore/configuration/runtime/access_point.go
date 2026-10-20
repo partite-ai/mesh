@@ -179,3 +179,25 @@ func (r *AccessPointResolver) TouchClientSecret(ctx context.Context, id configur
 	}
 	return commit()
 }
+
+// UnattachedClientSecretTTL is how long a client secret nothing has claimed is
+// kept.
+//
+// A secret is made when it is asked for, so it can be shown then. If the form
+// is abandoned the secret is never attached, and this is what discards it.
+const UnattachedClientSecretTTL = 24 * time.Hour
+
+// DiscardUnattachedClientSecrets removes client secrets nothing claimed within
+// the TTL.
+func (r *AccessPointResolver) DiscardUnattachedClientSecrets(ctx context.Context) error {
+	ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	if err := r.secrets.DeleteUnattachedAccessPointClientSecrets(ctx, time.Now().Add(-UnattachedClientSecretTTL)); err != nil {
+		return err
+	}
+	return commit()
+}

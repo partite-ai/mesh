@@ -1,12 +1,14 @@
 -- name: CreateBoundary
 INSERT INTO boundary (
     name,
-    document,
+    description,
+    report_only,
     created_at,
     updated_at
 ) VALUES (
     :name,
-    :document,
+    :description,
+    :report_only,
     NOW(),
     NOW()
 ) RETURNING *;
@@ -14,7 +16,8 @@ INSERT INTO boundary (
 -- name: UpdateBoundary
 UPDATE boundary SET
     name = :name,
-    document = :document,
+    description = :description,
+    report_only = :report_only,
     updated_at = NOW()
 WHERE
     id = :id

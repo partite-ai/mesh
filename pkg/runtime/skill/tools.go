@@ -35,10 +35,31 @@ func toolURL(agentKey string, toolName string) *url.URL {
 	return &url.URL{Scheme: URLScheme, Host: agentKey, Path: "/" + toolName}
 }
 
-// DescribeTool says what skill tool a skill:// URL calls, as boundary rules
-// see it. The skill it reads is its name argument.
-func DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
-	return boundary.SkillTool{Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
+// ToolDescriber says what skill tool a skill:// URL calls, as boundary rules
+// see it, and what input it takes. The skill it reads is its name argument.
+// skillsByAgent are the skills of a mesh's agents, by agent key; the mesh
+// fills it in as it is built.
+func ToolDescriber(skillsByAgent map[string][]Skill) boundary.ToolDescriber {
+	return toolDescriber{skillsByAgent: skillsByAgent}
+}
+
+type toolDescriber struct {
+	skillsByAgent map[string][]Skill
+}
+
+func (toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	return boundary.SkillTool(strings.TrimPrefix(toolURL.Path, "/")), nil
+}
+
+func (d toolDescriber) PrepareToolInput(_ context.Context, _ conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
+	provider := NewContextProvider(toolURL.Host, d.skillsByAgent[toolURL.Host])
+	name := strings.TrimPrefix(toolURL.Path, "/")
+	for _, def := range provider.toolDefinitions() {
+		if def.Name == name {
+			return boundary.FixedToolInput(def.MessageType), nil
+		}
+	}
+	return nil, fmt.Errorf("no skill tool %q", name)
 }
 
 // ContextProvider gives one agent its skills: a section of the system prompt
@@ -72,10 +93,10 @@ func (p ContextProvider) prepareContext(context.Context, conversation.Conversati
 // PrepareAllowedContext gives the skills allowed reports true for: their list
 // and the tools that load them. What a refused skill would bring, its place in
 // the list and its name in the tools, is left out with it.
-func (p ContextProvider) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Injection) bool) (agentcontext.Context, error) {
+func (p ContextProvider) PrepareAllowedContext(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, allowed func(boundary.Provided) bool) (agentcontext.Context, error) {
 	var kept []Skill
 	for _, s := range p.skills {
-		if allowed(boundary.Skill{ID: s.ID, Name: s.Name}.Injection()) {
+		if allowed(boundary.Skill{ID: s.ID, Name: s.Name}) {
 			kept = append(kept, s)
 		}
 	}

@@ -66,7 +66,12 @@ type AgentVersionResolver interface {
 	Skills(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.SkillAgentAssociation, error)
 	MemoryInteractionProfiles(ctx context.Context, obj *configuration.AgentVersion) ([]*configuration.MemoryInteractionProfile, error)
 }
+type ApiKeyResolver interface {
+	DisplayKey(ctx context.Context, obj *configuration.ApiKey) (string, error)
+}
 type BoundaryResolver interface {
+	Rules(ctx context.Context, obj *configuration.Boundary) ([]*model.BoundaryRule, error)
+	Modifications(ctx context.Context, obj *configuration.Boundary) ([]*model.BoundaryModification, error)
 	Warnings(ctx context.Context, obj *configuration.Boundary) ([]string, error)
 	Meshes(ctx context.Context, obj *configuration.Boundary) ([]*configuration.Mesh, error)
 	AccessPoints(ctx context.Context, obj *configuration.Boundary) ([]*configuration.AccessPoint, error)
@@ -318,11 +323,11 @@ type MutationResolver interface {
 	CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*model.CreateAccessPointClientResult, error)
 	UpdateAccessPointClient(ctx context.Context, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) (*configuration.AccessPointClient, error)
 	DeleteAccessPointClients(ctx context.Context, accessPointClientIDs []common.EntityID[configuration.AccessPointClient]) (*model.DeleteResults, error)
-	CreateAccessPointClientSecret(ctx context.Context, accessPointClientID common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) (*model.CreateAccessPointClientSecretResult, error)
+	CreateAccessPointClientSecret(ctx context.Context, accessPointClientID *common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) (*model.CreateAccessPointClientSecretResult, error)
 	DeleteAccessPointClientSecrets(ctx context.Context, accessPointClientSecretIDs []common.EntityID[configuration.AccessPointClientSecret]) (*model.DeleteResults, error)
 	RotateAccessPointSigningKey(ctx context.Context, accessPointID common.EntityID[configuration.AccessPoint], dropPrevious bool) (*configuration.AccessPoint, error)
-	CreateBoundary(ctx context.Context, document string) (*configuration.Boundary, error)
-	UpdateBoundary(ctx context.Context, id common.EntityID[configuration.Boundary], document string) (*configuration.Boundary, error)
+	CreateBoundary(ctx context.Context, input model.NewBoundary) (*configuration.Boundary, error)
+	UpdateBoundary(ctx context.Context, id common.EntityID[configuration.Boundary], input model.UpdateBoundary) (*configuration.Boundary, error)
 	DeleteBoundaries(ctx context.Context, boundaryIDs []common.EntityID[configuration.Boundary]) (*model.DeleteResults, error)
 }
 type ParticleAgentAssociationResolver interface {
@@ -409,8 +414,8 @@ type QueryResolver interface {
 	AccessPoint(ctx context.Context, id common.EntityID[configuration.AccessPoint]) (*configuration.AccessPoint, error)
 	Boundaries(ctx context.Context, first int, after *string, orderBy model.BoundaryOrderBy, order model.Order, query *string) (*model.BoundariesConnection, error)
 	Boundary(ctx context.Context, id common.EntityID[configuration.Boundary]) (*configuration.Boundary, error)
-	ExplainBoundaryDecision(ctx context.Context, input model.BoundaryExplainInput) (interface{}, error)
-	BoundaryDecision(ctx context.Context, decisionID string) (interface{}, error)
+	ExplainBoundaryDecision(ctx context.Context, input model.BoundaryExplainInput) (*model.BoundaryDecision, error)
+	BoundaryDecision(ctx context.Context, decisionID string) (*model.BoundaryDecision, error)
 }
 type ResourceResolver interface {
 	Meta(ctx context.Context, obj *conversation.ConversationResource) (serializable.Value, error)
@@ -783,8 +788,8 @@ func (ec *executionContext) field_Mutation_createAccessPointClientSecret_args(ct
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "accessPointClientID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AccessPointClient], error) {
-			return ec.unmarshalNAccessPointClientID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		func(ctx context.Context, v any) (*common.EntityID[configuration.AccessPointClient], error) {
+			return ec.unmarshalOAccessPointClientID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -876,14 +881,14 @@ func (ec *executionContext) field_Mutation_createApiKey_args(ctx context.Context
 func (ec *executionContext) field_Mutation_createBoundary_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "document",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.NewBoundary, error) {
+			return ec.unmarshalNNewBoundary2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewBoundary(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["document"] = arg0
+	args["input"] = arg0
 	return args, nil
 }
 
@@ -2262,14 +2267,14 @@ func (ec *executionContext) field_Mutation_updateBoundary_args(ctx context.Conte
 		return nil, err
 	}
 	args["id"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "document",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.UpdateBoundary, error) {
+			return ec.unmarshalNUpdateBoundary2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateBoundary(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["document"] = arg1
+	args["input"] = arg1
 	return args, nil
 }
 
@@ -7113,6 +7118,29 @@ func (ec *executionContext) fieldContext_ApiKey_kid(_ context.Context, field gra
 	return graphql.NewScalarFieldContext("ApiKey", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _ApiKey_displayKey(ctx context.Context, field graphql.CollectedField, obj *configuration.ApiKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiKey_displayKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ApiKey().DisplayKey(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiKey_displayKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiKey", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _ApiKey_scopes(ctx context.Context, field graphql.CollectedField, obj *configuration.ApiKey) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7526,27 +7554,114 @@ func (ec *executionContext) fieldContext_Boundary_name(_ context.Context, field 
 	return graphql.NewScalarFieldContext("Boundary", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _Boundary_document(ctx context.Context, field graphql.CollectedField, obj *configuration.Boundary) (ret graphql.Marshaler) {
+func (ec *executionContext) _Boundary_description(ctx context.Context, field graphql.CollectedField, obj *configuration.Boundary) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Boundary_document(ctx, field)
+			return ec.fieldContext_Boundary_description(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Document, nil
+			return obj.Description, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v optional.Optional[string]) graphql.Marshaler {
+			return ec.marshalOString2githubᚗcomᚋpartiteᚑaiᚋoptionalᚐOptional(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Boundary_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Boundary", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Boundary_reportOnly(ctx context.Context, field graphql.CollectedField, obj *configuration.Boundary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Boundary_reportOnly(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReportOnly, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Boundary_document(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Boundary", field, false, false, errors.New("field of type String does not have child fields"))
+func (ec *executionContext) fieldContext_Boundary_reportOnly(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Boundary", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Boundary_rules(ctx context.Context, field graphql.CollectedField, obj *configuration.Boundary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Boundary_rules(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Boundary().Rules(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryRule) graphql.Marshaler {
+			return ec.marshalNBoundaryRule2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Boundary_rules(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Boundary",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryRule(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Boundary_modifications(ctx context.Context, field graphql.CollectedField, obj *configuration.Boundary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Boundary_modifications(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Boundary().Modifications(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryModification) graphql.Marshaler {
+			return ec.marshalNBoundaryModification2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Boundary_modifications(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Boundary",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryModification(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Boundary_warnings(ctx context.Context, field graphql.CollectedField, obj *configuration.Boundary) (ret graphql.Marshaler) {
@@ -7682,6 +7797,424 @@ func (ec *executionContext) fieldContext_Boundary_updatedAt(_ context.Context, f
 	return graphql.NewScalarFieldContext("Boundary", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
+func (ec *executionContext) _BoundaryDecision_id(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_action(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_action(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Action, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.BoundaryAction) graphql.Marshaler {
+			return ec.marshalNBoundaryAction2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryAction(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_action(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type BoundaryAction does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_outcome(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_outcome(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Outcome, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.BoundaryDecisionOutcome) graphql.Marshaler {
+			return ec.marshalNBoundaryDecisionOutcome2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionOutcome(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_outcome(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type BoundaryDecisionOutcome does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_reason(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BoundaryDecisionReason) graphql.Marshaler {
+			return ec.marshalOBoundaryDecisionReason2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionReason(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type BoundaryDecisionReason does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_boundary(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_boundary(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Boundary, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_boundary(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_rule(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_rule(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rule, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_rule(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_message(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_message(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Message, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_tags(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_tags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tags, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*common.Tag) graphql.Marshaler {
+			return ec.marshalOTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐTagᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_tags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type Tag does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_tracing(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_tracing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tracing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *bool) graphql.Marshaler {
+			return ec.marshalOBoolean2ᚖbool(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_tracing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_arguments(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_arguments(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Arguments, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalOJSON2interface(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_arguments(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_boundaries(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_boundaries(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Boundaries, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryDecisionBoundary) graphql.Marshaler {
+			return ec.marshalNBoundaryDecisionBoundary2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionBoundaryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_boundaries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BoundaryDecision",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryDecisionBoundary(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BoundaryDecision_rules(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_rules(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rules, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryRuleEvaluation) graphql.Marshaler {
+			return ec.marshalNBoundaryRuleEvaluation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleEvaluationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_rules(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BoundaryDecision",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryRuleEvaluation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BoundaryDecision_modifications(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_modifications(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Modifications, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryModificationEvaluation) graphql.Marshaler {
+			return ec.marshalNBoundaryModificationEvaluation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationEvaluationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_modifications(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BoundaryDecision",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryModificationEvaluation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BoundaryDecision_variables(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_variables(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Variables, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
+			return ec.marshalNJSON2interface(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_variables(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type JSON does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecision_decidedAt(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecision) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecision_decidedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DecidedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecision_decidedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecision", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecisionBoundary_id(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecisionBoundary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecisionBoundary_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Boundary]) graphql.Marshaler {
+			return ec.marshalNBoundaryID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecisionBoundary_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecisionBoundary", field, false, false, errors.New("field of type BoundaryID does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryDecisionBoundary_name(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryDecisionBoundary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryDecisionBoundary_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryDecisionBoundary_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryDecisionBoundary", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _BoundaryEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryEdge) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7735,6 +8268,576 @@ func (ec *executionContext) _BoundaryEdge_cursor(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_BoundaryEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("BoundaryEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModification_name(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModification_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModification_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModification", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModification_action(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModification_action(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Action, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.BoundaryAction) graphql.Marshaler {
+			return ec.marshalNBoundaryAction2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryAction(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModification_action(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModification", field, false, false, errors.New("field of type BoundaryAction does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModification_when(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModification_when(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.When, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModification_when(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModification", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModification_setTags(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModification_setTags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SetTags, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryNamedExpression) graphql.Marshaler {
+			return ec.marshalNBoundaryNamedExpression2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModification_setTags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BoundaryModification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryNamedExpression(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BoundaryModification_setTracing(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModification_setTracing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SetTracing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModification_setTracing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModification", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModification_setArguments(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModification_setArguments(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SetArguments, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.BoundaryNamedExpression) graphql.Marshaler {
+			return ec.marshalNBoundaryNamedExpression2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModification_setArguments(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BoundaryModification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BoundaryNamedExpression(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _BoundaryModificationEvaluation_boundary(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModificationEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModificationEvaluation_boundary(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Boundary, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModificationEvaluation_boundary(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModificationEvaluation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModificationEvaluation_name(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModificationEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModificationEvaluation_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModificationEvaluation_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModificationEvaluation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModificationEvaluation_applied(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModificationEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModificationEvaluation_applied(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Applied, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModificationEvaluation_applied(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModificationEvaluation", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryModificationEvaluation_error(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryModificationEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryModificationEvaluation_error(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Error, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryModificationEvaluation_error(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryModificationEvaluation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryNamedExpression_name(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryNamedExpression) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryNamedExpression_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryNamedExpression_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryNamedExpression", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryNamedExpression_expression(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryNamedExpression) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryNamedExpression_expression(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Expression, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryNamedExpression_expression(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryNamedExpression", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRule_name(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRule_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRule_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRule", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRule_action(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRule_action(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Action, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.BoundaryAction) graphql.Marshaler {
+			return ec.marshalNBoundaryAction2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryAction(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRule_action(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRule", field, false, false, errors.New("field of type BoundaryAction does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRule_when(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRule_when(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.When, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRule_when(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRule", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRule_effect(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRule_effect(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Effect, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.BoundaryEffect) graphql.Marshaler {
+			return ec.marshalNBoundaryEffect2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryEffect(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRule_effect(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRule", field, false, false, errors.New("field of type BoundaryEffect does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRule_message(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRule_message(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Message, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRule_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRule", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRule_reportOnly(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRule_reportOnly(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReportOnly, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRule_reportOnly(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRule", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRuleEvaluation_boundary(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRuleEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRuleEvaluation_boundary(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Boundary, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRuleEvaluation_boundary(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRuleEvaluation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRuleEvaluation_name(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRuleEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRuleEvaluation_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRuleEvaluation_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRuleEvaluation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRuleEvaluation_effect(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRuleEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRuleEvaluation_effect(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Effect, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.BoundaryEffect) graphql.Marshaler {
+			return ec.marshalNBoundaryEffect2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryEffect(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRuleEvaluation_effect(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRuleEvaluation", field, false, false, errors.New("field of type BoundaryEffect does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRuleEvaluation_applies(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRuleEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRuleEvaluation_applies(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Applies, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRuleEvaluation_applies(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRuleEvaluation", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRuleEvaluation_error(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRuleEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRuleEvaluation_error(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Error, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRuleEvaluation_error(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRuleEvaluation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BoundaryRuleEvaluation_reportOnly(ctx context.Context, field graphql.CollectedField, obj *model.BoundaryRuleEvaluation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BoundaryRuleEvaluation_reportOnly(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReportOnly, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BoundaryRuleEvaluation_reportOnly(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BoundaryRuleEvaluation", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _ClientTaskAgentAssociation_clientTaskDefinition(ctx context.Context, field graphql.CollectedField, obj *configuration.TaskAgentAssociation) (ret graphql.Marshaler) {
@@ -26023,7 +27126,7 @@ func (ec *executionContext) _Mutation_createAccessPointClientSecret(ctx context.
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().CreateAccessPointClientSecret(ctx, fc.Args["accessPointClientID"].(common.EntityID[configuration.AccessPointClient]), fc.Args["expiresAt"].(*time.Time))
+			return ec.Resolvers.Mutation().CreateAccessPointClientSecret(ctx, fc.Args["accessPointClientID"].(*common.EntityID[configuration.AccessPointClient]), fc.Args["expiresAt"].(*time.Time))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.CreateAccessPointClientSecretResult) graphql.Marshaler {
@@ -26155,7 +27258,7 @@ func (ec *executionContext) _Mutation_createBoundary(ctx context.Context, field 
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().CreateBoundary(ctx, fc.Args["document"].(string))
+			return ec.Resolvers.Mutation().CreateBoundary(ctx, fc.Args["input"].(model.NewBoundary))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Boundary) graphql.Marshaler {
@@ -26199,7 +27302,7 @@ func (ec *executionContext) _Mutation_updateBoundary(ctx context.Context, field 
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateBoundary(ctx, fc.Args["id"].(common.EntityID[configuration.Boundary]), fc.Args["document"].(string))
+			return ec.Resolvers.Mutation().UpdateBoundary(ctx, fc.Args["id"].(common.EntityID[configuration.Boundary]), fc.Args["input"].(model.UpdateBoundary))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Boundary) graphql.Marshaler {
@@ -31368,8 +32471,8 @@ func (ec *executionContext) _Query_explainBoundaryDecision(ctx context.Context, 
 			return ec.Resolvers.Query().ExplainBoundaryDecision(ctx, fc.Args["input"].(model.BoundaryExplainInput))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
-			return ec.marshalNJSON2interface(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BoundaryDecision) graphql.Marshaler {
+			return ec.marshalNBoundaryDecision2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecision(ctx, selections, v)
 		},
 		true,
 		true,
@@ -31382,7 +32485,7 @@ func (ec *executionContext) fieldContext_Query_explainBoundaryDecision(ctx conte
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type JSON does not have child fields")
+			return ec.childFields_BoundaryDecision(ctx, field)
 		},
 	}
 	defer func() {
@@ -31412,8 +32515,8 @@ func (ec *executionContext) _Query_boundaryDecision(ctx context.Context, field g
 			return ec.Resolvers.Query().BoundaryDecision(ctx, fc.Args["decisionID"].(string))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v any) graphql.Marshaler {
-			return ec.marshalOJSON2interface(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BoundaryDecision) graphql.Marshaler {
+			return ec.marshalOBoundaryDecision2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecision(ctx, selections, v)
 		},
 		true,
 		false,
@@ -31426,7 +32529,7 @@ func (ec *executionContext) fieldContext_Query_boundaryDecision(ctx context.Cont
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type JSON does not have child fields")
+			return ec.childFields_BoundaryDecision(ctx, field)
 		},
 	}
 	defer func() {
@@ -35733,6 +36836,64 @@ func (ec *executionContext) fieldContext_WorkspacesConnection_edges(_ context.Co
 
 // region    **************************** input.gotpl *****************************
 
+func (ec *executionContext) unmarshalInputAccessPointClientEdit(ctx context.Context, obj any) (model.AccessPointClientEdit, error) {
+	var it model.AccessPointClientEdit
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "name", "claims", "deleteSecretIDs", "addSecretIDs"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalNAccessPointClientID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "claims":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("claims"))
+			data, err := ec.unmarshalOJSON2interface(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Claims = graphql.OmittableOf(data)
+		case "deleteSecretIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deleteSecretIDs"))
+			data, err := ec.unmarshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DeleteSecretIDs = graphql.OmittableOf(data)
+		case "addSecretIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("addSecretIDs"))
+			data, err := ec.unmarshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AddSecretIDs = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputAccessPointIssuerInput(ctx context.Context, obj any) (model.AccessPointIssuerInput, error) {
 	var it model.AccessPointIssuerInput
 	if obj == nil {
@@ -36003,7 +37164,7 @@ func (ec *executionContext) unmarshalInputBoundaryExplainInput(ctx context.Conte
 		asMap["conversationTracing"] = true
 	}
 
-	fieldsInOrder := [...]string{"action", "meshID", "meshVersion", "meshVersionLabel", "draft", "routeID", "intent", "conversationTags", "conversationExternalID", "conversationTracing", "requestTags", "injection", "tool", "arguments", "accessPointID", "caller"}
+	fieldsInOrder := [...]string{"action", "meshID", "meshVersion", "meshVersionLabel", "draft", "routeID", "intent", "conversationTags", "conversationExternalID", "conversationTracing", "requestTags", "skillID", "tool", "memoryProfileID", "memorySearchName", "arguments", "accessPointID", "caller"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -36087,13 +37248,13 @@ func (ec *executionContext) unmarshalInputBoundaryExplainInput(ctx context.Conte
 				return it, err
 			}
 			it.RequestTags = graphql.OmittableOf(data)
-		case "injection":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("injection"))
-			data, err := ec.unmarshalOBoundaryInjectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryInjectionInput(ctx, v)
+		case "skillID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("skillID"))
+			data, err := ec.unmarshalOSkillID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Injection = graphql.OmittableOf(data)
+			it.SkillID = graphql.OmittableOf(data)
 		case "tool":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tool"))
 			data, err := ec.unmarshalOBoundaryToolInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolInput(ctx, v)
@@ -36101,6 +37262,20 @@ func (ec *executionContext) unmarshalInputBoundaryExplainInput(ctx context.Conte
 				return it, err
 			}
 			it.Tool = graphql.OmittableOf(data)
+		case "memoryProfileID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryProfileID"))
+			data, err := ec.unmarshalOMemoryInteractionProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemoryProfileID = graphql.OmittableOf(data)
+		case "memorySearchName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memorySearchName"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MemorySearchName = graphql.OmittableOf(data)
 		case "arguments":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("arguments"))
 			data, err := ec.unmarshalOJSON2interface(ctx, v)
@@ -36127,8 +37302,8 @@ func (ec *executionContext) unmarshalInputBoundaryExplainInput(ctx context.Conte
 	return it, nil
 }
 
-func (ec *executionContext) unmarshalInputBoundaryInjectionInput(ctx context.Context, obj any) (model.BoundaryInjectionInput, error) {
-	var it model.BoundaryInjectionInput
+func (ec *executionContext) unmarshalInputBoundaryModificationInput(ctx context.Context, obj any) (model.BoundaryModificationInput, error) {
+	var it model.BoundaryModificationInput
 	if obj == nil {
 		return it, nil
 	}
@@ -36138,48 +37313,157 @@ func (ec *executionContext) unmarshalInputBoundaryInjectionInput(ctx context.Con
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"kind", "id", "name", "connectionID", "installedParticleID"}
+	fieldsInOrder := [...]string{"name", "action", "when", "setTags", "setTracing", "setArguments"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
-		case "kind":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
-			data, err := ec.unmarshalNBoundaryInjectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryInjectionKind(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Kind = data
-		case "id":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ID = graphql.OmittableOf(data)
 		case "name":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "action":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("action"))
+			data, err := ec.unmarshalNBoundaryAction2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryAction(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Action = data
+		case "when":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("when"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Name = graphql.OmittableOf(data)
-		case "connectionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("connectionID"))
+			it.When = graphql.OmittableOf(data)
+		case "setTags":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("setTags"))
+			data, err := ec.unmarshalOBoundaryNamedExpressionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SetTags = graphql.OmittableOf(data)
+		case "setTracing":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("setTracing"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.ConnectionID = graphql.OmittableOf(data)
-		case "installedParticleID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("installedParticleID"))
+			it.SetTracing = graphql.OmittableOf(data)
+		case "setArguments":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("setArguments"))
+			data, err := ec.unmarshalOBoundaryNamedExpressionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SetArguments = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputBoundaryNamedExpressionInput(ctx context.Context, obj any) (model.BoundaryNamedExpressionInput, error) {
+	var it model.BoundaryNamedExpressionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "expression"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "expression":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("expression"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Expression = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputBoundaryRuleInput(ctx context.Context, obj any) (model.BoundaryRuleInput, error) {
+	var it model.BoundaryRuleInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "action", "when", "effect", "message", "reportOnly"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "action":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("action"))
+			data, err := ec.unmarshalNBoundaryAction2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryAction(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Action = data
+		case "when":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("when"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.InstalledParticleID = graphql.OmittableOf(data)
+			it.When = graphql.OmittableOf(data)
+		case "effect":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("effect"))
+			data, err := ec.unmarshalNBoundaryEffect2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryEffect(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Effect = data
+		case "message":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("message"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Message = graphql.OmittableOf(data)
+		case "reportOnly":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reportOnly"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ReportOnly = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -36196,20 +37480,13 @@ func (ec *executionContext) unmarshalInputBoundaryToolInput(ctx context.Context,
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"kind", "name", "connectionID", "installedParticleID", "profileID", "operation"}
+	fieldsInOrder := [...]string{"name", "sourceKind", "sourceID", "memoryOperation"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
-		case "kind":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
-			data, err := ec.unmarshalNBoundaryToolKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolKind(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Kind = data
 		case "name":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -36217,34 +37494,27 @@ func (ec *executionContext) unmarshalInputBoundaryToolInput(ctx context.Context,
 				return it, err
 			}
 			it.Name = graphql.OmittableOf(data)
-		case "connectionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("connectionID"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+		case "sourceKind":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sourceKind"))
+			data, err := ec.unmarshalNBoundaryToolSourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolSourceKind(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.ConnectionID = graphql.OmittableOf(data)
-		case "installedParticleID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("installedParticleID"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			it.SourceKind = data
+		case "sourceID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sourceID"))
+			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.InstalledParticleID = graphql.OmittableOf(data)
-		case "profileID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("profileID"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			it.SourceID = graphql.OmittableOf(data)
+		case "memoryOperation":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryOperation"))
+			data, err := ec.unmarshalOBoundaryMemoryOperation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryMemoryOperation(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.ProfileID = graphql.OmittableOf(data)
-		case "operation":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("operation"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Operation = graphql.OmittableOf(data)
+			it.MemoryOperation = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -38055,7 +39325,7 @@ func (ec *executionContext) unmarshalInputNewAccessPoint(ctx context.Context, ob
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "authorizationServerUrl", "clientTokenLifetimeSeconds", "issuers", "boundaries"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "authorizationServerUrl", "clientTokenLifetimeSeconds", "issuers", "boundaries", "clients"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -38111,6 +39381,13 @@ func (ec *executionContext) unmarshalInputNewAccessPoint(ctx context.Context, ob
 				return it, err
 			}
 			it.Boundaries = graphql.OmittableOf(data)
+		case "clients":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clients"))
+			data, err := ec.unmarshalONewAccessPointClientSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAccessPointClientSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Clients = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -38162,6 +39439,50 @@ func (ec *executionContext) unmarshalInputNewAccessPointClient(ctx context.Conte
 				return it, err
 			}
 			it.SecretExpiresAt = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewAccessPointClientSettings(ctx context.Context, obj any) (model.NewAccessPointClientSettings, error) {
+	var it model.NewAccessPointClientSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "claims", "secretIDs"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "claims":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("claims"))
+			data, err := ec.unmarshalOJSON2interface(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Claims = graphql.OmittableOf(data)
+		case "secretIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("secretIDs"))
+			data, err := ec.unmarshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SecretIDs = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -38283,6 +39604,64 @@ func (ec *executionContext) unmarshalInputNewAgent(ctx context.Context, obj any)
 				return it, err
 			}
 			it.MemoryInteractionProfiles = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputNewBoundary(ctx context.Context, obj any) (model.NewBoundary, error) {
+	var it model.NewBoundary
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "reportOnly", "rules", "modifications"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "reportOnly":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reportOnly"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ReportOnly = graphql.OmittableOf(data)
+		case "rules":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("rules"))
+			data, err := ec.unmarshalOBoundaryRuleInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Rules = graphql.OmittableOf(data)
+		case "modifications":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modifications"))
+			data, err := ec.unmarshalOBoundaryModificationInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Modifications = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -40459,7 +41838,7 @@ func (ec *executionContext) unmarshalInputUpdateAccessPoint(ctx context.Context,
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "authorizationServerUrl", "clientTokenLifetimeSeconds", "issuers", "boundaries"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "authorizationServerUrl", "clientTokenLifetimeSeconds", "issuers", "boundaries", "deleteClientIDs", "updateClients", "createClients"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -40515,6 +41894,27 @@ func (ec *executionContext) unmarshalInputUpdateAccessPoint(ctx context.Context,
 				return it, err
 			}
 			it.Boundaries = graphql.OmittableOf(data)
+		case "deleteClientIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deleteClientIDs"))
+			data, err := ec.unmarshalOAccessPointClientID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DeleteClientIDs = graphql.OmittableOf(data)
+		case "updateClients":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("updateClients"))
+			data, err := ec.unmarshalOAccessPointClientEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐAccessPointClientEditᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UpdateClients = graphql.OmittableOf(data)
+		case "createClients":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("createClients"))
+			data, err := ec.unmarshalONewAccessPointClientSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAccessPointClientSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CreateClients = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -40673,6 +42073,64 @@ func (ec *executionContext) unmarshalInputUpdateAgent(ctx context.Context, obj a
 				return it, err
 			}
 			it.MemoryInteractionProfiles = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputUpdateBoundary(ctx context.Context, obj any) (model.UpdateBoundary, error) {
+	var it model.UpdateBoundary
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "reportOnly", "rules", "modifications"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "reportOnly":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reportOnly"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ReportOnly = graphql.OmittableOf(data)
+		case "rules":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("rules"))
+			data, err := ec.unmarshalOBoundaryRuleInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Rules = graphql.OmittableOf(data)
+		case "modifications":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modifications"))
+			data, err := ec.unmarshalOBoundaryModificationInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Modifications = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -43581,34 +45039,70 @@ func (ec *executionContext) _ApiKey(ctx context.Context, sel ast.SelectionSet, o
 		case "id":
 			out.Values[i] = ec._ApiKey_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "name":
 			out.Values[i] = ec._ApiKey_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "description":
 			out.Values[i] = ec._ApiKey_description(ctx, field, obj)
 		case "kid":
 			out.Values[i] = ec._ApiKey_kid(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "displayKey":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ApiKey_displayKey(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "scopes":
 			out.Values[i] = ec._ApiKey_scopes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "createdAt":
 			out.Values[i] = ec._ApiKey_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "updatedAt":
 			out.Values[i] = ec._ApiKey_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -43842,11 +45336,85 @@ func (ec *executionContext) _Boundary(ctx context.Context, sel ast.SelectionSet,
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "document":
-			out.Values[i] = ec._Boundary_document(ctx, field, obj)
+		case "description":
+			out.Values[i] = ec._Boundary_description(ctx, field, obj)
+		case "reportOnly":
+			out.Values[i] = ec._Boundary_reportOnly(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "rules":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Boundary_rules(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "modifications":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Boundary_modifications(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "warnings":
 			field := field
 
@@ -43988,6 +45556,138 @@ func (ec *executionContext) _Boundary(ctx context.Context, sel ast.SelectionSet,
 	return out
 }
 
+var boundaryDecisionImplementors = []string{"BoundaryDecision"}
+
+func (ec *executionContext) _BoundaryDecision(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryDecision) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryDecisionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryDecision")
+		case "id":
+			out.Values[i] = ec._BoundaryDecision_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "action":
+			out.Values[i] = ec._BoundaryDecision_action(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "outcome":
+			out.Values[i] = ec._BoundaryDecision_outcome(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._BoundaryDecision_reason(ctx, field, obj)
+		case "boundary":
+			out.Values[i] = ec._BoundaryDecision_boundary(ctx, field, obj)
+		case "rule":
+			out.Values[i] = ec._BoundaryDecision_rule(ctx, field, obj)
+		case "message":
+			out.Values[i] = ec._BoundaryDecision_message(ctx, field, obj)
+		case "tags":
+			out.Values[i] = ec._BoundaryDecision_tags(ctx, field, obj)
+		case "tracing":
+			out.Values[i] = ec._BoundaryDecision_tracing(ctx, field, obj)
+		case "arguments":
+			out.Values[i] = ec._BoundaryDecision_arguments(ctx, field, obj)
+		case "boundaries":
+			out.Values[i] = ec._BoundaryDecision_boundaries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rules":
+			out.Values[i] = ec._BoundaryDecision_rules(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modifications":
+			out.Values[i] = ec._BoundaryDecision_modifications(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "variables":
+			out.Values[i] = ec._BoundaryDecision_variables(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "decidedAt":
+			out.Values[i] = ec._BoundaryDecision_decidedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var boundaryDecisionBoundaryImplementors = []string{"BoundaryDecisionBoundary"}
+
+func (ec *executionContext) _BoundaryDecisionBoundary(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryDecisionBoundary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryDecisionBoundaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryDecisionBoundary")
+		case "id":
+			out.Values[i] = ec._BoundaryDecisionBoundary_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._BoundaryDecisionBoundary_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var boundaryEdgeImplementors = []string{"BoundaryEdge"}
 
 func (ec *executionContext) _BoundaryEdge(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryEdge) graphql.Marshaler {
@@ -44006,6 +45706,278 @@ func (ec *executionContext) _BoundaryEdge(ctx context.Context, sel ast.Selection
 			}
 		case "cursor":
 			out.Values[i] = ec._BoundaryEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var boundaryModificationImplementors = []string{"BoundaryModification"}
+
+func (ec *executionContext) _BoundaryModification(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryModification) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryModificationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryModification")
+		case "name":
+			out.Values[i] = ec._BoundaryModification_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "action":
+			out.Values[i] = ec._BoundaryModification_action(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "when":
+			out.Values[i] = ec._BoundaryModification_when(ctx, field, obj)
+		case "setTags":
+			out.Values[i] = ec._BoundaryModification_setTags(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setTracing":
+			out.Values[i] = ec._BoundaryModification_setTracing(ctx, field, obj)
+		case "setArguments":
+			out.Values[i] = ec._BoundaryModification_setArguments(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var boundaryModificationEvaluationImplementors = []string{"BoundaryModificationEvaluation"}
+
+func (ec *executionContext) _BoundaryModificationEvaluation(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryModificationEvaluation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryModificationEvaluationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryModificationEvaluation")
+		case "boundary":
+			out.Values[i] = ec._BoundaryModificationEvaluation_boundary(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._BoundaryModificationEvaluation_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "applied":
+			out.Values[i] = ec._BoundaryModificationEvaluation_applied(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "error":
+			out.Values[i] = ec._BoundaryModificationEvaluation_error(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var boundaryNamedExpressionImplementors = []string{"BoundaryNamedExpression"}
+
+func (ec *executionContext) _BoundaryNamedExpression(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryNamedExpression) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryNamedExpressionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryNamedExpression")
+		case "name":
+			out.Values[i] = ec._BoundaryNamedExpression_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expression":
+			out.Values[i] = ec._BoundaryNamedExpression_expression(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var boundaryRuleImplementors = []string{"BoundaryRule"}
+
+func (ec *executionContext) _BoundaryRule(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryRule) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryRuleImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryRule")
+		case "name":
+			out.Values[i] = ec._BoundaryRule_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "action":
+			out.Values[i] = ec._BoundaryRule_action(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "when":
+			out.Values[i] = ec._BoundaryRule_when(ctx, field, obj)
+		case "effect":
+			out.Values[i] = ec._BoundaryRule_effect(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "message":
+			out.Values[i] = ec._BoundaryRule_message(ctx, field, obj)
+		case "reportOnly":
+			out.Values[i] = ec._BoundaryRule_reportOnly(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var boundaryRuleEvaluationImplementors = []string{"BoundaryRuleEvaluation"}
+
+func (ec *executionContext) _BoundaryRuleEvaluation(ctx context.Context, sel ast.SelectionSet, obj *model.BoundaryRuleEvaluation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, boundaryRuleEvaluationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("BoundaryRuleEvaluation")
+		case "boundary":
+			out.Values[i] = ec._BoundaryRuleEvaluation_boundary(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._BoundaryRuleEvaluation_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "effect":
+			out.Values[i] = ec._BoundaryRuleEvaluation_effect(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "applies":
+			out.Values[i] = ec._BoundaryRuleEvaluation_applies(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "error":
+			out.Values[i] = ec._BoundaryRuleEvaluation_error(ctx, field, obj)
+		case "reportOnly":
+			out.Values[i] = ec._BoundaryRuleEvaluation_reportOnly(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -59618,6 +61590,11 @@ func (ec *executionContext) marshalNAccessPointClient2ᚖgithubᚗcomᚋpartite�
 	return ec._AccessPointClient(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNAccessPointClientEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐAccessPointClientEdit(ctx context.Context, v any) (*model.AccessPointClientEdit, error) {
+	res, err := ec.unmarshalInputAccessPointClientEdit(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNAccessPointClientID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.AccessPointClient], error) {
 	var res common.EntityID[configuration.AccessPointClient]
 	err := res.UnmarshalGQL(v)
@@ -60250,6 +62227,56 @@ func (ec *executionContext) marshalNBoundaryCallerKind2githubᚗcomᚋpartiteᚑ
 	return v
 }
 
+func (ec *executionContext) marshalNBoundaryDecision2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecision(ctx context.Context, sel ast.SelectionSet, v model.BoundaryDecision) graphql.Marshaler {
+	return ec._BoundaryDecision(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNBoundaryDecision2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecision(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryDecision) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryDecision(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNBoundaryDecisionBoundary2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionBoundaryᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryDecisionBoundary) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBoundaryDecisionBoundary2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionBoundary(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNBoundaryDecisionBoundary2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionBoundary(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryDecisionBoundary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryDecisionBoundary(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNBoundaryDecisionOutcome2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionOutcome(ctx context.Context, v any) (model.BoundaryDecisionOutcome, error) {
+	var res model.BoundaryDecisionOutcome
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNBoundaryDecisionOutcome2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionOutcome(ctx context.Context, sel ast.SelectionSet, v model.BoundaryDecisionOutcome) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) marshalNBoundaryEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryEdge) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -60274,6 +62301,16 @@ func (ec *executionContext) marshalNBoundaryEdge2ᚖgithubᚗcomᚋpartiteᚑai�
 		return graphql.Null
 	}
 	return ec._BoundaryEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNBoundaryEffect2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryEffect(ctx context.Context, v any) (model.BoundaryEffect, error) {
+	var res model.BoundaryEffect
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNBoundaryEffect2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryEffect(ctx context.Context, sel ast.SelectionSet, v model.BoundaryEffect) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNBoundaryExplainInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryExplainInput(ctx context.Context, v any) (model.BoundaryExplainInput, error) {
@@ -60321,14 +62358,92 @@ func (ec *executionContext) marshalNBoundaryID2ᚕgithubᚗcomᚋpartiteᚑaiᚋ
 	return ret
 }
 
-func (ec *executionContext) unmarshalNBoundaryInjectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryInjectionKind(ctx context.Context, v any) (model.BoundaryInjectionKind, error) {
-	var res model.BoundaryInjectionKind
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
+func (ec *executionContext) marshalNBoundaryModification2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryModification) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBoundaryModification2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModification(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
-func (ec *executionContext) marshalNBoundaryInjectionKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryInjectionKind(ctx context.Context, sel ast.SelectionSet, v model.BoundaryInjectionKind) graphql.Marshaler {
-	return v
+func (ec *executionContext) marshalNBoundaryModification2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModification(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryModification) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryModification(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNBoundaryModificationEvaluation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationEvaluationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryModificationEvaluation) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBoundaryModificationEvaluation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationEvaluation(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNBoundaryModificationEvaluation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationEvaluation(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryModificationEvaluation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryModificationEvaluation(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNBoundaryModificationInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationInput(ctx context.Context, v any) (*model.BoundaryModificationInput, error) {
+	res, err := ec.unmarshalInputBoundaryModificationInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNBoundaryNamedExpression2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryNamedExpression) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBoundaryNamedExpression2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpression(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNBoundaryNamedExpression2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpression(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryNamedExpression) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryNamedExpression(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNBoundaryNamedExpressionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionInput(ctx context.Context, v any) (*model.BoundaryNamedExpressionInput, error) {
+	res, err := ec.unmarshalInputBoundaryNamedExpressionInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNBoundaryOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryOrderBy(ctx context.Context, v any) (model.BoundaryOrderBy, error) {
@@ -60341,13 +62456,70 @@ func (ec *executionContext) marshalNBoundaryOrderBy2githubᚗcomᚋpartiteᚑai�
 	return v
 }
 
-func (ec *executionContext) unmarshalNBoundaryToolKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolKind(ctx context.Context, v any) (model.BoundaryToolKind, error) {
-	var res model.BoundaryToolKind
+func (ec *executionContext) marshalNBoundaryRule2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryRule) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBoundaryRule2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRule(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNBoundaryRule2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRule(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryRule) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryRule(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNBoundaryRuleEvaluation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleEvaluationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BoundaryRuleEvaluation) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBoundaryRuleEvaluation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleEvaluation(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNBoundaryRuleEvaluation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleEvaluation(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryRuleEvaluation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._BoundaryRuleEvaluation(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNBoundaryRuleInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleInput(ctx context.Context, v any) (*model.BoundaryRuleInput, error) {
+	res, err := ec.unmarshalInputBoundaryRuleInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNBoundaryToolSourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolSourceKind(ctx context.Context, v any) (model.BoundaryToolSourceKind, error) {
+	var res model.BoundaryToolSourceKind
 	err := res.UnmarshalGQL(v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) marshalNBoundaryToolKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolKind(ctx context.Context, sel ast.SelectionSet, v model.BoundaryToolKind) graphql.Marshaler {
+func (ec *executionContext) marshalNBoundaryToolSourceKind2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolSourceKind(ctx context.Context, sel ast.SelectionSet, v model.BoundaryToolSourceKind) graphql.Marshaler {
 	return v
 }
 
@@ -63499,6 +65671,11 @@ func (ec *executionContext) unmarshalNNewAccessPointClient2githubᚗcomᚋpartit
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNNewAccessPointClientSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAccessPointClientSettings(ctx context.Context, v any) (*model.NewAccessPointClientSettings, error) {
+	res, err := ec.unmarshalInputNewAccessPointClientSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNNewAgent2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx context.Context, v any) (model.NewAgent, error) {
 	res, err := ec.unmarshalInputNewAgent(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -63507,6 +65684,11 @@ func (ec *executionContext) unmarshalNNewAgent2githubᚗcomᚋpartiteᚑaiᚋmes
 func (ec *executionContext) unmarshalNNewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx context.Context, v any) (*model.NewAgent, error) {
 	res, err := ec.unmarshalInputNewAgent(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNNewBoundary2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewBoundary(ctx context.Context, v any) (model.NewBoundary, error) {
+	res, err := ec.unmarshalInputNewBoundary(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNNewBoundaryAccessPointAssociation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewBoundaryAccessPointAssociation(ctx context.Context, v any) (*model.NewBoundaryAccessPointAssociation, error) {
@@ -65031,6 +67213,11 @@ func (ec *executionContext) unmarshalNUpdateAgent2githubᚗcomᚋpartiteᚑaiᚋ
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNUpdateBoundary2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateBoundary(ctx context.Context, v any) (model.UpdateBoundary, error) {
+	res, err := ec.unmarshalInputUpdateBoundary(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNUpdateClientTaskDefinition2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateClientTaskDefinition(ctx context.Context, v any) (model.UpdateClientTaskDefinition, error) {
 	res, err := ec.unmarshalInputUpdateClientTaskDefinition(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -65475,6 +67662,112 @@ func (ec *executionContext) marshalOAccessPoint2ᚖgithubᚗcomᚋpartiteᚑai�
 	return ec._AccessPoint(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalOAccessPointClientEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐAccessPointClientEditᚄ(ctx context.Context, v any) ([]*model.AccessPointClientEdit, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.AccessPointClientEdit, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNAccessPointClientEdit2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐAccessPointClientEdit(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOAccessPointClientID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.AccessPointClient], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.AccessPointClient], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNAccessPointClientID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOAccessPointClientID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.AccessPointClient]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNAccessPointClientID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalOAccessPointClientID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.AccessPointClient], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.AccessPointClient])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOAccessPointClientID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.AccessPointClient]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) unmarshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.AccessPointClientSecret], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]common.EntityID[configuration.AccessPointClientSecret], len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNAccessPointClientSecretID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, sel ast.SelectionSet, v []common.EntityID[configuration.AccessPointClientSecret]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNAccessPointClientSecretID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalOAccessPointID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.AccessPoint], error) {
 	if v == nil {
 		return nil, nil
@@ -65586,12 +67879,97 @@ func (ec *executionContext) unmarshalOBoundaryCallerInput2ᚖgithubᚗcomᚋpart
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) unmarshalOBoundaryInjectionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryInjectionInput(ctx context.Context, v any) (*model.BoundaryInjectionInput, error) {
+func (ec *executionContext) marshalOBoundaryDecision2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecision(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryDecision) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._BoundaryDecision(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOBoundaryDecisionReason2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionReason(ctx context.Context, v any) (*model.BoundaryDecisionReason, error) {
 	if v == nil {
 		return nil, nil
 	}
-	res, err := ec.unmarshalInputBoundaryInjectionInput(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
+	var res = new(model.BoundaryDecisionReason)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOBoundaryDecisionReason2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryDecisionReason(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryDecisionReason) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) unmarshalOBoundaryMemoryOperation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryMemoryOperation(ctx context.Context, v any) (*model.BoundaryMemoryOperation, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.BoundaryMemoryOperation)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOBoundaryMemoryOperation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryMemoryOperation(ctx context.Context, sel ast.SelectionSet, v *model.BoundaryMemoryOperation) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) unmarshalOBoundaryModificationInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationInputᚄ(ctx context.Context, v any) ([]*model.BoundaryModificationInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.BoundaryModificationInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNBoundaryModificationInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryModificationInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOBoundaryNamedExpressionInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionInputᚄ(ctx context.Context, v any) ([]*model.BoundaryNamedExpressionInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.BoundaryNamedExpressionInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNBoundaryNamedExpressionInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryNamedExpressionInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOBoundaryRuleInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleInputᚄ(ctx context.Context, v any) ([]*model.BoundaryRuleInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.BoundaryRuleInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNBoundaryRuleInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryRuleInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalOBoundaryToolInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐBoundaryToolInput(ctx context.Context, v any) (*model.BoundaryToolInput, error) {
@@ -66080,6 +68458,22 @@ func (ec *executionContext) marshalOMemoryInteractionProfile2ᚖgithubᚗcomᚋp
 		return graphql.Null
 	}
 	return ec._MemoryInteractionProfile(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMemoryInteractionProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.MemoryInteractionProfile], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.MemoryInteractionProfile])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMemoryInteractionProfileID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.MemoryInteractionProfile]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) marshalOMemoryObservation2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMemoryObservation(ctx context.Context, sel ast.SelectionSet, v *model.MemoryObservation) graphql.Marshaler {
@@ -66650,6 +69044,24 @@ func (ec *executionContext) unmarshalOModelSetRuleInput2ᚕᚖgithubᚗcomᚋpar
 	for i := range vSlice {
 		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
 		res[i], err = ec.unmarshalNModelSetRuleInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelSetRuleInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalONewAccessPointClientSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAccessPointClientSettingsᚄ(ctx context.Context, v any) ([]*model.NewAccessPointClientSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.NewAccessPointClientSettings, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNNewAccessPointClientSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAccessPointClientSettings(ctx, vSlice[i])
 		if err != nil {
 			return nil, err
 		}
@@ -67288,6 +69700,22 @@ func (ec *executionContext) marshalOSkill2ᚖgithubᚗcomᚋpartiteᚑaiᚋmesh�
 		return graphql.Null
 	}
 	return ec._Skill(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOSkillID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.Skill], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[configuration.Skill])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOSkillID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.Skill]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalOSkillSource2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐSkillSource(ctx context.Context, v any) (*model.SkillSource, error) {

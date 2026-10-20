@@ -120,7 +120,7 @@ func run(ctx context.Context) error {
 		for _, serverID := range a.McpServers {
 			selectors = append(selectors, mcp.ConnectionIDConnectionToolSelector(serverID))
 		}
-		toolProvider := scope.ContextProvider(nil, mcp.NewAgentToolsProvider(mcpGateway, selectors))
+		toolProvider := scope.ContextProvider(nil, mcp.NewAgentToolsProvider(mcpGateway, selectors, nil))
 		ab := builder.AddAgentNode(a.ID, a.InputMessage.toSchema(), a.Identity, a.TaskInstructions, a.Tags, a.Complexity.toModelComplexity(), toolProvider)
 		agentsByID[a.ID] = ab
 	}

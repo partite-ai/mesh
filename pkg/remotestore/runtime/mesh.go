@@ -77,6 +77,7 @@ func NewMeshProvider(
 	particleService *particle.Service,
 	particleLoader particle.Loader,
 	memoryService *memory.Service,
+	boundarySource *BoundarySource,
 	decisions boundary.DecisionRecorder,
 ) *MeshProvider {
 	rsc := &remoteStoreClient{
@@ -97,7 +98,7 @@ func NewMeshProvider(
 		particleService:        particleService,
 		particleLoader:         particleLoader,
 		memoryService:          memoryService,
-		boundarySource:         NewBoundarySource(serverURL, apiToken),
+		boundarySource:         boundarySource,
 		decisions:              decisions,
 	}
 }
@@ -201,17 +202,23 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInf
 	var builder mesh.Builder
 
 	// Each kind of tool says what its definitions and calls are, as
-	// boundary rules see them.
+	// boundary rules see them, with the names of the connections, particles
+	// and memory profiles the agents have, filled in as the agents are added.
+	connectionNames := map[string]string{}
+	particleNames := map[string]string{}
+	profileNames := map[string]string{}
+	taskDefUnion := make(map[string]task.TaskDefinition)
+	skillsByAgent := make(map[string][]skill.Skill)
 	toolDescribers := map[string]boundary.ToolDescriber{
-		"mcp":                   mcp.DescribeTool,
-		resource.ReadToolScheme: mcp.DescribeResourceReader,
-		"task":                  task.DescribeTool,
-		"particle":              particle.DescribeTool,
-		skill.URLScheme:         skill.DescribeTool,
+		"mcp":                   mcp.ToolDescriber(m.mcpGateway, connectionNames),
+		resource.ReadToolScheme: mcp.ResourceReaderDescriber,
+		"task":                  task.ToolDescriber(taskDefUnion),
+		"particle":              particle.ToolDescriber(m.particleLoader, particleNames),
+		skill.URLScheme:         skill.ToolDescriber(skillsByAgent),
 	}
 	if m.memoryService != nil {
 		for scheme := range m.memoryService.ToolExecutors() {
-			toolDescribers[scheme] = memory.DescribeTool
+			toolDescribers[scheme] = m.memoryService.ToolDescriber(profileNames)
 		}
 	}
 
@@ -221,8 +228,6 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInf
 	}
 
 	agentNodeBuilders := make(map[string]*mesh.AgentNodeBuilder)
-	taskDefUnion := make(map[string]task.TaskDefinition)
-	skillsByAgent := make(map[string][]skill.Skill)
 	addAgentVersion := func(agentVersionInfo *remotestore.AgentVersionInfo) (*mesh.AgentNodeBuilder, error) {
 		if b, ok := agentNodeBuilders[agentVersionInfo.AgentVersionID]; ok {
 			return b, nil
@@ -231,15 +236,22 @@ func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInf
 		selectors := make([]mcp.ConnectionToolSelector, 0, len(agentVersionInfo.McpConnections))
 		for _, conn := range agentVersionInfo.McpConnections {
 			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: conn})
+			connectionNames[conn.McpConnectionID] = conn.McpConnectionName
 		}
 		sources := []boundary.ContextSource{
-			mcp.NewAgentToolsProvider(m.mcpGateway, selectors),
+			mcp.NewAgentToolsProvider(m.mcpGateway, selectors, connectionNames),
 		}
 
+		for _, info := range agentVersionInfo.Particles {
+			particleNames[info.InstalledParticleID] = info.InstalledParticleName
+		}
 		if len(agentVersionInfo.Particles) > 0 && m.particleLoader != nil {
-			sources = append(sources, particle.NewAgentToolsProvider(m.particleLoader, remoteParticleAssociations(agentVersionInfo.Particles)))
+			sources = append(sources, particle.NewAgentToolsProvider(m.particleLoader, remoteParticleAssociations(agentVersionInfo.Particles), particleNames))
 		}
 
+		for _, info := range agentVersionInfo.MemoryProfiles {
+			profileNames[info.MemoryInteractionProfileID] = info.Name
+		}
 		if m.memoryService != nil && len(agentVersionInfo.MemoryProfiles) > 0 {
 			sources = append(sources, m.memoryService.AgentContextProvider(
 				meshVersionInfo.MeshID,

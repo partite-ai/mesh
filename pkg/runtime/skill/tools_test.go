@@ -208,8 +208,8 @@ func TestDuplicateName(t *testing.T) {
 	}
 }
 
-// allowEverything allows every injection.
-func allowEverything(boundary.Injection) bool { return true }
+// allowEverything allows everything provided.
+func allowEverything(boundary.Provided) bool { return true }
 
 func toolDefinitionsOf(p ContextProvider) ([]*externaltool.Definition, error) {
 	c, err := p.PrepareAllowedContext(context.Background(), nil, "", allowEverything)

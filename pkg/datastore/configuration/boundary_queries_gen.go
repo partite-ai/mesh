@@ -94,7 +94,7 @@ func (q *generatedBoundaryQueries) AttachMeshBoundary(ctx context.Context, meshI
 
 }
 
-func (q *generatedBoundaryQueries) CreateBoundary(ctx context.Context, name string, document string) (*Boundary, error) {
+func (q *generatedBoundaryQueries) CreateBoundary(ctx context.Context, name string, description optional.Optional[string], reportOnly bool) (*Boundary, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -108,14 +108,20 @@ func (q *generatedBoundaryQueries) CreateBoundary(ctx context.Context, name stri
 
 	sqlText__ += "INSERT INTO boundary ( "
 	sqlText__ += "name, "
-	sqlText__ += "document, "
+	sqlText__ += "description, "
+	sqlText__ += "report_only, "
 	sqlText__ += "created_at, "
 	sqlText__ += "updated_at "
 	sqlText__ += ") VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("name", name)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("document", document)
+	sqlText__ += vars__.CreatePlaceholder("description", converters.OptionalValuer(description, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("report_only", reportOnly)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "NOW(), "
@@ -131,6 +137,10 @@ func (q *generatedBoundaryQueries) CreateBoundary(ctx context.Context, name stri
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
 	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -158,8 +168,11 @@ func (q *generatedBoundaryQueries) CreateBoundary(ctx context.Context, name stri
 				case "name":
 					targets__[i__] = &result__.Name
 
-				case "document":
-					targets__[i__] = &result__.Document
+				case "description":
+					targets__[i__] = cvt__2
+
+				case "report_only":
+					targets__[i__] = &result__.ReportOnly
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -314,6 +327,10 @@ func (q *generatedBoundaryQueries) FindAccessPointBoundaries(ctx context.Context
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -323,8 +340,11 @@ func (q *generatedBoundaryQueries) FindAccessPointBoundaries(ctx context.Context
 			case "name":
 				targets__[i__] = &result__.Name
 
-			case "document":
-				targets__[i__] = &result__.Document
+			case "description":
+				targets__[i__] = cvt__2
+
+			case "report_only":
+				targets__[i__] = &result__.ReportOnly
 
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
@@ -462,6 +482,10 @@ func (q *generatedBoundaryQueries) FindAllBoundaries(ctx context.Context, params
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__5 := converters.OptionalScanner(&result__.Row.Description, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -471,8 +495,11 @@ func (q *generatedBoundaryQueries) FindAllBoundaries(ctx context.Context, params
 			case "name":
 				targets__[i__] = &result__.Row.Name
 
-			case "document":
-				targets__[i__] = &result__.Row.Document
+			case "description":
+				targets__[i__] = cvt__5
+
+			case "report_only":
+				targets__[i__] = &result__.Row.ReportOnly
 
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
@@ -729,6 +756,10 @@ func (q *generatedBoundaryQueries) FindMeshBoundaries(ctx context.Context, meshI
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -738,8 +769,11 @@ func (q *generatedBoundaryQueries) FindMeshBoundaries(ctx context.Context, meshI
 			case "name":
 				targets__[i__] = &result__.Name
 
-			case "document":
-				targets__[i__] = &result__.Document
+			case "description":
+				targets__[i__] = cvt__2
+
+			case "report_only":
+				targets__[i__] = &result__.ReportOnly
 
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
@@ -801,6 +835,10 @@ func (q *generatedBoundaryQueries) GetBoundary(ctx context.Context, id BoundaryI
 		return basicScanner{dest: dst__}
 	})
 
+	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
 	var targets__ []any
 
 	for row__, err__ := range rowIter__ {
@@ -825,8 +863,11 @@ func (q *generatedBoundaryQueries) GetBoundary(ctx context.Context, id BoundaryI
 				case "name":
 					targets__[i__] = &result__.Name
 
-				case "document":
-					targets__[i__] = &result__.Document
+				case "description":
+					targets__[i__] = cvt__2
+
+				case "report_only":
+					targets__[i__] = &result__.ReportOnly
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -859,7 +900,7 @@ func (q *generatedBoundaryQueries) GetBoundary(ctx context.Context, id BoundaryI
 
 }
 
-func (q *generatedBoundaryQueries) UpdateBoundary(ctx context.Context, id BoundaryID, name string, document string) (*Boundary, error) {
+func (q *generatedBoundaryQueries) UpdateBoundary(ctx context.Context, id BoundaryID, name string, description optional.Optional[string], reportOnly bool) (*Boundary, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -876,8 +917,14 @@ func (q *generatedBoundaryQueries) UpdateBoundary(ctx context.Context, id Bounda
 	sqlText__ += vars__.CreatePlaceholder("name", name)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += "document = "
-	sqlText__ += vars__.CreatePlaceholder("document", document)
+	sqlText__ += "description = "
+	sqlText__ += vars__.CreatePlaceholder("description", converters.OptionalValuer(description, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "report_only = "
+	sqlText__ += vars__.CreatePlaceholder("report_only", reportOnly)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += "updated_at = NOW() "
@@ -896,6 +943,10 @@ func (q *generatedBoundaryQueries) UpdateBoundary(ctx context.Context, id Bounda
 	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
 	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -923,8 +974,11 @@ func (q *generatedBoundaryQueries) UpdateBoundary(ctx context.Context, id Bounda
 				case "name":
 					targets__[i__] = &result__.Name
 
-				case "document":
-					targets__[i__] = &result__.Document
+				case "description":
+					targets__[i__] = cvt__2
+
+				case "report_only":
+					targets__[i__] = &result__.ReportOnly
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

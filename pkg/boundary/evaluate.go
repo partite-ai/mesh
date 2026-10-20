@@ -68,6 +68,9 @@ type Decision struct {
 	// theirs. They are set only when a modification applied. Rules read the
 	// arguments the agent gave.
 	Arguments map[string]any `json:"arguments,omitempty"`
+	// argumentSetters are, for each argument a modification set, the index in
+	// Modifications of the last one that set it.
+	argumentSetters map[string]int
 
 	Boundaries    []BoundaryRef       `json:"boundaries"`
 	Modifications []ModificationTrace `json:"modifications,omitempty"`
@@ -83,25 +86,22 @@ type BoundaryRef struct {
 	Name string `json:"name"`
 }
 
-// RuleTrace is how one rule evaluated. Match and When are true, false, or
-// the error the expression failed with. When is left out when it wasn't
-// evaluated.
+// RuleTrace is how one rule evaluated. When is true, false, or the error the
+// expression failed with.
 type RuleTrace struct {
 	Boundary   string `json:"boundary"`
 	Name       string `json:"name"`
 	Effect     Effect `json:"effect"`
-	Match      any    `json:"match"`
-	When       any    `json:"when,omitempty"`
+	When       any    `json:"when"`
 	ReportOnly bool   `json:"report_only,omitempty"`
 }
 
-// ModificationTrace is how one modification evaluated. Match and When are
-// as in RuleTrace; Error is the error an operation failed with.
+// ModificationTrace is how one modification evaluated. When is as in
+// RuleTrace; Error is the error an operation failed with.
 type ModificationTrace struct {
 	Boundary string `json:"boundary"`
 	Name     string `json:"name"`
-	Match    any    `json:"match"`
-	When     any    `json:"when,omitempty"`
+	When     any    `json:"when"`
 	Applied  bool   `json:"applied"`
 	Error    string `json:"error,omitempty"`
 }
@@ -156,21 +156,16 @@ func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decis
 			}
 			result := evaluatedRule{boundary: boundary, rule: rule, enforced: !trace.ReportOnly}
 
-			matched, failed := rule.match.eval(vars)
-			trace.Match = matched
-			if !failed && matched == true {
-				var when any
-				when, failed = rule.when.eval(vars)
-				trace.When = when
-				result.refuses = !failed && when == true
-			}
+			when, failed := rule.when.eval(vars)
+			trace.When = when
+			result.refuses = !failed && when == true
 			result.failed = failed
 			decision.Rules = append(decision.Rules, trace)
 			evaluated = append(evaluated, result)
 		}
 	}
 
-	decideOutcome(decision, evaluated)
+	decideOutcome(decision, evaluated, vars)
 	if decision.Refused() {
 		return decision
 	}
@@ -191,7 +186,7 @@ func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decis
 // first enforced rule that denies or fails denies; otherwise the first
 // enforced one that asks makes the call wait for approval; otherwise the
 // first report-only one says what would have happened.
-func decideOutcome(decision *Decision, evaluated []evaluatedRule) {
+func decideOutcome(decision *Decision, evaluated []evaluatedRule, vars map[string]any) {
 	// An expression that fails refuses, whatever the rule's effect.
 	denies := func(rule evaluatedRule) bool { return rule.failed || (rule.refuses && rule.rule.Effect == Deny) }
 	asks := func(rule evaluatedRule) bool { return !rule.failed && rule.refuses && rule.rule.Effect == Ask }
@@ -224,7 +219,7 @@ func decideOutcome(decision *Decision, evaluated []evaluatedRule) {
 		decision.Reason = ReasonError
 	} else {
 		decision.Reason = ReasonRule
-		decision.Message = refused.rule.Message
+		decision.Message = refused.rule.message.render(vars)
 	}
 }
 
@@ -243,19 +238,14 @@ func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *Mo
 				continue
 			}
 			trace := ModificationTrace{Boundary: boundary.Name, Name: modification.Name}
-			matched, failed := modification.match.eval(vars)
-			trace.Match = matched
-			if !failed && matched == true {
-				var when any
-				when, failed = modification.when.eval(vars)
-				trace.When = when
-				if !failed && when == true {
-					if err := modification.apply(decision, vars); err != nil {
-						trace.Error = err.Error()
-						failed = true
-					} else {
-						trace.Applied = true
-					}
+			when, failed := modification.when.eval(vars)
+			trace.When = when
+			if !failed && when == true {
+				if err := modification.apply(decision, vars); err != nil {
+					trace.Error = err.Error()
+					failed = true
+				} else {
+					trace.Applied = true
 				}
 			}
 			decision.Modifications = append(decision.Modifications, trace)
@@ -327,13 +317,19 @@ func (m *Modification) apply(decision *Decision, vars map[string]any) error {
 	if arguments != nil {
 		vars["arguments"] = NewJSONObject(arguments)
 		decision.Arguments = arguments
+		if decision.argumentSetters == nil {
+			decision.argumentSetters = map[string]int{}
+		}
+		for name := range m.setArguments {
+			decision.argumentSetters[name] = len(decision.Modifications)
+		}
 	}
 	return nil
 }
 
 // jsonValue evaluates an expression that gives any JSON value.
 func (e *expression) jsonValue(vars map[string]any) (any, error) {
-	out, _, err := e.program.Eval(vars)
+	out, err := e.run(vars)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +391,7 @@ func jsonOf(value ref.Val) (any, error) {
 func FixedArguments(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, tool Tool) []string {
 	vars := map[string]any{
 		"mesh":         mesh,
-		"route":        routeVariable(route),
+		"route":        route,
 		"tool":         tool,
 		"conversation": conversation,
 		"request":      request,
@@ -407,9 +403,6 @@ func FixedArguments(boundaries []*Boundary, mesh Mesh, route *Route, conversatio
 		}
 		for _, modification := range boundary.Modifications {
 			if modification.Action != ToolCall {
-				continue
-			}
-			if matched, failed := modification.match.eval(vars); failed || matched != true {
 				continue
 			}
 			if when, failed := modification.when.eval(vars); failed || when != true {
@@ -426,7 +419,7 @@ func FixedArguments(boundaries []*Boundary, mesh Mesh, route *Route, conversatio
 // tagValues evaluates an expression that gives a string or a list of
 // strings.
 func (e *expression) tagValues(vars map[string]any) ([]string, error) {
-	out, _, err := e.program.Eval(vars)
+	out, err := e.run(vars)
 	if err != nil {
 		return nil, err
 	}
@@ -465,13 +458,28 @@ func withTags(v any, tags Tags) any {
 	return v
 }
 
+// run evaluates the expression with vars. A variable that is a nil pointer,
+// such as the route of a conversation that names a mesh version directly, is
+// null.
+func (e *expression) run(vars map[string]any) (ref.Val, error) {
+	bound := make(map[string]any, len(vars))
+	for name, value := range vars {
+		if v := reflect.ValueOf(value); v.Kind() == reflect.Pointer && v.IsNil() {
+			value = types.NullValue
+		}
+		bound[name] = value
+	}
+	out, _, err := e.program.Eval(bound)
+	return out, err
+}
+
 // eval evaluates a boolean expression. A missing expression is true. It
 // returns the error message in place of the value when the expression fails.
 func (e *expression) eval(vars map[string]any) (any, bool) {
 	if e == nil {
 		return true, false
 	}
-	out, _, err := e.program.Eval(vars)
+	out, err := e.run(vars)
 	if err != nil {
 		return "error: " + err.Error(), true
 	}

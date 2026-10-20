@@ -90,6 +90,22 @@ models:
   - name: Boundary
     skip_create_parameters: true
     skip_update_parameters: true
+  - name: BoundaryRule
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Rule
+  - name: BoundaryModification
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Modification
+  - name: BoundaryModificationSetTag
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Modification Set Tag
+  - name: BoundaryModificationSetArgument
+    skip_create_parameters: true
+    skip_update_parameters: true
+    display_name: Boundary Modification Set Argument
 converters:
   - name: json
     database: sqlite

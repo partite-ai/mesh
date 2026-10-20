@@ -33,6 +33,7 @@ type ResolverRoot interface {
 	Agent() AgentResolver
 	AgentSnapshot() AgentSnapshotResolver
 	AgentVersion() AgentVersionResolver
+	ApiKey() ApiKeyResolver
 	Boundary() BoundaryResolver
 	ClientTaskAgentAssociation() ClientTaskAgentAssociationResolver
 	ClientTaskDefinition() ClientTaskDefinitionResolver
@@ -206,6 +207,7 @@ type ComplexityRoot struct {
 	ApiKey struct {
 		CreatedAt   func(childComplexity int) int
 		Description func(childComplexity int) int
+		DisplayKey  func(childComplexity int) int
 		ID          func(childComplexity int) int
 		Kid         func(childComplexity int) int
 		Name        func(childComplexity int) int
@@ -237,19 +239,84 @@ type ComplexityRoot struct {
 	}
 
 	Boundary struct {
-		AccessPoints func(childComplexity int) int
-		CreatedAt    func(childComplexity int) int
-		Document     func(childComplexity int) int
-		ID           func(childComplexity int) int
-		Meshes       func(childComplexity int) int
-		Name         func(childComplexity int) int
-		UpdatedAt    func(childComplexity int) int
-		Warnings     func(childComplexity int) int
+		AccessPoints  func(childComplexity int) int
+		CreatedAt     func(childComplexity int) int
+		Description   func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Meshes        func(childComplexity int) int
+		Modifications func(childComplexity int) int
+		Name          func(childComplexity int) int
+		ReportOnly    func(childComplexity int) int
+		Rules         func(childComplexity int) int
+		UpdatedAt     func(childComplexity int) int
+		Warnings      func(childComplexity int) int
+	}
+
+	BoundaryDecision struct {
+		Action        func(childComplexity int) int
+		Arguments     func(childComplexity int) int
+		Boundaries    func(childComplexity int) int
+		Boundary      func(childComplexity int) int
+		DecidedAt     func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Message       func(childComplexity int) int
+		Modifications func(childComplexity int) int
+		Outcome       func(childComplexity int) int
+		Reason        func(childComplexity int) int
+		Rule          func(childComplexity int) int
+		Rules         func(childComplexity int) int
+		Tags          func(childComplexity int) int
+		Tracing       func(childComplexity int) int
+		Variables     func(childComplexity int) int
+	}
+
+	BoundaryDecisionBoundary struct {
+		ID   func(childComplexity int) int
+		Name func(childComplexity int) int
 	}
 
 	BoundaryEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	BoundaryModification struct {
+		Action       func(childComplexity int) int
+		Name         func(childComplexity int) int
+		SetArguments func(childComplexity int) int
+		SetTags      func(childComplexity int) int
+		SetTracing   func(childComplexity int) int
+		When         func(childComplexity int) int
+	}
+
+	BoundaryModificationEvaluation struct {
+		Applied  func(childComplexity int) int
+		Boundary func(childComplexity int) int
+		Error    func(childComplexity int) int
+		Name     func(childComplexity int) int
+	}
+
+	BoundaryNamedExpression struct {
+		Expression func(childComplexity int) int
+		Name       func(childComplexity int) int
+	}
+
+	BoundaryRule struct {
+		Action     func(childComplexity int) int
+		Effect     func(childComplexity int) int
+		Message    func(childComplexity int) int
+		Name       func(childComplexity int) int
+		ReportOnly func(childComplexity int) int
+		When       func(childComplexity int) int
+	}
+
+	BoundaryRuleEvaluation struct {
+		Applies    func(childComplexity int) int
+		Boundary   func(childComplexity int) int
+		Effect     func(childComplexity int) int
+		Error      func(childComplexity int) int
+		Name       func(childComplexity int) int
+		ReportOnly func(childComplexity int) int
 	}
 
 	ClientTaskAgentAssociation struct {
@@ -1145,9 +1212,9 @@ type ComplexityRoot struct {
 		CreateAPIKey                     func(childComplexity int, name string, description *string, scopes []string) int
 		CreateAccessPoint                func(childComplexity int, input model.NewAccessPoint) int
 		CreateAccessPointClient          func(childComplexity int, input model.NewAccessPointClient) int
-		CreateAccessPointClientSecret    func(childComplexity int, accessPointClientID common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) int
+		CreateAccessPointClientSecret    func(childComplexity int, accessPointClientID *common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) int
 		CreateAgent                      func(childComplexity int, input model.NewAgent) int
-		CreateBoundary                   func(childComplexity int, document string) int
+		CreateBoundary                   func(childComplexity int, input model.NewBoundary) int
 		CreateClientTaskDefinition       func(childComplexity int, input model.NewClientTaskDefinition) int
 		CreateEmbeddingProfile           func(childComplexity int, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) int
 		CreateInstalledParticle          func(childComplexity int, input model.CreateInstalledParticleInput) int
@@ -1218,7 +1285,7 @@ type ComplexityRoot struct {
 		UpdateAccessPoint                func(childComplexity int, id common.EntityID[configuration.AccessPoint], input model.UpdateAccessPoint) int
 		UpdateAccessPointClient          func(childComplexity int, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) int
 		UpdateAgent                      func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
-		UpdateBoundary                   func(childComplexity int, id common.EntityID[configuration.Boundary], document string) int
+		UpdateBoundary                   func(childComplexity int, id common.EntityID[configuration.Boundary], input model.UpdateBoundary) int
 		UpdateClientTaskDefinition       func(childComplexity int, clientTaskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateClientTaskDefinition) int
 		UpdateEmbeddingProfile           func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
 		UpdateInput                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
@@ -2321,6 +2388,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ApiKey.Description(childComplexity), true
 
+	case "ApiKey.displayKey":
+		if e.ComplexityRoot.ApiKey.DisplayKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiKey.DisplayKey(childComplexity), true
+
 	case "ApiKey.id":
 		if e.ComplexityRoot.ApiKey.ID == nil {
 			break
@@ -2447,12 +2521,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Boundary.CreatedAt(childComplexity), true
 
-	case "Boundary.document":
-		if e.ComplexityRoot.Boundary.Document == nil {
+	case "Boundary.description":
+		if e.ComplexityRoot.Boundary.Description == nil {
 			break
 		}
 
-		return e.ComplexityRoot.Boundary.Document(childComplexity), true
+		return e.ComplexityRoot.Boundary.Description(childComplexity), true
 
 	case "Boundary.id":
 		if e.ComplexityRoot.Boundary.ID == nil {
@@ -2468,12 +2542,33 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Boundary.Meshes(childComplexity), true
 
+	case "Boundary.modifications":
+		if e.ComplexityRoot.Boundary.Modifications == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.Modifications(childComplexity), true
+
 	case "Boundary.name":
 		if e.ComplexityRoot.Boundary.Name == nil {
 			break
 		}
 
 		return e.ComplexityRoot.Boundary.Name(childComplexity), true
+
+	case "Boundary.reportOnly":
+		if e.ComplexityRoot.Boundary.ReportOnly == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.ReportOnly(childComplexity), true
+
+	case "Boundary.rules":
+		if e.ComplexityRoot.Boundary.Rules == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Boundary.Rules(childComplexity), true
 
 	case "Boundary.updatedAt":
 		if e.ComplexityRoot.Boundary.UpdatedAt == nil {
@@ -2489,6 +2584,125 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Boundary.Warnings(childComplexity), true
 
+	case "BoundaryDecision.action":
+		if e.ComplexityRoot.BoundaryDecision.Action == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Action(childComplexity), true
+
+	case "BoundaryDecision.arguments":
+		if e.ComplexityRoot.BoundaryDecision.Arguments == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Arguments(childComplexity), true
+
+	case "BoundaryDecision.boundaries":
+		if e.ComplexityRoot.BoundaryDecision.Boundaries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Boundaries(childComplexity), true
+
+	case "BoundaryDecision.boundary":
+		if e.ComplexityRoot.BoundaryDecision.Boundary == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Boundary(childComplexity), true
+
+	case "BoundaryDecision.decidedAt":
+		if e.ComplexityRoot.BoundaryDecision.DecidedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.DecidedAt(childComplexity), true
+
+	case "BoundaryDecision.id":
+		if e.ComplexityRoot.BoundaryDecision.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.ID(childComplexity), true
+
+	case "BoundaryDecision.message":
+		if e.ComplexityRoot.BoundaryDecision.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Message(childComplexity), true
+
+	case "BoundaryDecision.modifications":
+		if e.ComplexityRoot.BoundaryDecision.Modifications == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Modifications(childComplexity), true
+
+	case "BoundaryDecision.outcome":
+		if e.ComplexityRoot.BoundaryDecision.Outcome == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Outcome(childComplexity), true
+
+	case "BoundaryDecision.reason":
+		if e.ComplexityRoot.BoundaryDecision.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Reason(childComplexity), true
+
+	case "BoundaryDecision.rule":
+		if e.ComplexityRoot.BoundaryDecision.Rule == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Rule(childComplexity), true
+
+	case "BoundaryDecision.rules":
+		if e.ComplexityRoot.BoundaryDecision.Rules == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Rules(childComplexity), true
+
+	case "BoundaryDecision.tags":
+		if e.ComplexityRoot.BoundaryDecision.Tags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Tags(childComplexity), true
+
+	case "BoundaryDecision.tracing":
+		if e.ComplexityRoot.BoundaryDecision.Tracing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Tracing(childComplexity), true
+
+	case "BoundaryDecision.variables":
+		if e.ComplexityRoot.BoundaryDecision.Variables == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecision.Variables(childComplexity), true
+
+	case "BoundaryDecisionBoundary.id":
+		if e.ComplexityRoot.BoundaryDecisionBoundary.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecisionBoundary.ID(childComplexity), true
+
+	case "BoundaryDecisionBoundary.name":
+		if e.ComplexityRoot.BoundaryDecisionBoundary.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryDecisionBoundary.Name(childComplexity), true
+
 	case "BoundaryEdge.cursor":
 		if e.ComplexityRoot.BoundaryEdge.Cursor == nil {
 			break
@@ -2502,6 +2716,174 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BoundaryEdge.Node(childComplexity), true
+
+	case "BoundaryModification.action":
+		if e.ComplexityRoot.BoundaryModification.Action == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModification.Action(childComplexity), true
+
+	case "BoundaryModification.name":
+		if e.ComplexityRoot.BoundaryModification.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModification.Name(childComplexity), true
+
+	case "BoundaryModification.setArguments":
+		if e.ComplexityRoot.BoundaryModification.SetArguments == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModification.SetArguments(childComplexity), true
+
+	case "BoundaryModification.setTags":
+		if e.ComplexityRoot.BoundaryModification.SetTags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModification.SetTags(childComplexity), true
+
+	case "BoundaryModification.setTracing":
+		if e.ComplexityRoot.BoundaryModification.SetTracing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModification.SetTracing(childComplexity), true
+
+	case "BoundaryModification.when":
+		if e.ComplexityRoot.BoundaryModification.When == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModification.When(childComplexity), true
+
+	case "BoundaryModificationEvaluation.applied":
+		if e.ComplexityRoot.BoundaryModificationEvaluation.Applied == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModificationEvaluation.Applied(childComplexity), true
+
+	case "BoundaryModificationEvaluation.boundary":
+		if e.ComplexityRoot.BoundaryModificationEvaluation.Boundary == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModificationEvaluation.Boundary(childComplexity), true
+
+	case "BoundaryModificationEvaluation.error":
+		if e.ComplexityRoot.BoundaryModificationEvaluation.Error == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModificationEvaluation.Error(childComplexity), true
+
+	case "BoundaryModificationEvaluation.name":
+		if e.ComplexityRoot.BoundaryModificationEvaluation.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryModificationEvaluation.Name(childComplexity), true
+
+	case "BoundaryNamedExpression.expression":
+		if e.ComplexityRoot.BoundaryNamedExpression.Expression == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryNamedExpression.Expression(childComplexity), true
+
+	case "BoundaryNamedExpression.name":
+		if e.ComplexityRoot.BoundaryNamedExpression.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryNamedExpression.Name(childComplexity), true
+
+	case "BoundaryRule.action":
+		if e.ComplexityRoot.BoundaryRule.Action == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRule.Action(childComplexity), true
+
+	case "BoundaryRule.effect":
+		if e.ComplexityRoot.BoundaryRule.Effect == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRule.Effect(childComplexity), true
+
+	case "BoundaryRule.message":
+		if e.ComplexityRoot.BoundaryRule.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRule.Message(childComplexity), true
+
+	case "BoundaryRule.name":
+		if e.ComplexityRoot.BoundaryRule.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRule.Name(childComplexity), true
+
+	case "BoundaryRule.reportOnly":
+		if e.ComplexityRoot.BoundaryRule.ReportOnly == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRule.ReportOnly(childComplexity), true
+
+	case "BoundaryRule.when":
+		if e.ComplexityRoot.BoundaryRule.When == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRule.When(childComplexity), true
+
+	case "BoundaryRuleEvaluation.applies":
+		if e.ComplexityRoot.BoundaryRuleEvaluation.Applies == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRuleEvaluation.Applies(childComplexity), true
+
+	case "BoundaryRuleEvaluation.boundary":
+		if e.ComplexityRoot.BoundaryRuleEvaluation.Boundary == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRuleEvaluation.Boundary(childComplexity), true
+
+	case "BoundaryRuleEvaluation.effect":
+		if e.ComplexityRoot.BoundaryRuleEvaluation.Effect == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRuleEvaluation.Effect(childComplexity), true
+
+	case "BoundaryRuleEvaluation.error":
+		if e.ComplexityRoot.BoundaryRuleEvaluation.Error == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRuleEvaluation.Error(childComplexity), true
+
+	case "BoundaryRuleEvaluation.name":
+		if e.ComplexityRoot.BoundaryRuleEvaluation.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRuleEvaluation.Name(childComplexity), true
+
+	case "BoundaryRuleEvaluation.reportOnly":
+		if e.ComplexityRoot.BoundaryRuleEvaluation.ReportOnly == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BoundaryRuleEvaluation.ReportOnly(childComplexity), true
 
 	case "ClientTaskAgentAssociation.clientTaskDefinition":
 		if e.ComplexityRoot.ClientTaskAgentAssociation.ClientTaskDefinition == nil {
@@ -6449,7 +6831,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.CreateAccessPointClientSecret(childComplexity, args["accessPointClientID"].(common.EntityID[configuration.AccessPointClient]), args["expiresAt"].(*time.Time)), true
+		return e.ComplexityRoot.Mutation.CreateAccessPointClientSecret(childComplexity, args["accessPointClientID"].(*common.EntityID[configuration.AccessPointClient]), args["expiresAt"].(*time.Time)), true
 
 	case "Mutation.createAgent":
 		if e.ComplexityRoot.Mutation.CreateAgent == nil {
@@ -6473,7 +6855,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.CreateBoundary(childComplexity, args["document"].(string)), true
+		return e.ComplexityRoot.Mutation.CreateBoundary(childComplexity, args["input"].(model.NewBoundary)), true
 
 	case "Mutation.createClientTaskDefinition":
 		if e.ComplexityRoot.Mutation.CreateClientTaskDefinition == nil {
@@ -7325,7 +7707,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.UpdateBoundary(childComplexity, args["id"].(common.EntityID[configuration.Boundary]), args["document"].(string)), true
+		return e.ComplexityRoot.Mutation.UpdateBoundary(childComplexity, args["id"].(common.EntityID[configuration.Boundary]), args["input"].(model.UpdateBoundary)), true
 
 	case "Mutation.updateClientTaskDefinition":
 		if e.ComplexityRoot.Mutation.UpdateClientTaskDefinition == nil {
@@ -10223,13 +10605,16 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	opCtx := graphql.GetOperationContext(ctx)
 	ec := newExecutionContext(opCtx, e, make(chan graphql.DeferredResult))
 	inputUnmarshalMap := graphql.BuildUnmarshalerMap(
+		ec.unmarshalInputAccessPointClientEdit,
 		ec.unmarshalInputAccessPointIssuerInput,
 		ec.unmarshalInputApiKeyParticleCredentialInput,
 		ec.unmarshalInputBasicParticleCredentialInput,
 		ec.unmarshalInputBeginParticleOAuthExchangeInput,
 		ec.unmarshalInputBoundaryCallerInput,
 		ec.unmarshalInputBoundaryExplainInput,
-		ec.unmarshalInputBoundaryInjectionInput,
+		ec.unmarshalInputBoundaryModificationInput,
+		ec.unmarshalInputBoundaryNamedExpressionInput,
+		ec.unmarshalInputBoundaryRuleInput,
 		ec.unmarshalInputBoundaryToolInput,
 		ec.unmarshalInputClientTaskUIFormInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
@@ -10274,7 +10659,9 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputModelSetRuleInput,
 		ec.unmarshalInputNewAccessPoint,
 		ec.unmarshalInputNewAccessPointClient,
+		ec.unmarshalInputNewAccessPointClientSettings,
 		ec.unmarshalInputNewAgent,
+		ec.unmarshalInputNewBoundary,
 		ec.unmarshalInputNewBoundaryAccessPointAssociation,
 		ec.unmarshalInputNewBoundaryMeshAssociation,
 		ec.unmarshalInputNewClientTaskAgentAssociation,
@@ -10318,6 +10705,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUpdateAccessPoint,
 		ec.unmarshalInputUpdateAccessPointClient,
 		ec.unmarshalInputUpdateAgent,
+		ec.unmarshalInputUpdateBoundary,
 		ec.unmarshalInputUpdateClientTaskDefinition,
 		ec.unmarshalInputUpdateEmbeddingProfile,
 		ec.unmarshalInputUpdateInput,
@@ -11415,6 +11803,11 @@ type ApiKey
   name: String!
   description: String
   kid: String!
+  """
+  The key as it is shown to a person: the token sent as a bearer token, with
+  the secret replaced by an ellipsis, such as prt_ak_abc123_….
+  """
+  displayKey: String!
   scopes: [String!]!
   createdAt: Time!
   updatedAt: Time!
@@ -12497,14 +12890,14 @@ type Query {
   Checks an action against the boundaries that would apply to it, without
   running anything, and returns the trace of the decision.
   """
-  explainBoundaryDecision(input: BoundaryExplainInput!): JSON!
+  explainBoundaryDecision(input: BoundaryExplainInput!): BoundaryDecision!
 
   """
   The trace of a recorded boundary decision, by the decision ID a refused caller
   was given. Refusals are recorded, and so is what report-only rules would
   have refused. Null when no decision has the ID.
   """
-  boundaryDecision(decisionID: String!): JSON
+  boundaryDecision(decisionID: String!): BoundaryDecision
 }
 
 input NewBoundaryMeshAssociation {
@@ -13804,7 +14197,9 @@ type Mutation {
     memoryInteractionProfileIDs: [MemoryInteractionProfileID!]!
   ): DeleteResults!
 
+  "Creates an access point, with its clients."
   createAccessPoint(input: NewAccessPoint!): AccessPoint!
+  "Changes an access point, and creates, changes and deletes its clients."
   updateAccessPoint(id: AccessPointID!, input: UpdateAccessPoint!): AccessPoint!
   "Delete access points with their clients, secrets and signing keys."
   deleteAccessPoints(accessPointIDs: [AccessPointID!]!): DeleteResults!
@@ -13815,11 +14210,17 @@ type Mutation {
   deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
 
   """
-  Adds a secret to a client, so the client's secret can be replaced without
-  changing its client ID. The secret is in the result and is never readable
+  Makes a client secret. The secret is in the result and is never readable
   again.
+
+  Given a client, the secret is added to it, so the client's secret can be
+  replaced without changing its client ID. Left out, the secret is made
+  unattached: it signs nothing in until a client takes it with
+  createAccessPoint or updateAccessPoint. That lets a secret be made before
+  the client it is for has been saved, so it can be shown when it is asked
+  for. An unattached secret is discarded if nothing claims it.
   """
-  createAccessPointClientSecret(accessPointClientID: AccessPointClientID!, expiresAt: Time): CreateAccessPointClientSecretResult!
+  createAccessPointClientSecret(accessPointClientID: AccessPointClientID, expiresAt: Time): CreateAccessPointClientSecretResult!
   deleteAccessPointClientSecrets(accessPointClientSecretIDs: [AccessPointClientSecretID!]!): DeleteResults!
 
   """
@@ -13830,10 +14231,10 @@ type Mutation {
   """
   rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
 
-  "Saves a boundary from its YAML document. The document's name is the boundary's."
-  createBoundary(document: String!): Boundary!
-  "Replaces a boundary's document."
-  updateBoundary(id: BoundaryID!, document: String!): Boundary!
+  "Saves a boundary. A boundary that isn't valid is refused with every problem found, such as an expression that doesn't compile."
+  createBoundary(input: NewBoundary!): Boundary!
+  "Changes a boundary. Rules and modifications, when given, replace the whole list."
+  updateBoundary(id: BoundaryID!, input: UpdateBoundary!): Boundary!
   "Deletes boundaries, detaching them from their meshes and access points."
   deleteBoundaries(boundaryIDs: [BoundaryID!]!): DeleteResults!
 }
@@ -15609,6 +16010,8 @@ input NewAccessPoint {
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
   boundaries: [NewBoundaryAccessPointAssociation!]
+  "Clients to create with the access point."
+  clients: [NewAccessPointClientSettings!]
 }
 
 "Issuers and boundaries, when given, replace the access point's whole list."
@@ -15620,6 +16023,37 @@ input UpdateAccessPoint {
   clientTokenLifetimeSeconds: Int
   issuers: [AccessPointIssuerInput!]
   boundaries: [NewBoundaryAccessPointAssociation!]
+
+  "Clients to delete with this update, with their secrets."
+  deleteClientIDs: [AccessPointClientID!]
+
+  "Clients to change with this update."
+  updateClients: [AccessPointClientEdit!]
+
+  "Clients to create with this update."
+  createClients: [NewAccessPointClientSettings!]
+}
+
+"A client created with its access point, or with an update of it."
+input NewAccessPointClientSettings {
+  name: String!
+  "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
+  claims: JSON
+  "Unattached secrets, from createAccessPointClientSecret, for the client to take."
+  secretIDs: [AccessPointClientSecretID!]
+}
+
+"A change to one client of the access point updated."
+input AccessPointClientEdit {
+  id: AccessPointClientID!
+  name: String
+  claims: JSON
+
+  "Secrets of the client to delete."
+  deleteSecretIDs: [AccessPointClientSecretID!]
+
+  "Unattached secrets, from createAccessPointClientSecret, for the client to take."
+  addSecretIDs: [AccessPointClientSecretID!]
 }
 
 input NewAccessPointClient {
@@ -15642,10 +16076,10 @@ enum BoundaryOrderBy {
 }
 
 """
-A YAML document of rules that each refuse something in conversations on the
-meshes, or created through the access points, it is attached to: creating a
-conversation or a request, giving an agent a skill, memory profile or tool, or
-a tool call.
+Rules that each refuse something in conversations on the meshes, or created
+through the access points, it is attached to: creating a conversation or a
+request, giving an agent a skill, memory profile or tool, or a tool call. Its
+modifications set things on what those do.
 """
 type Boundary
   @goModel(
@@ -15653,8 +16087,20 @@ type Boundary
   ) {
   id: BoundaryID!
   name: String!
-  document: String!
-  "What is likely wrong with the stored boundary, such as a document that no longer parses."
+  description: String
+  "Every rule reports what it would refuse rather than refusing it, and no modification is made."
+  reportOnly: Boolean!
+  "The rules, in the order they were written."
+  rules: [BoundaryRule!]!
+  "The modifications, in the order they are made."
+  modifications: [BoundaryModification!]!
+  """
+  What is likely wrong with the stored boundary: an expression that no longer
+  compiles, or one that reads something that can be missing without checking
+  first, such as a field of a route that is null when a conversation names a
+  mesh version directly. Reading a field of null, or a claim or argument that
+  isn't there, fails, and a failing expression refuses the action.
+  """
   warnings: [String!]!
   meshes: [Mesh!]!
   accessPoints: [AccessPoint!]!
@@ -15676,8 +16122,114 @@ type BoundaryEdge {
 enum BoundaryAction {
   CONVERSATION_CREATE
   REQUEST_CREATE
-  CONTEXT_INJECT
+  "Runs for each skill an agent could be provided for a step."
+  SKILL_PROVIDE
+  "Runs for each tool an agent could be provided for a step."
+  TOOL_PROVIDE
+  "Runs for each memory search whose results an agent could be provided for a step."
+  MEMORY_SEARCH_PROVIDE
+  "Runs for the conversation's history, when an agent could be provided it for a step."
+  CONVERSATION_HISTORY_PROVIDE
   TOOL_CALL
+}
+
+enum BoundaryEffect {
+  "Refuses the action."
+  DENY
+  "Makes a tool call wait for the user to approve it. Only for TOOL_CALL."
+  ASK
+}
+
+"""
+A rule of a boundary. when is a CEL expression that decides whether the rule
+applies; a rule that leaves it out applies to every action of its kind.
+"""
+type BoundaryRule {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  effect: BoundaryEffect!
+  """
+  Told to whoever the rule refuses, or asks to approve. It can embed CEL
+  expressions as ${...}, which read what the rule's when reads, such as
+  "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+  A string value is put in as it is, anything else as JSON, and an expression
+  that fails as ?.
+  """
+  message: String
+  "The rule reports what it would refuse rather than refusing it."
+  reportOnly: Boolean!
+}
+
+"""
+A modification of a boundary: what the system sets on an action its rules
+allowed. when is a CEL expression that decides whether the modification
+applies, and can't read a tool call's arguments; a modification that leaves it
+out applies to every action of its kind. Each set expression is CEL.
+"""
+type BoundaryModification {
+  name: String!
+  "CONVERSATION_CREATE, REQUEST_CREATE or TOOL_CALL."
+  action: BoundaryAction!
+  when: String
+  "Tags set on what CONVERSATION_CREATE or REQUEST_CREATE creates, each with an expression that gives its values."
+  setTags: [BoundaryNamedExpression!]!
+  "For CONVERSATION_CREATE: an expression that gives whether the conversation is traced."
+  setTracing: String
+  "For TOOL_CALL: arguments set on the call, each with an expression that gives its value."
+  setArguments: [BoundaryNamedExpression!]!
+}
+
+type BoundaryNamedExpression {
+  name: String!
+  expression: String!
+}
+
+input NewBoundary {
+  name: String!
+  description: String
+  reportOnly: Boolean
+  rules: [BoundaryRuleInput!]
+  modifications: [BoundaryModificationInput!]
+}
+
+"Rules and modifications, when given, replace the boundary's whole list."
+input UpdateBoundary {
+  name: String
+  description: String
+  reportOnly: Boolean
+  rules: [BoundaryRuleInput!]
+  modifications: [BoundaryModificationInput!]
+}
+
+input BoundaryRuleInput {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  effect: BoundaryEffect!
+  """
+  Told to whoever the rule refuses, or asks to approve. It can embed CEL
+  expressions as ${...}, which read what the rule's when reads, such as
+  "Refunds over ${arguments.amount} need approval."; $${ writes a literal ${.
+  A string value is put in as it is, anything else as JSON, and an expression
+  that fails as ?.
+  """
+  message: String
+  reportOnly: Boolean
+}
+
+input BoundaryModificationInput {
+  name: String!
+  action: BoundaryAction!
+  when: String
+  setTags: [BoundaryNamedExpressionInput!]
+  setTracing: String
+  setArguments: [BoundaryNamedExpressionInput!]
+}
+
+input BoundaryNamedExpressionInput {
+  name: String!
+  expression: String!
 }
 
 enum BoundaryCallerKind {
@@ -15704,10 +16256,17 @@ input BoundaryExplainInput {
   conversationExternalID: String
   conversationTracing: Boolean! = true
   requestTags: [Tag!]
-  "For CONTEXT_INJECT, what an agent could be given."
-  injection: BoundaryInjectionInput
-  "For TOOL_CALL, the tool the agent calls."
+  "For SKILL_PROVIDE, the skill. Its name is looked up."
+  skillID: SkillID
+  "For TOOL_PROVIDE and TOOL_CALL, the tool."
   tool: BoundaryToolInput
+  """
+  For MEMORY_SEARCH_PROVIDE and CONVERSATION_HISTORY_PROVIDE, the memory
+  interaction profile. Its name is looked up.
+  """
+  memoryProfileID: MemoryInteractionProfileID
+  "For MEMORY_SEARCH_PROVIDE, the search's name."
+  memorySearchName: String
   "For TOOL_CALL, the arguments of the call, a JSON object."
   arguments: JSON
   """
@@ -15717,58 +16276,136 @@ input BoundaryExplainInput {
   accessPointID: AccessPointID
   """
   For CONVERSATION_CREATE and REQUEST_CREATE, who is calling; an API key when
-  left out. CONTEXT_INJECT and TOOL_CALL happen in the background, with no
-  caller.
+  left out. The other actions happen in the background, with no caller.
   """
   caller: BoundaryCallerInput
 }
 
-enum BoundaryInjectionKind {
+"""
+What checking an action against the boundaries that apply to it came to, with
+how each rule and modification evaluated.
+"""
+type BoundaryDecision {
+  "The decision ID a refused caller is given."
+  id: String!
+  action: BoundaryAction!
+  outcome: BoundaryDecisionOutcome!
+  "Why the decision refused, or would have. Null when it allowed."
+  reason: BoundaryDecisionReason
+  """
+  The boundary and rule or modification that decided: the first rule that
+  refused, by boundary name, then by the rule's place in its boundary, or a
+  modification that failed. Null when none did.
+  """
+  boundary: String
+  rule: String
+  "The message of the rule that decided. Null for an expression that failed."
+  message: String
+  """
+  The tags of what CONVERSATION_CREATE or REQUEST_CREATE creates, once
+  modifications set theirs. Null when no modification applied. Rules read the
+  tags the caller gave, not these.
+  """
+  tags: [Tag!]
+  "Whether a new conversation is traced, when a modification set it."
+  tracing: Boolean
+  """
+  The arguments of a tool call, once modifications set theirs. Null when no
+  modification applied. Rules read the arguments the agent gave.
+  """
+  arguments: JSON
+  "The boundaries checked, by name."
+  boundaries: [BoundaryDecisionBoundary!]!
+  "Every rule for the action, in the order they were checked."
+  rules: [BoundaryRuleEvaluation!]!
+  "The modifications for the action, in the order they were made, up to one that failed."
+  modifications: [BoundaryModificationEvaluation!]!
+  "The values the expressions read. See boundaryExpressionVariables for their fields."
+  variables: JSON!
+  decidedAt: Time!
+}
+
+enum BoundaryDecisionOutcome {
+  ALLOW
+  DENY
+  "Allowed, but a report-only rule or boundary would have denied it."
+  WOULD_DENY
+  "A tool call that waits for the user to approve it."
+  ASK
+  "An allowed tool call that a report-only rule would have made wait for approval."
+  WOULD_ASK
+}
+
+enum BoundaryDecisionReason {
+  "A rule applied."
+  RULE
+  "An expression or a modification failed, which refuses like a rule that applies."
+  ERROR
+}
+
+"""
+A boundary a decision checked, as it was then. The boundary may since have
+been renamed or deleted.
+"""
+type BoundaryDecisionBoundary {
+  id: BoundaryID!
+  name: String!
+}
+
+"How one rule evaluated."
+type BoundaryRuleEvaluation {
+  "The name of the rule's boundary."
+  boundary: String!
+  name: String!
+  effect: BoundaryEffect!
+  "Whether the rule's when was true."
+  applies: Boolean!
+  "The error the rule's when failed with. A rule that fails refuses."
+  error: String
+  "The rule, or its boundary, only reports what it would refuse."
+  reportOnly: Boolean!
+}
+
+"How one modification evaluated."
+type BoundaryModificationEvaluation {
+  "The name of the modification's boundary."
+  boundary: String!
+  name: String!
+  "Whether the modification set its values."
+  applied: Boolean!
+  "The error its when or one of its expressions failed with. A modification that fails refuses."
+  error: String
+}
+
+"Where a tool comes from."
+enum BoundaryToolSourceKind {
+  MCP
+  PARTICLE
+  CLIENT_TASK
+  RESOURCE_READER
   SKILL
-  MEMORY_PROFILE
-  MCP_TOOL
-  PARTICLE_TOOL
-  TASK
-  RESOURCE_READER
+  MEMORY
+}
+
+enum BoundaryMemoryOperation {
+  QUERY
+  WRITE
+  EXPAND
 }
 
 """
-What an agent could be given, for explaining CONTEXT_INJECT. Give what its
-kind has: id and name for a skill or a memory profile, connectionID and name
-for an MCP tool, installedParticleID and name for a particle tool, name for a
-task, and nothing more for read_resource.
-"""
-input BoundaryInjectionInput {
-  kind: BoundaryInjectionKind!
-  id: String
-  name: String
-  connectionID: String
-  installedParticleID: String
-}
-
-enum BoundaryToolKind {
-  MCP_TOOL
-  PARTICLE_TOOL
-  TASK
-  RESOURCE_READER
-  SKILL_TOOL
-  MEMORY_TOOL
-}
-
-"""
-A tool an agent calls, for explaining TOOL_CALL. Give what its kind has:
-connectionID and name for an MCP tool, installedParticleID and name for a
-particle tool, name for a task or a skill tool, profileID, operation and name
-for a memory tool, and nothing more for read_resource.
+A tool, for explaining TOOL_PROVIDE and TOOL_CALL. sourceID is the ID of what
+the tool comes from: an MCP connection, an installed particle, or a memory
+interaction profile. It is left out for the other kinds and for a memory
+expand tool. Its name is looked up, as it is when a conversation runs.
 """
 input BoundaryToolInput {
-  kind: BoundaryToolKind!
+  "The tool's name, as the agent sees it. Left out for RESOURCE_READER."
   name: String
-  connectionID: String
-  installedParticleID: String
-  profileID: String
-  "For a memory tool, what it does: query, write or expand."
-  operation: String
+  sourceKind: BoundaryToolSourceKind!
+  sourceID: ID
+  "Required for a MEMORY tool."
+  memoryOperation: BoundaryMemoryOperation
 }
 
 """
@@ -16031,6 +16668,8 @@ func (ec *executionContext) childFields_ApiKey(ctx context.Context, field graphq
 		return ec.fieldContext_ApiKey_description(ctx, field)
 	case "kid":
 		return ec.fieldContext_ApiKey_kid(ctx, field)
+	case "displayKey":
+		return ec.fieldContext_ApiKey_displayKey(ctx, field)
 	case "scopes":
 		return ec.fieldContext_ApiKey_scopes(ctx, field)
 	case "createdAt":
@@ -16093,8 +16732,14 @@ func (ec *executionContext) childFields_Boundary(ctx context.Context, field grap
 		return ec.fieldContext_Boundary_id(ctx, field)
 	case "name":
 		return ec.fieldContext_Boundary_name(ctx, field)
-	case "document":
-		return ec.fieldContext_Boundary_document(ctx, field)
+	case "description":
+		return ec.fieldContext_Boundary_description(ctx, field)
+	case "reportOnly":
+		return ec.fieldContext_Boundary_reportOnly(ctx, field)
+	case "rules":
+		return ec.fieldContext_Boundary_rules(ctx, field)
+	case "modifications":
+		return ec.fieldContext_Boundary_modifications(ctx, field)
 	case "warnings":
 		return ec.fieldContext_Boundary_warnings(ctx, field)
 	case "meshes":
@@ -16109,6 +16754,52 @@ func (ec *executionContext) childFields_Boundary(ctx context.Context, field grap
 	return nil, fmt.Errorf("no field named %q was found under type Boundary", field.Name)
 }
 
+func (ec *executionContext) childFields_BoundaryDecision(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_BoundaryDecision_id(ctx, field)
+	case "action":
+		return ec.fieldContext_BoundaryDecision_action(ctx, field)
+	case "outcome":
+		return ec.fieldContext_BoundaryDecision_outcome(ctx, field)
+	case "reason":
+		return ec.fieldContext_BoundaryDecision_reason(ctx, field)
+	case "boundary":
+		return ec.fieldContext_BoundaryDecision_boundary(ctx, field)
+	case "rule":
+		return ec.fieldContext_BoundaryDecision_rule(ctx, field)
+	case "message":
+		return ec.fieldContext_BoundaryDecision_message(ctx, field)
+	case "tags":
+		return ec.fieldContext_BoundaryDecision_tags(ctx, field)
+	case "tracing":
+		return ec.fieldContext_BoundaryDecision_tracing(ctx, field)
+	case "arguments":
+		return ec.fieldContext_BoundaryDecision_arguments(ctx, field)
+	case "boundaries":
+		return ec.fieldContext_BoundaryDecision_boundaries(ctx, field)
+	case "rules":
+		return ec.fieldContext_BoundaryDecision_rules(ctx, field)
+	case "modifications":
+		return ec.fieldContext_BoundaryDecision_modifications(ctx, field)
+	case "variables":
+		return ec.fieldContext_BoundaryDecision_variables(ctx, field)
+	case "decidedAt":
+		return ec.fieldContext_BoundaryDecision_decidedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryDecision", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryDecisionBoundary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_BoundaryDecisionBoundary_id(ctx, field)
+	case "name":
+		return ec.fieldContext_BoundaryDecisionBoundary_name(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryDecisionBoundary", field.Name)
+}
+
 func (ec *executionContext) childFields_BoundaryEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "node":
@@ -16117,6 +16808,84 @@ func (ec *executionContext) childFields_BoundaryEdge(ctx context.Context, field 
 		return ec.fieldContext_BoundaryEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type BoundaryEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryModification(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_BoundaryModification_name(ctx, field)
+	case "action":
+		return ec.fieldContext_BoundaryModification_action(ctx, field)
+	case "when":
+		return ec.fieldContext_BoundaryModification_when(ctx, field)
+	case "setTags":
+		return ec.fieldContext_BoundaryModification_setTags(ctx, field)
+	case "setTracing":
+		return ec.fieldContext_BoundaryModification_setTracing(ctx, field)
+	case "setArguments":
+		return ec.fieldContext_BoundaryModification_setArguments(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryModification", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryModificationEvaluation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "boundary":
+		return ec.fieldContext_BoundaryModificationEvaluation_boundary(ctx, field)
+	case "name":
+		return ec.fieldContext_BoundaryModificationEvaluation_name(ctx, field)
+	case "applied":
+		return ec.fieldContext_BoundaryModificationEvaluation_applied(ctx, field)
+	case "error":
+		return ec.fieldContext_BoundaryModificationEvaluation_error(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryModificationEvaluation", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryNamedExpression(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_BoundaryNamedExpression_name(ctx, field)
+	case "expression":
+		return ec.fieldContext_BoundaryNamedExpression_expression(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryNamedExpression", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryRule(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_BoundaryRule_name(ctx, field)
+	case "action":
+		return ec.fieldContext_BoundaryRule_action(ctx, field)
+	case "when":
+		return ec.fieldContext_BoundaryRule_when(ctx, field)
+	case "effect":
+		return ec.fieldContext_BoundaryRule_effect(ctx, field)
+	case "message":
+		return ec.fieldContext_BoundaryRule_message(ctx, field)
+	case "reportOnly":
+		return ec.fieldContext_BoundaryRule_reportOnly(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryRule", field.Name)
+}
+
+func (ec *executionContext) childFields_BoundaryRuleEvaluation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "boundary":
+		return ec.fieldContext_BoundaryRuleEvaluation_boundary(ctx, field)
+	case "name":
+		return ec.fieldContext_BoundaryRuleEvaluation_name(ctx, field)
+	case "effect":
+		return ec.fieldContext_BoundaryRuleEvaluation_effect(ctx, field)
+	case "applies":
+		return ec.fieldContext_BoundaryRuleEvaluation_applies(ctx, field)
+	case "error":
+		return ec.fieldContext_BoundaryRuleEvaluation_error(ctx, field)
+	case "reportOnly":
+		return ec.fieldContext_BoundaryRuleEvaluation_reportOnly(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type BoundaryRuleEvaluation", field.Name)
 }
 
 func (ec *executionContext) childFields_ClientTaskAgentAssociation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

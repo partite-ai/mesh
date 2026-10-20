@@ -24,6 +24,10 @@ import (
 // ErrInvalidToken reports a token an access point does not accept.
 var ErrInvalidToken = errors.New("invalid token")
 
+// ErrIssuerUnreachable reports a token whose issuer's key set can't be
+// fetched, and isn't held from before, so the token can't be checked for now.
+var ErrIssuerUnreachable = errors.New("the token's issuer can't be reached")
+
 // ReservedClaims are set by mesh on the tokens it issues, so a client's claims
 // may not name them.
 var ReservedClaims = []string{"iss", "sub", "aud", "exp", "nbf", "iat", "jti"}

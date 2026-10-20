@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"sync"
@@ -85,8 +86,8 @@ func TestKeySetCacheWaitsAfterAFailedFirstFetch(t *testing.T) {
 	ctx := context.Background()
 
 	for _, after := range []time.Duration{0, 30 * time.Second} {
-		if _, err := cache.keySet(ctx, stubURL, "k1", epoch.Add(after)); err == nil {
-			t.Fatalf("after %s: no error", after)
+		if _, err := cache.keySet(ctx, stubURL, "k1", epoch.Add(after)); !errors.Is(err, ErrIssuerUnreachable) {
+			t.Fatalf("after %s: err = %v, want ErrIssuerUnreachable", after, err)
 		}
 	}
 	if got := stub.fetches.Load(); got != 1 {

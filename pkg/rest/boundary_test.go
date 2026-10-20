@@ -42,25 +42,30 @@ func (f fixedBoundaries) ResolveBoundaryTarget(ctx context.Context, meshVersionI
 	return boundary.Mesh{ID: "m1", Name: "support"}, nil, boundary.NewCallerAttributes(caller, accessPointID, nil), boundaries, nil
 }
 
-func parsedBoundary(t *testing.T, document string) *boundary.Boundary {
+func compiledBoundary(t *testing.T, definition *boundary.Definition) *boundary.Boundary {
 	t.Helper()
-	parsed, err := boundary.Parse("p", document)
+	compiled, err := boundary.Compile("p", definition)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return parsed
+	return compiled
 }
 
 func TestBoundaryRefusals(t *testing.T) {
-	noInternalTags := parsedBoundary(t, `name: no-internal-tags
-rules:
-  - name: internal
-    action: conversation.create
-    when: conversation.tags.exists(t, t.startsWith("internal."))
-    effect: deny
-    message: Tags starting with internal. are reserved.
-`)
-	refuseAll := parsedBoundary(t, "name: nothing\nrules:\n  - name: everything\n    action: conversation.create\n    effect: deny\n")
+	noInternalTags := compiledBoundary(t, &boundary.Definition{
+		Name: "no-internal-tags",
+		Rules: []boundary.RuleDefinition{{
+			Name:    "internal",
+			Action:  boundary.ConversationCreate,
+			When:    `conversation.tags.exists(t, t.startsWith("internal."))`,
+			Effect:  boundary.Deny,
+			Message: "Tags starting with internal. are reserved.",
+		}},
+	})
+	refuseAll := compiledBoundary(t, &boundary.Definition{
+		Name:  "nothing",
+		Rules: []boundary.RuleDefinition{{Name: "everything", Action: boundary.ConversationCreate, Effect: boundary.Deny}},
+	})
 
 	for name, tc := range map[string]struct {
 		source     fixedBoundaries
@@ -145,14 +150,15 @@ rules:
 // A conversation is created with the tags and tracing the boundaries'
 // modifications set, whatever the client asked for.
 func TestAConversationGetsTheTagsModificationsMake(t *testing.T) {
-	stamp := parsedBoundary(t, `name: stamp
-modifications:
-  - name: team-from-token
-    action: conversation.create
-    set_tags:
-      team: caller.claims.team
-    set_tracing: 'false'
-`)
+	stamp := compiledBoundary(t, &boundary.Definition{
+		Name: "stamp",
+		Modifications: []boundary.ModificationDefinition{{
+			Name:       "team-from-token",
+			Action:     boundary.ConversationCreate,
+			SetTags:    map[string]string{"team": "caller.claims.team"},
+			SetTracing: "false",
+		}},
+	})
 	store, db := setupConversationStore(t)
 	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{accessPoint: []*boundary.Boundary{stamp}}, runtime.NewBoundaryDecisionStore(db))
 

@@ -83,7 +83,12 @@ type config struct {
 	// instance is kept.
 	WebhookHandlerIdleTimeout time.Duration `env:"WEBHOOK_HANDLER_IDLE_TIMEOUT" default:"1m"`
 	McpQueueDBPoolSize        int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
-	RequireAuth               bool          `env:"REQUIRE_AUTH" default:"false"`
+	// BoundaryCacheTTL is how long a mesh with cloud config keeps the
+	// boundaries it fetched for a mesh version, route and access point. A
+	// change to a boundary reaches it within this long. Zero fetches them for
+	// every check.
+	BoundaryCacheTTL time.Duration `env:"BOUNDARY_CACHE_TTL" default:"5s"`
+	RequireAuth      bool          `env:"REQUIRE_AUTH" default:"false"`
 	// McpTransportIdleTimeout is how long an open transport to an MCP server is
 	// kept between uses. The environment variable keeps its old name so a
 	// deployment setting it does not silently fall back to the default.
@@ -341,7 +346,7 @@ func run(ctx context.Context) error {
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
-			memorySettings)
+			memorySettings, conf.BoundaryCacheTTL)
 	}
 	if err != nil {
 		return err

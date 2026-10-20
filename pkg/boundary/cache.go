@@ -22,16 +22,21 @@ func NewCache() *Cache {
 	return &Cache{compiled: map[string]cachedBoundary{}}
 }
 
-// Boundary returns the compiled boundary id, saved at updatedAt with
-// document.
-func (c *Cache) Boundary(id string, updatedAt time.Time, document string) (*Boundary, error) {
+// Boundary returns the compiled boundary id, saved at updatedAt. load reads
+// its definition, and is called only when the boundary isn't compiled as it
+// was saved then.
+func (c *Cache) Boundary(id string, updatedAt time.Time, load func() (*Definition, error)) (*Boundary, error) {
 	c.mu.Lock()
 	cached, ok := c.compiled[id]
 	c.mu.Unlock()
 	if ok && cached.updatedAt.Equal(updatedAt) {
 		return cached.boundary, nil
 	}
-	compiled, err := Parse(id, document)
+	definition, err := load()
+	if err != nil {
+		return nil, fmt.Errorf("boundary %s: %w", id, err)
+	}
+	compiled, err := Compile(id, definition)
 	if err != nil {
 		return nil, fmt.Errorf("boundary %s: %w", id, err)
 	}

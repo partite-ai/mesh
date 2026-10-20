@@ -853,19 +853,39 @@ components:
           description: An ID an admin can look up to see why approval was asked for.
           type: string
     ApprovalTool:
-      description: >
-        The tool a call is for. `kind` is `mcp_tool`, `particle_tool`,
-        `task`, `resource_reader`, `skill_tool` or `memory_tool`, and the tool's details are under
-        the property named after it, such as `mcp_tool: {connection_id, name}`.
+      description: The tool a call is for.
       type: object
-      required: [kind, name]
+      required: [name, source]
       properties:
-        kind:
-          type: string
         name:
           description: The tool's name, as the agent sees it.
           type: string
-      additionalProperties: true
+        source:
+          $ref: "#/components/schemas/ApprovalToolSource"
+        memory:
+          description: What only a memory tool has, set only when `source.kind` is `memory`.
+          type: object
+          required: [operation]
+          properties:
+            operation:
+              description: What the memory tool does.
+              type: string
+              enum: [query, write, expand]
+    ApprovalToolSource:
+      description: >
+        Where a tool comes from. `id` and `name` are those of the MCP
+        connection, installed particle or memory interaction profile the tool
+        comes from, and are left out when there is none.
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [mcp, particle, client_task, resource_reader, skill, memory]
+        id:
+          type: string
+        name:
+          type: string
     ToolCallApprovalResponse:
       description: The response that completes a `tool_call_approval`.
       type: object

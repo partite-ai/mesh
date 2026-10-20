@@ -32,6 +32,10 @@ type remoteConfigProvider struct {
 	credentials credential.Service
 	serverURL   *url.URL
 	apiToken    string
+	// boundarySource fetches the boundaries that apply, for both the checks
+	// of the conversation API and the meshes conversations run, so they share
+	// one cache.
+	boundarySource *remoteruntime.BoundarySource
 
 	// mcpConnectionStore reads connections and their subscriptions over HTTP, and
 	// tunnelKeyStore has the configuration server check the credentials relays
@@ -64,6 +68,7 @@ func newRemoteConfigProvider(
 	webhookRuntime *webhook.Runtime,
 	filestoreBackend filestore.Backend,
 	memorySettings memorySettings,
+	boundaryCacheTTL time.Duration,
 ) (_ *remoteConfigProvider, err error) {
 	cloudURL, err := url.Parse(cloudBaseURL)
 	if err != nil {
@@ -117,6 +122,7 @@ func newRemoteConfigProvider(
 		credentials:     credentials,
 		serverURL:       serverURL,
 		apiToken:        apiToken,
+		boundarySource:  remoteruntime.NewBoundarySource(serverURL, apiToken, boundaryCacheTTL),
 		particleService: particleService,
 		particleLoader:  particleLoader,
 		memoryService:   held,
@@ -171,6 +177,7 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 		p.particleService,
 		p.particleLoader,
 		p.memoryService,
+		p.boundarySource,
 		decisions,
 	)
 }
@@ -180,7 +187,7 @@ func (p *remoteConfigProvider) AccessPointResolver() accesspoint.Resolver {
 }
 
 func (p *remoteConfigProvider) BoundarySource() rest.BoundarySource {
-	return remoteruntime.NewBoundarySource(p.serverURL, p.apiToken)
+	return p.boundarySource
 }
 
 func (p *remoteConfigProvider) Credentials() credential.Service {

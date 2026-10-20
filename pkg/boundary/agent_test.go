@@ -42,9 +42,9 @@ func (r *recordedDecisions) RecordDecision(ctx context.Context, decision *bounda
 	return nil
 }
 
-func mustParse(t *testing.T, document string) *boundary.Boundary {
+func mustCompile(t *testing.T, document string) *boundary.Boundary {
 	t.Helper()
-	parsed, err := boundary.Parse("b", document)
+	parsed, err := boundary.CompileYAML("b", document)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func newScope(t *testing.T, document string) (*boundary.ConversationScope, *reco
 	t.Helper()
 	decisions := &recordedDecisions{}
 	conversation := boundary.Conversation{Tags: boundary.Tags{"source": {"portal"}}}
-	return boundary.NewConversationScope([]*boundary.Boundary{mustParse(t, document)}, boundary.Mesh{ID: "m1"}, nil, conversation, decisions), decisions
+	return boundary.NewConversationScope([]*boundary.Boundary{mustCompile(t, document)}, boundary.Mesh{ID: "m1"}, nil, conversation, decisions), decisions
 }
 
 func taskNamed(name string) task.TaskDefinition {
@@ -84,13 +84,12 @@ func TestAnAgentIsGivenOnlyWhatItsBoundariesAllow(t *testing.T) {
 name: injections
 rules:
   - name: no-refunds-in-the-portal
-    action: context.inject
-    match: injection.name == "refunds"
-    when: '"portal" in conversation.tags["source"]'
+    action: skill.provide
+    when: skill.name == "refunds" && "portal" in conversation.tags["source"]
     effect: deny
   - name: no-internal-tasks
-    action: context.inject
-    match: injection.kind == "task" && injection.task.name.startsWith("internal_")
+    action: tool.provide
+    when: tool.source.kind == "client_task" && tool.name.startsWith("internal_")
     effect: deny
 `)
 	skills := []skill.Skill{{ID: "s1", Name: "refunds", Description: "Refunds."}, {ID: "s2", Name: "billing", Description: "Billing."}}
@@ -146,11 +145,17 @@ func TestAScopeWithNoBoundariesAllowsEverything(t *testing.T) {
 }
 
 // describers say what the tests' tool URLs call: an mcp:// URL is an MCP
-// tool, named by its path.
-var describers = map[string]boundary.ToolDescriber{
-	"mcp": func(toolURL *url.URL) (boundary.Tool, error) {
-		return boundary.MCPTool{ConnectionID: toolURL.Host, Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
-	},
+// tool, named by its path, that takes any object.
+var describers = map[string]boundary.ToolDescriber{"mcp": mcpDescriber{}}
+
+type mcpDescriber struct{}
+
+func (mcpDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
+	return boundary.MCPTool(toolURL.Host, "", strings.TrimPrefix(toolURL.Path, "/")), nil
+}
+
+func (mcpDescriber) PrepareToolInput(context.Context, conversation.Conversation, *url.URL) (boundary.ToolInputFetch, error) {
+	return boundary.FixedToolInput(messagetype.MessageTypeFromSerializableType(&serializable.TMap{})), nil
 }
 
 // A call to a kind of tool nothing describes is refused, so a new kind of
@@ -201,14 +206,12 @@ name: refunds
 rules:
   - name: small-refunds-only
     action: tool.call
-    match: tool.name == "refund"
-    when: arguments.amount > 100
+    when: '(tool.name == "refund") && (arguments.amount > 100)'
     effect: deny
     message: Refunds over 100 need a person.
   - name: watch-refunds
     action: tool.call
-    match: tool.name == "refund"
-    when: arguments.amount > 50
+    when: '(tool.name == "refund") && (arguments.amount > 50)'
     effect: deny
     report_only: true
 `)
@@ -245,11 +248,24 @@ rules:
 	}
 }
 
-// taskDescribers say what the tests' task:// URLs start.
-var taskDescribers = map[string]boundary.ToolDescriber{
-	"task": func(toolURL *url.URL) (boundary.Tool, error) {
-		return boundary.Task{Name: strings.TrimPrefix(toolURL.Path, "/")}.Tool(), nil
-	},
+// taskDescribers say what the tests' task:// URLs start, of definitions.
+func taskDescribers(definitions ...task.TaskDefinition) map[string]boundary.ToolDescriber {
+	byName := map[string]task.TaskDefinition{}
+	for _, definition := range definitions {
+		byName[definition.Name] = definition
+	}
+	return map[string]boundary.ToolDescriber{"task": task.ToolDescriber(byName)}
+}
+
+// refundTask is a task whose input is an amount, a currency, a note and a
+// reason.
+func refundTask(t *testing.T) task.TaskDefinition {
+	t.Helper()
+	schema, err := messagetype.MessageTypeFromRawJSONSchema([]byte(`{"type":"object","properties":{"amount":{"type":"number"},"currency":{"type":"string"},"note":{"type":"string"},"reason":{"type":"string"}},"required":["amount","currency"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task.TaskDefinition{Name: "refund", InputMessageType: schema}
 }
 
 // A fixed argument is taken out of the tool the agent is offered, and set on
@@ -260,18 +276,13 @@ name: fixed
 modifications:
   - name: portal-refunds
     action: tool.call
-    match: tool.kind == "task" && tool.name == "refund"
-    when: '"portal" in conversation.tags["source"]'
+    when: tool.source.kind == "client_task" && tool.name == "refund" && "portal" in conversation.tags["source"]
     set_arguments:
       currency: '"EUR"'
       reason: '"portal: " + arguments.note'
 `)
-	schema, err := messagetype.MessageTypeFromRawJSONSchema([]byte(`{"type":"object","properties":{"amount":{"type":"number"},"currency":{"type":"string"},"note":{"type":"string"},"reason":{"type":"string"}},"required":["amount","currency"]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	refund := task.TaskDefinition{Name: "refund", InputMessageType: schema}
-	c, err := scope.ContextProvider(taskDescribers, task.NewConfiguredToolsProvider([]task.TaskDefinition{refund, taskNamed("lookup")})).
+	refund := refundTask(t)
+	c, err := scope.ContextProvider(taskDescribers(refund), task.NewConfiguredToolsProvider([]task.TaskDefinition{refund, taskNamed("lookup")})).
 		PrepareAgentContext(context.Background(), testConversation{}, "r1")
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +304,7 @@ modifications:
 
 	var sent serializable.VMap
 	executor := recordingExecutor(func(input serializable.VMap) { sent = input })
-	req, err := scope.ToolExecutor(executor, taskDescribers).PrepareToolRequest(context.Background(), &externaltool.CallRequest{
+	req, err := scope.ToolExecutor(executor, taskDescribers(refund)).PrepareToolRequest(context.Background(), &externaltool.CallRequest{
 		Conversation: testConversation{},
 		RequestID:    "r1",
 		ToolURL:      &url.URL{Scheme: "task", Path: "/refund"},
@@ -305,6 +316,9 @@ modifications:
 	})
 	if err != nil || req == nil {
 		t.Fatalf("prepare: %v", err)
+	}
+	if err := req.Perform(context.Background()); err != nil {
+		t.Fatalf("perform: %v", err)
 	}
 	encoded, err := serializable.AppendJSON(nil, sent)
 	if err != nil {
@@ -319,6 +333,62 @@ modifications:
 	}
 	if len(*decisions) != 0 {
 		t.Errorf("an allowed call recorded %v", *decisions)
+	}
+}
+
+// An argument a modification sets that the tool doesn't take fails the
+// modification when the call is made, which refuses the call: a value of
+// another type, or an argument the tool has none of. A whole number in place
+// of an integer is taken.
+func TestASetArgumentTheToolDoesntTakeRefusesTheCall(t *testing.T) {
+	schema, err := messagetype.MessageTypeFromRawJSONSchema([]byte(`{"type":"object","properties":{"count":{"type":"integer"},"tenant":{"type":"string"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := task.TaskDefinition{Name: "lookup", InputMessageType: schema}
+	for name, tc := range map[string]struct {
+		set     string
+		refused string
+	}{
+		"a string":               {"tenant: 'conversation.tags.source.only()'", ""},
+		"a whole double":         {"count: '5.0'", ""},
+		"a list for a string":    {"tenant: 'conversation.tags.source'", `set_arguments tenant: the tool doesn't take ["portal"]`},
+		"a string for a number":  {"count: '\"5\"'", `set_arguments count: the tool doesn't take "5"`},
+		"an argument it has not": {"tenent: '\"acme\"'", "set_arguments tenent: the tool takes no argument tenent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scope, decisions := newScope(t, `
+name: fixed
+modifications:
+  - name: pin
+    action: tool.call
+    set_arguments:
+      `+tc.set+`
+`)
+			executor := &countingExecutor{}
+			req, err := scope.ToolExecutor(executor, taskDescribers(lookup)).PrepareToolRequest(context.Background(), &externaltool.CallRequest{
+				Conversation: testConversation{},
+				RequestID:    "r1",
+				ToolURL:      &url.URL{Scheme: "task", Path: "/lookup"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = req.Perform(context.Background())
+			if tc.refused == "" {
+				if err != nil || executor.performed != 1 || len(*decisions) != 0 {
+					t.Errorf("err %v, performed %d, recorded %v; want the call made", err, executor.performed, *decisions)
+				}
+				return
+			}
+			if err == nil || executor.performed != 0 || len(*decisions) != 1 {
+				t.Fatalf("err %v, performed %d, recorded %v; want the call refused", err, executor.performed, *decisions)
+			}
+			d := (*decisions)[0]
+			if d.Outcome != boundary.Denied || d.Reason != boundary.ReasonError || d.Rule != "pin" || len(d.Modifications) != 1 || d.Modifications[0].Applied || !strings.HasPrefix(d.Modifications[0].Error, tc.refused) {
+				t.Errorf("decision %+v, want a denial by pin, failing with %q", d, tc.refused)
+			}
+		})
 	}
 }
 
@@ -354,18 +424,18 @@ name: approvals
 rules:
   - name: confirm-refunds
     action: tool.call
-    match: tool.name == "refund"
+    when: tool.name == "refund"
     effect: ask
     message: Approve this refund?
 modifications:
   - name: euros
     action: tool.call
-    match: tool.name == "refund"
+    when: tool.name == "refund"
     set_arguments:
       currency: '"EUR"'
 `)
 	var sent *externaltool.CallRequest
-	executor := scope.ToolExecutor(callRecorder{prepared: func(call *externaltool.CallRequest) { sent = call }}, taskDescribers)
+	executor := scope.ToolExecutor(callRecorder{prepared: func(call *externaltool.CallRequest) { sent = call }}, taskDescribers(refundTask(t)))
 	refundURL := &url.URL{Scheme: "task", Path: "/refund"}
 
 	// Asked: the call waits on a tool call approval.
@@ -480,7 +550,7 @@ name: resume
 rules:
   - name: no-refunds
     action: tool.call
-    match: tool.name == "refund"
+    when: tool.name == "refund"
     effect: deny
 `)
 	var resumed *externaltool.ResumeRequest
@@ -495,7 +565,7 @@ rules:
 		WaitName:     "task.response",
 		Response:     externaltool.ResumeResponse{Value: serializable.VString("done")},
 	}
-	if _, err := scope.ToolExecutor(executor, taskDescribers).ResumeToolRequest(context.Background(), resume); err != nil {
+	if _, err := scope.ToolExecutor(executor, taskDescribers()).ResumeToolRequest(context.Background(), resume); err != nil {
 		t.Fatal(err)
 	}
 	if resumed != resume {

@@ -60,6 +60,10 @@ type AccessPointIssuerID = common.EntityID[AccessPointIssuer]
 type AccessPointClientID = common.EntityID[AccessPointClient]
 type AccessPointClientSecretID = common.EntityID[AccessPointClientSecret]
 type BoundaryID = common.EntityID[Boundary]
+type BoundaryRuleID = common.EntityID[BoundaryRule]
+type BoundaryModificationID = common.EntityID[BoundaryModification]
+type BoundaryModificationSetTagID = common.EntityID[BoundaryModificationSetTag]
+type BoundaryModificationSetArgumentID = common.EntityID[BoundaryModificationSetArgument]
 
 type LinkStableID string
 
@@ -123,6 +127,10 @@ func init() {
 	common.RegisterIDType[AccessPointClient]("capc")
 	common.RegisterIDType[AccessPointClientSecret]("caps")
 	common.RegisterIDType[Boundary]("cbnd")
+	common.RegisterIDType[BoundaryRule]("cbru")
+	common.RegisterIDType[BoundaryModification]("cbmo")
+	common.RegisterIDType[BoundaryModificationSetTag]("cbmt")
+	common.RegisterIDType[BoundaryModificationSetArgument]("cbma")
 }
 
 type Agent struct {
@@ -1417,37 +1425,56 @@ type accessPointClientQueries interface {
 
 // AccessPointClientSecret is one secret of a client. Only its hash is stored.
 type AccessPointClientSecret struct {
-	ID                  AccessPointClientSecretID `modelg:"pk,computed"`
-	AccessPointClientID AccessPointClientID       `modelg:"immutable"`
-	SecretHash          []byte                    `modelg:"immutable"`
+	ID AccessPointClientSecretID `modelg:"pk,computed"`
+	// AccessPointClientID is unset until a client takes this secret. An
+	// unattached secret signs nothing in, because a sign-in finds secrets
+	// through their client.
+	//
+	// That is what lets a secret be made before the client it is for has been
+	// saved, so it can be shown when it is asked for rather than after a save.
+	AccessPointClientID optional.Optional[AccessPointClientID]
+	SecretHash          []byte `modelg:"immutable"`
 	ExpiresAt           optional.Optional[time.Time]
 	LastUsedAt          optional.Optional[time.Time]
 	CreatedAt           time.Time `modelg:"computed"`
 }
 
 type accessPointClientSecretQueries interface {
-	createAccessPointClientSecret(ctx context.Context, accessPointClientID AccessPointClientID, secretHash []byte, expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, error)
+	createAccessPointClientSecret(ctx context.Context, accessPointClientID optional.Optional[AccessPointClientID], secretHash []byte, expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, error)
 	GetAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID) (*AccessPointClientSecret, error)
 	FindAccessPointClientSecrets(ctx context.Context, accessPointClientID AccessPointClientID) ([]*AccessPointClientSecret, error)
 	DeleteAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID) error
 	TouchAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID, lastUsedAt time.Time) error
+
+	// AttachAccessPointClientSecret claims an unattached secret for a client.
+	// It matches only a secret nothing has claimed, so attaching cannot move a
+	// secret from one client to another.
+	AttachAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID, accessPointClientID AccessPointClientID) (AccessPointClientSecretID, error)
+
+	// DeleteUnattachedAccessPointClientSecrets discards secrets nothing
+	// claimed, for the form that was filled in and then abandoned.
+	DeleteUnattachedAccessPointClientSecrets(ctx context.Context, createdBefore time.Time) error
 }
 
-// Boundary is a YAML document of rules that decide what callers may do with
-// the meshes and access points it is attached to. Name is the document's,
-// kept in a column so boundaries can be listed and found by name.
+// Boundary is a set of rules that decide what callers may do with the meshes
+// and access points it is attached to, and of modifications that set things on
+// what they do. Its rules and modifications are BoundaryRule and
+// BoundaryModification rows.
 type Boundary struct {
-	ID       BoundaryID `modelg:"pk,computed"`
-	Name     string
-	Document string
+	ID          BoundaryID `modelg:"pk,computed"`
+	Name        string
+	Description optional.Optional[string]
+	// ReportOnly makes every rule of the boundary report what it would
+	// refuse, rather than refuse it.
+	ReportOnly bool
 
 	CreatedAt time.Time `modelg:"computed"`
 	UpdatedAt time.Time `modelg:"computed"`
 }
 
 type boundaryQueries interface {
-	CreateBoundary(ctx context.Context, name string, document string) (*Boundary, error)
-	UpdateBoundary(ctx context.Context, id BoundaryID, name string, document string) (*Boundary, error)
+	CreateBoundary(ctx context.Context, name string, description optional.Optional[string], reportOnly bool) (*Boundary, error)
+	UpdateBoundary(ctx context.Context, id BoundaryID, name string, description optional.Optional[string], reportOnly bool) (*Boundary, error)
 	GetBoundary(ctx context.Context, id BoundaryID) (*Boundary, error)
 	DeleteBoundary(ctx context.Context, id BoundaryID) error
 	FindAllBoundaries(ctx context.Context, params *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[Boundary, string], error)
@@ -1467,4 +1494,71 @@ type boundaryQueries interface {
 	AttachMeshBoundary(ctx context.Context, meshID MeshID, boundaryID BoundaryID) error
 	DetachAccessPointBoundaries(ctx context.Context, accessPointID AccessPointID) error
 	AttachAccessPointBoundary(ctx context.Context, accessPointID AccessPointID, boundaryID BoundaryID) error
+}
+
+// BoundaryRule is one rule of a boundary. Position orders a boundary's rules
+// as they were written. An unset WhenExpression is one the rule leaves out.
+type BoundaryRule struct {
+	ID             BoundaryRuleID            `modelg:"pk,computed"`
+	BoundaryID     BoundaryID                `modelg:"immutable"`
+	Position       int                       `modelg:"immutable"`
+	Name           string                    `modelg:"immutable"`
+	Action         string                    `modelg:"immutable"`
+	WhenExpression optional.Optional[string] `modelg:"immutable"`
+	Effect         string                    `modelg:"immutable"`
+	Message        optional.Optional[string] `modelg:"immutable"`
+	ReportOnly     bool                      `modelg:"immutable"`
+}
+
+type boundaryRuleQueries interface {
+	CreateBoundaryRule(ctx context.Context, boundaryID BoundaryID, position int, name string, action string, whenExpression optional.Optional[string], effect string, message optional.Optional[string], reportOnly bool) (*BoundaryRule, error)
+	FindBoundaryRules(ctx context.Context, boundaryID BoundaryID) ([]*BoundaryRule, error)
+	DeleteBoundaryRules(ctx context.Context, boundaryID BoundaryID) error
+}
+
+// BoundaryModification is one modification of a boundary. Position orders a
+// boundary's modifications as they were written, which is the order they are
+// made in. An unset WhenExpression is one the modification leaves out.
+type BoundaryModification struct {
+	ID                   BoundaryModificationID    `modelg:"pk,computed"`
+	BoundaryID           BoundaryID                `modelg:"immutable"`
+	Position             int                       `modelg:"immutable"`
+	Name                 string                    `modelg:"immutable"`
+	Action               string                    `modelg:"immutable"`
+	WhenExpression       optional.Optional[string] `modelg:"immutable"`
+	SetTracingExpression optional.Optional[string] `modelg:"immutable"`
+}
+
+type boundaryModificationQueries interface {
+	CreateBoundaryModification(ctx context.Context, boundaryID BoundaryID, position int, name string, action string, whenExpression optional.Optional[string], setTracingExpression optional.Optional[string]) (*BoundaryModification, error)
+	FindBoundaryModifications(ctx context.Context, boundaryID BoundaryID) ([]*BoundaryModification, error)
+	DeleteBoundaryModifications(ctx context.Context, boundaryID BoundaryID) error
+}
+
+// BoundaryModificationSetTag is a tag a modification sets, with the
+// expression that gives its values.
+type BoundaryModificationSetTag struct {
+	ID             BoundaryModificationSetTagID `modelg:"pk,computed"`
+	ModificationID BoundaryModificationID       `modelg:"immutable"`
+	Name           string                       `modelg:"immutable"`
+	Expression     string                       `modelg:"immutable"`
+}
+
+type boundaryModificationSetTagQueries interface {
+	CreateBoundaryModificationSetTag(ctx context.Context, modificationID BoundaryModificationID, name string, expression string) (*BoundaryModificationSetTag, error)
+	FindBoundaryModificationSetTags(ctx context.Context, boundaryID BoundaryID) ([]*BoundaryModificationSetTag, error)
+}
+
+// BoundaryModificationSetArgument is a tool call argument a modification
+// sets, with the expression that gives its value.
+type BoundaryModificationSetArgument struct {
+	ID             BoundaryModificationSetArgumentID `modelg:"pk,computed"`
+	ModificationID BoundaryModificationID            `modelg:"immutable"`
+	Name           string                            `modelg:"immutable"`
+	Expression     string                            `modelg:"immutable"`
+}
+
+type boundaryModificationSetArgumentQueries interface {
+	CreateBoundaryModificationSetArgument(ctx context.Context, modificationID BoundaryModificationID, name string, expression string) (*BoundaryModificationSetArgument, error)
+	FindBoundaryModificationSetArguments(ctx context.Context, boundaryID BoundaryID) ([]*BoundaryModificationSetArgument, error)
 }

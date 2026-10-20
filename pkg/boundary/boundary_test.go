@@ -12,13 +12,13 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 )
 
-// parsed counts the boundaries tests parse, so each gets its own ID.
+// parsed counts the boundaries tests compile, so each gets its own ID.
 var parsed int
 
-func mustParse(t *testing.T, source string) *Boundary {
+func mustCompile(t *testing.T, source string) *Boundary {
 	t.Helper()
 	parsed++
-	boundary, err := Parse(fmt.Sprintf("b%d", parsed), source)
+	boundary, err := CompileYAML(fmt.Sprintf("b%d", parsed), source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ rules:
   - name: support-meshes-only
     action: conversation.create
     effect: deny
-    match: '!("support" in mesh.tags["team"])'
+    when: '!("support" in mesh.tags["team"])'
     message: Only support meshes can be used here.
   - name: no-internal-tags
     action: conversation.create
@@ -41,13 +41,12 @@ rules:
   - name: admin-report-admins-only
     action: request.create
     effect: deny
-    match: intent.name == "admin_report"
-    when: '!("admin" in caller.claims.roles)'
+    when: '(intent.name == "admin_report") && (!("admin" in caller.claims.roles))'
     message: Only admins can run the admin report.
 `
 
-func TestParseReportsEveryProblem(t *testing.T) {
-	_, err := Parse("b", `
+func TestCompileReportsEveryProblem(t *testing.T) {
+	_, err := CompileYAML("b", `
 rules:
   - name: a
     action: nothing.done
@@ -55,33 +54,29 @@ rules:
   - name: a
     action: conversation.create
     effect: deny
-    match: mesh.nmae == "x"
+    when: mesh.nmae == "x"
+  - name: b
+    action: conversation.create
+    effect: deny
     when: conversation.tags
 modifications:
   - name: m
 `)
-	var parseErr *ParseError
+	var parseErr *DefinitionError
 	if !errors.As(err, &parseErr) {
-		t.Fatalf("err = %v, want a ParseError", err)
+		t.Fatalf("err = %v, want a DefinitionError", err)
 	}
 	for _, want := range []string{
 		"name is required",
 		`modification "m": action must be conversation.create, request.create or tool.call`,
-		`rule "a": action must be one of conversation.create, request.create, context.inject, tool.call`,
+		`rule "a": action must be one of conversation.create, request.create, skill.provide, tool.provide, memory_search.provide, conversation_history.provide, tool.call`,
 		`rule "a": another rule has this name`,
-		`rule "a": match: 1:5: undefined field 'nmae'`,
-		`rule "a": when: must be true or false`,
+		`rule "a": when: 1:5: undefined field 'nmae'`,
+		`rule "b": when: must be true or false`,
 	} {
 		if !slices.ContainsFunc(parseErr.Problems, func(p string) bool { return strings.HasPrefix(p, want) }) {
 			t.Errorf("problems %q lack %q", parseErr.Problems, want)
 		}
-	}
-}
-
-func TestParseRefusesUnknownFields(t *testing.T) {
-	_, err := Parse("b", "name: x\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    efect: deny\n")
-	if err == nil || !strings.Contains(err.Error(), "efect") {
-		t.Fatalf("err = %v, want one naming efect", err)
 	}
 }
 
@@ -91,24 +86,27 @@ func TestEffectMustBeDeny(t *testing.T) {
 		if effect != "" {
 			source += "    effect: " + effect + "\n"
 		}
-		_, err := Parse("b", source)
+		_, err := CompileYAML("b", source)
 		if err == nil || !strings.Contains(err.Error(), "effect must be deny") {
 			t.Errorf("effect %q: err = %v, want effect must be deny", effect, err)
 		}
 	}
 }
 
-func TestMatchCannotReadTheCaller(t *testing.T) {
-	_, err := Parse("b", "name: x\nrules:\n  - name: a\n    action: conversation.create\n    effect: deny\n    match: caller.kind == 'api_key'\n")
-	if err == nil || !strings.Contains(err.Error(), "undeclared reference to 'caller'") {
-		t.Fatalf("err = %v, want caller undeclared in match", err)
+// An action made through the API can be checked against its caller.
+func TestAWhenCanReadTheCaller(t *testing.T) {
+	for _, action := range []string{"conversation.create", "request.create"} {
+		if _, err := CompileYAML("b", "name: x\nrules:\n  - name: a\n    action: "+action+"\n    effect: deny\n    when: caller.kind == 'api_key'\n"); err != nil {
+			t.Errorf("%s: %v", action, err)
+		}
 	}
 }
 
-// A tool is injected and called in the background, where there is no caller.
+// What an agent is provided, and its tool calls, happen in the background,
+// where there is no caller.
 func TestBackgroundActionsCannotReadTheCaller(t *testing.T) {
-	for _, action := range []string{"context.inject", "tool.call"} {
-		_, err := Parse("b", "name: x\nrules:\n  - name: a\n    action: "+action+"\n    effect: deny\n    when: caller.kind == 'api_key'\n")
+	for _, action := range []string{"skill.provide", "tool.provide", "memory_search.provide", "conversation_history.provide", "tool.call"} {
+		_, err := CompileYAML("b", "name: x\nrules:\n  - name: a\n    action: "+action+"\n    effect: deny\n    when: caller.kind == 'api_key'\n")
 		if err == nil || !strings.Contains(err.Error(), "undeclared reference to 'caller'") {
 			t.Errorf("%s: err = %v, want caller undeclared", action, err)
 		}
@@ -123,7 +121,7 @@ type scenario struct {
 	Conversation Conversation
 	Request      Request
 	Caller       Caller
-	Injection    Injection
+	Provided     Provided
 	Tool         Tool
 	Arguments    map[string]any
 }
@@ -134,12 +132,12 @@ func (s *scenario) check(boundaries []*Boundary) *Decision {
 	switch s.Action {
 	case ConversationCreate:
 		return CheckConversationCreate(boundaries, caller, s.Mesh, nil, s.Conversation)
-	case ContextInject:
-		return CheckContextInject(boundaries, s.Mesh, nil, s.Conversation, s.Request, s.Injection)
+	case RequestCreate:
+		return CheckRequestCreate(boundaries, caller, s.Mesh, nil, s.Conversation, s.Intent.Name, s.Request)
 	case ToolCall:
 		return CheckToolCall(boundaries, s.Mesh, nil, s.Conversation, s.Request, s.Tool, NewJSONObject(s.Arguments))
 	}
-	return CheckRequestCreate(boundaries, caller, s.Mesh, nil, s.Conversation, s.Intent.Name, s.Request)
+	return CheckProvide(boundaries, s.Mesh, nil, s.Conversation, s.Request, s.Provided)
 }
 
 func supportInput(action Action) *scenario {
@@ -154,7 +152,7 @@ func supportInput(action Action) *scenario {
 }
 
 func TestEvaluate(t *testing.T) {
-	boundaries := []*Boundary{mustParse(t, supportPortal)}
+	boundaries := []*Boundary{mustCompile(t, supportPortal)}
 
 	for name, tc := range map[string]struct {
 		change  func(*scenario)
@@ -213,8 +211,8 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestAnyEnforcedRuleRefuses(t *testing.T) {
-	intentX := mustParse(t, "name: guard\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    match: intent.name == 'x'\n")
-	intentChat := mustParse(t, "name: chat\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    match: intent.name == 'chat'\n")
+	intentX := mustCompile(t, "name: guard\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    when: intent.name == 'x'\n")
+	intentChat := mustCompile(t, "name: chat\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    when: intent.name == 'chat'\n")
 	input := supportInput(RequestCreate)
 
 	if d := input.check(nil); d.Outcome != Allowed {
@@ -229,9 +227,9 @@ func TestAnyEnforcedRuleRefuses(t *testing.T) {
 }
 
 func TestReportOnly(t *testing.T) {
-	reportOnlyRule := mustParse(t, "name: guard\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    message: no\n    report_only: true\n")
-	reportOnlyBoundary := mustParse(t, "name: narrow\nreport_only: true\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    match: intent.name == 'chat'\n")
-	enforced := mustParse(t, "name: enforced\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    message: enforced\n")
+	reportOnlyRule := mustCompile(t, "name: guard\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    message: no\n    report_only: true\n")
+	reportOnlyBoundary := mustCompile(t, "name: narrow\nreport_only: true\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    when: intent.name == 'chat'\n")
+	enforced := mustCompile(t, "name: enforced\nrules:\n  - name: a\n    action: request.create\n    effect: deny\n    message: enforced\n")
 	input := supportInput(RequestCreate)
 
 	d := input.check([]*Boundary{reportOnlyRule})
@@ -250,9 +248,9 @@ func TestReportOnly(t *testing.T) {
 }
 
 func TestFirstRefusalMessageWins(t *testing.T) {
-	b := mustParse(t, "name: b\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n    message: from b\n")
-	a := mustParse(t, "name: a\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n    message: from a\n")
-	c := mustParse(t, "name: c\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n    message: from c\n")
+	b := mustCompile(t, "name: b\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n    message: from b\n")
+	a := mustCompile(t, "name: a\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n    message: from a\n")
+	c := mustCompile(t, "name: c\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n    message: from c\n")
 	if d := supportInput(RequestCreate).check([]*Boundary{c, b, a}); d.Message != "from a" || d.Boundary != "a" {
 		t.Errorf("message = %q from %s, want the first boundary by name's", d.Message, d.Boundary)
 	}
@@ -260,7 +258,7 @@ func TestFirstRefusalMessageWins(t *testing.T) {
 
 // A boundary attached to both a mesh and an access point is checked once.
 func TestABoundaryGivenTwiceIsCheckedOnce(t *testing.T) {
-	a, err := Parse("bnd1", "name: a\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n")
+	a, err := CompileYAML("bnd1", "name: a\nrules:\n  - name: x\n    action: request.create\n    effect: deny\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +269,7 @@ func TestABoundaryGivenTwiceIsCheckedOnce(t *testing.T) {
 }
 
 func TestListedIntentsChecksTheRequestThatWouldBeMade(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: tagged
 rules:
   - name: tagged-requests-only
@@ -300,7 +298,7 @@ rules:
 }
 
 func TestAPIKeyCallersHaveEmptyClaimsAndAccessPoint(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: keys
 rules:
   - name: keys-or-agents
@@ -321,13 +319,13 @@ rules:
 }
 
 func TestATagReadsAsItsValues(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: tags
 rules:
   - name: support-only
     action: conversation.create
     effect: deny
-    match: '!("support" in mesh.tags["team"])'
+    when: '!("support" in mesh.tags["team"])'
   - name: needs-a-ticket
     action: conversation.create
     effect: deny
@@ -336,8 +334,8 @@ rules:
 	boundaries := []*Boundary{boundary}
 	input := supportInput(ConversationCreate)
 	input.Mesh.Tags = Tags{}
-	if d := input.check(boundaries); d.Rules[0].Match != true || d.Rule != "support-only" {
-		t.Errorf("untagged mesh: match %v, refused by %q; want true and support-only", d.Rules[0].Match, d.Rule)
+	if d := input.check(boundaries); d.Rules[0].When != true || d.Rule != "support-only" {
+		t.Errorf("untagged mesh: when %v, refused by %q; want true and support-only", d.Rules[0].When, d.Rule)
 	}
 	input.Mesh.Tags = Tags{"team": {"sales", "support"}}
 	if d := input.check(boundaries); d.Rule != "needs-a-ticket" {
@@ -350,7 +348,7 @@ rules:
 }
 
 func TestListedIntents(t *testing.T) {
-	boundaries := []*Boundary{mustParse(t, supportPortal)}
+	boundaries := []*Boundary{mustCompile(t, supportPortal)}
 	input := supportInput(RequestCreate)
 	listed := ListedIntents(boundaries, NewCallerAttributes(input.Caller, "", nil), input.Mesh, nil, input.Conversation, Request{Tags: Tags{}}, []string{"chat", "admin_report"})
 	if !slices.Equal(listed, []string{"chat"}) {
@@ -358,38 +356,64 @@ func TestListedIntents(t *testing.T) {
 	}
 }
 
-func TestContextInjectRulesWorkAcrossKinds(t *testing.T) {
-	boundary := mustParse(t, `
-name: injections
+// What an agent could be provided is checked by the action of its kind, which
+// reads it by its variable.
+func TestProvideRulesReadWhatIsProvided(t *testing.T) {
+	boundary := mustCompile(t, `
+name: provided
 rules:
-  - name: nothing-internal
-    action: context.inject
-    match: injection.name.startsWith("internal_")
+  - name: no-internal-tools
+    action: tool.provide
+    when: tool.name.startsWith("internal_")
     effect: deny
   - name: no-refund-skill-in-the-portal
-    action: context.inject
-    match: injection.skill.name == "refunds"
-    when: '"portal" in conversation.tags["source"]'
+    action: skill.provide
+    when: skill.name == "refunds" && "portal" in conversation.tags["source"]
+    effect: deny
+  - name: no-billing-memory
+    action: memory_search.provide
+    when: memory_search.profile.name == "billing"
+    effect: deny
+  - name: no-history-from-billing
+    action: conversation_history.provide
+    when: conversation_history.profile.name == "billing"
+    effect: deny
+  - name: no-crm-connection
+    action: tool.provide
+    when: tool.source.kind == "mcp" && tool.source.name == "crm"
+    effect: deny
+  - name: no-memory-writes
+    action: tool.provide
+    when: tool.source.kind == "memory" && tool.memory.operation == "write"
     effect: deny
 `)
+	if len(boundary.Warnings) != 0 {
+		t.Errorf("warnings = %q", boundary.Warnings)
+	}
 	boundaries := []*Boundary{boundary}
-	input := supportInput(ContextInject)
+	input := supportInput(ToolProvide)
 	input.Conversation.Tags = Tags{"source": {"portal"}}
+	billing := MemoryProfile{ID: "p1", Name: "billing"}
 	for name, tc := range map[string]struct {
-		injection Injection
-		refused   bool
+		provided Provided
+		refused  bool
 	}{
-		"an internal skill":         {Skill{ID: "s1", Name: "internal_notes"}.Injection(), true},
-		"an internal MCP tool":      {MCPTool{ConnectionID: "c1", Name: "internal_lookup"}.Injection(), true},
-		"an internal particle tool": {ParticleTool{InstalledParticleID: "p1", Name: "internal_audit"}.Injection(), true},
-		"the refunds skill":         {Skill{ID: "s2", Name: "refunds"}.Injection(), true},
-		"a memory profile":          {MemoryProfile{ID: "p1", Name: "refunds"}.Injection(), false},
-		"a task named refunds":      {Task{Name: "refunds"}.Injection(), false},
-		"read_resource":             {ResourceReader{}.Injection(), false},
-		"another skill":             {Skill{ID: "s3", Name: "billing"}.Injection(), false},
+		"an internal MCP tool":      {MCPTool("c1", "docs", "internal_lookup"), true},
+		"an internal particle tool": {ParticleTool("p1", "audit", "internal_audit"), true},
+		"a tool of the crm":         {MCPTool("c2", "crm", "lookup"), true},
+		"a tool of the docs":        {MCPTool("c1", "docs", "lookup"), false},
+		"the refunds skill":         {Skill{ID: "s2", Name: "refunds"}, true},
+		"another skill":             {Skill{ID: "s3", Name: "billing"}, false},
+		"a billing memory search":   {MemorySearch{Name: "recent", Profile: billing}, true},
+		"another memory search":     {MemorySearch{Name: "recent", Profile: MemoryProfile{ID: "p2", Name: "support"}}, false},
+		"the history from billing":  {ConversationHistory{Profile: billing}, true},
+		"a memory query tool":       {MemoryTool(&billing, MemoryOperationQuery, "recall"), false},
+		"a memory write tool":       {MemoryTool(&billing, MemoryOperationWrite, "remember"), true},
+		"a client task":             {ClientTaskTool("refunds"), false},
+		"read_resource":             {ResourceReaderTool(), false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			input.Injection = tc.injection
+			input.Provided = tc.provided
 			if d := input.check(boundaries); d.Refused() != tc.refused {
 				t.Errorf("refused = %v, want %v; rules %+v", d.Refused(), tc.refused, d.Rules)
 			}
@@ -398,19 +422,18 @@ rules:
 }
 
 func TestToolCallRulesReadTheArguments(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: refunds
 rules:
   - name: small-refunds-only
     action: tool.call
-    match: tool.kind == "mcp_tool" && tool.mcp_tool.connection_id == "c1" && tool.name == "refund"
-    when: '!has(arguments.amount) || arguments.amount > 100'
+    when: tool.source.kind == "mcp" && tool.source.id == "c1" && tool.name == "refund" && (!has(arguments.amount) || arguments.amount > 100)
     effect: deny
     message: Refunds over 100 need a person.
 `)
 	boundaries := []*Boundary{boundary}
 	input := supportInput(ToolCall)
-	input.Tool = MCPTool{ConnectionID: "c1", Name: "refund"}.Tool()
+	input.Tool = MCPTool("c1", "billing", "refund")
 	for name, tc := range map[string]struct {
 		arguments map[string]any
 		refused   bool
@@ -433,38 +456,32 @@ rules:
 	}
 }
 
-// Every kind of tool is told apart by its kind, and reads alike by its name.
-func TestToolsOfEveryKindShareKindAndName(t *testing.T) {
+// Every tool has its source set, and only a memory tool has memory set.
+func TestEveryToolHasASource(t *testing.T) {
+	profile := MemoryProfile{ID: "m1", Name: "billing"}
 	for _, tc := range []struct {
-		injection Injection
-		kind, id  string
+		tool   Tool
+		source ToolSource
+		memory *MemoryToolDetails
 	}{
-		{MCPTool{ConnectionID: "c1", Name: "search"}.Injection(), KindMCPTool, "c1/search"},
-		{ParticleTool{InstalledParticleID: "p1", Name: "search"}.Injection(), KindParticleTool, "p1/search"},
-		{Task{Name: "search"}.Injection(), KindTask, "search"},
+		{MCPTool("c1", "docs", "search"), ToolSource{Kind: ToolSourceMCP, ID: "c1", Name: "docs"}, nil},
+		{ParticleTool("p1", "audit", "search"), ToolSource{Kind: ToolSourceParticle, ID: "p1", Name: "audit"}, nil},
+		{ClientTaskTool("search"), ToolSource{Kind: ToolSourceClientTask}, nil},
+		{SkillTool("search"), ToolSource{Kind: ToolSourceSkill}, nil},
+		{MemoryTool(&profile, MemoryOperationQuery, "search"), ToolSource{Kind: ToolSourceMemory, ID: "m1", Name: "billing"}, &MemoryToolDetails{Operation: "query"}},
+		{MemoryTool(nil, MemoryOperationExpand, "search"), ToolSource{Kind: ToolSourceMemory}, &MemoryToolDetails{Operation: "expand"}},
 	} {
-		if tc.injection.Kind != tc.kind || tc.injection.ID != tc.id || tc.injection.Name != "search" {
-			t.Errorf("%+v, want %s %s search", tc.injection, tc.kind, tc.id)
+		if tc.tool.Name != "search" || tc.tool.Source != tc.source || (tc.tool.Memory == nil) != (tc.memory == nil) || (tc.memory != nil && *tc.tool.Memory != *tc.memory) {
+			t.Errorf("%+v, want the name search, source %+v and memory %+v", tc.tool, tc.source, tc.memory)
 		}
 	}
-	for _, tool := range []Tool{
-		MCPTool{ConnectionID: "c1", Name: "search"}.Tool(),
-		ParticleTool{InstalledParticleID: "p1", Name: "search"}.Tool(),
-		Task{Name: "search"}.Tool(),
-		SkillTool{Name: "search"}.Tool(),
-		MemoryTool{ProfileID: "m1", Operation: "query", Name: "search"}.Tool(),
-	} {
-		if tool.Name != "search" || tool.Kind == "" {
-			t.Errorf("%+v, want a kind and the name search", tool)
-		}
-	}
-	if r := (ResourceReader{}).Tool(); r.Kind != KindResourceReader || r.Name != "read_resource" {
+	if r := ResourceReaderTool(); r.Source.Kind != ToolSourceResourceReader || r.Name != "read_resource" {
 		t.Errorf("%+v", r)
 	}
 }
 
 func TestCallerReadsTheAccessPointTagsGiven(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: tiers
 rules:
   - name: free-tier
@@ -511,7 +528,7 @@ rules:
 // The rules judge what the caller gave, so a tag the system boundaries is never
 // refused.
 func TestModificationsSetTagsAfterTheRules(t *testing.T) {
-	boundaries := []*Boundary{mustParse(t, portalTags)}
+	boundaries := []*Boundary{mustCompile(t, portalTags)}
 	input := supportInput(ConversationCreate)
 	input.Conversation.Tags = Tags{"team": {"support"}, "source": {"web"}, "debug": {"1"}}
 	input.Caller.Claims["team"] = "sales"
@@ -546,7 +563,7 @@ func TestModificationsSetTagsAfterTheRules(t *testing.T) {
 }
 
 func TestAModificationSetsAListOfValues(t *testing.T) {
-	boundaries := []*Boundary{mustParse(t, portalTags)}
+	boundaries := []*Boundary{mustCompile(t, portalTags)}
 	input := supportInput(RequestCreate)
 	input.Request.Tags = Tags{"role": {"admin", "owner"}}
 	if d := input.check(boundaries); !slices.Equal(d.Tags["role"], []string{"agent"}) {
@@ -559,7 +576,7 @@ func TestAModificationSetsAListOfValues(t *testing.T) {
 }
 
 func TestAModificationThatFailsRefuses(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: strict
 modifications:
   - name: stamp-team
@@ -574,7 +591,7 @@ modifications:
 }
 
 func TestAReportOnlyBoundaryModifiesNothing(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: trial
 report_only: true
 modifications:
@@ -589,7 +606,7 @@ modifications:
 }
 
 func TestParseChecksModifications(t *testing.T) {
-	_, err := Parse("b", `
+	_, err := CompileYAML("b", `
 name: x
 rules:
   - name: same
@@ -597,7 +614,7 @@ rules:
     effect: deny
 modifications:
   - name: same
-    action: context.inject
+    action: tool.provide
     set_tags: {a: '"x"'}
   - name: empty
     action: request.create
@@ -608,9 +625,9 @@ modifications:
       "": '"x"'
       b: ''
 `)
-	var parseErr *ParseError
+	var parseErr *DefinitionError
 	if !errors.As(err, &parseErr) {
-		t.Fatalf("err = %v, want a ParseError", err)
+		t.Fatalf("err = %v, want a DefinitionError", err)
 	}
 	for _, want := range []string{
 		`modification "same": a rule or another modification has this name`,
@@ -629,7 +646,7 @@ modifications:
 // A modification sets whether a new conversation is traced. Rules judge what
 // the caller asked for.
 func TestAModificationSetsTracing(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: tracing
 modifications:
   - name: trace-the-portal
@@ -656,12 +673,12 @@ rules:
 // Rules judge the arguments the agent gave, and a modification's fixed ones
 // are set after.
 func TestToolCallRulesReadTheAgentsArguments(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: currency
 modifications:
   - name: euros
     action: tool.call
-    match: tool.name == "refund"
+    when: tool.name == "refund"
     set_arguments:
       currency: '"EUR"'
 rules:
@@ -671,7 +688,7 @@ rules:
     effect: deny
 `)
 	input := supportInput(ToolCall)
-	input.Tool = Task{Name: "refund"}.Tool()
+	input.Tool = ClientTaskTool("refund")
 	input.Arguments = map[string]any{"amount": 5.0}
 	d := input.check([]*Boundary{boundary})
 	if d.Outcome != Allowed || d.Arguments["currency"] != "EUR" || d.Arguments["amount"] != 5.0 {
@@ -680,13 +697,13 @@ rules:
 	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, input.Tool); !slices.Equal(fixed, []string{"currency"}) {
 		t.Errorf("fixed %v, want currency", fixed)
 	}
-	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, Task{Name: "lookup"}.Tool()); len(fixed) != 0 {
+	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, ClientTaskTool("lookup")); len(fixed) != 0 {
 		t.Errorf("another tool has fixed %v", fixed)
 	}
 }
 
 func TestParseChecksWhatEachModificationSets(t *testing.T) {
-	_, err := Parse("b", `
+	_, err := CompileYAML("b", `
 name: x
 modifications:
   - name: tags-on-a-call
@@ -706,9 +723,9 @@ modifications:
     action: conversation.create
     set_tracing: '"yes"'
 `)
-	var parseErr *ParseError
+	var parseErr *DefinitionError
 	if !errors.As(err, &parseErr) {
-		t.Fatalf("err = %v, want a ParseError", err)
+		t.Fatalf("err = %v, want a DefinitionError", err)
 	}
 	for _, want := range []string{
 		`modification "tags-on-a-call": set_tags is for conversation.create and request.create`,
@@ -725,7 +742,7 @@ modifications:
 
 // A fixed argument can be any JSON value, and only a JSON value.
 func TestFixedArgumentsAreJSON(t *testing.T) {
-	boundary := mustParse(t, `
+	boundary := mustCompile(t, `
 name: values
 modifications:
   - name: every-kind
@@ -741,7 +758,7 @@ modifications:
       object: '{"a": {"b": false}}'
 `)
 	input := supportInput(ToolCall)
-	input.Tool = Task{Name: "t"}.Tool()
+	input.Tool = ClientTaskTool("t")
 	d := input.check([]*Boundary{boundary})
 	encoded, err := json.Marshal(d.Arguments)
 	if err != nil {
@@ -751,7 +768,7 @@ modifications:
 		t.Errorf("arguments %s\nwant %s", encoded, want)
 	}
 
-	notJSON := mustParse(t, "name: keys\nmodifications:\n  - name: int-keys\n    action: tool.call\n    set_arguments:\n      m: '{1: 2}'\n")
+	notJSON := mustCompile(t, "name: keys\nmodifications:\n  - name: int-keys\n    action: tool.call\n    set_arguments:\n      m: '{1: 2}'\n")
 	if d := input.check([]*Boundary{notJSON}); d.Outcome != Denied || !strings.Contains(d.Modifications[0].Error, "must be a string") {
 		t.Errorf("a map with an int key: %s, %+v", d.Outcome, d.Modifications)
 	}
@@ -760,12 +777,12 @@ modifications:
 // A deny beats an ask, an ask beats report-only rules, and an ask is only
 // for tool calls.
 func TestAskRules(t *testing.T) {
-	ask := mustParse(t, "name: a\nrules:\n  - name: confirm\n    action: tool.call\n    effect: ask\n    message: Sure?\n")
-	deny := mustParse(t, "name: b\nrules:\n  - name: never\n    action: tool.call\n    effect: deny\n")
-	reportOnlyDeny := mustParse(t, "name: c\nreport_only: true\nrules:\n  - name: maybe\n    action: tool.call\n    effect: deny\n")
-	reportOnlyAsk := mustParse(t, "name: d\nreport_only: true\nrules:\n  - name: perhaps\n    action: tool.call\n    effect: ask\n")
+	ask := mustCompile(t, "name: a\nrules:\n  - name: confirm\n    action: tool.call\n    effect: ask\n    message: Sure?\n")
+	deny := mustCompile(t, "name: b\nrules:\n  - name: never\n    action: tool.call\n    effect: deny\n")
+	reportOnlyDeny := mustCompile(t, "name: c\nreport_only: true\nrules:\n  - name: maybe\n    action: tool.call\n    effect: deny\n")
+	reportOnlyAsk := mustCompile(t, "name: d\nreport_only: true\nrules:\n  - name: perhaps\n    action: tool.call\n    effect: ask\n")
 	input := supportInput(ToolCall)
-	input.Tool = Task{Name: "t"}.Tool()
+	input.Tool = ClientTaskTool("t")
 	for name, tc := range map[string]struct {
 		boundaries []*Boundary
 		outcome    Outcome
@@ -783,7 +800,101 @@ func TestAskRules(t *testing.T) {
 	if d := input.check([]*Boundary{ask}); d.Message != "Sure?" || d.Rule != "confirm" {
 		t.Errorf("ask decision %+v", d)
 	}
-	if _, err := Parse("b", "name: x\nrules:\n  - name: a\n    action: request.create\n    effect: ask\n"); err == nil || !strings.Contains(err.Error(), "effect ask is only for tool.call") {
+	if _, err := CompileYAML("b", "name: x\nrules:\n  - name: a\n    action: request.create\n    effect: ask\n"); err == nil || !strings.Contains(err.Error(), "effect ask is only for tool.call") {
 		t.Errorf("ask on request.create: %v", err)
+	}
+}
+
+// What can be missing reads as missing: a route a conversation doesn't have is
+// null, a part of an injection or tool not of its kind and an access point a
+// caller didn't come through are unset, and a tag name no tag holds is unset
+// though it reads as an empty list. Optional syntax reads past what's missing.
+func TestMissingValuesReadAsMissing(t *testing.T) {
+	conversationVars := func(route *Route, accessPoint *AccessPoint, tags Tags) map[string]any {
+		return map[string]any{
+			"mesh":         Mesh{Tags: tags},
+			"route":        route,
+			"conversation": Conversation{},
+			"caller":       CallerAttributes{Kind: string(CallerAPIKey), AccessPoint: accessPoint, Claims: NewJSONObject(map[string]any{"team": "ops"})},
+		}
+	}
+	noRoute := conversationVars(nil, nil, Tags{})
+	withRoute := conversationVars(&Route{ID: "r1", Name: "beta"}, &AccessPoint{ID: "ap1"}, Tags{"team": {"support"}})
+	toolVars := func(tool Tool) map[string]any {
+		return map[string]any{"mesh": Mesh{}, "route": (*Route)(nil), "tool": tool, "conversation": Conversation{}, "request": Request{}}
+	}
+
+	for _, tc := range []struct {
+		action Action
+		source string
+		vars   map[string]any
+		want   any
+	}{
+		{ConversationCreate, `route != null`, noRoute, false},
+		{ConversationCreate, `route != null`, withRoute, true},
+		{ConversationCreate, `route != null && route.name == "beta"`, noRoute, false},
+		{ConversationCreate, `route != null && route.name == "beta"`, withRoute, true},
+		{ConversationCreate, `route.?name.orValue("") == "beta"`, noRoute, false},
+		{ConversationCreate, `route.?name.orValue("") == "beta"`, withRoute, true},
+		{ConversationCreate, `has(caller.access_point)`, noRoute, false},
+		{ConversationCreate, `has(caller.access_point)`, withRoute, true},
+		{ConversationCreate, `has(mesh.tags.team)`, noRoute, false},
+		{ConversationCreate, `has(mesh.tags.team)`, withRoute, true},
+		{ConversationCreate, `"team" in mesh.tags`, noRoute, false},
+		{ConversationCreate, `"support" in mesh.tags["team"]`, noRoute, false},
+		{ConversationCreate, `"support" in mesh.tags["team"]`, withRoute, true},
+		{ConversationCreate, `mesh.tags.exists(name, name == "team")`, withRoute, true},
+		{ConversationCreate, `size(mesh.tags) == 1`, withRoute, true},
+		{ConversationCreate, `caller.claims.?team.orValue("") == "ops"`, noRoute, true},
+		{ConversationCreate, `caller.claims.?region.orValue("eu") == "eu"`, noRoute, true},
+		{ToolProvide, `has(tool.memory)`, toolVars(ClientTaskTool("approve")), false},
+		{ToolProvide, `has(tool.memory)`, toolVars(MemoryTool(nil, MemoryOperationExpand, "expand")), true},
+		{ToolProvide, `tool.memory.operation == "write"`, toolVars(ClientTaskTool("approve")), false},
+		{ToolProvide, `tool.source.name == ""`, toolVars(ClientTaskTool("approve")), true},
+	} {
+		compiled, err := compile(environments[tc.action].when, tc.source)
+		if err != nil {
+			t.Errorf("%s: %v", tc.source, err)
+			continue
+		}
+		if got, _ := compiled.eval(tc.vars); got != tc.want {
+			t.Errorf("%s with route %v: %v, want %v", tc.source, tc.vars["route"], got, tc.want)
+		}
+	}
+
+	// An unguarded read of a missing route fails, so a rule that makes it
+	// refuses rather than lets the action through.
+	compiled, err := compile(environments[ConversationCreate].when, `route.name == "beta"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, failed := compiled.eval(noRoute); !failed {
+		t.Error("reading the name of a missing route didn't fail")
+	}
+}
+
+// only() reads the one value of a list, and fails on a list of any other size.
+func TestOnlyReadsTheOneValueOfAList(t *testing.T) {
+	compiled, err := compileValue(environments[ConversationCreate].when, `conversation.tags.tenant.only()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		tenants []string
+		want    any
+	}{
+		{[]string{"acme"}, "acme"},
+		{nil, nil},
+		{[]string{"acme", "globex"}, nil},
+	} {
+		vars := map[string]any{"mesh": Mesh{}, "route": (*Route)(nil), "caller": CallerAttributes{}, "conversation": Conversation{Tags: Tags{"tenant": tc.tenants}}}
+		got, err := compiled.jsonValue(vars)
+		if tc.want == nil {
+			if err == nil {
+				t.Errorf("%v: got %v, want a failure", tc.tenants, got)
+			}
+		} else if err != nil || got != tc.want {
+			t.Errorf("%v: got %v, %v; want %v", tc.tenants, got, err, tc.want)
+		}
 	}
 }

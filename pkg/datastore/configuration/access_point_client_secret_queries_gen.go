@@ -38,6 +38,66 @@ func (q *generatedAccessPointClientSecretQueries) getDb() modelg.DB {
 
 var _ accessPointClientSecretQueries = (*generatedAccessPointClientSecretQueries)(nil)
 
+func (q *generatedAccessPointClientSecretQueries) AttachAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID, accessPointClientID AccessPointClientID) (AccessPointClientSecretID, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE access_point_client_secret "
+	sqlText__ += "SET access_point_client_id = "
+	sqlText__ += vars__.CreatePlaceholder("access_point_client_id", converters.EntityIDValuer(accessPointClientID))
+	sqlText__ += " "
+	sqlText__ += "WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "AND access_point_client_id IS NULL "
+	sqlText__ += "RETURNING access_point_client_secret.id; "
+
+	var result__ AccessPointClientSecretID
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				cvt__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
+
 func (q *generatedAccessPointClientSecretQueries) DeleteAccessPointClientSecret(ctx context.Context, id AccessPointClientSecretID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -52,6 +112,33 @@ func (q *generatedAccessPointClientSecretQueries) DeleteAccessPointClientSecret(
 
 	sqlText__ += "DELETE FROM access_point_client_secret WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedAccessPointClientSecretQueries) DeleteUnattachedAccessPointClientSecrets(ctx context.Context, createdBefore time.Time) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM access_point_client_secret "
+	sqlText__ += "WHERE access_point_client_id IS NULL "
+	sqlText__ += "AND created_at < "
+	sqlText__ += vars__.CreatePlaceholder("created_before", createdBefore)
 	sqlText__ += " "
 	sqlText__ += "; "
 
@@ -108,8 +195,10 @@ func (q *generatedAccessPointClientSecretQueries) FindAccessPointClientSecrets(c
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__1 := converters.EntityIDScanner(&result__.AccessPointClientID, func(dst__ *int64) sql.Scanner {
-			return basicScanner{dest: dst__}
+		cvt__1 := converters.OptionalScanner(&result__.AccessPointClientID, func(dst__ *AccessPointClientID) sql.Scanner {
+			return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+				return basicScanner{dest: dst__}
+			})
 		})
 
 		cvt__3 := converters.OptionalScanner(&result__.ExpiresAt, func(dst__ *time.Time) sql.Scanner {
@@ -195,8 +284,10 @@ func (q *generatedAccessPointClientSecretQueries) GetAccessPointClientSecret(ctx
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__1 := converters.EntityIDScanner(&result__.AccessPointClientID, func(dst__ *int64) sql.Scanner {
-		return basicScanner{dest: dst__}
+	cvt__1 := converters.OptionalScanner(&result__.AccessPointClientID, func(dst__ *AccessPointClientID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
 	})
 
 	cvt__3 := converters.OptionalScanner(&result__.ExpiresAt, func(dst__ *time.Time) sql.Scanner {
@@ -296,7 +387,7 @@ func (q *generatedAccessPointClientSecretQueries) TouchAccessPointClientSecret(c
 
 }
 
-func (q *generatedAccessPointClientSecretQueries) createAccessPointClientSecret(ctx context.Context, accessPointClientID AccessPointClientID, secretHash []byte, expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, error) {
+func (q *generatedAccessPointClientSecretQueries) createAccessPointClientSecret(ctx context.Context, accessPointClientID optional.Optional[AccessPointClientID], secretHash []byte, expiresAt optional.Optional[time.Time]) (*AccessPointClientSecret, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -314,7 +405,9 @@ func (q *generatedAccessPointClientSecretQueries) createAccessPointClientSecret(
 	sqlText__ += "expires_at, "
 	sqlText__ += "created_at "
 	sqlText__ += ") VALUES ( "
-	sqlText__ += vars__.CreatePlaceholder("access_point_client_id", converters.EntityIDValuer(accessPointClientID))
+	sqlText__ += vars__.CreatePlaceholder("access_point_client_id", converters.OptionalValuer(accessPointClientID, func(src__ AccessPointClientID) driver.Valuer {
+		return converters.EntityIDValuer(src__)
+	}))
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("secret_hash", secretHash)
@@ -340,8 +433,10 @@ func (q *generatedAccessPointClientSecretQueries) createAccessPointClientSecret(
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__1 := converters.EntityIDScanner(&result__.AccessPointClientID, func(dst__ *int64) sql.Scanner {
-		return basicScanner{dest: dst__}
+	cvt__1 := converters.OptionalScanner(&result__.AccessPointClientID, func(dst__ *AccessPointClientID) sql.Scanner {
+		return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
 	})
 
 	cvt__3 := converters.OptionalScanner(&result__.ExpiresAt, func(dst__ *time.Time) sql.Scanner {

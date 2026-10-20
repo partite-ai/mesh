@@ -21,6 +21,7 @@ type BoundarySource struct {
 	routes       configuration.RouteQueries
 	accessPoints configuration.AccessPointQueries
 	boundaries   configuration.BoundaryQueries
+	definitions  *BoundaryDefinitions
 	compiled     *boundary.Cache
 }
 
@@ -32,6 +33,7 @@ func NewBoundarySource(db *tx.DB) *BoundarySource {
 		routes:       configuration.NewRouteQueries(db),
 		accessPoints: configuration.NewAccessPointQueries(db),
 		boundaries:   configuration.NewBoundaryQueries(db),
+		definitions:  NewBoundaryDefinitions(db),
 		compiled:     boundary.NewCache(),
 	}
 }
@@ -48,7 +50,9 @@ func (s *BoundarySource) ResolveBoundaryTarget(ctx context.Context, meshVersionI
 	}
 	boundaries := make([]*boundary.Boundary, 0, len(stored.Boundaries))
 	for _, p := range stored.Boundaries {
-		compiled, err := s.compiled.Boundary(p.ID.ExternalRepresentation(), p.UpdatedAt, p.Document)
+		compiled, err := s.compiled.Boundary(p.ID.ExternalRepresentation(), p.UpdatedAt, func() (*boundary.Definition, error) {
+			return s.ReadDefinition(ctx, p)
+		})
 		if err != nil {
 			return boundary.Mesh{}, nil, boundary.CallerAttributes{}, nil, err
 		}
@@ -65,6 +69,17 @@ type StoredBoundaryTarget struct {
 	Route           *boundary.Route
 	AccessPointTags []*common.Tag
 	Boundaries      []*configuration.Boundary
+}
+
+// ReadDefinition reads a stored boundary's definition, in a transaction of
+// its own when the context has none.
+func (s *BoundarySource) ReadDefinition(ctx context.Context, stored *configuration.Boundary) (*boundary.Definition, error) {
+	ctx, _, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return s.definitions.Read(ctx, stored)
 }
 
 // StoredBoundaryTarget is ResolveBoundaryTarget without compiling the boundaries.

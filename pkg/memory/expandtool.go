@@ -43,6 +43,14 @@ func holdsRecordType(kinds []RecordType, kind RecordType) bool {
 	return false
 }
 
+// expansionToolInputs are the inputs of the tools that read around a record,
+// by name.
+var expansionToolInputs = map[string]messagetype.MessageType{
+	aroundQuoteTool:    aroundQuoteType{},
+	quoteOfFactTool:    recordType{parameter: factParameter},
+	factsOfSummaryTool: recordType{parameter: summaryParameter},
+}
+
 // expansionToolURL names one tool that reads around a record. It names the mesh
 // and the tool, with no profile: the tool takes the identity of a record rather
 // than a configuration.
