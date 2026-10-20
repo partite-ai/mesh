@@ -103,8 +103,8 @@ func TestAnIssuerMayNotUseTheAccessPointURL(t *testing.T) {
 	}
 }
 
-// A new client's secret signs in, and a client's claims may not set what mesh
-// sets on its tokens.
+// A new client has no secret until one is made for it, that secret signs in,
+// and a client's claims may not set what mesh sets on its tokens.
 func TestCreateAccessPointClient(t *testing.T) {
 	r := accessPointTestResolver(t)
 	created, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPoint, error) {
@@ -114,7 +114,7 @@ func TestCreateAccessPointClient(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = inTx(t, r.db, func(ctx context.Context) (*model.CreateAccessPointClientResult, error) {
+	_, err = inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClient, error) {
 		return r.Mutation().CreateAccessPointClient(ctx, model.NewAccessPointClient{
 			AccessPointID: created.ID, Name: "backend", Claims: graphql.OmittableOf[any](map[string]any{"sub": "someone"}),
 		})
@@ -123,7 +123,7 @@ func TestCreateAccessPointClient(t *testing.T) {
 		t.Errorf("reserved claim: err = %v", err)
 	}
 
-	result, err := inTx(t, r.db, func(ctx context.Context) (*model.CreateAccessPointClientResult, error) {
+	client, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClient, error) {
 		return r.Mutation().CreateAccessPointClient(ctx, model.NewAccessPointClient{
 			AccessPointID: created.ID, Name: "backend", Claims: graphql.OmittableOf[any](map[string]any{"team": "ops"}),
 		})
@@ -131,12 +131,37 @@ func TestCreateAccessPointClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccessPointClient: %v", err)
 	}
+	found, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClient, error) {
+		return r.Query().AccessPointClient(ctx, client.ID)
+	})
+	if err != nil || found == nil || found.AccessPointID != created.ID {
+		t.Fatalf("looked up client = %+v, %v", found, err)
+	}
+	secrets, err := inTx(t, r.db, func(ctx context.Context) ([]*configuration.AccessPointClientSecret, error) {
+		return r.AccessPointClient().Secrets(ctx, client)
+	})
+	if err != nil || len(secrets) != 0 {
+		t.Errorf("secrets of a new client = %v, %v; want none", secrets, err)
+	}
+
+	result, err := inTx(t, r.db, func(ctx context.Context) (*model.CreateAccessPointClientSecretResult, error) {
+		return r.Mutation().CreateAccessPointClientSecret(ctx, &client.ID, nil)
+	})
+	if err != nil {
+		t.Fatalf("CreateAccessPointClientSecret: %v", err)
+	}
 	if !strings.HasPrefix(result.Secret, "prt_cs_") {
 		t.Errorf("secret = %q", result.Secret)
 	}
-	client, _, err := confruntime.NewAccessPointResolver(r.db).MatchClient(context.Background(), created.ID.ExternalRepresentation(), result.Client.ClientID, result.Secret)
-	if err != nil || client.Claims["team"] != "ops" {
-		t.Errorf("client = %+v, err = %v", client, err)
+	foundSecret, err := inTx(t, r.db, func(ctx context.Context) (*configuration.AccessPointClientSecret, error) {
+		return r.Query().AccessPointClientSecret(ctx, result.ClientSecret.ID)
+	})
+	if err != nil || foundSecret == nil || foundSecret.AccessPointClientID.Value() != client.ID {
+		t.Errorf("looked up secret = %+v, %v", foundSecret, err)
+	}
+	matched, _, err := confruntime.NewAccessPointResolver(r.db).MatchClient(context.Background(), created.ID.ExternalRepresentation(), client.ClientID, result.Secret)
+	if err != nil || matched.Claims["team"] != "ops" {
+		t.Errorf("client = %+v, err = %v", matched, err)
 	}
 }
 

@@ -104,20 +104,22 @@ type ComplexityRoot struct {
 	}
 
 	AccessPointClient struct {
-		Claims    func(childComplexity int) int
-		ClientID  func(childComplexity int) int
-		CreatedAt func(childComplexity int) int
-		ID        func(childComplexity int) int
-		Name      func(childComplexity int) int
-		Secrets   func(childComplexity int) int
-		UpdatedAt func(childComplexity int) int
+		AccessPointID func(childComplexity int) int
+		Claims        func(childComplexity int) int
+		ClientID      func(childComplexity int) int
+		CreatedAt     func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Name          func(childComplexity int) int
+		Secrets       func(childComplexity int) int
+		UpdatedAt     func(childComplexity int) int
 	}
 
 	AccessPointClientSecret struct {
-		CreatedAt  func(childComplexity int) int
-		ExpiresAt  func(childComplexity int) int
-		ID         func(childComplexity int) int
-		LastUsedAt func(childComplexity int) int
+		AccessPointClientID func(childComplexity int) int
+		CreatedAt           func(childComplexity int) int
+		ExpiresAt           func(childComplexity int) int
+		ID                  func(childComplexity int) int
+		LastUsedAt          func(childComplexity int) int
 	}
 
 	AccessPointEdge struct {
@@ -362,11 +364,6 @@ type ComplexityRoot struct {
 		Partial  func(childComplexity int) int
 		Role     func(childComplexity int) int
 		Sequence func(childComplexity int) int
-	}
-
-	CreateAccessPointClientResult struct {
-		Client func(childComplexity int) int
-		Secret func(childComplexity int) int
 	}
 
 	CreateAccessPointClientSecretResult struct {
@@ -1469,6 +1466,8 @@ type ComplexityRoot struct {
 		APIKey                            func(childComplexity int, id common.EntityID[configuration.ApiKey]) int
 		APIKeys                           func(childComplexity int, first int, after *string, orderBy model.APIKeyOrderBy, order model.Order, query *string) int
 		AccessPoint                       func(childComplexity int, id common.EntityID[configuration.AccessPoint]) int
+		AccessPointClient                 func(childComplexity int, id common.EntityID[configuration.AccessPointClient]) int
+		AccessPointClientSecret           func(childComplexity int, id common.EntityID[configuration.AccessPointClientSecret]) int
 		AccessPoints                      func(childComplexity int, first int, after *string, orderBy model.AccessPointOrderBy, order model.Order, query *string) int
 		Agent                             func(childComplexity int, id common.EntityID[configuration.Agent]) int
 		AgentMeshCount                    func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
@@ -1914,6 +1913,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AccessPoint.UpdatedAt(childComplexity), true
 
+	case "AccessPointClient.accessPointID":
+		if e.ComplexityRoot.AccessPointClient.AccessPointID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessPointClient.AccessPointID(childComplexity), true
+
 	case "AccessPointClient.claims":
 		if e.ComplexityRoot.AccessPointClient.Claims == nil {
 			break
@@ -1962,6 +1968,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AccessPointClient.UpdatedAt(childComplexity), true
+
+	case "AccessPointClientSecret.accessPointClientID":
+		if e.ComplexityRoot.AccessPointClientSecret.AccessPointClientID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessPointClientSecret.AccessPointClientID(childComplexity), true
 
 	case "AccessPointClientSecret.createdAt":
 		if e.ComplexityRoot.AccessPointClientSecret.CreatedAt == nil {
@@ -3052,20 +3065,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ConversationTurnPart.Sequence(childComplexity), true
-
-	case "CreateAccessPointClientResult.client":
-		if e.ComplexityRoot.CreateAccessPointClientResult.Client == nil {
-			break
-		}
-
-		return e.ComplexityRoot.CreateAccessPointClientResult.Client(childComplexity), true
-
-	case "CreateAccessPointClientResult.secret":
-		if e.ComplexityRoot.CreateAccessPointClientResult.Secret == nil {
-			break
-		}
-
-		return e.ComplexityRoot.CreateAccessPointClientResult.Secret(childComplexity), true
 
 	case "CreateAccessPointClientSecretResult.clientSecret":
 		if e.ComplexityRoot.CreateAccessPointClientSecretResult.ClientSecret == nil {
@@ -8600,6 +8599,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.AccessPoint(childComplexity, args["id"].(common.EntityID[configuration.AccessPoint])), true
 
+	case "Query.accessPointClient":
+		if e.ComplexityRoot.Query.AccessPointClient == nil {
+			break
+		}
+
+		args, err := ec.field_Query_accessPointClient_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AccessPointClient(childComplexity, args["id"].(common.EntityID[configuration.AccessPointClient])), true
+
+	case "Query.accessPointClientSecret":
+		if e.ComplexityRoot.Query.AccessPointClientSecret == nil {
+			break
+		}
+
+		args, err := ec.field_Query_accessPointClientSecret_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AccessPointClientSecret(childComplexity, args["id"].(common.EntityID[configuration.AccessPointClientSecret])), true
+
 	case "Query.accessPoints":
 		if e.ComplexityRoot.Query.AccessPoints == nil {
 			break
@@ -12876,6 +12899,9 @@ type Query {
     query: String
   ): AccessPointsConnection!
   accessPoint(id: AccessPointID!): AccessPoint
+  accessPointClient(id: AccessPointClientID!): AccessPointClient
+  "A client secret, without the secret itself, which is only returned when it is made."
+  accessPointClientSecret(id: AccessPointClientSecretID!): AccessPointClientSecret
 
   boundaries(
     first: Int! = 10
@@ -14204,8 +14230,8 @@ type Mutation {
   "Delete access points with their clients, secrets and signing keys."
   deleteAccessPoints(accessPointIDs: [AccessPointID!]!): DeleteResults!
 
-  "Adds a client that signs in with a secret. The client's first secret is in the result and is never readable again."
-  createAccessPointClient(input: NewAccessPointClient!): CreateAccessPointClientResult!
+  "Adds a client. It has no secret until createAccessPointClientSecret makes one for it."
+  createAccessPointClient(input: NewAccessPointClient!): AccessPointClient!
   updateAccessPointClient(id: AccessPointClientID!, input: UpdateAccessPointClient!): AccessPointClient!
   deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
 
@@ -15944,6 +15970,7 @@ type AccessPointClient
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClient"
   ) {
   id: AccessPointClientID!
+  accessPointID: AccessPointID!
   clientId: String! @goField(name: "ClientID")
   name: String!
   "Copied into every token the client gets."
@@ -15959,6 +15986,8 @@ type AccessPointClientSecret
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientSecret"
   ) {
   id: AccessPointClientSecretID!
+  "The client that has the secret. Null until a client takes it."
+  accessPointClientID: AccessPointClientID
   expiresAt: Time
   "When the secret last signed in. A secret that stopped being used is safe to delete."
   lastUsedAt: Time
@@ -15974,12 +16003,6 @@ type AccessPointsConnection {
 type AccessPointEdge {
   node: AccessPoint!
   cursor: String!
-}
-
-type CreateAccessPointClientResult {
-  client: AccessPointClient!
-  "The client's first secret. It is returned only here."
-  secret: String!
 }
 
 type CreateAccessPointClientSecretResult {
@@ -16061,8 +16084,6 @@ input NewAccessPointClient {
   name: String!
   "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
   claims: JSON
-  "When the client's first secret expires."
-  secretExpiresAt: Time
 }
 
 input UpdateAccessPointClient {
@@ -16460,6 +16481,8 @@ func (ec *executionContext) childFields_AccessPointClient(ctx context.Context, f
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_AccessPointClient_id(ctx, field)
+	case "accessPointID":
+		return ec.fieldContext_AccessPointClient_accessPointID(ctx, field)
 	case "clientId":
 		return ec.fieldContext_AccessPointClient_clientId(ctx, field)
 	case "name":
@@ -16480,6 +16503,8 @@ func (ec *executionContext) childFields_AccessPointClientSecret(ctx context.Cont
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_AccessPointClientSecret_id(ctx, field)
+	case "accessPointClientID":
+		return ec.fieldContext_AccessPointClientSecret_accessPointClientID(ctx, field)
 	case "expiresAt":
 		return ec.fieldContext_AccessPointClientSecret_expiresAt(ctx, field)
 	case "lastUsedAt":
@@ -16976,16 +17001,6 @@ func (ec *executionContext) childFields_ConversationTurnPart(ctx context.Context
 		return ec.fieldContext_ConversationTurnPart_partial(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ConversationTurnPart", field.Name)
-}
-
-func (ec *executionContext) childFields_CreateAccessPointClientResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "client":
-		return ec.fieldContext_CreateAccessPointClientResult_client(ctx, field)
-	case "secret":
-		return ec.fieldContext_CreateAccessPointClientResult_secret(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type CreateAccessPointClientResult", field.Name)
 }
 
 func (ec *executionContext) childFields_CreateAccessPointClientSecretResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

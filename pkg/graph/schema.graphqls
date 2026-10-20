@@ -2072,6 +2072,9 @@ type Query {
     query: String
   ): AccessPointsConnection!
   accessPoint(id: AccessPointID!): AccessPoint
+  accessPointClient(id: AccessPointClientID!): AccessPointClient
+  "A client secret, without the secret itself, which is only returned when it is made."
+  accessPointClientSecret(id: AccessPointClientSecretID!): AccessPointClientSecret
 
   boundaries(
     first: Int! = 10
@@ -3400,8 +3403,8 @@ type Mutation {
   "Delete access points with their clients, secrets and signing keys."
   deleteAccessPoints(accessPointIDs: [AccessPointID!]!): DeleteResults!
 
-  "Adds a client that signs in with a secret. The client's first secret is in the result and is never readable again."
-  createAccessPointClient(input: NewAccessPointClient!): CreateAccessPointClientResult!
+  "Adds a client. It has no secret until createAccessPointClientSecret makes one for it."
+  createAccessPointClient(input: NewAccessPointClient!): AccessPointClient!
   updateAccessPointClient(id: AccessPointClientID!, input: UpdateAccessPointClient!): AccessPointClient!
   deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
 
@@ -5140,6 +5143,7 @@ type AccessPointClient
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClient"
   ) {
   id: AccessPointClientID!
+  accessPointID: AccessPointID!
   clientId: String! @goField(name: "ClientID")
   name: String!
   "Copied into every token the client gets."
@@ -5155,6 +5159,8 @@ type AccessPointClientSecret
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AccessPointClientSecret"
   ) {
   id: AccessPointClientSecretID!
+  "The client that has the secret. Null until a client takes it."
+  accessPointClientID: AccessPointClientID
   expiresAt: Time
   "When the secret last signed in. A secret that stopped being used is safe to delete."
   lastUsedAt: Time
@@ -5170,12 +5176,6 @@ type AccessPointsConnection {
 type AccessPointEdge {
   node: AccessPoint!
   cursor: String!
-}
-
-type CreateAccessPointClientResult {
-  client: AccessPointClient!
-  "The client's first secret. It is returned only here."
-  secret: String!
 }
 
 type CreateAccessPointClientSecretResult {
@@ -5257,8 +5257,6 @@ input NewAccessPointClient {
   name: String!
   "Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti."
   claims: JSON
-  "When the client's first secret expires."
-  secretExpiresAt: Time
 }
 
 input UpdateAccessPointClient {

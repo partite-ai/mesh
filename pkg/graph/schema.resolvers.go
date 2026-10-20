@@ -95,6 +95,11 @@ func (r *accessPointClientResolver) Secrets(ctx context.Context, obj *configurat
 	return log.Check(r.accessPointClientSecretQueries.FindAccessPointClientSecrets(ctx, obj.ID)).LogError(ctx, "failed to get access point client secrets")
 }
 
+// AccessPointClientID is the resolver for the accessPointClientID field.
+func (r *accessPointClientSecretResolver) AccessPointClientID(ctx context.Context, obj *configuration.AccessPointClientSecret) (*common.EntityID[configuration.AccessPointClient], error) {
+	return OptionalToPointer(obj.AccessPointClientID), nil
+}
+
 // ExpiresAt is the resolver for the expiresAt field.
 func (r *accessPointClientSecretResolver) ExpiresAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error) {
 	return OptionalToPointer(obj.ExpiresAt), nil
@@ -5205,17 +5210,8 @@ func (r *mutationResolver) DeleteAccessPoints(ctx context.Context, accessPointID
 }
 
 // CreateAccessPointClient is the resolver for the createAccessPointClient field.
-func (r *mutationResolver) CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*model.CreateAccessPointClientResult, error) {
-	client, err := r.createAccessPointClient(ctx, input.AccessPointID, input.Name, input.Claims, nil)
-	if err != nil {
-		return nil, err
-	}
-	_, secret, err := r.accessPointClientSecretQueries.CreateAccessPointClientSecret(ctx, optional.Of(client.ID), OptOfOmittable(input.SecretExpiresAt))
-	if err != nil {
-		log.Error(ctx, "failed to create access point client secret", "error", err)
-		return nil, err
-	}
-	return &model.CreateAccessPointClientResult{Client: client, Secret: secret}, nil
+func (r *mutationResolver) CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*configuration.AccessPointClient, error) {
+	return r.createAccessPointClient(ctx, input.AccessPointID, input.Name, input.Claims, nil)
 }
 
 // UpdateAccessPointClient is the resolver for the updateAccessPointClient field.
@@ -6830,6 +6826,24 @@ func (r *queryResolver) AccessPoint(ctx context.Context, id common.EntityID[conf
 		return nil, nil
 	}
 	return log.Check(accessPoint, err).LogError(ctx, "failed to get access point")
+}
+
+// AccessPointClient is the resolver for the accessPointClient field.
+func (r *queryResolver) AccessPointClient(ctx context.Context, id common.EntityID[configuration.AccessPointClient]) (*configuration.AccessPointClient, error) {
+	client, err := r.accessPointClientQueries.GetAccessPointClient(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(client, err).LogError(ctx, "failed to get access point client")
+}
+
+// AccessPointClientSecret is the resolver for the accessPointClientSecret field.
+func (r *queryResolver) AccessPointClientSecret(ctx context.Context, id common.EntityID[configuration.AccessPointClientSecret]) (*configuration.AccessPointClientSecret, error) {
+	clientSecret, err := r.accessPointClientSecretQueries.GetAccessPointClientSecret(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(clientSecret, err).LogError(ctx, "failed to get access point client secret")
 }
 
 // Boundaries is the resolver for the boundaries field.

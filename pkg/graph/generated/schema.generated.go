@@ -40,6 +40,7 @@ type AccessPointClientResolver interface {
 	Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error)
 }
 type AccessPointClientSecretResolver interface {
+	AccessPointClientID(ctx context.Context, obj *configuration.AccessPointClientSecret) (*common.EntityID[configuration.AccessPointClient], error)
 	ExpiresAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error)
 	LastUsedAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error)
 }
@@ -320,7 +321,7 @@ type MutationResolver interface {
 	CreateAccessPoint(ctx context.Context, input model.NewAccessPoint) (*configuration.AccessPoint, error)
 	UpdateAccessPoint(ctx context.Context, id common.EntityID[configuration.AccessPoint], input model.UpdateAccessPoint) (*configuration.AccessPoint, error)
 	DeleteAccessPoints(ctx context.Context, accessPointIDs []common.EntityID[configuration.AccessPoint]) (*model.DeleteResults, error)
-	CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*model.CreateAccessPointClientResult, error)
+	CreateAccessPointClient(ctx context.Context, input model.NewAccessPointClient) (*configuration.AccessPointClient, error)
 	UpdateAccessPointClient(ctx context.Context, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) (*configuration.AccessPointClient, error)
 	DeleteAccessPointClients(ctx context.Context, accessPointClientIDs []common.EntityID[configuration.AccessPointClient]) (*model.DeleteResults, error)
 	CreateAccessPointClientSecret(ctx context.Context, accessPointClientID *common.EntityID[configuration.AccessPointClient], expiresAt *time.Time) (*model.CreateAccessPointClientSecretResult, error)
@@ -412,6 +413,8 @@ type QueryResolver interface {
 	MemoryInteractionProfileByName(ctx context.Context, name string) (*configuration.MemoryInteractionProfile, error)
 	AccessPoints(ctx context.Context, first int, after *string, orderBy model.AccessPointOrderBy, order model.Order, query *string) (*model.AccessPointsConnection, error)
 	AccessPoint(ctx context.Context, id common.EntityID[configuration.AccessPoint]) (*configuration.AccessPoint, error)
+	AccessPointClient(ctx context.Context, id common.EntityID[configuration.AccessPointClient]) (*configuration.AccessPointClient, error)
+	AccessPointClientSecret(ctx context.Context, id common.EntityID[configuration.AccessPointClientSecret]) (*configuration.AccessPointClientSecret, error)
 	Boundaries(ctx context.Context, first int, after *string, orderBy model.BoundaryOrderBy, order model.Order, query *string) (*model.BoundariesConnection, error)
 	Boundary(ctx context.Context, id common.EntityID[configuration.Boundary]) (*configuration.Boundary, error)
 	ExplainBoundaryDecision(ctx context.Context, input model.BoundaryExplainInput) (*model.BoundaryDecision, error)
@@ -2908,6 +2911,34 @@ func (ec *executionContext) field_Query___type_args(ctx context.Context, rawArgs
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_accessPointClientSecret_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.AccessPointClientSecret], error) {
+			return ec.unmarshalNAccessPointClientSecretID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_accessPointClient_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (common.EntityID[configuration.AccessPointClient], error) {
+			return ec.unmarshalNAccessPointClientID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_accessPoint_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5362,6 +5393,29 @@ func (ec *executionContext) fieldContext_AccessPointClient_id(_ context.Context,
 	return graphql.NewScalarFieldContext("AccessPointClient", field, false, false, errors.New("field of type AccessPointClientID does not have child fields"))
 }
 
+func (ec *executionContext) _AccessPointClient_accessPointID(ctx context.Context, field graphql.CollectedField, obj *configuration.AccessPointClient) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AccessPointClient_accessPointID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AccessPointID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.AccessPoint]) graphql.Marshaler {
+			return ec.marshalNAccessPointID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AccessPointClient_accessPointID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AccessPointClient", field, false, false, errors.New("field of type AccessPointID does not have child fields"))
+}
+
 func (ec *executionContext) _AccessPointClient_clientId(ctx context.Context, field graphql.CollectedField, obj *configuration.AccessPointClient) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -5530,6 +5584,29 @@ func (ec *executionContext) _AccessPointClientSecret_id(ctx context.Context, fie
 }
 func (ec *executionContext) fieldContext_AccessPointClientSecret_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AccessPointClientSecret", field, false, false, errors.New("field of type AccessPointClientSecretID does not have child fields"))
+}
+
+func (ec *executionContext) _AccessPointClientSecret_accessPointClientID(ctx context.Context, field graphql.CollectedField, obj *configuration.AccessPointClientSecret) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AccessPointClientSecret_accessPointClientID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.AccessPointClientSecret().AccessPointClientID(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *common.EntityID[configuration.AccessPointClient]) graphql.Marshaler {
+			return ec.marshalOAccessPointClientID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AccessPointClientSecret_accessPointClientID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AccessPointClientSecret", field, true, true, errors.New("field of type AccessPointClientID does not have child fields"))
 }
 
 func (ec *executionContext) _AccessPointClientSecret_expiresAt(ctx context.Context, field graphql.CollectedField, obj *configuration.AccessPointClientSecret) (ret graphql.Marshaler) {
@@ -9444,61 +9521,6 @@ func (ec *executionContext) _ConversationTurnPart_partial(ctx context.Context, f
 }
 func (ec *executionContext) fieldContext_ConversationTurnPart_partial(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ConversationTurnPart", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _CreateAccessPointClientResult_client(ctx context.Context, field graphql.CollectedField, obj *model.CreateAccessPointClientResult) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_CreateAccessPointClientResult_client(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Client, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.AccessPointClient) graphql.Marshaler {
-			return ec.marshalNAccessPointClient2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAccessPointClient(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_CreateAccessPointClientResult_client(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "CreateAccessPointClientResult",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_AccessPointClient(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _CreateAccessPointClientResult_secret(ctx context.Context, field graphql.CollectedField, obj *model.CreateAccessPointClientResult) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_CreateAccessPointClientResult_secret(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Secret, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_CreateAccessPointClientResult_secret(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("CreateAccessPointClientResult", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _CreateAccessPointClientSecretResult_clientSecret(ctx context.Context, field graphql.CollectedField, obj *model.CreateAccessPointClientSecretResult) (ret graphql.Marshaler) {
@@ -26997,8 +27019,8 @@ func (ec *executionContext) _Mutation_createAccessPointClient(ctx context.Contex
 			return ec.Resolvers.Mutation().CreateAccessPointClient(ctx, fc.Args["input"].(model.NewAccessPointClient))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.CreateAccessPointClientResult) graphql.Marshaler {
-			return ec.marshalNCreateAccessPointClientResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐCreateAccessPointClientResult(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.AccessPointClient) graphql.Marshaler {
+			return ec.marshalNAccessPointClient2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAccessPointClient(ctx, selections, v)
 		},
 		true,
 		true,
@@ -27011,7 +27033,7 @@ func (ec *executionContext) fieldContext_Mutation_createAccessPointClient(ctx co
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_CreateAccessPointClientResult(ctx, field)
+			return ec.childFields_AccessPointClient(ctx, field)
 		},
 	}
 	defer func() {
@@ -32364,6 +32386,94 @@ func (ec *executionContext) fieldContext_Query_accessPoint(ctx context.Context, 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_accessPoint_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_accessPointClient(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_accessPointClient(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AccessPointClient(ctx, fc.Args["id"].(common.EntityID[configuration.AccessPointClient]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.AccessPointClient) graphql.Marshaler {
+			return ec.marshalOAccessPointClient2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAccessPointClient(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_accessPointClient(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AccessPointClient(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_accessPointClient_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_accessPointClientSecret(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_accessPointClientSecret(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AccessPointClientSecret(ctx, fc.Args["id"].(common.EntityID[configuration.AccessPointClientSecret]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.AccessPointClientSecret) graphql.Marshaler {
+			return ec.marshalOAccessPointClientSecret2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAccessPointClientSecret(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_accessPointClientSecret(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AccessPointClientSecret(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_accessPointClientSecret_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -39404,7 +39514,7 @@ func (ec *executionContext) unmarshalInputNewAccessPointClient(ctx context.Conte
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"accessPointID", "name", "claims", "secretExpiresAt"}
+	fieldsInOrder := [...]string{"accessPointID", "name", "claims"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -39432,13 +39542,6 @@ func (ec *executionContext) unmarshalInputNewAccessPointClient(ctx context.Conte
 				return it, err
 			}
 			it.Claims = graphql.OmittableOf(data)
-		case "secretExpiresAt":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("secretExpiresAt"))
-			data, err := ec.unmarshalOTime2ᚖtimeᚐTime(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.SecretExpiresAt = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -43783,6 +43886,11 @@ func (ec *executionContext) _AccessPointClient(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "accessPointID":
+			out.Values[i] = ec._AccessPointClient_accessPointID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "clientId":
 			out.Values[i] = ec._AccessPointClient_clientId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -43914,6 +44022,39 @@ func (ec *executionContext) _AccessPointClientSecret(ctx context.Context, sel as
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "accessPointClientID":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._AccessPointClientSecret_accessPointClientID(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "expiresAt":
 			field := field
 
@@ -46454,50 +46595,6 @@ func (ec *executionContext) _ConversationTurnPart(ctx context.Context, sel ast.S
 			out.Values[i] = ec._ConversationTurnPart_at(ctx, field, obj)
 		case "partial":
 			out.Values[i] = ec._ConversationTurnPart_partial(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
-
-	for label, dfs := range deferred {
-		ec.ProcessDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
-var createAccessPointClientResultImplementors = []string{"CreateAccessPointClientResult"}
-
-func (ec *executionContext) _CreateAccessPointClientResult(ctx context.Context, sel ast.SelectionSet, obj *model.CreateAccessPointClientResult) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, createAccessPointClientResultImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("CreateAccessPointClientResult")
-		case "client":
-			out.Values[i] = ec._CreateAccessPointClientResult_client(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "secret":
-			out.Values[i] = ec._CreateAccessPointClientResult_secret(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -58317,6 +58414,44 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "accessPointClient":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_accessPointClient(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "accessPointClientSecret":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_accessPointClientSecret(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "boundaries":
 			field := field
 
@@ -62738,20 +62873,6 @@ func (ec *executionContext) marshalNConversationTurnPart2ᚖgithubᚗcomᚋparti
 		return graphql.Null
 	}
 	return ec._ConversationTurnPart(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalNCreateAccessPointClientResult2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐCreateAccessPointClientResult(ctx context.Context, sel ast.SelectionSet, v model.CreateAccessPointClientResult) graphql.Marshaler {
-	return ec._CreateAccessPointClientResult(ctx, sel, &v)
-}
-
-func (ec *executionContext) marshalNCreateAccessPointClientResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐCreateAccessPointClientResult(ctx context.Context, sel ast.SelectionSet, v *model.CreateAccessPointClientResult) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._CreateAccessPointClientResult(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNCreateAccessPointClientSecretResult2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐCreateAccessPointClientSecretResult(ctx context.Context, sel ast.SelectionSet, v model.CreateAccessPointClientSecretResult) graphql.Marshaler {
@@ -67662,6 +67783,13 @@ func (ec *executionContext) marshalOAccessPoint2ᚖgithubᚗcomᚋpartiteᚑai�
 	return ec._AccessPoint(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalOAccessPointClient2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAccessPointClient(ctx context.Context, sel ast.SelectionSet, v *configuration.AccessPointClient) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._AccessPointClient(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalOAccessPointClientEdit2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐAccessPointClientEditᚄ(ctx context.Context, v any) ([]*model.AccessPointClientEdit, error) {
 	if v == nil {
 		return nil, nil
@@ -67730,6 +67858,13 @@ func (ec *executionContext) marshalOAccessPointClientID2ᚖgithubᚗcomᚋpartit
 		return graphql.Null
 	}
 	return v
+}
+
+func (ec *executionContext) marshalOAccessPointClientSecret2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAccessPointClientSecret(ctx context.Context, sel ast.SelectionSet, v *configuration.AccessPointClientSecret) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._AccessPointClientSecret(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOAccessPointClientSecretID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityIDᚄ(ctx context.Context, v any) ([]common.EntityID[configuration.AccessPointClientSecret], error) {

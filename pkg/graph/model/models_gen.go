@@ -364,12 +364,6 @@ type ConversationTurnPart struct {
 	Partial bool `json:"partial"`
 }
 
-type CreateAccessPointClientResult struct {
-	Client *configuration.AccessPointClient `json:"client"`
-	// The client's first secret. It is returned only here.
-	Secret string `json:"secret"`
-}
-
 type CreateAccessPointClientSecretResult struct {
 	ClientSecret *configuration.AccessPointClientSecret `json:"clientSecret"`
 	// The secret. It is returned only here.
@@ -1447,8 +1441,6 @@ type NewAccessPointClient struct {
 	Name          string                                     `json:"name"`
 	// Copied into every token the client gets. It may not set iss, sub, aud, exp, nbf, iat or jti.
 	Claims graphql.Omittable[any] `json:"claims,omitempty"`
-	// When the client's first secret expires.
-	SecretExpiresAt graphql.Omittable[*time.Time] `json:"secretExpiresAt,omitempty"`
 }
 
 // A client created with its access point, or with an update of it.
