@@ -36,6 +36,10 @@ func (s *serializableValueScanner[T]) Scan(src any) error {
 	}
 
 	switch v := v.(type) {
+	case nil:
+		var empty T
+		*s.wrapped = empty
+		return nil
 	case T:
 		*s.wrapped = v
 		return nil

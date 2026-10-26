@@ -2,6 +2,7 @@ package scalars
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 
@@ -55,6 +56,8 @@ func serializableFromAny(v interface{}) (serializable.Value, error) {
 		return serializable.VInt(v), nil
 	case float64:
 		return serializable.VFloat(v), nil
+	case json.Number:
+		return serializable.ReadDeserializedJSON(v)
 	case bool:
 		return serializable.VBool(v), nil
 	case nil:
