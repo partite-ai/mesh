@@ -50,7 +50,7 @@ type agentPrompt struct {
 	responseNames []string
 }
 
-func (c *agentConfig) buildPrompt(ctx context.Context, in *promptInput) *agentPrompt {
+func (c *agentConfig) buildPrompt(_ context.Context, in *promptInput) *agentPrompt {
 	systemPromptSection := make(
 		[]model.MessagePart,
 		0,
