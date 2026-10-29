@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/partite-ai/optional"
@@ -101,6 +102,9 @@ func TestReasoningEffortGoesOutAsOutputConfigEffort(t *testing.T) {
 	outputConfig, _ := body["output_config"].(map[string]any)
 	if outputConfig["effort"] != "xhigh" {
 		t.Fatalf("output_config = %v", body["output_config"])
+	}
+	if body["model"] != profile.Model {
+		t.Fatalf("model = %v, want %s", body["model"], profile.Model)
 	}
 }
 
@@ -232,4 +236,26 @@ func flip(c byte) string {
 		return "b"
 	}
 	return "a"
+}
+
+func TestTheRulesOfAModelThatAlwaysThinksRejectThinkingOffForAnyProfileModel(t *testing.T) {
+	profile := &model.ProfileConfig{Model: "claude-sonnet-4-5", ThinkingType: optional.Of(model.ThinkingType("disabled")), MaxTokens: optional.Of(16)}
+	if err := RulesFor("claude-sonnet-4-5").Validate(profile); err != nil {
+		t.Fatalf("an older-generation rule should accept thinkingType disabled: %v", err)
+	}
+	err := RulesFor("claude-sonnet-5-5").Validate(profile)
+	if err == nil {
+		t.Fatal("a model that always thinks should reject thinkingType disabled")
+	}
+	if !strings.Contains(err.Error(), "claude-sonnet-5-5") || strings.Contains(err.Error(), "claude-sonnet-4-5") {
+		t.Fatalf("the error should name the rules ID, not the profile model: %v", err)
+	}
+}
+
+func TestSupportedParametersReturnsACopy(t *testing.T) {
+	first := SupportedParameters()
+	first[0] = "changed"
+	if second := SupportedParameters(); second[0] != model.ParameterMaxTokens {
+		t.Fatalf("the result shares storage with the package list: %v", second)
+	}
 }

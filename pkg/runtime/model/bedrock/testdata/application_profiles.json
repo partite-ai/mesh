@@ -1,0 +1,26 @@
+{
+  "inferenceProfileSummaries": [
+    {
+      "createdAt": "2026-10-20T00:00:00Z",
+      "description": null,
+      "inferenceProfileArn": "arn:aws:bedrock:us-east-2:123456789012:application-inference-profile/flgurbu9ex2c",
+      "inferenceProfileId": "flgurbu9ex2c",
+      "inferenceProfileName": "mesh-bedrock-design-test",
+      "models": [
+        {
+          "modelArn": "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-lite-v1:0"
+        },
+        {
+          "modelArn": "arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-2-lite-v1:0"
+        },
+        {
+          "modelArn": "arn:aws:bedrock:us-west-2::foundation-model/amazon.nova-2-lite-v1:0"
+        }
+      ],
+      "status": "ACTIVE",
+      "toolboxArn": null,
+      "type": "APPLICATION",
+      "updatedAt": "2026-10-20T00:00:00Z"
+    }
+  ]
+}

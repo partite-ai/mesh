@@ -127,7 +127,7 @@ func resolvedThinkingType(profile *model.ProfileConfig) (model.ThinkingType, boo
 
 // validateThinking holds the thinking settings of a profile to what the model
 // accepts.
-func validateThinking(profile *model.ProfileConfig) error {
+func (r Rules) validateThinking(profile *model.ProfileConfig) error {
 	if profile.ThinkingType.HasValue() && !slices.Contains(acceptedThinkingTypes, profile.ThinkingType.Value()) {
 		return fmt.Errorf("Anthropic does not accept thinkingType %q; accepted: %v", profile.ThinkingType.Value(), acceptedThinkingTypes)
 	}
@@ -149,15 +149,15 @@ func validateThinking(profile *model.ProfileConfig) error {
 	if thinkingType != thinkingTypeEnabled && profile.ThinkingBudgetTokens.HasValue() {
 		return fmt.Errorf("thinkingBudgetTokens needs thinkingType enabled, not %s", thinkingType)
 	}
-	if !slices.Contains(thinkingTypesFor(profile.Model), thinkingType) {
+	if !slices.Contains(thinkingTypesFor(r.modelID), thinkingType) {
 		if thinkingType == thinkingTypeDisabled {
-			return fmt.Errorf("%s always thinks and does not accept thinkingType disabled; lower reasoningEffort instead", profile.Model)
+			return fmt.Errorf("%s always thinks and does not accept thinkingType disabled; lower reasoningEffort instead", r.modelID)
 		}
-		return fmt.Errorf("%s does not accept thinkingType %s", profile.Model, thinkingType)
+		return fmt.Errorf("%s does not accept thinkingType %s", r.modelID, thinkingType)
 	}
 	if highestEffort {
-		if thinkingType == thinkingTypeDisabled && takesThinkingOffOnlyAtHighOrBelow(profile.Model) {
-			return fmt.Errorf("%s accepts thinkingType disabled only at reasoningEffort high or below", profile.Model)
+		if thinkingType == thinkingTypeDisabled && takesThinkingOffOnlyAtHighOrBelow(r.modelID) {
+			return fmt.Errorf("%s accepts thinkingType disabled only at reasoningEffort high or below", r.modelID)
 		}
 		if thinkingType == thinkingTypeBetweenTools {
 			return errors.New("thinkingType between_tools needs reasoningEffort high or below")
@@ -167,8 +167,8 @@ func validateThinking(profile *model.ProfileConfig) error {
 		if thinkingType == thinkingTypeDisabled || thinkingType == thinkingTypeBetweenTools {
 			return fmt.Errorf("thinkingDisplay does not apply to thinkingType %s", thinkingType)
 		}
-		if !slices.Contains(thinkingDisplaysFor(profile.Model), profile.ThinkingDisplay.Value()) {
-			return fmt.Errorf("%s writes no progress updates, so it does not accept thinkingDisplay updates", profile.Model)
+		if !slices.Contains(thinkingDisplaysFor(r.modelID), profile.ThinkingDisplay.Value()) {
+			return fmt.Errorf("%s writes no progress updates, so it does not accept thinkingDisplay updates", r.modelID)
 		}
 	}
 	return nil

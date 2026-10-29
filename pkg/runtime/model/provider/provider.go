@@ -23,6 +23,9 @@ type ProviderModel struct {
 	// ID is what ProfileConfig.Model holds for this model.
 	ID string
 
+	// CatalogID is the ID that the catalog row is looked up by. Empty means ID.
+	CatalogID string
+
 	// DisplayName is the prefill for a profile name.
 	DisplayName string
 

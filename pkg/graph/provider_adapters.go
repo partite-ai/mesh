@@ -8,6 +8,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
+	"github.com/partite-ai/mesh/pkg/runtime/model/bedrock"
 	"github.com/partite-ai/mesh/pkg/runtime/model/cerebras"
 	"github.com/partite-ai/mesh/pkg/runtime/model/fireworks"
 	"github.com/partite-ai/mesh/pkg/runtime/model/google"
@@ -40,6 +41,7 @@ var providerAdapters = []providerAdapter{
 	openAICompatibleAdapter{},
 	fireworksAdapter{},
 	cerebrasAdapter{},
+	bedrockAdapter{},
 }
 
 func adapterFor(t rtmodel.ProviderType) (providerAdapter, error) {
@@ -292,4 +294,49 @@ func (cerebrasAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet fu
 		return nil, err
 	}
 	return &model.ModelProviderConfigCerebras{APIKeySet: secretSet("apiKey")}, nil
+}
+
+type bedrockAdapter struct{}
+
+func (bedrockAdapter) providerType() rtmodel.ProviderType   { return rtmodel.ProviderTypeBedrock }
+func (bedrockAdapter) graphQLType() model.ModelProviderType { return model.ModelProviderTypeBedrock }
+
+func (bedrockAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
+	return in.Bedrock.IsSet() && in.Bedrock.Value() != nil
+}
+
+// providerConfigFromInput maps both credential members. Which of them is set,
+// and that exactly one is, is checked by bedrock.ModelProviderConfig.Validate.
+func (a bedrockAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+	if !a.hasInput(in) {
+		return nil, errors.New("an Amazon Bedrock provider needs providerConfig.bedrock")
+	}
+	bedrockInput := in.Bedrock.Value()
+	conf := &bedrock.ModelProviderConfig{Region: bedrockInput.Region}
+	if k := bedrockInput.APIKey.Value(); k != nil {
+		conf.APIKey = k.APIKey
+	}
+	if s := bedrockInput.StaticKeys.Value(); s != nil {
+		conf.StaticKeys = &bedrock.StaticKeysConfig{AccessKeyID: s.AccessKeyID, SecretAccessKey: s.SecretAccessKey}
+	}
+	return encodeProviderConfig(conf)
+}
+
+// A stored config holds no secrets, so a config without staticKeys uses an
+// API key.
+func (bedrockAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+	conf, err := decodeProviderConfig[bedrock.ModelProviderConfig](raw, "bedrock")
+	if err != nil {
+		return nil, err
+	}
+	out := &model.ModelProviderConfigBedrock{Region: conf.Region}
+	if conf.StaticKeys != nil {
+		out.StaticKeys = &model.ModelProviderConfigBedrockStaticKeys{
+			AccessKeyID:        conf.StaticKeys.AccessKeyID,
+			SecretAccessKeySet: secretSet("staticKeys.secretAccessKey"),
+		}
+	} else {
+		out.APIKey = &model.ModelProviderConfigBedrockAPIKey{APIKeySet: secretSet("apiKey")}
+	}
+	return out, nil
 }

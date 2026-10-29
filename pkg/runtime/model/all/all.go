@@ -4,6 +4,7 @@ package all
 
 import (
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
+	_ "github.com/partite-ai/mesh/pkg/runtime/model/bedrock"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/cerebras"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/fireworks"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/google"

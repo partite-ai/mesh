@@ -127,6 +127,9 @@ func TestTakesToolChanges(t *testing.T) {
 		if got := takesToolChanges(model); got != want {
 			t.Errorf("takesToolChanges(%q) = %v, want %v", model, got, want)
 		}
+		if got := RulesFor(model).TakesToolChanges(); got != want {
+			t.Errorf("RulesFor(%q).TakesToolChanges() = %v, want %v", model, got, want)
+		}
 	}
 }
 

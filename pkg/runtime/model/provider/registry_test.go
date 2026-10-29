@@ -329,6 +329,21 @@ func TestAnAnswerWithoutARejectionLeavesTheProfileUnverified(t *testing.T) {
 	}
 }
 
+// A transient error is no rejection, also with a 4xx status such as the 424 of Amazon Bedrock.
+func TestATransientErrorIsNoRejection(t *testing.T) {
+	r, p := newFake()
+	p.modelErr = model.NewProviderError(status(424))
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	if !errors.Is(err, ErrProbeUnverified) || errors.Is(err, ErrProbeFailed) {
+		t.Fatalf("transient 424: got %v", err)
+	}
+	p.modelErr = status(424)
+	err = r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	if !errors.Is(err, ErrProbeFailed) {
+		t.Fatalf("424: got %v", err)
+	}
+}
+
 func TestAValidationErrorIsReturnedAsIs(t *testing.T) {
 	r, p := newFake()
 	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
@@ -728,6 +743,24 @@ func TestTheRowsOtherFieldsReachTheListing(t *testing.T) {
 	got := listChat(t, r)[0]
 	if !got.Flagship || got.Dimensions != 1024 || !slices.Equal(got.RequiredParameters, []model.Parameter{model.ParameterMaxTokens}) {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAListingLooksUpTheCatalogIDOrTheID(t *testing.T) {
+	const arn = "arn:aws:bedrock:us-east-1:1:application-inference-profile/abc"
+	for _, tc := range []struct{ name, listedID, catalogID, rowID string }{
+		{"the catalog ID when it is set", arn, "us.x", "us.x"},
+		{"the ID when the catalog ID is empty", "m", "", "m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := catalogRegistry(
+				[]ProviderModel{{ID: tc.listedID, CatalogID: tc.catalogID}},
+				catalog.Entry{Provider: fakeType, ID: tc.rowID, Flagship: true},
+			)
+			if got := listChat(t, r)[0]; got.ID != tc.listedID || !got.Flagship {
+				t.Fatalf("got ID %q flagship %v; want the listed ID %q and the row of %q", got.ID, got.Flagship, tc.listedID, tc.rowID)
+			}
+		})
 	}
 }
 

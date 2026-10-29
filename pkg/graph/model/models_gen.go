@@ -425,7 +425,7 @@ type EmbeddingModelInfo struct {
 	DefaultDimensions *int `json:"defaultDimensions,omitempty"`
 }
 
-// What an embedding profile holds. taskType is accepted by Google only.
+// What an embedding profile holds. taskType is accepted by Google and by the Cohere models on Amazon Bedrock.
 type EmbeddingProfileConfig struct {
 	Model          string  `json:"model"`
 	Dimensions     int     `json:"dimensions"`
@@ -441,7 +441,7 @@ type EmbeddingProfileConfigInput struct {
 	// be asked for fewer dimensions than it produces. Leave it clear for a model
 	// with a size of its own.
 	SendDimensions graphql.Omittable[*bool] `json:"sendDimensions,omitempty"`
-	// What the embedding is for, such as RETRIEVAL_DOCUMENT. Google only.
+	// What the embedding is for, such as RETRIEVAL_DOCUMENT. Google and the Cohere models on Amazon Bedrock only.
 	TaskType graphql.Omittable[*string] `json:"taskType,omitempty"`
 }
 
@@ -1300,6 +1300,24 @@ type ModelProviderConfigAnthropic struct {
 
 func (ModelProviderConfigAnthropic) IsModelProviderConfig() {}
 
+// Amazon Bedrock. Exactly one of apiKey and staticKeys is set.
+type ModelProviderConfigBedrock struct {
+	Region     string                                `json:"region"`
+	APIKey     *ModelProviderConfigBedrockAPIKey     `json:"apiKey,omitempty"`
+	StaticKeys *ModelProviderConfigBedrockStaticKeys `json:"staticKeys,omitempty"`
+}
+
+func (ModelProviderConfigBedrock) IsModelProviderConfig() {}
+
+type ModelProviderConfigBedrockAPIKey struct {
+	APIKeySet bool `json:"apiKeySet"`
+}
+
+type ModelProviderConfigBedrockStaticKeys struct {
+	AccessKeyID        string `json:"accessKeyID"`
+	SecretAccessKeySet bool   `json:"secretAccessKeySet"`
+}
+
 type ModelProviderConfigCerebras struct {
 	APIKeySet bool `json:"apiKeySet"`
 }
@@ -1338,10 +1356,26 @@ type ModelProviderConfigInput struct {
 	OpenAICompatible graphql.Omittable[*ModelProviderConfigInputOpenAICompatible] `json:"openAICompatible,omitempty"`
 	Fireworks        graphql.Omittable[*ModelProviderConfigInputFireworks]        `json:"fireworks,omitempty"`
 	Cerebras         graphql.Omittable[*ModelProviderConfigInputCerebras]         `json:"cerebras,omitempty"`
+	Bedrock          graphql.Omittable[*ModelProviderConfigInputBedrock]          `json:"bedrock,omitempty"`
 }
 
 type ModelProviderConfigInputAnthropic struct {
 	APIKey string `json:"apiKey"`
+}
+
+type ModelProviderConfigInputBedrock struct {
+	Region     string                                                        `json:"region"`
+	APIKey     graphql.Omittable[*ModelProviderConfigInputBedrockAPIKey]     `json:"apiKey,omitempty"`
+	StaticKeys graphql.Omittable[*ModelProviderConfigInputBedrockStaticKeys] `json:"staticKeys,omitempty"`
+}
+
+type ModelProviderConfigInputBedrockAPIKey struct {
+	APIKey string `json:"apiKey"`
+}
+
+type ModelProviderConfigInputBedrockStaticKeys struct {
+	AccessKeyID     string `json:"accessKeyID"`
+	SecretAccessKey string `json:"secretAccessKey"`
 }
 
 type ModelProviderConfigInputCerebras struct {
@@ -4708,6 +4742,7 @@ const (
 	ModelProviderTypeOpenAiCompatible ModelProviderType = "OPEN_AI_COMPATIBLE"
 	ModelProviderTypeFireworks        ModelProviderType = "FIREWORKS"
 	ModelProviderTypeCerebras         ModelProviderType = "CEREBRAS"
+	ModelProviderTypeBedrock          ModelProviderType = "BEDROCK"
 )
 
 var AllModelProviderType = []ModelProviderType{
@@ -4717,11 +4752,12 @@ var AllModelProviderType = []ModelProviderType{
 	ModelProviderTypeOpenAiCompatible,
 	ModelProviderTypeFireworks,
 	ModelProviderTypeCerebras,
+	ModelProviderTypeBedrock,
 }
 
 func (e ModelProviderType) IsValid() bool {
 	switch e {
-	case ModelProviderTypeAnthropic, ModelProviderTypeOpenAi, ModelProviderTypeGoogleGenAi, ModelProviderTypeOpenAiCompatible, ModelProviderTypeFireworks, ModelProviderTypeCerebras:
+	case ModelProviderTypeAnthropic, ModelProviderTypeOpenAi, ModelProviderTypeGoogleGenAi, ModelProviderTypeOpenAiCompatible, ModelProviderTypeFireworks, ModelProviderTypeCerebras, ModelProviderTypeBedrock:
 		return true
 	}
 	return false

@@ -14,6 +14,7 @@ const (
 	ProviderTypeOpenAICompatible
 	ProviderTypeFireworks
 	ProviderTypeCerebras
+	ProviderTypeBedrock
 )
 
 // AllProviderTypes lists every type, in integer order.
@@ -24,6 +25,7 @@ var AllProviderTypes = []ProviderType{
 	ProviderTypeOpenAICompatible,
 	ProviderTypeFireworks,
 	ProviderTypeCerebras,
+	ProviderTypeBedrock,
 }
 
 var providerTypeKeys = map[ProviderType]string{
@@ -33,6 +35,7 @@ var providerTypeKeys = map[ProviderType]string{
 	ProviderTypeOpenAICompatible: "openai_compatible",
 	ProviderTypeFireworks:        "fireworks",
 	ProviderTypeCerebras:         "cerebras",
+	ProviderTypeBedrock:          "bedrock",
 }
 
 // Key returns the wire string of the type. An unknown type returns an empty

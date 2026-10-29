@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -370,7 +371,7 @@ func (r *Registry) mergeListing(t model.ProviderType, infos []ProviderModel, rol
 	table := r.table()
 	out := make([]ListedModel, 0, len(infos))
 	for _, info := range infos {
-		row := table.Lookup(t, info.ID)
+		row := table.Lookup(t, cmp.Or(info.CatalogID, info.ID))
 		if row.Role != "" && row.Role != role {
 			continue
 		}

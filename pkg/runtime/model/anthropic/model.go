@@ -22,6 +22,7 @@ import (
 
 type AnthropicModel struct {
 	client  anthropic.Client
+	rules   Rules
 	options model.ModelOptions
 	conf    *model.ProfileConfig
 }
@@ -29,8 +30,15 @@ type AnthropicModel struct {
 // opts is empty in the binary; tests pass option.WithBaseURL.
 func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions, opts ...option.RequestOption) *AnthropicModel {
 	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(provider.ApiKey)}, opts...)...)
+	return NewModel(client, RulesFor(profile.Model), profile, options)
+}
+
+// NewModel returns a model that sends the profile's requests with client and
+// follows the rules of a Claude model.
+func NewModel(client anthropic.Client, rules Rules, profile *model.ProfileConfig, options model.ModelOptions) *AnthropicModel {
 	return &AnthropicModel{
 		client:  client,
+		rules:   rules,
 		conf:    profile,
 		options: options,
 	}
@@ -60,7 +68,7 @@ func (m *AnthropicModel) CountTokens(ctx context.Context, input []model.MessageP
 }
 
 func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	encoder := partEncoder{takesToolChanges: takesToolChanges(m.conf.Model)}
+	encoder := partEncoder{takesToolChanges: m.rules.TakesToolChanges()}
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}

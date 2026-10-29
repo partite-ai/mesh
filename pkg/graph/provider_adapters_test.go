@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/vektah/gqlparser/v2/ast"
 
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
@@ -77,6 +78,10 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 			&model.ModelProviderConfigFireworks{APIKeySet: true, AccountID: &acme}},
 		{rtmodel.ProviderTypeCerebras, &model.ModelProviderConfigInput{Cerebras: graphql.OmittableOf(&model.ModelProviderConfigInputCerebras{APIKey: "c"})}, `{"apiKey":"c"}`,
 			&model.ModelProviderConfigCerebras{APIKeySet: true}},
+		{rtmodel.ProviderTypeBedrock, &model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(&model.ModelProviderConfigInputBedrock{Region: "us-east-2", APIKey: graphql.OmittableOf(&model.ModelProviderConfigInputBedrockAPIKey{APIKey: "k"})})}, `{"region":"us-east-2","apiKey":"k"}`,
+			&model.ModelProviderConfigBedrock{Region: "us-east-2", APIKey: &model.ModelProviderConfigBedrockAPIKey{APIKeySet: true}}},
+		{rtmodel.ProviderTypeBedrock, &model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(&model.ModelProviderConfigInputBedrock{Region: "us-east-2", StaticKeys: graphql.OmittableOf(&model.ModelProviderConfigInputBedrockStaticKeys{AccessKeyID: "AKIA", SecretAccessKey: "s"})})}, `{"region":"us-east-2","staticKeys":{"accessKeyId":"AKIA","secretAccessKey":"s"}}`,
+			&model.ModelProviderConfigBedrock{Region: "us-east-2", StaticKeys: &model.ModelProviderConfigBedrockStaticKeys{AccessKeyID: "AKIA", SecretAccessKeySet: true}}},
 	}
 	for _, c := range cases {
 		a, err := adapterFor(c.typ)
@@ -123,6 +128,27 @@ func TestAnEmptySecretIsNotStored(t *testing.T) {
 	}
 }
 
+func TestBedrockSecretsAreSplitFromTheConfig(t *testing.T) {
+	fields, err := provider.SecretFields(rtmodel.ProviderTypeBedrock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"apiKey", "staticKeys.secretAccessKey"}; !slices.Equal(fields, want) {
+		t.Fatalf("secret fields = %v, want %v", fields, want)
+	}
+	raw := json.RawMessage(`{"region":"us-east-2","apiKey":"k","staticKeys":{"accessKeyId":"AKIA","secretAccessKey":"s"}}`)
+	public, secrets, err := provider.SplitSecrets(raw, fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(public) != `{"region":"us-east-2","staticKeys":{"accessKeyId":"AKIA"}}` {
+		t.Fatalf("stored %s", public)
+	}
+	if len(secrets) != 2 {
+		t.Fatalf("kept %d secrets, want 2", len(secrets))
+	}
+}
+
 // configTypeNames maps each provider type to its member of the
 // ModelProviderConfig union. A new provider type must be added here, or the
 // test below fails, so no provider's secret can reach the API unchecked.
@@ -133,6 +159,7 @@ var configTypeNames = map[rtmodel.ProviderType]string{
 	rtmodel.ProviderTypeOpenAICompatible: "ModelProviderConfigOpenAICompatible",
 	rtmodel.ProviderTypeFireworks:        "ModelProviderConfigFireworks",
 	rtmodel.ProviderTypeCerebras:         "ModelProviderConfigCerebras",
+	rtmodel.ProviderTypeBedrock:          "ModelProviderConfigBedrock",
 }
 
 // A SecretFields path is dotted, for example "gemini.apiKey". The test reads
@@ -169,7 +196,9 @@ func TestNoSecretFieldReachesTheOutputTypes(t *testing.T) {
 				typ = schema.Types[field.Type.Name()]
 			}
 			last := segments[len(segments)-1]
-			if typ.Fields.ForName(last) != nil {
+			// An object field of that name holds only "...Set" flags, as the
+			// Bedrock apiKey member does. A scalar field would hold the secret.
+			if field := typ.Fields.ForName(last); field != nil && schema.Types[field.Type.Name()].Kind != ast.Object {
 				t.Errorf("%s: %s.%s exposes the secret %s", providerType, typ.Name, last, path)
 			}
 		}

@@ -35,6 +35,7 @@ import (
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
 	"github.com/partite-ai/mesh/pkg/rest"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
+	"github.com/partite-ai/mesh/pkg/runtime/model/bedrock"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
 	"github.com/partite-ai/mesh/pkg/webhook"
@@ -129,6 +130,9 @@ func run(ctx context.Context) error {
 	}))
 
 	ctx = log.WithLogger(ctx, logger)
+	if os.Getenv(bedrock.BearerTokenEnv) != "" {
+		log.Warn(ctx, "AWS_BEARER_TOKEN_BEDROCK is set. For Claude models, it replaces the access keys of every Amazon Bedrock provider that uses access keys.")
+	}
 
 	sqlite.RegisterStdlibFunctions()
 
