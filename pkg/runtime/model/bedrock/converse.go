@@ -177,7 +177,8 @@ func awsError(err error) error {
 
 // converseUsage builds the usage record of an answer. Converse does not count
 // cache reads and cache writes in inputTokens. The mesh counts them in
-// InputTokens, so the record adds them.
+// InputTokens, so the record adds them. Converse leaves out a cache count of
+// zero.
 func converseUsage(output *bedrockruntime.ConverseOutput, requestedModel string) model.ModelUsage {
 	record := model.ModelUsage{ModelName: requestedModel, Metadata: model.ResponseMetadata{Version: 1, RequestedModel: requestedModel}}
 	if output.StopReason != "" {
@@ -187,18 +188,14 @@ func converseUsage(output *bedrockruntime.ConverseOutput, requestedModel string)
 	if usage == nil {
 		return record
 	}
-	count := func(n *int32) *int64 {
-		if n == nil {
-			return nil
-		}
-		return aws.Int64(int64(*n))
-	}
 	u := &record.Usage
-	u.CacheReadTokens = count(usage.CacheReadInputTokens)
-	u.CacheWriteTokens = count(usage.CacheWriteInputTokens)
-	u.OutputTokens = count(usage.OutputTokens)
+	read, write := int64(aws.ToInt32(usage.CacheReadInputTokens)), int64(aws.ToInt32(usage.CacheWriteInputTokens))
+	u.CacheReadTokens, u.CacheWriteTokens = &read, &write
+	if usage.OutputTokens != nil {
+		u.OutputTokens = aws.Int64(int64(*usage.OutputTokens))
+	}
 	if usage.InputTokens != nil {
-		u.InputTokens = aws.Int64(int64(*usage.InputTokens) + int64(aws.ToInt32(usage.CacheReadInputTokens)) + int64(aws.ToInt32(usage.CacheWriteInputTokens)))
+		u.InputTokens = aws.Int64(int64(*usage.InputTokens) + read + write)
 	}
 	if u.InputTokens != nil && u.OutputTokens != nil {
 		u.TotalTokens = aws.Int64(*u.InputTokens + *u.OutputTokens)
