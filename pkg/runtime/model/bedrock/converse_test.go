@@ -108,37 +108,53 @@ func TestConverseReplaysEarlierPartsInOrder(t *testing.T) {
 	modeltest.CheckPromptBytesAreStable(t, m, rec, "messages")
 }
 
+// Converse leaves the cache counts out of an answer that read and wrote no
+// cache. The record counts them as zero, so pricing knows the input split.
 func TestConverseUsageIncludesCacheTokensInTheInputAndIsPricedByTheBaseModel(t *testing.T) {
-	answer := `{"output":{"message":{"role":"assistant","content":[{"toolUse":{"toolUseId":"tooluse_1","name":"lookup","input":{}}}]}},"stopReason":"tool_use",` +
-		`"usage":{"inputTokens":10,"outputTokens":3,"totalTokens":20,"cacheReadInputTokens":5,"cacheWriteInputTokens":2}}`
-	p, _ := converseServer(t, answer)
-	recorder := &pricingRecorder{UsageRecorder: &modeltest.UsageRecorder{}}
-	m := newTestModel(t, p, &model.ProfileConfig{Model: novaProfileARN}, model.ModelOptions{ProviderType: model.ProviderTypeBedrock, CostProvider: recorder})
-	ctx := recorder.Context(t.Context())
-	if _, err := m.HandleRequest(ctx, model.NewRequest(hello())); err != nil {
-		t.Fatal(err)
-	}
-	trace.AgentError(ctx, nil, nil)
-	r := recorder.Record
-	if r == nil {
-		t.Fatal("no usage record")
-	}
-	if r.TokensIn.Value() != 17 || r.TokensCacheRead.Value() != 5 || r.TokensCacheWrite.Value() != 2 || r.TokensOut.Value() != 3 || r.TokensTotal.Value() != 20 {
-		t.Errorf("in %v, cache read %v, cache write %v, out %v, total %v; want 17, 5, 2, 3, 20",
-			r.TokensIn, r.TokensCacheRead, r.TokensCacheWrite, r.TokensOut, r.TokensTotal)
-	}
-	var metadata model.ResponseMetadata
-	if err := json.Unmarshal(r.Metadata.Value(), &metadata); err != nil {
-		t.Fatal(err)
-	}
-	if metadata.RequestedModel != novaProfileARN {
-		t.Errorf("RequestedModel = %q, want %q", metadata.RequestedModel, novaProfileARN)
-	}
-	if recorder.pricedModel != novaID {
-		t.Errorf("priced model = %q, want %q", recorder.pricedModel, novaID)
-	}
-	if want := []string{"tool_use"}; !reflect.DeepEqual(metadata.FinishReasons, want) {
-		t.Errorf("FinishReasons = %v, want %v", metadata.FinishReasons, want)
+	for _, tc := range []struct {
+		name                      string
+		usage                     string
+		in, read, write, out, all int
+	}{
+		{"cache counts", `{"inputTokens":10,"outputTokens":3,"totalTokens":20,"cacheReadInputTokens":5,"cacheWriteInputTokens":2}`, 17, 5, 2, 3, 20},
+		{"no cache counts", `{"inputTokens":10,"outputTokens":3,"totalTokens":13}`, 10, 0, 0, 3, 13},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answer := `{"output":{"message":{"role":"assistant","content":[{"toolUse":{"toolUseId":"tooluse_1","name":"lookup","input":{}}}]}},"stopReason":"tool_use",` +
+				`"usage":` + tc.usage + `}`
+			p, _ := converseServer(t, answer)
+			recorder := &pricingRecorder{UsageRecorder: &modeltest.UsageRecorder{}}
+			m := newTestModel(t, p, &model.ProfileConfig{Model: novaProfileARN}, model.ModelOptions{ProviderType: model.ProviderTypeBedrock, CostProvider: recorder})
+			ctx := recorder.Context(t.Context())
+			if _, err := m.HandleRequest(ctx, model.NewRequest(hello())); err != nil {
+				t.Fatal(err)
+			}
+			trace.AgentError(ctx, nil, nil)
+			r := recorder.Record
+			if r == nil {
+				t.Fatal("no usage record")
+			}
+			if !r.TokensCacheRead.HasValue() || !r.TokensCacheWrite.HasValue() {
+				t.Errorf("cache read %v, cache write %v; want both counted", r.TokensCacheRead, r.TokensCacheWrite)
+			}
+			if r.TokensIn.Value() != tc.in || r.TokensCacheRead.Value() != tc.read || r.TokensCacheWrite.Value() != tc.write || r.TokensOut.Value() != tc.out || r.TokensTotal.Value() != tc.all {
+				t.Errorf("in %v, cache read %v, cache write %v, out %v, total %v; want %d, %d, %d, %d, %d",
+					r.TokensIn, r.TokensCacheRead, r.TokensCacheWrite, r.TokensOut, r.TokensTotal, tc.in, tc.read, tc.write, tc.out, tc.all)
+			}
+			var metadata model.ResponseMetadata
+			if err := json.Unmarshal(r.Metadata.Value(), &metadata); err != nil {
+				t.Fatal(err)
+			}
+			if metadata.RequestedModel != novaProfileARN {
+				t.Errorf("RequestedModel = %q, want %q", metadata.RequestedModel, novaProfileARN)
+			}
+			if recorder.pricedModel != novaID {
+				t.Errorf("priced model = %q, want %q", recorder.pricedModel, novaID)
+			}
+			if want := []string{"tool_use"}; !reflect.DeepEqual(metadata.FinishReasons, want) {
+				t.Errorf("FinishReasons = %v, want %v", metadata.FinishReasons, want)
+			}
+		})
 	}
 }
 
