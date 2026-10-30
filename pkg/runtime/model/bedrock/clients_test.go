@@ -1,7 +1,11 @@
 package bedrock
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +15,7 @@ import (
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	runtimetypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
@@ -119,14 +124,11 @@ func TestAuthorization(t *testing.T) {
 		{"an API key is a bearer token", "", apiKeyConfig(), allCalls, true},
 		{"static keys sign with SigV4", "", staticKeysConfig(), allCalls, false},
 		{"the bearer token in the environment does not reach an API key request", "from-env", apiKeyConfig(), allCalls, true},
-		// The Anthropic SDK reads the variable for a config without a bearer
-		// token provider, so only the AWS clients keep it out of a static-keys
-		// request.
-		{"the bearer token in the environment does not reach an AWS client with static keys", "from-env", staticKeysConfig(), []clientCall{controlCall, runtimeCall}, false},
+		{"the bearer token in the environment does not reach a static-keys request", "from-env", staticKeysConfig(), allCalls, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(BearerTokenEnv, tc.env)
+			t.Setenv("AWS_BEARER_TOKEN_BEDROCK", tc.env)
 			for name, auth := range authorizations(t, tc.config, tc.calls...) {
 				if tc.wantBearer && auth != "Bearer k" {
 					t.Errorf("%s client: Authorization %q, want %q", name, auth, "Bearer k")
@@ -137,6 +139,61 @@ func TestAuthorization(t *testing.T) {
 			}
 		})
 	}
+}
+
+// authorize signs the request after the middleware of the Anthropic SDK
+// changes it. The test server signs the request that arrives again and gets the same
+// signature.
+func TestTheSigV4SignatureOfAClaudeRequestMatchesTheRequestThatArrives(t *testing.T) {
+	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "")
+	var got, want string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+		}
+		got = r.Header.Get("Authorization")
+		want = resign(t, r, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"msg","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	p := bedrockProvider{endpoint: srv.URL, httpClient: srv.Client()}
+	if err := anthropicCall.do(context.Background(), p, staticKeysConfig()); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("Authorization %q, want %q", got, want)
+	}
+}
+
+// resign signs a copy of r that has only the headers that r names as signed,
+// at the time of r, with the keys of staticKeysConfig.
+func resign(t *testing.T, r *http.Request, body []byte) string {
+	t.Helper()
+	_, signed, _ := strings.Cut(r.Header.Get("Authorization"), "SignedHeaders=")
+	signed, _, _ = strings.Cut(signed, ",")
+	at, err := time.Parse("20060102T150405Z", r.Header.Get("X-Amz-Date"))
+	if err != nil {
+		t.Fatalf("X-Amz-Date: %v", err)
+	}
+	req, err := http.NewRequest(r.Method, "https://"+r.Host+r.URL.RequestURI(), bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range strings.Split(signed, ";") {
+		if name != "host" && name != "content-length" {
+			req.Header.Set(name, r.Header.Get(name))
+		}
+	}
+	keys := staticKeysConfig().StaticKeys
+	hash := sha256.Sum256(body)
+	creds := aws.Credentials{AccessKeyID: keys.AccessKeyID, SecretAccessKey: keys.SecretAccessKey}
+	if err := v4.NewSigner().SignHTTP(context.Background(), creds, req, hex.EncodeToString(hash[:]), "bedrock", "us-east-2", at); err != nil {
+		t.Fatal(err)
+	}
+	return req.Header.Get("Authorization")
 }
 
 // The binary sets no httpClient. Then all AWS clients of all configs use one

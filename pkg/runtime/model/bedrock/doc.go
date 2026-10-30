@@ -2,11 +2,6 @@
 // models through the Anthropic SDK. It serves other chat models through the
 // Converse API. It serves embedding models through InvokeModel.
 //
-// For Claude models, the environment variable AWS_BEARER_TOKEN_BEDROCK
-// replaces the access keys of a provider that uses access keys. The variable
-// does not affect Converse, embedding, or listing requests. Those requests
-// always use the credential of the provider.
-//
 // An IAM user whose access keys a provider uses needs these IAM actions:
 //
 //   - bedrock:ListFoundationModels and bedrock:ListInferenceProfiles, to list
