@@ -2,6 +2,8 @@ package bedrock
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	anthropicbedrock "github.com/anthropics/anthropic-sdk-go/bedrock"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrock"
@@ -93,9 +96,13 @@ func (p bedrockProvider) anthropicClient(c *ModelProviderConfig) anthropicsdk.Cl
 		httpClient = sharedClaudeHTTPClient
 	}
 	opts := []option.RequestOption{
-		// Before WithConfig, whose middleware changes the path and signs the body.
+		// Before WithConfig, whose middleware changes the path and the body.
 		option.WithMiddleware(dropTopLevelCacheWithOutputSchema),
-		anthropicbedrock.WithConfig(awsConfig(c)),
+		// WithConfig can use AWS_BEARER_TOKEN_BEDROCK in place of the credential
+		// that it gets. It gets an empty token, and authorize replaces the
+		// Authorization header with the credential of the provider.
+		anthropicbedrock.WithConfig(aws.Config{Region: c.Region, BearerAuthTokenProvider: bearer.StaticTokenProvider{}}),
+		option.WithMiddleware(authorize(awsConfig(c))),
 		option.WithHTTPClient(httpClient),
 	}
 	if p.endpoint != "" {
@@ -137,6 +144,41 @@ func dropTopLevelCacheWithOutputSchema(req *http.Request, next option.Middleware
 	}
 	setBody(req, changed)
 	return next(req)
+}
+
+// authorize replaces the Authorization header with the credential of cfg: the
+// bearer token of an API key, or a SigV4 signature from access keys.
+func authorize(cfg aws.Config) option.Middleware {
+	signer := v4.NewSigner()
+	return func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		if cfg.BearerAuthTokenProvider != nil {
+			token, err := cfg.BearerAuthTokenProvider.RetrieveBearerToken(req.Context())
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Authorization", "Bearer "+token.Value)
+			return next(req)
+		}
+		var body []byte
+		if req.Body != nil {
+			var err error
+			if body, err = io.ReadAll(req.Body); err != nil {
+				return nil, err
+			}
+			req.Body.Close()
+			setBody(req, body)
+		}
+		creds, err := cfg.Credentials.Retrieve(req.Context())
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Del("Authorization")
+		hash := sha256.Sum256(body)
+		if err := signer.SignHTTP(req.Context(), creds, req, hex.EncodeToString(hash[:]), "bedrock", cfg.Region, time.Now()); err != nil {
+			return nil, err
+		}
+		return next(req)
+	}
 }
 
 // setBody replaces the body of a request. GetBody lets the SDK send the new

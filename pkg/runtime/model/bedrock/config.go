@@ -6,10 +6,6 @@ import (
 	"regexp"
 )
 
-// BearerTokenEnv names the environment variable that holds an Amazon Bedrock
-// API key.
-const BearerTokenEnv = "AWS_BEARER_TOKEN_BEDROCK"
-
 var regionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d+$`)
 
 type ModelProviderConfig struct {
