@@ -347,6 +347,7 @@ enum ModelProviderType {
   OPEN_AI_COMPATIBLE
   FIREWORKS
   CEREBRAS
+  BEDROCK
 }
 
 "The effort a reasoning model spends. Each provider accepts its own subset."
@@ -1116,6 +1117,7 @@ union ModelProviderConfig =
   | ModelProviderConfigOpenAICompatible
   | ModelProviderConfigFireworks
   | ModelProviderConfigCerebras
+  | ModelProviderConfigBedrock
 
 "A provider's stored configuration. Secret fields are not returned; each has a boolean that says whether it is set."
 type ModelProviderConfigAnthropic {
@@ -1155,6 +1157,22 @@ type ModelProviderConfigFireworks {
 
 type ModelProviderConfigCerebras {
   apiKeySet: Boolean!
+}
+
+"Amazon Bedrock. Exactly one of apiKey and staticKeys is set."
+type ModelProviderConfigBedrock {
+  region: String!
+  apiKey: ModelProviderConfigBedrockApiKey
+  staticKeys: ModelProviderConfigBedrockStaticKeys
+}
+
+type ModelProviderConfigBedrockApiKey {
+  apiKeySet: Boolean!
+}
+
+type ModelProviderConfigBedrockStaticKeys {
+  accessKeyID: String!
+  secretAccessKeySet: Boolean!
 }
 
 type ModelProviderConnection {
@@ -2783,6 +2801,7 @@ input ModelProviderConfigInput {
   openAICompatible: ModelProviderConfigInputOpenAICompatible
   fireworks: ModelProviderConfigInputFireworks
   cerebras: ModelProviderConfigInputCerebras
+  bedrock: ModelProviderConfigInputBedrock
 }
 
 input ModelProviderConfigInputAnthropic {
@@ -2820,6 +2839,21 @@ input ModelProviderConfigInputFireworks {
 
 input ModelProviderConfigInputCerebras {
   apiKey: String!
+}
+
+input ModelProviderConfigInputBedrock {
+  region: String!
+  apiKey: ModelProviderConfigInputBedrockApiKey
+  staticKeys: ModelProviderConfigInputBedrockStaticKeys
+}
+
+input ModelProviderConfigInputBedrockApiKey {
+  apiKey: String!
+}
+
+input ModelProviderConfigInputBedrockStaticKeys {
+  accessKeyID: String!
+  secretAccessKey: String!
 }
 
 input ModelProfileConfigInput {
@@ -4223,7 +4257,7 @@ enum MemoryObservationOrderBy {
   OPENED
 }
 
-"What an embedding profile holds. taskType is accepted by Google only."
+"What an embedding profile holds. taskType is accepted by Google and by the Cohere models on Amazon Bedrock."
 type EmbeddingProfileConfig {
   model: String!
   dimensions: Int!
@@ -4626,7 +4660,7 @@ input EmbeddingProfileConfigInput {
   with a size of its own.
   """
   sendDimensions: Boolean
-  "What the embedding is for, such as RETRIEVAL_DOCUMENT. Google only."
+  "What the embedding is for, such as RETRIEVAL_DOCUMENT. Google and the Cohere models on Amazon Bedrock only."
   taskType: String
 }
 

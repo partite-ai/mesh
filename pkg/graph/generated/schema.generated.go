@@ -36,7 +36,7 @@ type AccessPointResolver interface {
 	Boundaries(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.Boundary, error)
 }
 type AccessPointClientResolver interface {
-	Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error)
+	Claims(ctx context.Context, obj *configuration.AccessPointClient) (any, error)
 	RedirectUris(ctx context.Context, obj *configuration.AccessPointClient) ([]string, error)
 	Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error)
 }
@@ -46,7 +46,7 @@ type AccessPointClientSecretResolver interface {
 	LastUsedAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error)
 }
 type AccessPointIssuerResolver interface {
-	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (interface{}, error)
+	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (any, error)
 }
 type AgentResolver interface {
 	Versions(ctx context.Context, obj *configuration.Agent, first int, after *string, order model.Order, query *string) (*model.AgentVersionsConnection, error)
@@ -257,8 +257,8 @@ type MutationResolver interface {
 	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
 	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
 	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
-	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error)
-	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
@@ -467,10 +467,10 @@ type TraceModelResolver interface {
 	TokensCacheWrite(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 	TokensReasoning(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 
-	Metadata(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
-	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	Metadata(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (any, error)
 
-	Usage(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	Usage(ctx context.Context, obj *trace1.TraceModel) (any, error)
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *trace1.TraceRequest) (string, error)
@@ -486,7 +486,7 @@ type WebhookDestinationResolver interface {
 }
 type WebhookHandlerResolver interface {
 	Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error)
-	Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error)
+	Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error)
 	Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error)
 }
 type WebhookHandlerCodeResolver interface {
@@ -21700,6 +21700,162 @@ func (ec *executionContext) fieldContext_ModelProviderConfigAnthropic_apiKeySet(
 	return graphql.NewScalarFieldContext("ModelProviderConfigAnthropic", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _ModelProviderConfigBedrock_region(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigBedrock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderConfigBedrock_region(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Region, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderConfigBedrock_region(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderConfigBedrock", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderConfigBedrock_apiKey(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigBedrock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderConfigBedrock_apiKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.APIKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProviderConfigBedrockAPIKey) graphql.Marshaler {
+			return ec.marshalOModelProviderConfigBedrockApiKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigBedrockAPIKey(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderConfigBedrock_apiKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelProviderConfigBedrock",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ModelProviderConfigBedrockApiKey(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelProviderConfigBedrock_staticKeys(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigBedrock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderConfigBedrock_staticKeys(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StaticKeys, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProviderConfigBedrockStaticKeys) graphql.Marshaler {
+			return ec.marshalOModelProviderConfigBedrockStaticKeys2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigBedrockStaticKeys(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderConfigBedrock_staticKeys(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelProviderConfigBedrock",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ModelProviderConfigBedrockStaticKeys(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelProviderConfigBedrockApiKey_apiKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigBedrockAPIKey) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderConfigBedrockApiKey_apiKeySet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.APIKeySet, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderConfigBedrockApiKey_apiKeySet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderConfigBedrockApiKey", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderConfigBedrockStaticKeys_accessKeyID(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigBedrockStaticKeys) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderConfigBedrockStaticKeys_accessKeyID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AccessKeyID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderConfigBedrockStaticKeys_accessKeyID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderConfigBedrockStaticKeys", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ModelProviderConfigBedrockStaticKeys_secretAccessKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigBedrockStaticKeys) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ModelProviderConfigBedrockStaticKeys_secretAccessKeySet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SecretAccessKeySet, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ModelProviderConfigBedrockStaticKeys_secretAccessKeySet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ModelProviderConfigBedrockStaticKeys", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _ModelProviderConfigCerebras_apiKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigCerebras) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -39045,7 +39201,7 @@ func (ec *executionContext) unmarshalInputModelProviderConfigInput(ctx context.C
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"anthropic", "openAI", "googleGenAI", "openAICompatible", "fireworks", "cerebras"}
+	fieldsInOrder := [...]string{"anthropic", "openAI", "googleGenAI", "openAICompatible", "fireworks", "cerebras", "bedrock"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -39094,6 +39250,13 @@ func (ec *executionContext) unmarshalInputModelProviderConfigInput(ctx context.C
 				return it, err
 			}
 			it.Cerebras = graphql.OmittableOf(data)
+		case "bedrock":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("bedrock"))
+			data, err := ec.unmarshalOModelProviderConfigInputBedrock2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputBedrock(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Bedrock = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -39124,6 +39287,117 @@ func (ec *executionContext) unmarshalInputModelProviderConfigInputAnthropic(ctx 
 				return it, err
 			}
 			it.APIKey = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputModelProviderConfigInputBedrock(ctx context.Context, obj any) (model.ModelProviderConfigInputBedrock, error) {
+	var it model.ModelProviderConfigInputBedrock
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"region", "apiKey", "staticKeys"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "region":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("region"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Region = data
+		case "apiKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("apiKey"))
+			data, err := ec.unmarshalOModelProviderConfigInputBedrockApiKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputBedrockAPIKey(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.APIKey = graphql.OmittableOf(data)
+		case "staticKeys":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("staticKeys"))
+			data, err := ec.unmarshalOModelProviderConfigInputBedrockStaticKeys2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputBedrockStaticKeys(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.StaticKeys = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputModelProviderConfigInputBedrockApiKey(ctx context.Context, obj any) (model.ModelProviderConfigInputBedrockAPIKey, error) {
+	var it model.ModelProviderConfigInputBedrockAPIKey
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"apiKey"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "apiKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("apiKey"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.APIKey = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputModelProviderConfigInputBedrockStaticKeys(ctx context.Context, obj any) (model.ModelProviderConfigInputBedrockStaticKeys, error) {
+	var it model.ModelProviderConfigInputBedrockStaticKeys
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"accessKeyID", "secretAccessKey"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "accessKeyID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("accessKeyID"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AccessKeyID = data
+		case "secretAccessKey":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("secretAccessKey"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SecretAccessKey = data
 		}
 	}
 	return it, nil
@@ -43690,6 +43964,13 @@ func (ec *executionContext) _ModelProviderConfig(ctx context.Context, sel ast.Se
 			return graphql.Null
 		}
 		return ec._ModelProviderConfigCerebras(ctx, sel, obj)
+	case model.ModelProviderConfigBedrock:
+		return ec._ModelProviderConfigBedrock(ctx, sel, &obj)
+	case *model.ModelProviderConfigBedrock:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._ModelProviderConfigBedrock(ctx, sel, obj)
 	case model.ModelProviderConfigAnthropic:
 		return ec._ModelProviderConfigAnthropic(ctx, sel, &obj)
 	case *model.ModelProviderConfigAnthropic:
@@ -54115,6 +54396,132 @@ func (ec *executionContext) _ModelProviderConfigAnthropic(ctx context.Context, s
 			out.Values[i] = graphql.MarshalString("ModelProviderConfigAnthropic")
 		case "apiKeySet":
 			out.Values[i] = ec._ModelProviderConfigAnthropic_apiKeySet(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var modelProviderConfigBedrockImplementors = []string{"ModelProviderConfigBedrock", "ModelProviderConfig"}
+
+func (ec *executionContext) _ModelProviderConfigBedrock(ctx context.Context, sel ast.SelectionSet, obj *model.ModelProviderConfigBedrock) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, modelProviderConfigBedrockImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ModelProviderConfigBedrock")
+		case "region":
+			out.Values[i] = ec._ModelProviderConfigBedrock_region(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "apiKey":
+			out.Values[i] = ec._ModelProviderConfigBedrock_apiKey(ctx, field, obj)
+		case "staticKeys":
+			out.Values[i] = ec._ModelProviderConfigBedrock_staticKeys(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var modelProviderConfigBedrockApiKeyImplementors = []string{"ModelProviderConfigBedrockApiKey"}
+
+func (ec *executionContext) _ModelProviderConfigBedrockApiKey(ctx context.Context, sel ast.SelectionSet, obj *model.ModelProviderConfigBedrockAPIKey) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, modelProviderConfigBedrockApiKeyImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ModelProviderConfigBedrockApiKey")
+		case "apiKeySet":
+			out.Values[i] = ec._ModelProviderConfigBedrockApiKey_apiKeySet(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var modelProviderConfigBedrockStaticKeysImplementors = []string{"ModelProviderConfigBedrockStaticKeys"}
+
+func (ec *executionContext) _ModelProviderConfigBedrockStaticKeys(ctx context.Context, sel ast.SelectionSet, obj *model.ModelProviderConfigBedrockStaticKeys) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, modelProviderConfigBedrockStaticKeysImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ModelProviderConfigBedrockStaticKeys")
+		case "accessKeyID":
+			out.Values[i] = ec._ModelProviderConfigBedrockStaticKeys_accessKeyID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "secretAccessKeySet":
+			out.Values[i] = ec._ModelProviderConfigBedrockStaticKeys_secretAccessKeySet(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -69138,6 +69545,20 @@ func (ec *executionContext) marshalOModelProfileID2ᚖgithubᚗcomᚋpartiteᚑa
 	return v
 }
 
+func (ec *executionContext) marshalOModelProviderConfigBedrockApiKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigBedrockAPIKey(ctx context.Context, sel ast.SelectionSet, v *model.ModelProviderConfigBedrockAPIKey) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ModelProviderConfigBedrockApiKey(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOModelProviderConfigBedrockStaticKeys2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigBedrockStaticKeys(ctx context.Context, sel ast.SelectionSet, v *model.ModelProviderConfigBedrockStaticKeys) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ModelProviderConfigBedrockStaticKeys(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOModelProviderConfigGoogleGenAIGeminiApi2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigGoogleGenAIGeminiAPI(ctx context.Context, sel ast.SelectionSet, v *model.ModelProviderConfigGoogleGenAIGeminiAPI) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -69165,6 +69586,30 @@ func (ec *executionContext) unmarshalOModelProviderConfigInputAnthropic2ᚖgithu
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputModelProviderConfigInputAnthropic(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOModelProviderConfigInputBedrock2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputBedrock(ctx context.Context, v any) (*model.ModelProviderConfigInputBedrock, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputModelProviderConfigInputBedrock(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOModelProviderConfigInputBedrockApiKey2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputBedrockAPIKey(ctx context.Context, v any) (*model.ModelProviderConfigInputBedrockAPIKey, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputModelProviderConfigInputBedrockApiKey(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOModelProviderConfigInputBedrockStaticKeys2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputBedrockStaticKeys(ctx context.Context, v any) (*model.ModelProviderConfigInputBedrockStaticKeys, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputModelProviderConfigInputBedrockStaticKeys(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 

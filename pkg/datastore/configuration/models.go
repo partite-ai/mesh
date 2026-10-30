@@ -740,6 +740,7 @@ const (
 	ModelProviderTypeOpenAICompatible = model.ProviderTypeOpenAICompatible
 	ModelProviderTypeFireworks        = model.ProviderTypeFireworks
 	ModelProviderTypeCerebras         = model.ProviderTypeCerebras
+	ModelProviderTypeBedrock          = model.ProviderTypeBedrock
 )
 
 type ModelProfile struct {

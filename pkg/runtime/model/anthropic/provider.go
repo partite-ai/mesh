@@ -44,20 +44,42 @@ var supportedParameters = []model.Parameter{
 var acceptedEfforts = []model.ReasoningEffort{"low", "medium", "high", "xhigh", "max"}
 
 func (anthropicProvider) Type() model.ProviderType               { return model.ProviderTypeAnthropic }
-func (anthropicProvider) SupportedParameters() []model.Parameter { return supportedParameters }
+func (anthropicProvider) SupportedParameters() []model.Parameter { return SupportedParameters() }
 func (anthropicProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
-// ValidateProfile requires maxTokens: the Messages API does not accept a
-// request without it. It also holds reasoningEffort to the documented set,
-// and the thinking settings to what the model accepts.
-func (anthropicProvider) ValidateProfile(profile *model.ProfileConfig) error {
+// SupportedParameters returns a copy of the provider-level parameter list.
+func SupportedParameters() []model.Parameter { return slices.Clone(supportedParameters) }
+
+// Rules hold the per-model checks of one Claude model ID.
+type Rules struct{ modelID string }
+
+func RulesFor(modelID string) Rules { return Rules{modelID: modelID} }
+
+// ThinkingTypes returns the thinking types that the model accepts.
+func (r Rules) ThinkingTypes() []model.ThinkingType { return thinkingTypesFor(r.modelID) }
+
+// ThinkingDisplays returns the thinking displays that the model accepts.
+func (r Rules) ThinkingDisplays() []model.ThinkingDisplay { return thinkingDisplaysFor(r.modelID) }
+
+// TakesToolChanges reports whether the model takes tools added
+// mid-conversation.
+func (r Rules) TakesToolChanges() bool { return takesToolChanges(r.modelID) }
+
+// Validate requires maxTokens: the Messages API does not accept a request
+// without it. It also holds reasoningEffort to the documented set, and the
+// thinking settings to what the model accepts.
+func (r Rules) Validate(profile *model.ProfileConfig) error {
 	if !profile.MaxTokens.HasValue() {
 		return errors.New("an Anthropic profile needs maxTokens")
 	}
 	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
 		return fmt.Errorf("Anthropic does not accept reasoningEffort %q; accepted: %v", profile.ReasoningEffort.Value(), acceptedEfforts)
 	}
-	return validateThinking(profile)
+	return r.validateThinking(profile)
+}
+
+func (anthropicProvider) ValidateProfile(profile *model.ProfileConfig) error {
+	return RulesFor(profile.Model).Validate(profile)
 }
 
 func (p anthropicProvider) opts() []option.RequestOption {

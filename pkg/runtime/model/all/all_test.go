@@ -24,8 +24,8 @@ func TestEveryProviderDeclaresASecretField(t *testing.T) {
 	}
 }
 
-func TestOnlyOpenAIAndGoogleEmbed(t *testing.T) {
-	want := map[model.ProviderType]bool{model.ProviderTypeOpenAI: true, model.ProviderTypeGoogleGenAI: true}
+func TestOnlyOpenAIGoogleAndBedrockEmbed(t *testing.T) {
+	want := map[model.ProviderType]bool{model.ProviderTypeOpenAI: true, model.ProviderTypeGoogleGenAI: true, model.ProviderTypeBedrock: true}
 	for _, providerType := range provider.Types() {
 		if provider.SupportsEmbeddings(providerType) != want[providerType] {
 			t.Fatalf("%s embeds=%v", providerType, provider.SupportsEmbeddings(providerType))

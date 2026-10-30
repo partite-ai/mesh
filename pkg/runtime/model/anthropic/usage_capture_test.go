@@ -44,6 +44,9 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 			if err := json.Unmarshal(recorder.Record.Metadata.Value(), &metadata); err != nil {
 				t.Fatal(err)
 			}
+			if metadata.RequestedModel != "m" {
+				t.Fatalf("RequestedModel = %q, want m", metadata.RequestedModel)
+			}
 			if metadata.UsageComplete == partial || (partial && recorder.Record.TokensOut.HasValue()) || (!partial && recorder.Record.TokensOut.Value() != 30) {
 				t.Fatal("stream finality lost")
 			}

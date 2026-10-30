@@ -84,7 +84,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -1123,6 +1123,21 @@ type ComplexityRoot struct {
 		APIKeySet func(childComplexity int) int
 	}
 
+	ModelProviderConfigBedrock struct {
+		APIKey     func(childComplexity int) int
+		Region     func(childComplexity int) int
+		StaticKeys func(childComplexity int) int
+	}
+
+	ModelProviderConfigBedrockApiKey struct {
+		APIKeySet func(childComplexity int) int
+	}
+
+	ModelProviderConfigBedrockStaticKeys struct {
+		AccessKeyID        func(childComplexity int) int
+		SecretAccessKeySet func(childComplexity int) int
+	}
+
 	ModelProviderConfigCerebras struct {
 		APIKeySet func(childComplexity int) int
 	}
@@ -1263,8 +1278,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -6444,6 +6459,48 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProviderConfigAnthropic.APIKeySet(childComplexity), true
 
+	case "ModelProviderConfigBedrock.apiKey":
+		if e.ComplexityRoot.ModelProviderConfigBedrock.APIKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigBedrock.APIKey(childComplexity), true
+
+	case "ModelProviderConfigBedrock.region":
+		if e.ComplexityRoot.ModelProviderConfigBedrock.Region == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigBedrock.Region(childComplexity), true
+
+	case "ModelProviderConfigBedrock.staticKeys":
+		if e.ComplexityRoot.ModelProviderConfigBedrock.StaticKeys == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigBedrock.StaticKeys(childComplexity), true
+
+	case "ModelProviderConfigBedrockApiKey.apiKeySet":
+		if e.ComplexityRoot.ModelProviderConfigBedrockApiKey.APIKeySet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigBedrockApiKey.APIKeySet(childComplexity), true
+
+	case "ModelProviderConfigBedrockStaticKeys.accessKeyID":
+		if e.ComplexityRoot.ModelProviderConfigBedrockStaticKeys.AccessKeyID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigBedrockStaticKeys.AccessKeyID(childComplexity), true
+
+	case "ModelProviderConfigBedrockStaticKeys.secretAccessKeySet":
+		if e.ComplexityRoot.ModelProviderConfigBedrockStaticKeys.SecretAccessKeySet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ModelProviderConfigBedrockStaticKeys.SecretAccessKeySet(childComplexity), true
+
 	case "ModelProviderConfigCerebras.apiKeySet":
 		if e.ComplexityRoot.ModelProviderConfigCerebras.APIKeySet == nil {
 			break
@@ -7474,7 +7531,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -7486,7 +7543,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -10679,6 +10736,9 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputModelProfileEdit,
 		ec.unmarshalInputModelProviderConfigInput,
 		ec.unmarshalInputModelProviderConfigInputAnthropic,
+		ec.unmarshalInputModelProviderConfigInputBedrock,
+		ec.unmarshalInputModelProviderConfigInputBedrockApiKey,
+		ec.unmarshalInputModelProviderConfigInputBedrockStaticKeys,
 		ec.unmarshalInputModelProviderConfigInputCerebras,
 		ec.unmarshalInputModelProviderConfigInputFireworks,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAI,
@@ -11182,6 +11242,7 @@ enum ModelProviderType {
   OPEN_AI_COMPATIBLE
   FIREWORKS
   CEREBRAS
+  BEDROCK
 }
 
 "The effort a reasoning model spends. Each provider accepts its own subset."
@@ -11951,6 +12012,7 @@ union ModelProviderConfig =
   | ModelProviderConfigOpenAICompatible
   | ModelProviderConfigFireworks
   | ModelProviderConfigCerebras
+  | ModelProviderConfigBedrock
 
 "A provider's stored configuration. Secret fields are not returned; each has a boolean that says whether it is set."
 type ModelProviderConfigAnthropic {
@@ -11990,6 +12052,22 @@ type ModelProviderConfigFireworks {
 
 type ModelProviderConfigCerebras {
   apiKeySet: Boolean!
+}
+
+"Amazon Bedrock. Exactly one of apiKey and staticKeys is set."
+type ModelProviderConfigBedrock {
+  region: String!
+  apiKey: ModelProviderConfigBedrockApiKey
+  staticKeys: ModelProviderConfigBedrockStaticKeys
+}
+
+type ModelProviderConfigBedrockApiKey {
+  apiKeySet: Boolean!
+}
+
+type ModelProviderConfigBedrockStaticKeys {
+  accessKeyID: String!
+  secretAccessKeySet: Boolean!
 }
 
 type ModelProviderConnection {
@@ -13618,6 +13696,7 @@ input ModelProviderConfigInput {
   openAICompatible: ModelProviderConfigInputOpenAICompatible
   fireworks: ModelProviderConfigInputFireworks
   cerebras: ModelProviderConfigInputCerebras
+  bedrock: ModelProviderConfigInputBedrock
 }
 
 input ModelProviderConfigInputAnthropic {
@@ -13655,6 +13734,21 @@ input ModelProviderConfigInputFireworks {
 
 input ModelProviderConfigInputCerebras {
   apiKey: String!
+}
+
+input ModelProviderConfigInputBedrock {
+  region: String!
+  apiKey: ModelProviderConfigInputBedrockApiKey
+  staticKeys: ModelProviderConfigInputBedrockStaticKeys
+}
+
+input ModelProviderConfigInputBedrockApiKey {
+  apiKey: String!
+}
+
+input ModelProviderConfigInputBedrockStaticKeys {
+  accessKeyID: String!
+  secretAccessKey: String!
 }
 
 input ModelProfileConfigInput {
@@ -15058,7 +15152,7 @@ enum MemoryObservationOrderBy {
   OPENED
 }
 
-"What an embedding profile holds. taskType is accepted by Google only."
+"What an embedding profile holds. taskType is accepted by Google and by the Cohere models on Amazon Bedrock."
 type EmbeddingProfileConfig {
   model: String!
   dimensions: Int!
@@ -15461,7 +15555,7 @@ input EmbeddingProfileConfigInput {
   with a size of its own.
   """
   sendDimensions: Boolean
-  "What the embedding is for, such as RETRIEVAL_DOCUMENT. Google only."
+  "What the embedding is for, such as RETRIEVAL_DOCUMENT. Google and the Cohere models on Amazon Bedrock only."
   taskType: String
 }
 
@@ -18520,6 +18614,24 @@ func (ec *executionContext) childFields_ModelProviderCapabilities(ctx context.Co
 		return ec.fieldContext_ModelProviderCapabilities_supportedEmbeddingParameters(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProviderCapabilities", field.Name)
+}
+
+func (ec *executionContext) childFields_ModelProviderConfigBedrockApiKey(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "apiKeySet":
+		return ec.fieldContext_ModelProviderConfigBedrockApiKey_apiKeySet(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelProviderConfigBedrockApiKey", field.Name)
+}
+
+func (ec *executionContext) childFields_ModelProviderConfigBedrockStaticKeys(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "accessKeyID":
+		return ec.fieldContext_ModelProviderConfigBedrockStaticKeys_accessKeyID(ctx, field)
+	case "secretAccessKeySet":
+		return ec.fieldContext_ModelProviderConfigBedrockStaticKeys_secretAccessKeySet(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ModelProviderConfigBedrockStaticKeys", field.Name)
 }
 
 func (ec *executionContext) childFields_ModelProviderConfigGoogleGenAIGeminiApi(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

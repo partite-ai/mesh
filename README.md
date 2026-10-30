@@ -202,7 +202,7 @@ There are several key conceptual entities within the Partite Mesh system.
 
 #### Model Provider
 
-A Model Provider represents a connection to an inference platform providing foundation models. Common model providers include Anthropic, Google and OpenAI.
+A Model Provider represents a connection to an inference platform providing foundation models. Common model providers include Anthropic, Amazon Bedrock, Google and OpenAI.
 
 #### Model Profile
 

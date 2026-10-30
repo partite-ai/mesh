@@ -59,12 +59,11 @@ func (citySchema) EncodeJSONSchema() map[string]any {
 	}
 }
 
-// A request with an output schema sends it as the output format, keeps the
-// tools and thinking, forces no tool, and reads the answer from the text.
-func TestOutputSchemaIsTheOutputFormat(t *testing.T) {
-	var body []byte
+// answerModel returns a model that answers with answerStream. The body keeps
+// the last request body.
+func answerModel(body *[]byte) model.Model {
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		body, _ = io.ReadAll(r.Body)
+		*body, _ = io.ReadAll(r.Body)
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": {"text/event-stream"}},
@@ -72,10 +71,17 @@ func TestOutputSchemaIsTheOutputFormat(t *testing.T) {
 			Request:    r,
 		}, nil
 	})}
-	m := newModel(&ModelProviderConfig{ApiKey: "k"},
+	return newModel(&ModelProviderConfig{ApiKey: "k"},
 		&model.ProfileConfig{Model: "claude-opus-5-5", MaxTokens: optional.Of(16)},
 		model.ModelOptions{},
 		option.WithHTTPClient(client), option.WithBaseURL("http://anthropic.test"))
+}
+
+// A request with an output schema sends it as the output format, keeps the
+// tools and thinking, forces no tool, and reads the answer from the text.
+func TestOutputSchemaIsTheOutputFormat(t *testing.T) {
+	var body []byte
+	m := answerModel(&body)
 
 	parts, err := m.HandleRequest(context.Background(), &model.Request{
 		Parts:        []model.MessagePart{toolPart("lookup"), model.NewUserMessagePart(serializable.VString("where?"))},
@@ -146,5 +152,28 @@ func TestOutputSchemaReplyCanCallATool(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("parts = %v, want one tool call", parts)
+	}
+}
+
+// A request with an output schema keeps the top-level cache_control.
+func TestOutputSchemaKeepsTheTopLevelCacheControl(t *testing.T) {
+	var body []byte
+	m := answerModel(&body)
+
+	_, err := m.HandleRequest(context.Background(), &model.Request{
+		Parts:        []model.MessagePart{model.NewUserMessagePart(serializable.VString("where?"))},
+		OutputSchema: citySchema{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent struct {
+		CacheControl json.RawMessage `json:"cache_control"`
+	}
+	if err := json.Unmarshal(body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if string(sent.CacheControl) != `{"type":"ephemeral"}` {
+		t.Errorf("cache_control = %s, want ephemeral", sent.CacheControl)
 	}
 }

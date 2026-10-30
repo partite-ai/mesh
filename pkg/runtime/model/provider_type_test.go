@@ -38,7 +38,7 @@ func TestTheIntegerValuesAreTheStoredOnes(t *testing.T) {
 }
 
 func TestAnUnknownKeyDoesNotParse(t *testing.T) {
-	if _, err := ParseProviderType("bedrock"); err == nil {
+	if _, err := ParseProviderType("no-such-provider"); err == nil {
 		t.Fatal("expected an error")
 	}
 }

@@ -53,7 +53,7 @@ func TestAWireRuleBecomesARuleWithEveryField(t *testing.T) {
 // would call the network.
 func TestAnUnknownWireTypeFailsOnlyTheRequestsThatMatchIt(t *testing.T) {
 	rules, err := rulesOf(context.Background(), credential.NewStoreService(credential.NewMemoryStore(), nil), []*remotestore.ModelSelectionRule{
-		{Complexity: optional.Of(remotestore.ModelComplexityType("high")), ProviderType: "bedrock"},
+		{Complexity: optional.Of(remotestore.ModelComplexityType("high")), ProviderType: "no-such-provider"},
 		{ProviderType: "anthropic", ProviderConfig: json.RawMessage(`{"apiKey":"k"}`), ProfileConfig: json.RawMessage(`{"model":"m"}`)},
 	})
 	if err != nil {
@@ -64,7 +64,7 @@ func TestAnUnknownWireTypeFailsOnlyTheRequestsThatMatchIt(t *testing.T) {
 	}
 	set := provider.NewRuleSet(rules)
 	_, err = set.ModelFor(context.Background(), model.ComplexityHigh, nil).CountTokens(context.Background(), nil)
-	if err == nil || !strings.Contains(err.Error(), `"bedrock"`) {
+	if err == nil || !strings.Contains(err.Error(), `"no-such-provider"`) {
 		t.Fatalf("high should fail and name the type; got %v", err)
 	}
 }
