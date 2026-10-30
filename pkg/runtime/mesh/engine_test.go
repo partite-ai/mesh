@@ -753,53 +753,6 @@ func TestAnUncomparableModelErrorEndsTheRequest(t *testing.T) {
 	}
 }
 
-type failedHook struct {
-	causes []error
-}
-
-func (h *failedHook) OnRequestFailed(_ context.Context, _ conversation.Conversation, _ conversation.RequestID, cause error) error {
-	h.causes = append(h.causes, cause)
-	return nil
-}
-
-// FailRequest ends a request with an error, and the mesh's hooks hear of it. A
-// request that has already ended is left as it is.
-func TestFailRequestEndsTheRequestAndRunsTheHooks(t *testing.T) {
-	ctx := context.Background()
-	hook := &failedHook{}
-	var b mesh.Builder
-	an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
-		"test agent", "", nil, 0, staticTools{})
-	b.AddInput("ask", "ask", an, answerResponse)
-	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), inmemory.NewDispatcher(), []eventhooks.EventHook{hook}, 0, 0, 0)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	convo := newTestConversation()
-	id, err := m.Request(ctx, convo, "ask", serializable.NewMap())
-	if err != nil {
-		t.Fatalf("Request: %v", err)
-	}
-
-	cause := errors.New("the work kept failing")
-	if err := m.FailRequest(ctx, convo, id, cause); err != nil {
-		t.Fatalf("FailRequest: %v", err)
-	}
-	if !convo.ended(id) || !strings.Contains(convo.errorOf(id), "the work kept failing") {
-		t.Errorf("request ended %v with error %q", convo.ended(id), convo.errorOf(id))
-	}
-	if len(hook.causes) != 1 || hook.causes[0] != cause {
-		t.Errorf("the hook heard %v", hook.causes)
-	}
-
-	if err := m.FailRequest(ctx, convo, id, cause); err != nil {
-		t.Errorf("FailRequest of an ended request: %v", err)
-	}
-	if len(hook.causes) != 1 {
-		t.Errorf("the hook heard of an ended request again")
-	}
-}
-
 // testConversation is a conversation held in memory.
 type testConversation struct {
 	id        string
@@ -867,6 +820,12 @@ func (c *testConversation) UpdateRequest(ctx context.Context, id conversation.Re
 func (c *testConversation) CancelRequest(ctx context.Context, id conversation.RequestID) error {
 	return c.UpdateRequest(ctx, id, func(ctx context.Context, req conversation.Request) error {
 		return req.(*testRequest).add(conversation.RequestOutputTypeCancelled, serializable.VString("cancelled"))
+	})
+}
+
+func (c *testConversation) FailRequest(ctx context.Context, id conversation.RequestID, cause error) error {
+	return c.UpdateRequest(ctx, id, func(ctx context.Context, req conversation.Request) error {
+		return req.AddError(ctx, serializable.VString(cause.Error()))
 	})
 }
 
@@ -946,4 +905,49 @@ func (r *testRequest) AddResponse(_ context.Context, data serializable.Value) er
 }
 func (r *testRequest) AddError(_ context.Context, data serializable.Value) error {
 	return r.add(conversation.RequestOutputTypeError, data)
+}
+
+type refusingHook struct {
+	refusal error
+	heard   []conversation.RequestID
+}
+
+func (h *refusingHook) OnRequestStarting(_ context.Context, _ conversation.Conversation, requestID conversation.RequestID) error {
+	h.heard = append(h.heard, requestID)
+	return h.refusal
+}
+
+// A hook hears of each request as it starts, and its error refuses the request
+// before it runs.
+func TestAHookCanRefuseARequestAsItStarts(t *testing.T) {
+	ctx := context.Background()
+	hook := &refusingHook{refusal: errors.New("the organization is held")}
+	var b mesh.Builder
+	an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
+		"test agent", "", nil, 0, staticTools{})
+	b.AddInput("ask", "ask", an, answerResponse)
+	dispatcher := &recordingDispatcher{inner: inmemory.NewDispatcher()}
+	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), dispatcher, []eventhooks.EventHook{hook}, 0, 0, 0)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	_, err = m.Request(ctx, newTestConversation(), "ask", serializable.NewMap())
+	if err != hook.refusal {
+		t.Fatalf("Request returned %v, want the hook's refusal", err)
+	}
+	if len(hook.heard) != 1 || hook.heard[0] == "" {
+		t.Errorf("the hook heard of requests %v", hook.heard)
+	}
+	if len(dispatcher.tokens) != 0 {
+		t.Errorf("a refused request scheduled %d steps", len(dispatcher.tokens))
+	}
+
+	hook.refusal = nil
+	if _, err := m.Request(ctx, newTestConversation(), "ask", serializable.NewMap()); err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	if len(dispatcher.tokens) != 1 {
+		t.Errorf("an admitted request scheduled %d steps, want 1", len(dispatcher.tokens))
+	}
 }

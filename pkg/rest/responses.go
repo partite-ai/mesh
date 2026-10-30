@@ -151,6 +151,14 @@ func (r errorResponse) CanCommit() bool {
 }
 
 func (r errorResponse) WriteResponse(w http.ResponseWriter) {
+	if retryLater, ok := errors.AsT[*errors.RetryLaterError](r.err); ok {
+		w.Header().Set("Retry-After", retryLater.RetryAfter())
+		problem := newProblem(http.StatusTooManyRequests, retryLater.Message)
+		problem["code"] = retryLater.Code
+		writeProblemDocument(w, http.StatusTooManyRequests, problem)
+		return
+	}
+
 	status := http.StatusInternalServerError
 	message := "Internal Server Error"
 	if ce, ok := errors.AsT[errors.CategorizedError](r.err); ok {
@@ -186,15 +194,23 @@ func (f funcResponse) WriteResponse(w http.ResponseWriter) {
 // writeProblem writes an RFC 9457 problem document. param names the input the
 // problem is with, when it is one.
 func writeProblem(w http.ResponseWriter, status int, detail, param string) {
-	problem := map[string]any{
+	problem := newProblem(status, detail)
+	if param != "" {
+		problem["param"] = param
+	}
+	writeProblemDocument(w, status, problem)
+}
+
+func newProblem(status int, detail string) map[string]any {
+	return map[string]any{
 		"type":   "about:blank",
 		"title":  http.StatusText(status),
 		"status": status,
 		"detail": detail,
 	}
-	if param != "" {
-		problem["param"] = param
-	}
+}
+
+func writeProblemDocument(w http.ResponseWriter, status int, problem map[string]any) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(problem)

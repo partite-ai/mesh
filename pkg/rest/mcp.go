@@ -324,8 +324,9 @@ func (t mcpToolRequest) requestState(meshTaskID conversation.RequestOutputID) st
 	return t.taskID() + "." + meshTaskID.ExternalRepresentation()
 }
 
-// mcpInputError is a problem with a tool call's arguments. The client sees it
-// as a tool error, so a model can correct its call.
+// mcpInputError is a problem with a tool call the client sees as a tool error:
+// its arguments, so a model can correct its call, or a refusal to start it for
+// now.
 type mcpInputError struct {
 	message string
 }
@@ -423,6 +424,9 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		}
 		requestID, err := m.Request(ctx, convo, toolName, message, conversation.WithRequestTags(decidedRequestTags(decision, s.requestTags)))
 		if err != nil {
+			if retryLater, ok := errors.AsT[*errors.RetryLaterError](err); ok {
+				return mcpToolRequest{}, &mcpInputError{retryLater.Message}
+			}
 			if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
 				msg := "the arguments are invalid"
 				if me, ok := errors.AsT[errors.ErrorWithMessage](err); ok {

@@ -14,7 +14,9 @@ import (
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -240,7 +242,16 @@ func (c *Conversation) CancelRequest(ctx context.Context, requestID conversation
 	}
 
 	_, err = c.conversationStore.AddRequestOutput(ctx, c.InternalID, parsedReqID, c.NotificationChannelID, conversation.RequestOutputTypeCancelled, serializable.VString("request was cancelled"), nil, optional.Optional[convdb.ConversationRequestOutputID]{})
-	return err
+	if err != nil {
+		return err
+	}
+	return eventhooks.OnRequestCancelled(eventhooks.WithHooks(ctx, c, requestID, c.conversationStore.eventHooks...))
+}
+
+func (c *Conversation) FailRequest(ctx context.Context, requestID conversation.RequestID, cause error) error {
+	return c.UpdateRequest(trace.ForConversation(ctx, c), requestID, func(ctx context.Context, req conversation.Request) error {
+		return req.AddError(ctx, serializable.VString(cause.Error()))
+	})
 }
 
 func (c *Conversation) GetRequestOutputs(ctx context.Context, requestID conversation.RequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
@@ -315,10 +326,20 @@ func (r *conversationRequest) AddThinking(ctx context.Context, data serializable
 	return r.addOutput(ctx, conversation.RequestOutputTypeThinking, data, nil, optional.Optional[conversation.RequestOutputID]{})
 }
 func (r *conversationRequest) AddResponse(ctx context.Context, data serializable.Value) error {
-	return r.addOutput(ctx, conversation.RequestOutputTypeResponse, data, nil, optional.Optional[conversation.RequestOutputID]{})
+	if err := r.addOutput(ctx, conversation.RequestOutputTypeResponse, data, nil, optional.Optional[conversation.RequestOutputID]{}); err != nil {
+		return err
+	}
+	return eventhooks.OnRequestComplete(eventhooks.WithHooks(ctx, r.conv, r.externalID, r.store.eventHooks...), data)
 }
 func (r *conversationRequest) AddError(ctx context.Context, data serializable.Value) error {
-	return r.addOutput(ctx, conversation.RequestOutputTypeError, data, nil, optional.Optional[conversation.RequestOutputID]{})
+	if err := r.addOutput(ctx, conversation.RequestOutputTypeError, data, nil, optional.Optional[conversation.RequestOutputID]{}); err != nil {
+		return err
+	}
+	// The request has failed already, so a hook's error can't stop it.
+	if err := eventhooks.OnRequestFailed(eventhooks.WithHooks(ctx, r.conv, r.externalID, r.store.eventHooks...), data); err != nil {
+		log.Error(ctx, "request failed hook returned an error", "error", err)
+	}
+	return nil
 }
 
 func (r *conversationRequest) addOutput(ctx context.Context, itemType conversation.RequestOutputType, data serializable.Value, resumeToken serializable.Value, inReplyTo optional.Optional[conversation.RequestOutputID]) error {
@@ -366,27 +387,30 @@ func recordedOutput(itemType conversation.RequestOutputType) (conversation.Speak
 }
 
 type ConversationStore struct {
-	db                                *tx.DB
-	changeNotifier                    changenotifier.ChangeNotifier
-	conversationQueries               convdb.ConversationQueries
-	conversationRequestQueries        convdb.ConversationRequestQueries
-	conversationRequestOutputQueries  convdb.ConversationRequestOutputQueries
-	conversationResourceQueries       convdb.ConversationResourceQueries
-	checkpointQueries                 convdb.CheckpointQueries
-	checkpointPartQueries             convdb.CheckpointPartQueries
-	checkpointActionQueries           convdb.CheckpointActionQueries
-	checkpointActionResultQueries     convdb.CheckpointActionResultQueries
-	checkpointActionSuspensionQueries convdb.CheckpointActionSuspensionQueries
-	checkpointActionResumeResponseQueries     convdb.CheckpointActionResumeResponseQueries
-	workItemQueries                   convdb.WorkItemQueries
-	assetQueries                      convdb.AssetQueries
-	conversationAttachmentQueries     convdb.ConversationAttachmentQueries
-	notificationChannelQueries        convdb.NotificationChannelQueries
-	notificationChannelQueueQueries   convdb.NotificationChannelQueueQueries
+	db                                    *tx.DB
+	changeNotifier                        changenotifier.ChangeNotifier
+	conversationQueries                   convdb.ConversationQueries
+	conversationRequestQueries            convdb.ConversationRequestQueries
+	conversationRequestOutputQueries      convdb.ConversationRequestOutputQueries
+	conversationResourceQueries           convdb.ConversationResourceQueries
+	checkpointQueries                     convdb.CheckpointQueries
+	checkpointPartQueries                 convdb.CheckpointPartQueries
+	checkpointActionQueries               convdb.CheckpointActionQueries
+	checkpointActionResultQueries         convdb.CheckpointActionResultQueries
+	checkpointActionSuspensionQueries     convdb.CheckpointActionSuspensionQueries
+	checkpointActionResumeResponseQueries convdb.CheckpointActionResumeResponseQueries
+	workItemQueries                       convdb.WorkItemQueries
+	assetQueries                          convdb.AssetQueries
+	conversationAttachmentQueries         convdb.ConversationAttachmentQueries
+	notificationChannelQueries            convdb.NotificationChannelQueries
+	notificationChannelQueueQueries       convdb.NotificationChannelQueueQueries
 
 	// recorder is told about each turn of a conversation as it is written. It
 	// is nil for a store that records nothing outside the conversation.
 	recorder conversation.Recorder
+
+	// eventHooks hear of each request of the store's conversations that ends.
+	eventHooks []eventhooks.EventHook
 }
 
 // A ConversationStoreOption sets an optional attribute of a conversation store.
@@ -399,25 +423,31 @@ func WithRecorder(recorder conversation.Recorder) ConversationStoreOption {
 	return func(cs *ConversationStore) { cs.recorder = recorder }
 }
 
+// WithEventHooks gives a store the hooks that hear of each request that ends:
+// it completes, fails, or is cancelled.
+func WithEventHooks(hooks ...eventhooks.EventHook) ConversationStoreOption {
+	return func(cs *ConversationStore) { cs.eventHooks = hooks }
+}
+
 func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier, opts ...ConversationStoreOption) *ConversationStore {
 	cs := &ConversationStore{
-		db:                                db,
-		changeNotifier:                    changeNotifier,
-		conversationQueries:               convdb.NewConversationQueries(db),
-		conversationRequestQueries:        convdb.NewConversationRequestQueries(db),
-		conversationRequestOutputQueries:  convdb.NewConversationRequestOutputQueries(db),
-		conversationResourceQueries:       convdb.NewConversationResourceQueries(db),
-		checkpointQueries:                 convdb.NewCheckpointQueries(db),
-		checkpointPartQueries:             convdb.NewCheckpointPartQueries(db),
-		checkpointActionQueries:           convdb.NewCheckpointActionQueries(db),
-		checkpointActionResultQueries:     convdb.NewCheckpointActionResultQueries(db),
-		checkpointActionSuspensionQueries: convdb.NewCheckpointActionSuspensionQueries(db),
-		checkpointActionResumeResponseQueries:     convdb.NewCheckpointActionResumeResponseQueries(db),
-		workItemQueries:                   convdb.NewWorkItemQueries(db),
-		assetQueries:                      convdb.NewAssetQueries(db),
-		conversationAttachmentQueries:     convdb.NewConversationAttachmentQueries(db),
-		notificationChannelQueries:        convdb.NewNotificationChannelQueries(db),
-		notificationChannelQueueQueries:   convdb.NewNotificationChannelQueueQueries(db),
+		db:                                    db,
+		changeNotifier:                        changeNotifier,
+		conversationQueries:                   convdb.NewConversationQueries(db),
+		conversationRequestQueries:            convdb.NewConversationRequestQueries(db),
+		conversationRequestOutputQueries:      convdb.NewConversationRequestOutputQueries(db),
+		conversationResourceQueries:           convdb.NewConversationResourceQueries(db),
+		checkpointQueries:                     convdb.NewCheckpointQueries(db),
+		checkpointPartQueries:                 convdb.NewCheckpointPartQueries(db),
+		checkpointActionQueries:               convdb.NewCheckpointActionQueries(db),
+		checkpointActionResultQueries:         convdb.NewCheckpointActionResultQueries(db),
+		checkpointActionSuspensionQueries:     convdb.NewCheckpointActionSuspensionQueries(db),
+		checkpointActionResumeResponseQueries: convdb.NewCheckpointActionResumeResponseQueries(db),
+		workItemQueries:                       convdb.NewWorkItemQueries(db),
+		assetQueries:                          convdb.NewAssetQueries(db),
+		conversationAttachmentQueries:         convdb.NewConversationAttachmentQueries(db),
+		notificationChannelQueries:            convdb.NewNotificationChannelQueries(db),
+		notificationChannelQueueQueries:       convdb.NewNotificationChannelQueueQueries(db),
 	}
 	for _, opt := range opts {
 		opt(cs)

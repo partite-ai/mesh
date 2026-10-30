@@ -23,7 +23,7 @@ import (
 
 var registerStdlibOnce sync.Once
 
-func setupStore(t *testing.T) (*runtime.ConversationStore, *tx.DB) {
+func setupStore(t *testing.T, opts ...runtime.ConversationStoreOption) (*runtime.ConversationStore, *tx.DB) {
 	t.Helper()
 	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
 
@@ -51,7 +51,7 @@ func setupStore(t *testing.T) (*runtime.ConversationStore, *tx.DB) {
 
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	txDB := tx.NewDB(txp)
-	return runtime.NewConversationStore(txDB, txp.ChangeNotifier()), txDB
+	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), opts...), txDB
 }
 
 func jsonValue(t *testing.T, s string) serializable.Value {

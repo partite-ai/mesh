@@ -36,6 +36,10 @@ type Mesh struct {
 
 // Request starts a request: it records the request and its first checkpoints,
 // and schedules the first step. It runs in the caller's write transaction.
+//
+// A hook can refuse the request as it starts. Request then returns the hook's
+// error, and the caller's transaction must roll back, since the request was
+// already added.
 func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inputName string, value serializable.VMap, opts ...conversation.RequestOption) (conversation.RequestID, error) {
 	ctx = trace.ForConversation(ctx, convo)
 	il, ok := m.inputLinks[inputName]
@@ -64,6 +68,9 @@ func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inp
 	}
 
 	ctx = eventhooks.WithHooks(ctx, convo, requestID, m.eventHooks...)
+	if err := eventhooks.OnRequestStarting(ctx); err != nil {
+		return "", err
+	}
 	err = convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
 		n := &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}
 		root, err := n.addCheckpoint(ctx, &checkpoint.New{
@@ -120,21 +127,6 @@ func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, toke
 	if errors.Is(err, conversation.ErrRequestNotActive) {
 		// The request ended while the call waited: there is nothing to resume.
 		return fmt.Errorf("%w: %w", checkpoint.ErrNotDue, err)
-	}
-	return err
-}
-
-// FailRequest ends a request with an error, for work that cannot go on. The
-// mesh's hooks hear of the failure as they do of any other. A request that has
-// already ended is left as it is.
-func (m *Mesh) FailRequest(ctx context.Context, convo conversation.Conversation, requestID conversation.RequestID, cause error) error {
-	ctx = trace.ForConversation(ctx, convo)
-	ctx = eventhooks.WithHooks(ctx, convo, requestID, m.eventHooks...)
-	err := convo.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
-		return failRequest(ctx, &nodeContext{mesh: m, convo: convo, reqID: req.ID(), req: req}, cause)
-	})
-	if errors.Is(err, conversation.ErrRequestNotActive) {
-		return nil
 	}
 	return err
 }

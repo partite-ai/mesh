@@ -93,9 +93,6 @@ func (m *Mesh) commit(ctx context.Context, convo conversation.Conversation, requ
 
 // failRequest ends a request with an error.
 func failRequest(ctx context.Context, n *nodeContext, cause error) error {
-	if hookErr := eventhooks.OnRequestFailed(ctx, cause); hookErr != nil {
-		log.Error(ctx, "request failed hook returned an error", "error", hookErr)
-	}
 	return n.req.AddError(ctx, serializable.VString(cause.Error()))
 }
 

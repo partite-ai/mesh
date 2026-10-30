@@ -6,7 +6,6 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
-	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -36,10 +35,6 @@ func (n *outputNode) resume(ctx context.Context, nc *nodeContext, cp *checkpoint
 	}
 	response := result.Results[0]
 	trace.AddOutputMessage(ctx, response)
-
-	if err := eventhooks.OnRequestComplete(ctx, response); err != nil {
-		return err
-	}
 	return nc.req.AddResponse(ctx, response)
 }
 

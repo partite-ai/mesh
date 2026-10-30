@@ -239,12 +239,13 @@ func (w *workItemWorker) delay(ctx context.Context, item *convdb.WorkItem) {
 func (w *workItemWorker) giveUp(ctx context.Context, item *convdb.WorkItem) {
 	log.Error(ctx, "giving up on a work item", "item", item.ID, "attempts", item.Attempts)
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		convo, m, err := w.meshes.GetConversationMesh(ctx, item.ConversationID.ExternalRepresentation())
+		convo, _, err := w.meshes.GetConversationMesh(ctx, item.ConversationID.ExternalRepresentation())
 		if err != nil {
 			return struct{}{}, err
 		}
 		requestID := conversation.RequestID(item.RequestID.ExternalRepresentation())
-		if err := m.FailRequest(ctx, convo, requestID, errors.New("an internal error stopped this request")); err != nil {
+		err = convo.FailRequest(ctx, requestID, errors.New("an internal error stopped this request"))
+		if err != nil && !errors.Is(err, conversation.ErrRequestNotActive) {
 			return struct{}{}, err
 		}
 		return struct{}{}, w.items.DeleteWorkItem(ctx, item.ID)

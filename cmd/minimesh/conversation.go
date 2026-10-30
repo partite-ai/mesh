@@ -88,6 +88,12 @@ func (c *memConversation) CancelRequest(ctx context.Context, requestID conversat
 	return req.addOutput(ctx, conversation.RequestOutputTypeCancelled, serializable.VString("request was cancelled"), nil, optional.Optional[conversation.RequestOutputID]{})
 }
 
+func (c *memConversation) FailRequest(ctx context.Context, requestID conversation.RequestID, cause error) error {
+	return c.UpdateRequest(ctx, requestID, func(ctx context.Context, req conversation.Request) error {
+		return req.AddError(ctx, serializable.VString(cause.Error()))
+	})
+}
+
 func (c *memConversation) GetRequestOutputs(ctx context.Context, requestID conversation.RequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	ch, exists := c.requests[requestID]
 	if !exists {

@@ -2,12 +2,17 @@ package rest
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/partite-ai/mesh/pkg/errors"
 )
 
 // streamResponse records what is written to it. Its fields have no lock of
@@ -91,6 +96,37 @@ func TestSSEEventWriterFlushesWhilePinging(t *testing.T) {
 
 		if got := strings.Count(w.body.String(), ": ping"); got == 0 {
 			t.Error("no ping was written")
+		}
+	})
+}
+
+// An error that refuses work for now is answered 429, with its code, its
+// message and when to retry.
+func TestARetryLaterErrorIsAnsweredTooManyRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		err := fmt.Errorf("starting the request: %w", &errors.RetryLaterError{
+			Code:    "org_held",
+			Message: "the organization used its turns for this month",
+			RetryAt: time.Now().Add(90*time.Minute + 500*time.Millisecond),
+		})
+		w := httptest.NewRecorder()
+		errorResponse{err}.WriteResponse(w)
+
+		if w.Code != http.StatusTooManyRequests {
+			t.Fatalf("status = %d, want 429", w.Code)
+		}
+		if got := w.Header().Get("Retry-After"); got != "5401" {
+			t.Errorf("Retry-After = %q, want 5401", got)
+		}
+		var problem struct {
+			Code   string `json:"code"`
+			Detail string `json:"detail"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &problem); err != nil {
+			t.Fatalf("decode %s: %v", w.Body.String(), err)
+		}
+		if problem.Code != "org_held" || problem.Detail != "the organization used its turns for this month" {
+			t.Errorf("problem = %s", w.Body.String())
 		}
 	})
 }

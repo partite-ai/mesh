@@ -12,6 +12,13 @@ import (
 // A body that doesn't fit the input, or anything else the caller can fix, is
 // the caller's to hear about; the rest is the server's.
 func writeInvokeError(w http.ResponseWriter, request *http.Request, err error) {
+	if retryLater, ok := errors.AsT[*errors.RetryLaterError](err); ok {
+		log.LogAttrs(request.Context(), slog.LevelInfo, "webhook refused for now", slog.Any("error", err))
+		w.Header().Set("Retry-After", retryLater.RetryAfter())
+		http.Error(w, retryLater.Message, http.StatusTooManyRequests)
+		return
+	}
+
 	status := http.StatusInternalServerError
 	if ce, ok := errors.AsT[errors.CategorizedError](err); ok {
 		switch ce.ErrorCategory() {
