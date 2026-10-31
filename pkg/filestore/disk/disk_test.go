@@ -58,6 +58,35 @@ func TestOpenConversationLayout(t *testing.T) {
 	}
 }
 
+func TestRemoveConversation(t *testing.T) {
+	b, root := newBackend(t)
+	for _, conv := range []string{"conv-1", "conv-2"} {
+		for _, name := range []string{"notes", "uploads"} {
+			if _, err := b.Open(t.Context(), filestore.Description{
+				Name:           name,
+				Scope:          filestore.ScopeConversation,
+				ConversationID: conv,
+			}); err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+		}
+	}
+
+	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
+		t.Fatalf("RemoveConversation: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "conversations", "conv-1")); !os.IsNotExist(err) {
+		t.Fatalf("conv-1 still present (err=%v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "conversations", "conv-2", "notes")); err != nil {
+		t.Fatalf("conv-2 was removed: %v", err)
+	}
+
+	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
+		t.Fatalf("RemoveConversation of a missing conversation: %v", err)
+	}
+}
+
 func TestOpenEscapesNameAndConversationID(t *testing.T) {
 	b, root := newBackend(t)
 	_, err := b.Open(t.Context(), filestore.Description{

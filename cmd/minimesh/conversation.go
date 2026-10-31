@@ -136,6 +136,12 @@ func (c *memConversation) GetAsset(ctx context.Context, id string) (asset.Asset,
 	return nil, fmt.Errorf("assets are not supported")
 }
 
+// LinkAsset does nothing: a conversation held in memory keeps no assets, and
+// leaves nothing to clean up.
+func (c *memConversation) LinkAsset(ctx context.Context, id string) error {
+	return nil
+}
+
 func (c *memConversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
 	return nil, fmt.Errorf("not implemented")
 }

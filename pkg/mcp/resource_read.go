@@ -115,6 +115,9 @@ func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *external
 
 	if assetID, ok := resource.AssetOf(&held.Descriptor); ok {
 		stored, err := req.Conversation.GetAsset(ctx, assetID)
+		if errors.Is(err, asset.ErrNotFound) {
+			return readError(fmt.Errorf("the content of resource %s is no longer available", handle)), nil
+		}
 		if err != nil {
 			return nil, err
 		}

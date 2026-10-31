@@ -72,9 +72,16 @@ type Conversation interface {
 	// entered it.
 	Resources(ctx context.Context) ([]*resource.Resource, error)
 
-	// GetAsset returns an asset that holds bytes the conversation shows, such
-	// as an attached file or an image a tool returned.
+	// GetAsset returns an asset linked to the conversation, one that holds
+	// bytes the conversation shows, such as an attached file or an image a
+	// tool returned.
 	GetAsset(ctx context.Context, id string) (asset.Asset, error)
+
+	// LinkAsset links a stored asset to the conversation, so the conversation
+	// can read it and it is kept while the conversation is. An asset no
+	// conversation links is deleted after a while. Linking an asset twice
+	// does nothing.
+	LinkAsset(ctx context.Context, id string) error
 
 	GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error)
 	UpdateAttachment(ctx context.Context, attachmentID string, updater AttachmentUpdater) error

@@ -217,11 +217,20 @@ type IntentDescription struct {
 
 // toolResponseToValues turns a tool's output into the values of its result. A
 // resource it returned enters the conversation and appears by its handle,
-// followed by whatever content came with it.
+// followed by whatever content came with it. Every asset the output holds is
+// linked to the conversation.
 func toolResponseToValues(ctx context.Context, convo conversation.Conversation, response *externaltool.CallResponse) ([]serializable.Value, error) {
 	values := make([]serializable.Value, 0, len(response.Output))
 	for _, item := range response.Output {
 		if returned, ok := item.(*resource.Returned); ok {
+			if id, ok := resource.AssetOf(&returned.Resource); ok {
+				if err := convo.LinkAsset(ctx, id); err != nil {
+					return nil, fmt.Errorf("failed to link asset: %w", err)
+				}
+			}
+			if err := linkReferencedAssets(ctx, convo, returned.Content); err != nil {
+				return nil, err
+			}
 			added, err := convo.AddResource(ctx, &returned.Resource)
 			if err != nil {
 				return nil, fmt.Errorf("failed to add resource: %w", err)
@@ -231,10 +240,41 @@ func toolResponseToValues(ctx context.Context, convo conversation.Conversation, 
 				values = append(values, returned.Content)
 			}
 		} else if data, ok := item.(serializable.Value); ok {
+			if err := linkReferencedAssets(ctx, convo, data); err != nil {
+				return nil, err
+			}
 			values = append(values, data)
 		} else {
 			return nil, fmt.Errorf("unexpected output type: %T", item)
 		}
 	}
 	return values, nil
+}
+
+// linkReferencedAssets links every asset a value refers to, such as the bytes
+// of a resource a tool embedded or a read returned.
+func linkReferencedAssets(ctx context.Context, convo conversation.Conversation, value serializable.Value) error {
+	switch t := value.(type) {
+	case serializable.VReference:
+		if t.Type() == resource.AssetReferenceType {
+			if err := convo.LinkAsset(ctx, t.ID()); err != nil {
+				return fmt.Errorf("failed to link asset: %w", err)
+			}
+		}
+	case serializable.VMap:
+		for _, item := range t.Items() {
+			if err := linkReferencedAssets(ctx, convo, item); err != nil {
+				return err
+			}
+		}
+	case serializable.VList:
+		var err error
+		for _, item := range t.Items(&err) {
+			if err := linkReferencedAssets(ctx, convo, item); err != nil {
+				return err
+			}
+		}
+		return err
+	}
+	return nil
 }

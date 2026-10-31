@@ -281,7 +281,26 @@ func (c *Conversation) Resources(ctx context.Context) ([]*resource.Resource, err
 }
 
 func (c *Conversation) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
-	return (&AssetStore{queries: c.conversationStore.assetQueries}).GetAsset(ctx, id)
+	assetID, err := common.ParseID[convdb.Asset](id)
+	if err != nil {
+		return nil, asset.ErrNotFound
+	}
+	ai, err := c.conversationStore.assetQueries.GetLinkedAssetInfo(ctx, c.InternalID, assetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, asset.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Asset{ai: ai, queries: c.conversationStore.assetQueries}, nil
+}
+
+func (c *Conversation) LinkAsset(ctx context.Context, id string) error {
+	assetID, err := common.ParseID[convdb.Asset](id)
+	if err != nil {
+		return err
+	}
+	return c.conversationStore.assetQueries.LinkAssetToConversation(ctx, c.InternalID, assetID)
 }
 
 func (c *Conversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {

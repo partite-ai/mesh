@@ -56,6 +56,7 @@ type traceQueries interface {
 	DeleteTrace(ctx context.Context, traceID TraceID) error
 	FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error)
 	FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error)
+	FindIdleTraces(ctx context.Context, idleSince time.Time, limit int) ([]*Trace, error)
 }
 
 // TraceRequest represents a user request in a trace
@@ -257,6 +258,7 @@ type traceSnapshotQueries interface {
 	CreateSnapshot(ctx context.Context, params *TraceSnapshotCreateParams) (*TraceSnapshot, error)
 	GetSnapshotIDByHash(ctx context.Context, hash string) (*TraceSnapshotID, error)
 	GetByID(ctx context.Context, id TraceSnapshotID) (*TraceSnapshot, error)
+	DeleteUnusedSnapshots(ctx context.Context) error
 }
 
 type SortColumn int

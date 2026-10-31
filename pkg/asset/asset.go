@@ -2,10 +2,16 @@ package asset
 
 import (
 	"context"
+	"errors"
 	"io"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
+
+// ErrNotFound is returned for an asset that does not exist, or that the
+// conversation asking for it has no link to.
+var ErrNotFound = errors.New("asset not found")
 
 type Asset interface {
 	ID() string
@@ -20,6 +26,12 @@ type AssetStore interface {
 	StoreAsset(ctx context.Context, asset *AssetInfo) (Asset, error)
 	GetAsset(ctx context.Context, id string) (Asset, error)
 	DeleteAsset(ctx context.Context, id string) error
+
+	// DeleteUnlinkedAssets deletes some of the assets stored before
+	// storedBefore that no conversation links. It deletes as many as suits
+	// one call, and returns how many it deleted and whether there may be more
+	// to delete.
+	DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time) (deleted int, more bool, err error)
 }
 
 type AssetInfo struct {

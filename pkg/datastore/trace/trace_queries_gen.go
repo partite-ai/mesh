@@ -550,6 +550,106 @@ func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query op
 
 }
 
+func (q *generatedTraceQueries) FindIdleTraces(ctx context.Context, idleSince time.Time, limit int) ([]*Trace, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM trace "
+	sqlText__ += "WHERE created_at < "
+	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
+	sqlText__ += " "
+	sqlText__ += "AND NOT EXISTS ( "
+	sqlText__ += "SELECT 1 FROM trace_request "
+	sqlText__ += "WHERE trace_request.trace_id = trace.id AND trace_request.created_at >= "
+	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
+	sqlText__ += " "
+	sqlText__ += ") "
+	sqlText__ += "ORDER BY id "
+	sqlText__ += "LIMIT "
+	sqlText__ += vars__.CreatePlaceholder("limit", limit)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*Trace
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ Trace
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.EntityIDScanner(&result__.SnapshotID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "conversation_id":
+				targets__[i__] = &result__.ConversationID
+
+			case "snapshot_id":
+				targets__[i__] = cvt__2
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedTraceQueries) FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

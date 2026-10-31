@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -587,10 +588,17 @@ func readReferencedAssets(ctx context.Context, convo conversation.Conversation, 
 	assets := make(map[string]*resource.Content, len(ids))
 	for id := range ids {
 		content, err := read(ctx, id)
-		if err != nil {
+		if errors.Is(err, asset.ErrNotFound) {
+			// The asset was deleted. The prompt says so in its place, and
+			// the rest of the conversation carries on.
+			content = &resource.Content{MimeType: "text/plain", Text: unavailableContent}
+		} else if err != nil {
 			return nil, fmt.Errorf("failed to read asset %s: %w", id, err)
 		}
 		assets[id] = content
 	}
 	return assets, nil
 }
+
+// unavailableContent is shown in place of an asset that was deleted.
+const unavailableContent = "[this content is no longer available]"

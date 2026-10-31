@@ -34,6 +34,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/middleware"
 	remoteruntime "github.com/partite-ai/mesh/pkg/remotestore/runtime"
 	"github.com/partite-ai/mesh/pkg/rest"
+	"github.com/partite-ai/mesh/pkg/retention"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -104,6 +105,11 @@ type config struct {
 	WorkItemWorkers         int           `env:"WORK_ITEM_WORKERS" default:"16"`
 	FilestoreRootDir        string        `env:"FILESTORE_ROOT_DIR" default:""`
 	DownloadLinkTTL         time.Duration `env:"WORKSPACE_DOWNLOAD_LINK_TTL" default:"2m"`
+	// ConversationRetention is how long a conversation is kept after anything
+	// was last added to it. TraceRetention is the same for a trace, which is
+	// kept apart from its conversation. Unset keeps them forever.
+	ConversationRetention time.Duration `env:"CONVERSATION_RETENTION"`
+	TraceRetention        time.Duration `env:"TRACE_RETENTION"`
 }
 
 func main() {
@@ -440,6 +446,10 @@ func run(ctx context.Context) error {
 
 	// Runs the work the meshes schedule: each call to a model or a tool.
 	go newWorkItemWorker(txDB, convoStore.WorkItems(), conversationMeshes, txp.ChangeNotifier(), conf.WorkItemWorkers).Run(ctx)
+
+	// Conversations are kept here in either configuration mode, and so are
+	// traces in local mode.
+	go retention.NewWorker(txDB, filestoreBackend, assetStore, conf.ConversationRetention, conf.TraceRetention).Run(ctx)
 
 	var scopeChecker authz.ScopeChecker
 

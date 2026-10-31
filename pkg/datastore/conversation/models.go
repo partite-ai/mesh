@@ -26,6 +26,9 @@ type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
 
+// ConversationPendingDeleteID is internal only.
+type ConversationPendingDeleteID = common.EntityID[ConversationPendingDelete]
+
 // BoundaryDecisionID is internal only: a decision is looked up by its
 // DecisionID.
 type BoundaryDecisionID = common.EntityID[BoundaryDecision]
@@ -94,6 +97,25 @@ type conversationQueries interface {
 	IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error)
 	IncrementConversationLastResourceNumber(ctx context.Context, id ConversationID) (int64, error)
 	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
+	FindIdleConversations(ctx context.Context, idleSince time.Time, limit int) ([]*Conversation, error)
+}
+
+// ConversationPendingDelete is a deleted conversation whose workspace data is
+// still to be removed. ConversationID is the conversation's external id, which
+// is what that data is keyed by.
+type ConversationPendingDelete struct {
+	ID             ConversationPendingDeleteID `modelg:"pk,computed"`
+	ConversationID string                      `modelg:"immutable"`
+	EnqueuedAt     time.Time                   `modelg:"computed"`
+	LastAttemptAt  optional.Optional[time.Time]
+	Attempts       int
+	LastError      optional.Optional[string]
+}
+
+type conversationPendingDeleteQueries interface {
+	EnqueueConversationPendingDelete(ctx context.Context, conversationID string) error
+	ClaimConversationPendingDeletes(ctx context.Context, retryAfter time.Time, maxAttempts int, limit int) ([]*ConversationPendingDelete, error)
+	MarkConversationPendingDeleteFailed(ctx context.Context, id ConversationPendingDeleteID, lastError string) error
 }
 
 type ConversationRequestStatus int
@@ -402,6 +424,9 @@ type assetQueries interface {
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
 	GetAssetData(ctx context.Context, id AssetID) ([]byte, error)
 	DeleteAsset(ctx context.Context, id AssetID) error
+	LinkAssetToConversation(ctx context.Context, conversationID ConversationID, assetID AssetID) error
+	GetLinkedAssetInfo(ctx context.Context, conversationID ConversationID, id AssetID) (*AssetInfo, error)
+	DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error)
 }
 
 // WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes
@@ -420,7 +445,7 @@ type workspaceKvQueries interface {
 	Get(ctx context.Context, namespace string, key string) ([]byte, error)
 	Delete(ctx context.Context, namespace string, key string) error
 	ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
-	DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error
+	DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error
 }
 
 type NotificationChannel struct {

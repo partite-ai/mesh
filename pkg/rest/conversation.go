@@ -411,6 +411,10 @@ func (a *ConversationAPI) ingestFiles(r *http.Request, convo *runtime.Conversati
 			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
 		}
+		if err := convo.LinkAsset(r.Context(), stored.ID()); err != nil {
+			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
+			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
+		}
 		held, err := convo.AddResource(r.Context(), new(asset.ResourceOf(stored)))
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))

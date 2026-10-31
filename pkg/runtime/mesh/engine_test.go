@@ -862,6 +862,10 @@ func (c *testConversation) GetAsset(context.Context, string) (asset.Asset, error
 	return nil, errors.New("no assets")
 }
 
+func (c *testConversation) LinkAsset(context.Context, string) error {
+	return nil
+}
+
 func (c *testConversation) GetAttachment(context.Context, string) (serializable.Value, error) {
 	return nil, nil
 }

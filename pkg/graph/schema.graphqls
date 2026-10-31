@@ -3141,6 +3141,13 @@ type Mutation {
 
   deleteTraces(traceIDs: [TraceID!]!): DeleteResults!
 
+  """
+  Deletes conversations with everything they hold, including the data of their
+  conversation-scoped workspaces. Their traces are kept. An id with no
+  conversation is left out of the result.
+  """
+  deleteConversations(conversationIDs: [String!]!): DeleteResults!
+
   makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
 
   createApiKey(

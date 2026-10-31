@@ -84,7 +84,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -1254,6 +1254,7 @@ type ComplexityRoot struct {
 		DeleteAgents                     func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
 		DeleteBoundaries                 func(childComplexity int, boundaryIDs []common.EntityID[configuration.Boundary]) int
 		DeleteClientTaskDefinitions      func(childComplexity int, clientTaskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
+		DeleteConversations              func(childComplexity int, conversationIDs []string) int
 		DeleteEmbeddingProfiles          func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
 		DeleteInstalledParticles         func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
 		DeleteMcpConnectionSubscriptions func(childComplexity int, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) int
@@ -1278,8 +1279,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -7233,6 +7234,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteClientTaskDefinitions(childComplexity, args["clientTaskDefinitionIDs"].([]common.EntityID[configuration.TaskDefinition])), true
 
+	case "Mutation.deleteConversations":
+		if e.ComplexityRoot.Mutation.DeleteConversations == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteConversations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteConversations(childComplexity, args["conversationIDs"].([]string)), true
+
 	case "Mutation.deleteEmbeddingProfiles":
 		if e.ComplexityRoot.Mutation.DeleteEmbeddingProfiles == nil {
 			break
@@ -7531,7 +7544,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -7543,7 +7556,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -14035,6 +14048,13 @@ type Mutation {
   deleteMeshes(meshIDs: [MeshID!]!): DeleteResults!
 
   deleteTraces(traceIDs: [TraceID!]!): DeleteResults!
+
+  """
+  Deletes conversations with everything they hold, including the data of their
+  conversation-scoped workspaces. Their traces are kept. An id with no
+  conversation is left out of the result.
+  """
+  deleteConversations(conversationIDs: [String!]!): DeleteResults!
 
   makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
 

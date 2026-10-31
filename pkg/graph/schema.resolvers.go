@@ -47,6 +47,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/retention"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
@@ -3252,6 +3253,29 @@ func (r *mutationResolver) DeleteTraces(ctx context.Context, traceIDs []common.E
 		}
 
 		results[i] = traceID.ExternalRepresentation()
+	}
+	return &model.DeleteResults{Ids: results}, nil
+}
+
+// DeleteConversations is the resolver for the deleteConversations field.
+func (r *mutationResolver) DeleteConversations(ctx context.Context, conversationIDs []string) (*model.DeleteResults, error) {
+	results := make([]string, 0, len(conversationIDs))
+	for _, conversationID := range conversationIDs {
+		id, err := common.ParseID[conversation.Conversation](conversationID)
+		if err != nil {
+			continue
+		}
+		if _, err := r.conversationQueries.GetConversation(ctx, id); errors.Is(err, sql.ErrNoRows) {
+			continue
+		} else if err != nil {
+			log.Error(ctx, "failed to get conversation for delete", "conversationID", conversationID, "error", err)
+			return nil, err
+		}
+		if err := retention.DeleteConversation(ctx, r.conversationQueries, r.conversationPendingDeleteQueries, id); err != nil {
+			log.Error(ctx, "failed to delete conversation", "conversationID", conversationID, "error", err)
+			return nil, err
+		}
+		results = append(results, conversationID)
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }

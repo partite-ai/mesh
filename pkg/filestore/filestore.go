@@ -52,7 +52,11 @@ func (d Description) Validate() error {
 // the operation is idempotent (a missing path is not an error). For
 // ScopeConversation, the implementation walks every conversation
 // directory and removes the store subtree under each.
+//
+// RemoveConversation deletes the stores of every conversation-scoped
+// workspace for one conversation. A missing path is not an error.
 type Backend interface {
 	Open(ctx context.Context, desc Description) (fs.FS, error)
 	Remove(ctx context.Context, desc Description) error
+	RemoveConversation(ctx context.Context, conversationID string) error
 }

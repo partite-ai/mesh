@@ -29,3 +29,6 @@ SELECT id FROM trace_snapshot WHERE hash = :hash;
 
 -- name: GetByID
 SELECT * FROM trace_snapshot WHERE id = :id;
+-- name: DeleteUnusedSnapshots
+DELETE FROM trace_snapshot
+WHERE NOT EXISTS (SELECT 1 FROM trace WHERE trace.snapshot_id = trace_snapshot.id);

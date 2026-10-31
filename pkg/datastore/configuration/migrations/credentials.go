@@ -18,21 +18,9 @@ import (
 // tables as they were when the credentials were moved, and repeats what the
 // credential store writes rather than calling it.
 
-// Dialect is the database a migration runs on.
-type Dialect int
-
-const (
-	// SQLite is a local mesh's database. It holds one organization's
-	// configuration.
-	SQLite Dialect = iota
-	// Postgres is mesh-enterprise's database. Every row belongs to an
-	// organization, named by its "$$org_id" column.
-	Postgres
-)
-
-// OldCredentials are the credentials the configuration database kept, as the
+// oldCredentials are the credentials the configuration database kept, as the
 // credential tables hold them.
-type OldCredentials struct {
+type oldCredentials struct {
 	credentials []*movedCredential
 	// providerConfigs are the model provider configs with their secrets taken
 	// out.
@@ -40,7 +28,6 @@ type OldCredentials struct {
 }
 
 type movedCredential struct {
-	orgID             int64
 	ownerKind         string
 	ownerID           string
 	name              string
@@ -70,18 +57,18 @@ type tokenGrant struct {
 // providerSecretFields are the fields of each model provider type's config
 // that hold secrets, by the type's number.
 var providerSecretFields = map[int][]string{
-	1: {"apiKey"},                                     // Anthropic
-	2: {"apiKey"},                                     // OpenAI
+	1: {"apiKey"},                                    // Anthropic
+	2: {"apiKey"},                                    // OpenAI
 	3: {"gemini.apiKey", "vertex.serviceAccountKey"}, // Google GenAI
-	4: {"apiToken"},                                   // OpenAI-compatible
-	5: {"apiKey"},                                     // Fireworks
-	6: {"apiKey"},                                     // Cerebras
+	4: {"apiToken"},                                  // OpenAI-compatible
+	5: {"apiKey"},                                    // Fireworks
+	6: {"apiKey"},                                    // Cerebras
 }
 
-// ReadOldCredentials reads the credentials in the old tables, and the secrets
+// readOldCredentials reads the credentials in the old tables, and the secrets
 // in the model provider configs.
-func ReadOldCredentials(ctx context.Context, tx *sql.Tx, dialect Dialect) (*OldCredentials, error) {
-	r := &oldCredentialReader{tx: tx, dialect: dialect, read: &OldCredentials{}}
+func readOldCredentials(ctx context.Context, tx *sql.Tx) (*oldCredentials, error) {
+	r := &oldCredentialReader{tx: tx, read: &oldCredentials{}}
 	steps := []struct {
 		table string
 		read  func(context.Context) error
@@ -101,42 +88,35 @@ func ReadOldCredentials(ctx context.Context, tx *sql.Tx, dialect Dialect) (*OldC
 }
 
 // Empty reports whether there is nothing to move.
-func (c *OldCredentials) Empty() bool {
+func (c *oldCredentials) Empty() bool {
 	return len(c.credentials) == 0 && len(c.providerConfigs) == 0
 }
 
 // Write writes the credentials into the credential tables in tx, sealing
 // their secrets with sealer. A credential already there is replaced, so a
 // move that was cut short can run again.
-func (c *OldCredentials) Write(ctx context.Context, tx *sql.Tx, dialect Dialect, sealer credential.Sealer) error {
+func (c *oldCredentials) Write(ctx context.Context, tx *sql.Tx, sealer credential.Sealer) error {
 	now := time.Now().UTC()
 	for _, moved := range c.credentials {
-		_, err := tx.ExecContext(ctx, placeholders(dialect, `
+		_, err := tx.ExecContext(ctx, `
 			DELETE FROM credential_secret WHERE credential_id IN (
-				SELECT id FROM credential WHERE owner_kind = ? AND owner_id = ? AND name = ?)`),
+				SELECT id FROM credential WHERE owner_kind = ? AND owner_id = ? AND name = ?)`,
 			moved.ownerKind, moved.ownerID, moved.name)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, placeholders(dialect, `DELETE FROM credential WHERE owner_kind = ? AND owner_id = ? AND name = ?`),
+		_, err = tx.ExecContext(ctx, `DELETE FROM credential WHERE owner_kind = ? AND owner_id = ? AND name = ?`,
 			moved.ownerKind, moved.ownerID, moved.name)
 		if err != nil {
 			return err
 		}
 
-		columns := "owner_kind, owner_id, name, method, metadata, token_grant, access_token_type, access_token_expiry, version, created_at, updated_at"
-		values := []any{
-			moved.ownerKind, moved.ownerID, moved.name, moved.method, moved.metadata, nullBytes(moved.tokenGrant),
-			nullString(moved.accessTokenType), timeValue(dialect, moved.accessTokenExpiry), 1, timeValue(dialect, now), timeValue(dialect, now),
-		}
-		if dialect == Postgres {
-			columns = `"$$org_id", ` + columns
-			values = append([]any{moved.orgID}, values...)
-		}
 		var id int64
-		err = tx.QueryRowContext(ctx, placeholders(dialect,
-			"INSERT INTO credential ("+columns+") VALUES ("+strings.TrimSuffix(strings.Repeat("?, ", len(values)), ", ")+") RETURNING id"),
-			values...).Scan(&id)
+		err = tx.QueryRowContext(ctx, `
+			INSERT INTO credential (owner_kind, owner_id, name, method, metadata, token_grant, access_token_type, access_token_expiry, version, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			moved.ownerKind, moved.ownerID, moved.name, moved.method, moved.metadata, nullBytes(moved.tokenGrant),
+			nullString(moved.accessTokenType), timeValue(moved.accessTokenExpiry), 1, timeValue(now), timeValue(now)).Scan(&id)
 		if err != nil {
 			return fmt.Errorf("write credential %s of %s %s: %w", moved.name, moved.ownerKind, moved.ownerID, err)
 		}
@@ -146,12 +126,7 @@ func (c *OldCredentials) Write(ctx context.Context, tx *sql.Tx, dialect Dialect,
 			if err != nil {
 				return fmt.Errorf("seal the %s secret: %w", role, err)
 			}
-			if dialect == Postgres {
-				_, err = tx.ExecContext(ctx, `INSERT INTO credential_secret ("$$org_id", credential_id, role, value) VALUES ($1, $2, $3, $4)`,
-					moved.orgID, id, role, sealed)
-			} else {
-				_, err = tx.ExecContext(ctx, `INSERT INTO credential_secret (credential_id, role, value) VALUES (?, ?, ?)`, id, role, sealed)
-			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO credential_secret (credential_id, role, value) VALUES (?, ?, ?)`, id, role, sealed)
 			if err != nil {
 				return err
 			}
@@ -162,13 +137,9 @@ func (c *OldCredentials) Write(ctx context.Context, tx *sql.Tx, dialect Dialect,
 
 // StripProviderConfigs takes the secrets out of the model provider configs in
 // tx.
-func (c *OldCredentials) StripProviderConfigs(ctx context.Context, tx *sql.Tx, dialect Dialect) error {
-	update := "UPDATE model_provider SET provider_config = ? WHERE id = ?"
-	if dialect == Postgres {
-		update = "UPDATE model_provider SET provider_config = $1::jsonb WHERE id = $2"
-	}
+func (c *oldCredentials) StripProviderConfigs(ctx context.Context, tx *sql.Tx) error {
 	for _, stripped := range c.providerConfigs {
-		if _, err := tx.ExecContext(ctx, update, string(stripped.config), stripped.id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model_provider SET provider_config = ? WHERE id = ?", string(stripped.config), stripped.id); err != nil {
 			return err
 		}
 	}
@@ -176,22 +147,13 @@ func (c *OldCredentials) StripProviderConfigs(ctx context.Context, tx *sql.Tx, d
 }
 
 type oldCredentialReader struct {
-	tx      *sql.Tx
-	dialect Dialect
-	read    *OldCredentials
-}
-
-// orgColumn is the select list entry for a row's organization.
-func (r *oldCredentialReader) orgColumn(table string) string {
-	if r.dialect == Postgres {
-		return table + `."$$org_id"`
-	}
-	return "0"
+	tx   *sql.Tx
+	read *oldCredentials
 }
 
 func (r *oldCredentialReader) readMcpOAuth(ctx context.Context) error {
 	rows, err := r.tx.QueryContext(ctx, `
-		SELECT `+r.orgColumn("c")+`, c.connection_id, s.authentication_type, c.client_id, c.client_secret, c.client_expiry, c.scopes, c.token_url,
+		SELECT c.connection_id, s.authentication_type, c.client_id, c.client_secret, c.client_expiry, c.scopes, c.token_url,
 			t.access_token, t.refresh_token, t.access_token_expiry
 		FROM mcp_connection_oauth_client c
 		JOIN mcp_connection_http_settings s ON s.connection_id = c.connection_id
@@ -201,13 +163,13 @@ func (r *oldCredentialReader) readMcpOAuth(ctx context.Context) error {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var orgID, connectionID int64
+		var connectionID int64
 		var authType int
 		var clientID, clientSecret, tokenURL string
 		var scopes []byte
 		var accessToken, refreshToken sql.NullString
 		var clientExpiry, accessTokenExpiry any
-		if err := rows.Scan(&orgID, &connectionID, &authType, &clientID, &clientSecret, &clientExpiry, &scopes, &tokenURL,
+		if err := rows.Scan(&connectionID, &authType, &clientID, &clientSecret, &clientExpiry, &scopes, &tokenURL,
 			&accessToken, &refreshToken, &accessTokenExpiry); err != nil {
 			return err
 		}
@@ -221,7 +183,6 @@ func (r *oldCredentialReader) readMcpOAuth(ctx context.Context) error {
 			return err
 		}
 		moved := &movedCredential{
-			orgID:     orgID,
 			ownerKind: "mcp_connection",
 			ownerID:   configuration.McpConnectionID(connectionID).ExternalRepresentation(),
 			name:      "authentication",
@@ -259,19 +220,15 @@ func (r *oldCredentialReader) readMcpOAuth(ctx context.Context) error {
 }
 
 func (r *oldCredentialReader) readMcpBasic(ctx context.Context) error {
-	user := "user"
-	if r.dialect == Postgres {
-		user = `"user"`
-	}
-	rows, err := r.tx.QueryContext(ctx, `SELECT `+r.orgColumn("c")+`, c.connection_id, c.`+user+`, c.password FROM mcp_connection_basic_credentials c`)
+	rows, err := r.tx.QueryContext(ctx, `SELECT c.connection_id, c.user, c.password FROM mcp_connection_basic_credentials c`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var orgID, connectionID int64
+		var connectionID int64
 		var username, password string
-		if err := rows.Scan(&orgID, &connectionID, &username, &password); err != nil {
+		if err := rows.Scan(&connectionID, &username, &password); err != nil {
 			return err
 		}
 		metadata, err := json.Marshal(map[string]string{"username": username})
@@ -279,7 +236,6 @@ func (r *oldCredentialReader) readMcpBasic(ctx context.Context) error {
 			return err
 		}
 		r.read.credentials = append(r.read.credentials, &movedCredential{
-			orgID:     orgID,
 			ownerKind: "mcp_connection",
 			ownerID:   configuration.McpConnectionID(connectionID).ExternalRepresentation(),
 			name:      "authentication",
@@ -292,15 +248,15 @@ func (r *oldCredentialReader) readMcpBasic(ctx context.Context) error {
 }
 
 func (r *oldCredentialReader) readMcpHeader(ctx context.Context) error {
-	rows, err := r.tx.QueryContext(ctx, `SELECT `+r.orgColumn("c")+`, c.connection_id, c.name, c.value FROM mcp_connection_header_credentials c`)
+	rows, err := r.tx.QueryContext(ctx, `SELECT c.connection_id, c.name, c.value FROM mcp_connection_header_credentials c`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var orgID, connectionID int64
+		var connectionID int64
 		var name, value string
-		if err := rows.Scan(&orgID, &connectionID, &name, &value); err != nil {
+		if err := rows.Scan(&connectionID, &name, &value); err != nil {
 			return err
 		}
 		metadata, err := json.Marshal(map[string]string{"name": name})
@@ -308,7 +264,6 @@ func (r *oldCredentialReader) readMcpHeader(ctx context.Context) error {
 			return err
 		}
 		r.read.credentials = append(r.read.credentials, &movedCredential{
-			orgID:     orgID,
 			ownerKind: "mcp_connection",
 			ownerID:   configuration.McpConnectionID(connectionID).ExternalRepresentation(),
 			name:      "authentication",
@@ -345,7 +300,7 @@ type particleAccessToken struct {
 }
 
 func (r *oldCredentialReader) readParticleCredentials(ctx context.Context) error {
-	rows, err := r.tx.QueryContext(ctx, `SELECT `+r.orgColumn("c")+`, c.installed_particle_id, c.name, c.method_name, c.metadata_json FROM particle_credential c`)
+	rows, err := r.tx.QueryContext(ctx, `SELECT c.installed_particle_id, c.name, c.method_name, c.metadata_json FROM particle_credential c`)
 	if err != nil {
 		return err
 	}
@@ -357,7 +312,7 @@ func (r *oldCredentialReader) readParticleCredentials(ctx context.Context) error
 	for rows.Next() {
 		var f found
 		f.credential = &movedCredential{ownerKind: "installed_particle", secrets: map[string][]byte{}}
-		if err := rows.Scan(&f.credential.orgID, &f.installedID, &f.credential.name, &f.credential.method, &f.credential.metadata); err != nil {
+		if err := rows.Scan(&f.installedID, &f.credential.name, &f.credential.method, &f.credential.metadata); err != nil {
 			rows.Close()
 			return err
 		}
@@ -391,8 +346,8 @@ func (r *oldCredentialReader) readParticleCredentials(ctx context.Context) error
 			}
 		}
 
-		secretRows, err := r.tx.QueryContext(ctx, placeholders(r.dialect,
-			`SELECT role, value FROM particle_credential_secret WHERE installed_particle_id = ? AND name = ?`),
+		secretRows, err := r.tx.QueryContext(ctx,
+			`SELECT role, value FROM particle_credential_secret WHERE installed_particle_id = ? AND name = ?`,
 			f.installedID, moved.name)
 		if err != nil {
 			return err
@@ -426,16 +381,16 @@ func (r *oldCredentialReader) readParticleCredentials(ctx context.Context) error
 }
 
 func (r *oldCredentialReader) readModelProviderSecrets(ctx context.Context) error {
-	rows, err := r.tx.QueryContext(ctx, `SELECT `+r.orgColumn("p")+`, p.id, p.provider_type, p.provider_config FROM model_provider p`)
+	rows, err := r.tx.QueryContext(ctx, `SELECT p.id, p.provider_type, p.provider_config FROM model_provider p`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var orgID, id int64
+		var id int64
 		var providerType int
 		var config []byte
-		if err := rows.Scan(&orgID, &id, &providerType, &config); err != nil {
+		if err := rows.Scan(&id, &providerType, &config); err != nil {
 			return err
 		}
 		fields, known := providerSecretFields[providerType]
@@ -450,7 +405,6 @@ func (r *oldCredentialReader) readModelProviderSecrets(ctx context.Context) erro
 			continue
 		}
 		r.read.credentials = append(r.read.credentials, &movedCredential{
-			orgID:     orgID,
 			ownerKind: "model_provider",
 			ownerID:   configuration.ModelProviderID(id).ExternalRepresentation(),
 			name:      "secrets",
@@ -503,34 +457,13 @@ func splitProviderSecrets(config []byte, secretFields []string) ([]byte, map[str
 	return public, secrets, nil
 }
 
-// placeholders turns a query's ? placeholders into Postgres's numbered ones.
-func placeholders(dialect Dialect, query string) string {
-	if dialect != Postgres {
-		return query
-	}
-	var out strings.Builder
-	n := 0
-	for _, c := range query {
-		if c == '?' {
-			n++
-			fmt.Fprintf(&out, "$%d", n)
-			continue
-		}
-		out.WriteRune(c)
-	}
-	return out.String()
-}
-
-// timeValue is how a time is written: SQLite keeps the text mesh's driver
-// writes. A zero time is NULL.
-func timeValue(dialect Dialect, t time.Time) any {
+// timeValue is how a time is written: as the text mesh's driver writes. A
+// zero time is NULL.
+func timeValue(t time.Time) any {
 	if t.IsZero() {
 		return nil
 	}
-	if dialect == SQLite {
-		return t.Format("2006-01-02 15:04:05.999999999-07:00")
-	}
-	return t
+	return t.Format("2006-01-02 15:04:05.999999999-07:00")
 }
 
 func nullString(s string) any {

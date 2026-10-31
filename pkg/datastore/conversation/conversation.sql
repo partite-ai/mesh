@@ -21,3 +21,25 @@ UPDATE conversation
 SET last_resource_number = last_resource_number + 1
 WHERE id = :id
 RETURNING last_resource_number;
+
+-- name: FindIdleConversations
+-- A conversation is idle when it was started before :idle_since and nothing
+-- was added to it since: no request, and no output of a request.
+SELECT * FROM conversation
+WHERE created_at < :idle_since
+AND NOT EXISTS (
+    SELECT 1 FROM conversation_request
+    WHERE conversation_request.conversation_id = conversation.id
+    AND conversation_request.created_at >= :idle_since
+)
+AND NOT EXISTS (
+    SELECT 1 FROM conversation_request
+    JOIN conversation_request_output ON conversation_request_output.request_id = conversation_request.id
+    WHERE conversation_request.conversation_id = conversation.id
+    AND conversation_request_output.created_at >= :idle_since
+)
+ORDER BY id
+LIMIT :limit;
+
+-- name: DeleteConversation
+DELETE FROM conversation WHERE id = :id;

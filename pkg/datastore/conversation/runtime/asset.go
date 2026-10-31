@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -73,6 +74,23 @@ func (s *AssetStore) DeleteAsset(ctx context.Context, id string) error {
 		return err
 	}
 	return s.queries.DeleteAsset(ctx, assetID)
+}
+
+// unlinkedAssetBatchSize is how many assets one call to DeleteUnlinkedAssets
+// deletes. Most assets are small images, and the caller's transaction holds
+// SQLite's one write lock while they are deleted.
+const unlinkedAssetBatchSize = 100
+
+func (s *AssetStore) DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time) (int, bool, error) {
+	result, err := s.queries.DeleteUnlinkedAssets(ctx, storedBefore, unlinkedAssetBatchSize)
+	if err != nil {
+		return 0, false, err
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return 0, false, err
+	}
+	return int(deleted), deleted == unlinkedAssetBatchSize, nil
 }
 
 type Asset struct {
