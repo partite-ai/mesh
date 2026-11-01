@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -154,20 +153,6 @@ func (s *Service) ScopesOf(ctx context.Context, id StoreID) (Scopes, error) {
 		}
 	}
 	return out, nil
-}
-
-// BackfillScope processes the content a store already had when a scope was
-// declared.
-//
-// A planning run reads each document once, so a scope declared after a document
-// arrived never sees it. Call this when declaring a scope, and after clearing
-// one.
-func (s *Service) BackfillScope(ctx context.Context, id ScopeID) error {
-	scope, store, err := s.scope(ctx, id)
-	if err != nil {
-		return err
-	}
-	return s.engine.Backfill(ctx, mnemonic.Partition(store), scope, time.Time{})
 }
 
 // ClearScope removes the facts and the observations that one scope produced.

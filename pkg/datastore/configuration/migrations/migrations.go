@@ -62,7 +62,7 @@ func newProvider(db *sql.DB, driverName string, credentialsDB *sql.DB, sealer cr
 // there, then drops the old tables in tx. If tx then fails to commit, the
 // credentials are in both places, and the next run writes them again.
 func moveCredentials(ctx context.Context, tx *sql.Tx, credentialsDB *sql.DB, sealer credential.Sealer) error {
-	old, err := ReadOldCredentials(ctx, tx, SQLite)
+	old, err := readOldCredentials(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -74,14 +74,14 @@ func moveCredentials(ctx context.Context, tx *sql.Tx, credentialsDB *sql.DB, sea
 		if err != nil {
 			return err
 		}
-		if err := old.Write(ctx, credentialsTx, SQLite, sealer); err != nil {
+		if err := old.Write(ctx, credentialsTx, sealer); err != nil {
 			credentialsTx.Rollback()
 			return err
 		}
 		if err := credentialsTx.Commit(); err != nil {
 			return err
 		}
-		if err := old.StripProviderConfigs(ctx, tx, SQLite); err != nil {
+		if err := old.StripProviderConfigs(ctx, tx); err != nil {
 			return err
 		}
 	}

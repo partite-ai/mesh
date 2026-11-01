@@ -120,6 +120,81 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 	}
 }
 
+// TestWorker_DrainsConversationScopedKV checks that deleting a
+// conversation-scoped workspace removes its KV rows in every conversation,
+// and leaves another workspace's rows alone.
+func TestWorker_DrainsConversationScopedKV(t *testing.T) {
+	ctx := context.Background()
+	txDB, fsBackend, _ := setup(t)
+
+	dsQueries := configuration.NewWorkspaceQueries(txDB)
+	kvq := conversation.NewWorkspaceKVQueries(txDB)
+	pendingQueries := configuration.NewWorkspacePendingDeleteQueries(txDB)
+	reg := workspace.NewRegistry(dsQueries, kvq, fsBackend)
+
+	var deleted, kept *workspace.Workspace
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		for _, name := range []string{"to-drain", "to-keep"} {
+			row, err := dsQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{
+				Name:  name,
+				Scope: configuration.WorkspaceScopeConversation,
+			})
+			if err != nil {
+				return struct{}{}, err
+			}
+			ds, err := reg.Load(ctx, row.ID)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if deleted == nil {
+				deleted = ds
+			} else {
+				kept = ds
+			}
+		}
+		for _, ds := range []*workspace.Workspace{deleted, kept} {
+			for _, conv := range []string{"rcnv_a", "rcnv_b"} {
+				kvStore, err := ds.KV(workspace.AccessContext{ConversationID: conv})
+				if err != nil {
+					return struct{}{}, err
+				}
+				if err := kvStore.Set(ctx, "k", "v"); err != nil {
+					return struct{}{}, err
+				}
+			}
+		}
+		if err := pendingQueries.EnqueueWorkspacePendingDelete(ctx, deleted.ID, deleted.Scope); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, dsQueries.DeleteWorkspace(ctx, deleted.ID)
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	cleanup.NewWorker(txDB, pendingQueries, kvq, fsBackend, cleanup.Config{}).RunOnce(ctx)
+
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		for _, conv := range []string{"rcnv_a", "rcnv_b"} {
+			for _, ds := range []*workspace.Workspace{deleted, kept} {
+				kvStore, err := ds.KV(workspace.AccessContext{ConversationID: conv})
+				if err != nil {
+					return struct{}{}, err
+				}
+				_, found, err := kvStore.Get(ctx, "k")
+				if err != nil {
+					return struct{}{}, err
+				}
+				if want := ds == kept; found != want {
+					t.Errorf("workspace %s in %s: found = %v, want %v", ds.Name, conv, found, want)
+				}
+			}
+		}
+		return struct{}{}, nil
+	}); err != nil {
+		t.Fatalf("kv check: %v", err)
+	}
+}
+
 // TestWorker_FailureBumpsAttempts wraps the KV drainer with a failing
 // implementation: when DeleteWorkspaceKVByNamespacePrefix errors, the
 // worker should leave the pending row in place and bump
@@ -258,6 +333,6 @@ var _ = fs.ValidPath
 
 type failingDrainer struct{ err error }
 
-func (d failingDrainer) DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error {
+func (d failingDrainer) DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error {
 	return d.err
 }

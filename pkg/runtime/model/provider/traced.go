@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
 
@@ -17,6 +18,10 @@ type traced struct {
 
 func (t *traced) CountTokens(ctx context.Context, input []model.MessagePart) (int, error) {
 	return t.inner.CountTokens(ctx, input)
+}
+
+func (t *traced) ResourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	return t.inner.ResourceContentRenderMode(summary, location)
 }
 
 func (t *traced) HandleRequest(ctx context.Context, req *model.Request) ([]model.ModelResponsePart, error) {

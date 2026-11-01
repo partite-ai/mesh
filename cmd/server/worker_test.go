@@ -32,6 +32,7 @@ var registerStdlibOnce sync.Once
 
 // overloadedModel fails every call with an error that is retried.
 type overloadedModel struct {
+	model.RendersAllResourceContent
 	mu    sync.Mutex
 	calls int
 }

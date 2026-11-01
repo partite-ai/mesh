@@ -16,6 +16,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -65,6 +66,10 @@ func (m *AnthropicModel) CountTokens(ctx context.Context, input []model.MessageP
 		return 0, err
 	}
 	return int(resp.InputTokens), nil
+}
+
+func (m *AnthropicModel) ResourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	return resourceContentRenderMode(summary, location)
 }
 
 func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {

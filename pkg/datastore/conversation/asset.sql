@@ -19,3 +19,16 @@ SELECT data FROM conversation_asset WHERE id = :id;
 
 -- name: DeleteAsset
 DELETE FROM conversation_asset WHERE id = :id;
+-- name: DeleteUnusedAssets
+-- Deletes up to :limit assets stored before :stored_before that no resource
+-- is held in.
+DELETE FROM conversation_asset
+WHERE id IN (
+    SELECT id FROM conversation_asset
+    WHERE created_at < :stored_before
+    AND NOT EXISTS (
+        SELECT 1 FROM conversation_resource
+        WHERE conversation_resource.asset_id = conversation_asset.id
+    )
+    LIMIT :limit
+);

@@ -94,3 +94,14 @@ FROM
     trace
 WHERE
     conversation_id = :conversation_id;
+-- name: FindIdleTraces
+-- A trace is idle when it was started before :idle_since and no request was
+-- added to it since.
+SELECT * FROM trace
+WHERE created_at < :idle_since
+AND NOT EXISTS (
+    SELECT 1 FROM trace_request
+    WHERE trace_request.trace_id = trace.id AND trace_request.created_at >= :idle_since
+)
+ORDER BY id
+LIMIT :limit;

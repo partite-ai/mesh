@@ -3,6 +3,8 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 
 	"github.com/partite-ai/mesh/pkg/asset"
@@ -60,6 +62,9 @@ func (s *AssetStore) GetAsset(ctx context.Context, id string) (asset.Asset, erro
 		return nil, err
 	}
 	ai, err := s.queries.GetAssetInfo(ctx, assetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, asset.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -104,9 +109,31 @@ func (a *Asset) ContentType() string {
 
 func (a *Asset) Open(ctx context.Context) (io.ReadCloser, error) {
 	data, err := a.queries.GetAssetData(ctx, a.ai.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, asset.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+// missingAsset stands in for an asset that was deleted. It keeps the name and
+// media type its resource was stored with.
+type missingAsset struct {
+	name        string
+	contentType string
+}
+
+var _ asset.Asset = (*missingAsset)(nil)
+
+func (m *missingAsset) ID() string          { return "" }
+func (m *missingAsset) Size() int64         { return 0 }
+func (m *missingAsset) Filename() string    { return m.name }
+func (m *missingAsset) ContentType() string { return m.contentType }
+func (m *missingAsset) ExposeToModel() bool { return false }
+
+func (m *missingAsset) Open(context.Context) (io.ReadCloser, error) {
+	return nil, asset.ErrNotFound
 }

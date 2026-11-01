@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrock/types"
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
 	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
@@ -611,23 +612,17 @@ func TestClaudeReadsAPDFAgainstTheRealAPI(t *testing.T) {
 		t.Fatalf("new model: %v", err)
 	}
 
-	content := &resource.Content{MimeType: "application/pdf", Blob: onePagePDF("The code word is PINEAPPLE.")}
-	resources := model.NewResources(ctx, []*resource.Resource{
-		{Handle: "r1", Descriptor: resource.Descriptor{Source: resource.SourceAsset, URI: resource.AssetURI("pdf"), Name: "note.pdf", MimeType: "application/pdf"}},
-	}, func(ctx context.Context, id string) (*resource.Content, error) {
-		if id != "pdf" {
-			return nil, fmt.Errorf("no asset %s", id)
-		}
-		return content, nil
-	}, 0)
-
-	parts, err := m.HandleRequest(ctx, model.NewRequest(
-		model.NewResourcesPart(resources),
-		model.NewUserMessagePart(serializable.NewMap(
-			serializable.ObjectProperty{Key: "question", Value: serializable.VString("What is the code word in the attached PDF? Answer with the word only.")},
-			serializable.ObjectProperty{Key: "pdf", Value: resource.Reference("r1")},
-		)),
+	pdf := &assettest.Asset{AssetID: "a1", Name: "note.pdf", MediaType: "application/pdf", Data: onePagePDF("The code word is PINEAPPLE.")}
+	resources := model.NewResources([]resource.Handle{resource.NewHandle("r1", resource.NewFile(pdf))}, m.ResourceContentRenderMode)
+	input := model.NewUserMessagePart(serializable.NewMap(
+		serializable.ObjectProperty{Key: "question", Value: serializable.VString("What is the code word in the attached PDF? Answer with the word only.")},
+		serializable.ObjectProperty{Key: "pdf", Value: resource.Reference("r1")},
 	))
+	if err := resources.LoadContent(ctx, []model.MessagePart{input}); err != nil {
+		t.Fatal(err)
+	}
+
+	parts, err := m.HandleRequest(ctx, model.NewRequest(model.NewResourcesPart(resources), input))
 	if err != nil {
 		t.Fatalf("request failed: %v", err)
 	}

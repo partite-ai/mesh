@@ -296,7 +296,34 @@ func (q *generatedTraceSnapshotQueries) GetByID(ctx context.Context, id TraceSna
 
 }
 
-func (q *generatedTraceSnapshotQueries) GetSnapshotIDByHash(ctx context.Context, hash string) (*TraceSnapshotID, error) {
+func (q *generatedTraceSnapshotQueries) deleteUnusedSnapshots(ctx context.Context, lock LockMode) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM trace_snapshot "
+	sqlText__ += "WHERE id IN ( "
+	sqlText__ += "SELECT id FROM trace_snapshot "
+	sqlText__ += "WHERE NOT EXISTS (SELECT 1 FROM trace WHERE trace.snapshot_id = trace_snapshot.id) "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return lock.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += "); "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedTraceSnapshotQueries) getSnapshotIDByHash(ctx context.Context, hash string, lock LockMode) (*TraceSnapshotID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -311,6 +338,7 @@ func (q *generatedTraceSnapshotQueries) GetSnapshotIDByHash(ctx context.Context,
 	sqlText__ += "SELECT id FROM trace_snapshot WHERE hash = "
 	sqlText__ += vars__.CreatePlaceholder("hash", hash)
 	sqlText__ += " "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return lock.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
 	sqlText__ += "; "
 
 	var result__ TraceSnapshotID

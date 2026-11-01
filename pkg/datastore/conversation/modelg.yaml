@@ -21,6 +21,9 @@ models:
     skip_create_parameters: true
     skip_update_parameters: true
   - name: Conversation
+  - name: ConversationPendingDelete
+    skip_create_parameters: true
+    skip_update_parameters: true
   - name: ConversationResource
   - name: ConversationTask
   - name: Asset

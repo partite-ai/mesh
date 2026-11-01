@@ -17,6 +17,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -27,14 +28,21 @@ type converseModel struct {
 	client  *bedrockruntime.Client
 	profile *model.ProfileConfig
 	options model.ModelOptions
+	// takesImagesInToolResults is set for a model that takes an image block
+	// in a tool result: Amazon Nova, of the models Converse serves here.
+	takesImagesInToolResults bool
 }
 
 func (m *converseModel) CountTokens(context.Context, []model.MessagePart) (int, error) {
 	return 0, fmt.Errorf("Amazon Bedrock does not count tokens for %s", m.profile.Model)
 }
 
+func (m *converseModel) ResourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	return resourceContentRenderMode(summary, location, m.takesImagesInToolResults)
+}
+
 func (m *converseModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {
-	encoder := converseEncoder{wireID: m.profile.Model}
+	encoder := converseEncoder{wireID: m.profile.Model, takesImagesInToolResults: m.takesImagesInToolResults}
 	for _, part := range request.Parts {
 		part.EncodeMessagePart(&encoder)
 	}

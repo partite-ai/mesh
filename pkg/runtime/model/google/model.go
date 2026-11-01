@@ -11,6 +11,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -60,6 +61,10 @@ func (m *GoogleModel) CountTokens(ctx context.Context, input []model.MessagePart
 		return 0, err
 	}
 	return int(resp.TotalTokens), nil
+}
+
+func (m *GoogleModel) ResourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	return resourceContentRenderMode(summary, location)
 }
 
 func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {

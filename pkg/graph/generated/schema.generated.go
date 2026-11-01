@@ -36,7 +36,7 @@ type AccessPointResolver interface {
 	Boundaries(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.Boundary, error)
 }
 type AccessPointClientResolver interface {
-	Claims(ctx context.Context, obj *configuration.AccessPointClient) (any, error)
+	Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error)
 	RedirectUris(ctx context.Context, obj *configuration.AccessPointClient) ([]string, error)
 	Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error)
 }
@@ -46,7 +46,7 @@ type AccessPointClientSecretResolver interface {
 	LastUsedAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error)
 }
 type AccessPointIssuerResolver interface {
-	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (any, error)
+	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (interface{}, error)
 }
 type AgentResolver interface {
 	Versions(ctx context.Context, obj *configuration.Agent, first int, after *string, order model.Order, query *string) (*model.AgentVersionsConnection, error)
@@ -257,14 +257,15 @@ type MutationResolver interface {
 	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
 	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
 	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
-	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
-	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
 	DeleteMeshVersions(ctx context.Context, meshVersionIDs []common.EntityID[configuration.MeshVersion]) (*model.DeleteResults, error)
 	DeleteMeshes(ctx context.Context, meshIDs []common.EntityID[configuration.Mesh]) (*model.DeleteResults, error)
 	DeleteTraces(ctx context.Context, traceIDs []common.EntityID[trace1.Trace]) (*model.DeleteResults, error)
+	DeleteConversations(ctx context.Context, conversationIDs []string) (*model.DeleteResults, error)
 	MakeDraftMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error)
 	CreateAPIKey(ctx context.Context, name string, description *string, scopes []string) (*model.CreateAPIKeyResult, error)
 	UpdateAPIKey(ctx context.Context, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) (*configuration.ApiKey, error)
@@ -422,6 +423,8 @@ type QueryResolver interface {
 	BoundaryDecision(ctx context.Context, decisionID string) (*model.BoundaryDecision, error)
 }
 type ResourceResolver interface {
+	Of(ctx context.Context, obj *conversation.ConversationResource) (*string, error)
+
 	Meta(ctx context.Context, obj *conversation.ConversationResource) (serializable.Value, error)
 }
 type RouteResolver interface {
@@ -467,10 +470,10 @@ type TraceModelResolver interface {
 	TokensCacheWrite(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 	TokensReasoning(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 
-	Metadata(ctx context.Context, obj *trace1.TraceModel) (any, error)
-	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	Metadata(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
 
-	Usage(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	Usage(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *trace1.TraceRequest) (string, error)
@@ -486,7 +489,7 @@ type WebhookDestinationResolver interface {
 }
 type WebhookHandlerResolver interface {
 	Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error)
-	Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error)
+	Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error)
 	Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error)
 }
 type WebhookHandlerCodeResolver interface {
@@ -1305,6 +1308,20 @@ func (ec *executionContext) field_Mutation_deleteClientTaskDefinitions_args(ctx 
 		return nil, err
 	}
 	args["clientTaskDefinitionIDs"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteConversations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "conversationIDs",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNString2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["conversationIDs"] = arg0
 	return args, nil
 }
 
@@ -24678,6 +24695,50 @@ func (ec *executionContext) fieldContext_Mutation_deleteTraces(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_deleteConversations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteConversations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteConversations(ctx, fc.Args["conversationIDs"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResults) graphql.Marshaler {
+			return ec.marshalNDeleteResults2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteConversations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DeleteResults(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteConversations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_makeDraftMeshVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -32958,6 +33019,29 @@ func (ec *executionContext) fieldContext_Resource_handle(_ context.Context, fiel
 	return graphql.NewScalarFieldContext("Resource", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _Resource_kind(ctx context.Context, field graphql.CollectedField, obj *conversation.ConversationResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Resource_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Resource_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Resource", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _Resource_source(ctx context.Context, field graphql.CollectedField, obj *conversation.ConversationResource) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -33002,6 +33086,52 @@ func (ec *executionContext) _Resource_uri(ctx context.Context, field graphql.Col
 }
 func (ec *executionContext) fieldContext_Resource_uri(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Resource", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Resource_userOnly(ctx context.Context, field graphql.CollectedField, obj *conversation.ConversationResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Resource_userOnly(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserOnly, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Resource_userOnly(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Resource", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Resource_of(ctx context.Context, field graphql.CollectedField, obj *conversation.ConversationResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Resource_of(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Resource().Of(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Resource_of(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Resource", field, true, true, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _Resource_name(ctx context.Context, field graphql.CollectedField, obj *conversation.ConversationResource) (ret graphql.Marshaler) {
@@ -55568,6 +55698,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "deleteConversations":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteConversations(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "makeDraftMeshVersion":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_makeDraftMeshVersion(ctx, field)
@@ -59081,6 +59218,11 @@ func (ec *executionContext) _Resource(ctx context.Context, sel ast.SelectionSet,
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "kind":
+			out.Values[i] = ec._Resource_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "source":
 			out.Values[i] = ec._Resource_source(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -59091,6 +59233,44 @@ func (ec *executionContext) _Resource(ctx context.Context, sel ast.SelectionSet,
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "userOnly":
+			out.Values[i] = ec._Resource_userOnly(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "of":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Resource_of(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "name":
 			out.Values[i] = ec._Resource_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {

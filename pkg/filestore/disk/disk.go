@@ -111,6 +111,13 @@ func (b *Backend) Remove(ctx context.Context, desc filestore.Description) error 
 	}
 }
 
+func (b *Backend) RemoveConversation(ctx context.Context, conversationID string) error {
+	if conversationID == "" {
+		return fmt.Errorf("filestore disk: RemoveConversation: conversation id is required")
+	}
+	return b.removeOne(filepath.Join("conversations", escapePathSegment(conversationID)))
+}
+
 // removeOne deletes a path tree under the backend root via os.Root.
 // Missing path is silently OK.
 func (b *Backend) removeOne(rel string) error {

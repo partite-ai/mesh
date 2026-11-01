@@ -18,6 +18,7 @@ import (
 	"github.com/tiktoken-go/tokenizer"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -79,6 +80,10 @@ func (m *OpenAIModel) CountTokens(ctx context.Context, input []model.MessagePart
 	}
 
 	return encoder.count, nil
+}
+
+func (m *OpenAIModel) ResourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	return resourceContentRenderMode(summary, location)
 }
 
 func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request) ([]model.ModelResponsePart, error) {

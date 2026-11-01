@@ -84,7 +84,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -1254,6 +1254,7 @@ type ComplexityRoot struct {
 		DeleteAgents                     func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
 		DeleteBoundaries                 func(childComplexity int, boundaryIDs []common.EntityID[configuration.Boundary]) int
 		DeleteClientTaskDefinitions      func(childComplexity int, clientTaskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
+		DeleteConversations              func(childComplexity int, conversationIDs []string) int
 		DeleteEmbeddingProfiles          func(childComplexity int, embeddingProfileIDs []common.EntityID[configuration.EmbeddingProfile]) int
 		DeleteInstalledParticles         func(childComplexity int, installedParticleIDs []common.EntityID[configuration.InstalledParticle]) int
 		DeleteMcpConnectionSubscriptions func(childComplexity int, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) int
@@ -1278,8 +1279,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
@@ -1560,11 +1561,14 @@ type ComplexityRoot struct {
 		Description func(childComplexity int) int
 		Handle      func(childComplexity int) int
 		ID          func(childComplexity int) int
+		Kind        func(childComplexity int) int
 		Meta        func(childComplexity int) int
 		MimeType    func(childComplexity int) int
 		Name        func(childComplexity int) int
+		Of          func(childComplexity int) int
 		Source      func(childComplexity int) int
 		URI         func(childComplexity int) int
+		UserOnly    func(childComplexity int) int
 	}
 
 	ResourcePart struct {
@@ -7233,6 +7237,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.DeleteClientTaskDefinitions(childComplexity, args["clientTaskDefinitionIDs"].([]common.EntityID[configuration.TaskDefinition])), true
 
+	case "Mutation.deleteConversations":
+		if e.ComplexityRoot.Mutation.DeleteConversations == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteConversations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteConversations(childComplexity, args["conversationIDs"].([]string)), true
+
 	case "Mutation.deleteEmbeddingProfiles":
 		if e.ComplexityRoot.Mutation.DeleteEmbeddingProfiles == nil {
 			break
@@ -7531,7 +7547,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -7543,7 +7559,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -9544,6 +9560,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Resource.ID(childComplexity), true
 
+	case "Resource.kind":
+		if e.ComplexityRoot.Resource.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Kind(childComplexity), true
+
 	case "Resource.meta":
 		if e.ComplexityRoot.Resource.Meta == nil {
 			break
@@ -9565,6 +9588,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Resource.Name(childComplexity), true
 
+	case "Resource.of":
+		if e.ComplexityRoot.Resource.Of == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Of(childComplexity), true
+
 	case "Resource.source":
 		if e.ComplexityRoot.Resource.Source == nil {
 			break
@@ -9578,6 +9608,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Resource.URI(childComplexity), true
+
+	case "Resource.userOnly":
+		if e.ComplexityRoot.Resource.UserOnly == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.UserOnly(childComplexity), true
 
 	case "ResourcePart.description":
 		if e.ComplexityRoot.ResourcePart.Description == nil {
@@ -12230,7 +12267,7 @@ type MeshSnapshot
   links: [LinkSnapshot!]!
 }
 
-"A resource in a conversation: one a tool returned, or one mesh made, such as an attached file."
+"A resource in a conversation: a file attached to a request, an image or audio a tool returned, a server resource, or what a read returned."
 type Resource
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResource"
@@ -12238,9 +12275,16 @@ type Resource
   id: ConversationResourceID!
   "How the agent refers to the resource, such as r1."
   handle: String!
-  "Where the resource is read from: mcp://<connection>, or asset for one mesh made."
+  "What kind of resource it is: file, tool_media, embedded, link or read_result."
+  kind: String!
+  "The MCP connection of a resource a server returned, as mcp://<connection>. Empty for one mesh made."
   source: String!
+  "The server's URI of an embedded resource or a link."
   uri: String!
+  "Whether the resource is only for the user. The agent never sees it."
+  userOnly: Boolean!
+  "For a read result, the handle of the resource it read."
+  of: String
   name: String!
   description: String!
   mimeType: String!
@@ -14036,6 +14080,13 @@ type Mutation {
 
   deleteTraces(traceIDs: [TraceID!]!): DeleteResults!
 
+  """
+  Deletes conversations with everything they hold, including the data of their
+  conversation-scoped workspaces. Their traces are kept. An id with no
+  conversation is left out of the result.
+  """
+  deleteConversations(conversationIDs: [String!]!): DeleteResults!
+
   makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
 
   createApiKey(
@@ -15618,8 +15669,8 @@ input UpdateMemoryStore {
   updateScopes: [MemoryStoreScopeEdit!]
 
   """
-  Scopes to write with this update. A scope written here reads the content the
-  store already holds, as one written on its own does.
+  Scopes to write with this update. A new scope reads what the store records
+  from then on. It is not run over what the store already holds.
   """
   createScopes: [NewMemoryStoreScope!]
 }
@@ -19050,10 +19101,16 @@ func (ec *executionContext) childFields_Resource(ctx context.Context, field grap
 		return ec.fieldContext_Resource_id(ctx, field)
 	case "handle":
 		return ec.fieldContext_Resource_handle(ctx, field)
+	case "kind":
+		return ec.fieldContext_Resource_kind(ctx, field)
 	case "source":
 		return ec.fieldContext_Resource_source(ctx, field)
 	case "uri":
 		return ec.fieldContext_Resource_uri(ctx, field)
+	case "userOnly":
+		return ec.fieldContext_Resource_userOnly(ctx, field)
+	case "of":
+		return ec.fieldContext_Resource_of(ctx, field)
 	case "name":
 		return ec.fieldContext_Resource_name(ctx, field)
 	case "description":

@@ -20,6 +20,6 @@ FROM workspace_kv
 WHERE namespace = :namespace AND key LIKE :prefix || '%'
 ORDER BY key;
 
--- name: DeleteByNamespacePrefix
+-- name: DeleteByNamespacePattern
 DELETE FROM workspace_kv
-WHERE namespace LIKE :namespace_prefix || '%';
+WHERE namespace LIKE :namespace_pattern;

@@ -141,12 +141,12 @@ func (d *Workspace) filestoreScope() filestore.Scope {
 	}
 }
 
-// PendingDeleteTargets returns the prefixes/descriptions the cleanup
-// worker needs to purge KV rows and fs subtrees for a deleted workspace.
+// PendingDeleteTargets returns the LIKE pattern matching the KV namespaces
+// and the fs description the cleanup worker purges for a deleted workspace.
 // The returned values are independent of the live row — they're keyed by
 // id+scope, which the worker snapshots into workspace_pending_delete at
 // deletion time.
-func PendingDeleteTargets(id configuration.WorkspaceID, scope configuration.WorkspaceScope) (kvNamespacePrefix string, fsDescription filestore.Description, err error) {
+func PendingDeleteTargets(id configuration.WorkspaceID, scope configuration.WorkspaceScope) (kvNamespacePattern string, fsDescription filestore.Description, err error) {
 	switch scope {
 	case configuration.WorkspaceScopeGlobal:
 		return fmt.Sprintf("ws-g/%d", id),
@@ -155,11 +155,10 @@ func PendingDeleteTargets(id configuration.WorkspaceID, scope configuration.Work
 				Scope: filestore.ScopeGlobal,
 			}, nil
 	case configuration.WorkspaceScopeConversation:
-		// Conversation-scoped namespaces are "ds-c/{conv}/{id}";
-		// the LIKE prefix "ds-c/" alone is too broad. The worker uses
-		// "ds-c/%/{id}" via SQL LIKE; here we return the suffix needed
-		// to build that, and the fs side iterates conversations/*/{id}.
-		return fmt.Sprintf("ds-c/%%/%d", id),
+		// Conversation-scoped namespaces are "ws-c/{conv}/{id}", so the
+		// pattern matches every conversation's namespace for this id, and
+		// the fs side iterates conversations/*/{id}.
+		return fmt.Sprintf("ws-c/%%/%d", id),
 			filestore.Description{
 				Name:  strconv.FormatInt(int64(id), 10),
 				Scope: filestore.ScopeConversation,
@@ -167,4 +166,10 @@ func PendingDeleteTargets(id configuration.WorkspaceID, scope configuration.Work
 	default:
 		return "", filestore.Description{}, fmt.Errorf("workspace: unknown scope %d", scope)
 	}
+}
+
+// ConversationKVPattern returns the LIKE pattern matching the KV namespaces of
+// every conversation-scoped workspace of one conversation.
+func ConversationKVPattern(conversationID string) string {
+	return "ws-c/" + conversationID + "/%"
 }

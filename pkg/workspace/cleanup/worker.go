@@ -40,7 +40,7 @@ type Config struct {
 // interface so tests can inject a failing implementation; the concrete
 // conversation.WorkspaceKVQueries satisfies it without changes.
 type KVDrainer interface {
-	DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error
+	DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error
 }
 
 // Worker holds the dependencies for one drain loop. The same Worker
@@ -138,14 +138,14 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 		return errors.New("max attempts reached")
 	}
 
-	kvPrefix, fsDesc, err := workspace.PendingDeleteTargets(row.WorkspaceID, row.Scope)
+	kvPattern, fsDesc, err := workspace.PendingDeleteTargets(row.WorkspaceID, row.Scope)
 	if err != nil {
 		w.markFailed(ctx, row.ID, err)
 		return err
 	}
 
 	_, err = tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		if err := w.kvq.DeleteByNamespacePrefix(ctx, kvPrefix); err != nil {
+		if err := w.kvq.DeleteByNamespacePattern(ctx, kvPattern); err != nil {
 			return struct{}{}, fmt.Errorf("kv purge: %w", err)
 		}
 		if err := w.pending.DeleteWorkspacePendingDelete(ctx, row.ID); err != nil {

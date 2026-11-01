@@ -185,7 +185,13 @@ func TestCallsWithoutIDsAreAnsweredByNameInCallOrder(t *testing.T) {
 				if r.ID != "" {
 					t.Errorf("response %s went to Gemini with the generated ID %q", r.Name, r.ID)
 				}
-				responses = append(responses, r.Name+"="+r.Response["output"].(string))
+				// The output is in a tag naming the call by the ID mesh made
+				// for it, which is not sent to Gemini.
+				output := r.Response["output"].(string)
+				if _, inner, ok := strings.Cut(output, ">"); ok {
+					output = strings.TrimSuffix(inner, "</tool_call_results>")
+				}
+				responses = append(responses, r.Name+"="+output)
 			}
 		}
 	}

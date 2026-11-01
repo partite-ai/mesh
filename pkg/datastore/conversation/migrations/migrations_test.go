@@ -4,10 +4,12 @@ import (
 	"database/sql"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
+
+	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 )
 
 // Traces map hops to checkpoints by id, so the checkpoints written after the
@@ -22,12 +24,11 @@ func TestImmutableCheckpointsContinueTheOldIDs(t *testing.T) {
 	}
 	defer db.Close()
 
-	goose.SetTableName("goose_db_version_conversation")
-	goose.SetBaseFS(migrationsFS)
-	if err := goose.SetDialect("sqlite"); err != nil {
-		t.Fatalf("set dialect: %v", err)
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatalf("provider: %v", err)
 	}
-	if err := goose.UpTo(db, "sqlite", 20261005000001); err != nil {
+	if _, err := provider.UpTo(t.Context(), 20261005000001); err != nil {
 		t.Fatalf("migrate up to the old checkpoints: %v", err)
 	}
 	for _, stmt := range []string{
@@ -40,7 +41,7 @@ func TestImmutableCheckpointsContinueTheOldIDs(t *testing.T) {
 		}
 	}
 
-	if err := goose.Up(db, "sqlite"); err != nil {
+	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatalf("apply the migration: %v", err)
 	}
 
@@ -51,5 +52,120 @@ func TestImmutableCheckpointsContinueTheOldIDs(t *testing.T) {
 	}
 	if id <= 41 {
 		t.Fatalf("new checkpoint id = %d, want one above the old 41", id)
+	}
+}
+
+// A resource held in an asset becomes a file that names its asset. A server
+// resource becomes a link, with no asset.
+func TestFillResourceAssets(t *testing.T) {
+	dsn := "file:" + url.PathEscape(filepath.Join(t.TempDir(), "test.db")) + "?_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatalf("provider: %v", err)
+	}
+	// 20261030000002 is the last migration before the resource kinds.
+	if _, err := provider.UpTo(t.Context(), 20261030000002); err != nil {
+		t.Fatalf("migrate up to the resource kinds: %v", err)
+	}
+	assetURI := (&url.URL{Scheme: "asset", Host: convdb.AssetID(1).ExternalRepresentation()}).String()
+	for _, stmt := range []string{
+		`INSERT INTO conversation (mesh_id, mesh_version_id, created_at, updated_at) VALUES ('1', '10', '2026-01-01', '2026-01-01')`,
+		`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, created_at) VALUES (1, 1, 'a.png', 1, x'00', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'asset', '` + assetURI + `', '', '', '', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, source, uri, name, description, mime_type, created_at) VALUES (1, 'r2', 'mcp://server', 'file:///x', '', '', '', '2026-01-01')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("seed: %s: %v", stmt, err)
+		}
+	}
+
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatalf("apply the migration: %v", err)
+	}
+
+	rows, err := db.Query(`SELECT handle, kind, asset_id FROM conversation_resource ORDER BY handle`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	type row struct {
+		handle, kind string
+		assetID      sql.NullInt64
+	}
+	var got []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.handle, &r.kind, &r.assetID); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, r)
+	}
+	want := []row{
+		{"r1", "file", sql.NullInt64{Int64: 1, Valid: true}},
+		{"r2", "link", sql.NullInt64{}},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("resources = %v, want %v", got, want)
+	}
+}
+
+// Going back before the resource kinds keeps the links and the files held in
+// assets, which the code before them reads, and drops the rest. Files the new
+// code wrote have no source or URI, so two of them would break the old unique
+// index.
+func TestResourceKindsGoBack(t *testing.T) {
+	dsn := "file:" + url.PathEscape(filepath.Join(t.TempDir(), "test.db")) + "?_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatalf("provider: %v", err)
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	assetURI := (&url.URL{Scheme: "asset", Host: convdb.AssetID(1).ExternalRepresentation()}).String()
+	for _, stmt := range []string{
+		`INSERT INTO conversation (mesh_id, mesh_version_id, created_at, updated_at) VALUES ('1', '10', '2026-01-01', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'file', 'asset', '` + assetURI + `', '', '', '', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, source, uri, name, description, mime_type, created_at) VALUES (1, 'r2', 'link', 'mcp://server', 'file:///x', '', '', '', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, source, uri, name, description, mime_type, created_at) VALUES (1, 'r3', 'file', '', '', 'a.txt', '', '', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, source, uri, name, description, mime_type, created_at) VALUES (1, 'r4', 'file', '', '', 'b.txt', '', '', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, source, uri, name, description, mime_type, created_at) VALUES (1, 'r5', 'tool_media', 'mcp://server', '', '', '', '', '2026-01-01')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("seed: %s: %v", stmt, err)
+		}
+	}
+
+	// 20261030000002 is the last migration before the resource kinds.
+	if _, err := provider.DownTo(t.Context(), 20261030000002); err != nil {
+		t.Fatalf("migrate down: %v", err)
+	}
+	rows, err := db.Query(`SELECT handle FROM conversation_resource ORDER BY handle`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var handles []string
+	for rows.Next() {
+		var handle string
+		if err := rows.Scan(&handle); err != nil {
+			t.Fatal(err)
+		}
+		handles = append(handles, handle)
+	}
+	if strings.Join(handles, ",") != "r1,r2" {
+		t.Errorf("resources kept = %v, want r1 and r2", handles)
 	}
 }

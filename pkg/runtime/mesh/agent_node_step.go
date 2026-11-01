@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +17,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/grounding"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
 )
@@ -38,8 +38,8 @@ type agentStep struct {
 	// What Resolve read.
 	history      *agentHistory
 	toolOutputs  []model.MessagePart
-	resources    []*resource.Resource
-	assets       map[string]*resource.Content
+	model        model.Model
+	resources    *model.Resources
 	agentContext agentcontext.Context
 	trace        *trace.Deferred
 
@@ -85,11 +85,8 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 
 	results := cp.OrderedResults()
 	toolOutputs := make([]model.MessagePart, 0, len(results))
-	referenced := make([]serializable.Value, 0, len(values)+len(results)+1)
-	referenced = append(referenced, values...)
 	for _, r := range results {
 		toolOutputs = append(toolOutputs, model.NewToolOutputPart(r.ActionID, r.Results, r.IsError))
-		referenced = append(referenced, r.Results...)
 	}
 
 	if err := m.checkToolFailures(history.parts, toolOutputs); err != nil {
@@ -102,16 +99,23 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 		}, nil
 	}
 
-	resources, err := nc.convo.Resources(ctx)
+	// The prompt renders the content of the resources it refers to, as the
+	// model decides. The model is picked and the content read here, with the
+	// rest of what the call is built from, because the call itself runs with
+	// no transaction open. Only the resources the prompt refers to are loaded,
+	// so the model can use no handle it wasn't shown.
+	referring := slices.Clone(history.parts)
+	if !history.started() {
+		referring = append(referring, model.NewUserMessagePart(history.input))
+	}
+	referring = append(referring, toolOutputs...)
+	handles, err := nc.convo.ResourcesByHandle(ctx, model.PartsResourceHandles(referring)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get resources: %w", err)
 	}
-
-	// The prompt shows the content of the assets it refers to. They are read
-	// here, with the rest of what the call is built from, because the call
-	// itself runs with no transaction open.
-	assets, err := readReferencedAssets(ctx, nc.convo, resources, referenced)
-	if err != nil {
+	agentModel := m.modelSet.ModelFor(ctx, n.config.complexity, n.config.tags)
+	resources := model.NewResources(handles, agentModel.ResourceContentRenderMode)
+	if err := resources.LoadContent(ctx, referring); err != nil {
 		return nil, err
 	}
 
@@ -130,8 +134,8 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 		cp:           cp,
 		history:      history,
 		toolOutputs:  toolOutputs,
+		model:        agentModel,
 		resources:    resources,
-		assets:       assets,
 		agentContext: agentContext,
 		trace:        trace.Defer(ctx),
 	}, nil
@@ -204,12 +208,12 @@ func (s *agentStep) perform(ctx context.Context) error {
 		History:              state,
 		Tools:                tools,
 		ResponseTools:        n.responseTools(s.cp.ResponseLinks),
-		Resources:            model.NewResources(ctx, s.resources, s.readAsset, 0),
+		Resources:            s.resources,
 		SendProgressMessages: n.sendMessagesToUser,
 	})
 
 	trace.AddUserMessage(ctx, trace.UserMessage{Parts: s.prompt.parts, Tools: s.prompt.tools})
-	m := n.mesh.modelSet.ModelFor(ctx, n.config.complexity, n.config.tags)
+	m := s.model
 	agentCtx := trace.AgentStart(ctx)
 	response, err := m.HandleRequest(agentCtx, model.NewRequest(s.prompt.parts...))
 	if err != nil {
@@ -229,14 +233,6 @@ func (s *agentStep) encodeNewParts(parts []model.MessagePart) ([]serializable.Va
 		return encoded, err
 	}
 	return append([]serializable.Value{offeredToolsPart(s.offeredTools)}, encoded...), nil
-}
-
-func (s *agentStep) readAsset(_ context.Context, id string) (*resource.Content, error) {
-	content, ok := s.assets[id]
-	if !ok {
-		return nil, fmt.Errorf("asset %s was not read for this call", id)
-	}
-	return content, nil
 }
 
 func (s *agentStep) Commit(ctx context.Context) error {
@@ -322,7 +318,7 @@ func modelRetryTime(err error, attempt int) time.Time {
 }
 
 func (s *agentStep) commitResponse(ctx context.Context, n *nodeContext) error {
-	interp := interpretResponse(ctx, s.prompt, s.response)
+	interp := interpretResponse(ctx, s.prompt, s.resources, s.response)
 
 	history := make([]model.MessagePart, 0, len(s.history.parts)+len(s.newParts)+len(s.response)+len(interp.followUp))
 	history = append(history, s.history.parts...)
@@ -544,53 +540,4 @@ func (n *agentNode) responseTools(responseLinks []*checkpoint.ResponseLink) []*e
 		})
 	}
 	return tools
-}
-
-// readReferencedAssets reads the assets the values refer to: by an asset
-// reference, or by a reference to a resource that holds its bytes in an asset.
-func readReferencedAssets(ctx context.Context, convo conversation.Conversation, resources []*resource.Resource, values []serializable.Value) (map[string]*resource.Content, error) {
-	byHandle := make(map[string]*resource.Resource, len(resources))
-	for _, r := range resources {
-		byHandle[r.Handle] = r
-	}
-	ids := make(map[string]bool)
-	var visit func(v serializable.Value)
-	visit = func(v serializable.Value) {
-		switch t := v.(type) {
-		case serializable.VReference:
-			switch t.Type() {
-			case resource.AssetReferenceType:
-				ids[t.ID()] = true
-			case resource.ReferenceType:
-				if held, ok := byHandle[t.ID()]; ok {
-					if id, ok := resource.AssetOf(&held.Descriptor); ok {
-						ids[id] = true
-					}
-				}
-			}
-		case serializable.VMap:
-			for _, item := range t.Items() {
-				visit(item)
-			}
-		case serializable.VList:
-			var err error
-			for _, item := range t.Items(&err) {
-				visit(item)
-			}
-		}
-	}
-	for _, v := range values {
-		visit(v)
-	}
-
-	read := assetReader(convo)
-	assets := make(map[string]*resource.Content, len(ids))
-	for id := range ids {
-		content, err := read(ctx, id)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read asset %s: %w", id, err)
-		}
-		assets[id] = content
-	}
-	return assets, nil
 }

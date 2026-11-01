@@ -548,23 +548,6 @@ func checkMemoryStoreEmbedding(indexMessages, hasProfile bool, scopes ...memoryS
 	return nil
 }
 
-// backfillMemoryScope reads the content a store held before a scope was
-// declared.
-//
-// A planning run reads each document one time, so a scope declared after a
-// document arrived never sees it. This is what covers what came before, and it
-// queues the work rather than running it.
-func (r *Resolver) backfillMemoryScope(ctx context.Context, id configuration.MemoryStoreScopeID) error {
-	if r.memoryService == nil {
-		return nil
-	}
-	if err := r.memoryService.BackfillScope(ctx, memory.ScopeID(id.ExternalRepresentation())); err != nil {
-		log.Error(ctx, "failed to backfill a memory scope", "memoryStoreScopeID", id, "error", err)
-		return err
-	}
-	return nil
-}
-
 // clearMemoryScope removes the facts and the observations that a scope
 // produced. It runs before the configuration row goes, because it reads that
 // row to know what the scope was.
@@ -711,10 +694,9 @@ func memoryScopeUpdateParams(in model.UpdateMemoryStoreScope,
 // runMemoryScopePlan writes the plan, in the order it holds.
 //
 // It runs in the transaction of the update that built it, so the store and its
-// scopes commit together. A new scope backfills over the content the store
-// already has, while its own row is still uncommitted. That is safe: a planning
-// run reads scopes on its own connection and so cannot see this one yet, and
-// the two sets of documents do not overlap.
+// scopes commit together. A new scope isn't run over what the store already
+// holds: it reads what the next planning runs read, which is what the store
+// records from then on and any turns it recorded since its last planning run.
 func (r *Resolver) runMemoryScopePlan(ctx context.Context,
 	storeID configuration.MemoryStoreID, plan *memoryScopePlan,
 ) error {
@@ -736,14 +718,10 @@ func (r *Resolver) runMemoryScopePlan(ctx context.Context,
 		}
 	}
 	for _, scope := range plan.add {
-		made, err := r.memoryStoreScopeQueries.CreateMemoryStoreScope(ctx,
-			memoryScopeCreateParams(storeID, scope))
-		if err != nil {
+		if _, err := r.memoryStoreScopeQueries.CreateMemoryStoreScope(ctx,
+			memoryScopeCreateParams(storeID, scope)); err != nil {
 			log.Error(ctx, "failed to create memory scope",
 				"memoryStoreID", storeID, "key", scope.Key, "error", err)
-			return err
-		}
-		if err := r.backfillMemoryScope(ctx, made.ID); err != nil {
 			return err
 		}
 	}

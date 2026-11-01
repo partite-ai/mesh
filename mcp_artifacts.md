@@ -277,114 +277,146 @@ became visible, and accepts one invalidation per newly visible tool. Tools that
 become visible at the same point are ordered by the handle of the first
 resource each takes, then in the order their connection lists them.
 
-**Resources mesh makes.** Mesh makes resources of its own: files a user
-attaches to a request, and the images, audio and other blobs it takes out of
-tool results. They get handles like any other, and the agent reads them with
-`read_resource`, which mesh answers itself. They cannot be passed to a server's
-tool: validation refuses a handle to one, with an error that says so.
+**Kinds of resource.** A resource is one of five kinds, and each kind decides
+how it behaves:
 
-Passing one would mean a server resolving a URI that points into mesh, which no
-server can do today. The convention to follow if a use for it comes up is
-ChatGPT's: a tool lists its file parameters in `_meta["openai/fileParams"]`, and
-the host replaces the model's file ID with `{ download_url, file_id, mime_type,
-file_name }`, where `download_url` is a temporary download URL. Mesh could honour
-that key itself, so a tool written for ChatGPT would take mesh's files as is.
+| Kind          | What it is                                               | Mesh has its content | Its server can be asked for it | A tool can be handed its URI |
+|---------------|----------------------------------------------------------|----------------------|--------------------------------|------------------------------|
+| `file`        | a file a client attached to a request                    | yes                  |                                |                              |
+| `tool_media`  | an image or audio block a tool returned                  | yes                  |                                |                              |
+| `embedded`    | a server resource that came with its content             | yes                  | yes                            | yes                          |
+| `link`        | a server resource mesh knows only by URI                 |                      | yes                            | yes                          |
+| `read_result` | what one `read_resource` call read                       | yes                  |                                |                              |
 
-**Content is not cached.** A `resource_link` holds no content: mesh reads it
-only when the agent asks, with `read_resource`. Content that comes with a tool
-result, as an embedded resource, or as the result of `read_resource`, is simply
-part of that tool result.
+The history refers to a resource only by its handle. The content of a kind
+mesh has is stored once as an asset, a bag of bytes that knows nothing of
+conversations; the resource is what names the asset, and what keeps it. A
+sweep deletes assets no resource is held in. Every model call of a turn thus
+sends the same bytes, and no checkpoint holds a copy of a file.
 
-A tool result is part of the history, which is saved at every checkpoint of a
-turn. So content in the history is kept the way it is today: text in the
-history itself, which the text cap keeps bounded, and the bytes of an image, PDF
-or other binary stored once as an asset, with the history holding a reference
-to it. Every model call of a turn thus sends the same bytes, and no checkpoint
-holds a copy of a file.
+A tool can be handed the URI of an `embedded` resource or a `link`, from any
+connection: tools may agree to share references to a thing they can each
+resolve. The other kinds point into mesh, which no server can resolve.
+Validation refuses a handle to one, with an error that says so. The convention
+to follow if passing them comes up is ChatGPT's: a tool lists its file
+parameters in `_meta["openai/fileParams"]`, and the host replaces the model's
+file ID with `{ download_url, file_id, mime_type, file_name }`, where
+`download_url` is a temporary download URL.
+
+**Content for the user alone.** Content whose annotations give an audience of
+`user` alone enters the conversation as a resource, and the client can fetch
+it through the REST API. The model never sees it: it has no element, it is
+not in the resources the agent is given, and the agent cannot read it or pass
+it to a tool.
 
 ### Presentation
 
 A resource enters the agent's context in one of two ways: in the input of a
 turn, such as an image or PDF a user attached or a reference passed along a link
-from another node, or in a tool result. Either way, mesh renders it in the same
-two parts, at the point where it is referenced.
+from another node, or in a tool result. Either way, it is rendered at the
+point where it is referenced. Mesh decides what a reference must convey; each
+model's encoder decides how to write it. The forms below are the common way,
+which most encoders use.
 
-**The element.** A short piece of text the agent refers to the resource by:
+**The element.** Where a resource's content isn't shown, a short piece of text
+the agent refers to the resource by:
 
 ```
-<resource handle="r1" name="Ada" mime_type="text/vnd.example.person">
+<resource handle="r1" kind="link" name="Ada" mime_type="text/vnd.example.person">
 A person. Read their name, or echo a message to them.
+Read it with read_resource.
 </resource>
 ```
 
-It holds the handle, never the URI, and the name, media type and description.
-The media type is what the model matches against the tools that take it.
-Each adapter renders it in the shape its model reads best, as it does memories.
+It holds the handle, never the URI, and what the resource's kind knows of it:
+its kind, name, media type and description, when an embedded resource was last
+changed, and for a read result which resource it read, when, and which part.
+The media type is what the model matches against the tools that take it. Each
+adapter renders it from these facts.
 
-**The content.** When there is content to show, it follows the element as the
-model's native block for its media type, never inside the element:
+**The content.** Content is rendered once, where the resource is first referred
+to in an agent's history: an attached file in the turn's input, a tool's
+content in its result, a read in the read's result. A resource passed to
+another node is first referred to in that node's input. Every later reference
+renders the element alone. A `link` has no content mesh has, so it is always
+the element alone; mesh reads nothing from a server while rendering.
+
+Where content is shown, the summary is left out, since the model is looking at
+the content. Text goes inside a short element that names its handle, and media
+follows a label, as the providers' own guides recommend for documents and
+images:
+
+```
+<resource handle="r1" name="main.rs">
+fn main() {}
+</resource>
+
+<resource handle="r2" name="chart.png"/>
+[image block]
+```
 
 | Media type                  | Block                                          |
 |-----------------------------|------------------------------------------------|
-| `image/png`, `image/jpeg`, `image/gif`, `image/webp` | image                 |
-| `application/pdf`           | document                                       |
-| `text/*`, `application/json`, any `+json` | text, beside the element         |
+| `image/png`, `image/jpeg`, `image/gif`, `image/webp` | image, after its label |
+| `application/pdf`           | document, after its label                      |
+| `text/*`, `application/json`, any `+json` | text, inside its element         |
 | anything else               | none; the element says it cannot be shown      |
 
-An image or PDF in a turn's input thus reaches the model the way an attached
-one does today, with a handle the agent can now pass to tools.
+**A read result** is shown as its content alone, with no element and no label.
+It is the answer to a call the model just made, so the model is never shown
+its handle and may not hand it on.
 
-**What decides whether content is shown** depends on how the resource entered:
+**Citing what a tool returned.** The model can't see a call's id in the API's
+structure, so each value of a tool's output is written in a tag that names
+its call, `<tool_call_results tool_call_id="call_1">…</tool_call_results>`,
+which is how the model cites it. Each value has a tag of its own, so one call's
+id may appear in several, and a citation of the call holds if it holds of any
+of them, with a `json_pointer` tried against each. A read result's text is in
+the tag of its `read_resource` call, and is checked as that call's value. A
+resource's element is never inside such a tag: a resource is cited by its
+handle. So every piece of text the model may cite is in exactly one tag, and
+the model cites it by copying that tag's id. A read result too large to show renders its
+element, which says to read a smaller part of what it read. A model that names
+one anyway, in a tool call, a response, or `read_resource`, is refused as it
+is for a handle that names nothing. The same goes for a resource only for the
+user.
 
-- **In a tool result, the server decided.** A `resource_link` means "act on
-  this later": mesh renders the element and reads nothing. An embedded resource
-  means "here is the content": mesh renders the element and the content.
-- **In a turn's input, mesh shows what it holds.** A resource whose bytes mesh
-  already holds, such as an attached file, is shown with its content when the
-  model can take it, and otherwise with the element alone, which says roughly
-  how large it is. A resource from a server, such as a link passed along from
-  another node, gets the element alone, and the agent reads it with
-  `read_resource` if it wants to. Mesh reads nothing from a server at the start
-  of a turn.
+**What the model can render** is its provider's answer, given from a resource's
+media type and size before anything is read: whether it takes the type at that
+place at all, and its size limits. The chat completions API holds only text in
+a tool message, so a tool result's images go in a user message after the
+results of all the reply's calls, each after its label, and the result says
+the image follows. Behind Converse, Amazon Nova takes an image in a tool
+result; the other models it serves render text alone there. Content the model
+cannot render is not read, and the element says why.
 
-What the model can take is the provider's answer, not a budget of ours: whether
-it reads images or PDFs at all, its image size limit, its PDF page and size
-limit. Only text has a length cap of mesh's own, since a long text read inline
-crowds out everything else in the prompt.
+**The text cap.** Text is rendered whole up to a cap, counted in estimated
+tokens (a quarter of its bytes), so the same resource is treated the same
+whatever the model. Over the cap, mesh renders the element alone, with the
+resource's size, and never a cut-off part of it: a model given the start of a
+document can reason from it without noticing the rest is missing. A read result
+is exempt: the agent asked for exactly that.
 
-**The text cap.** Each text resource in a turn's input is shown whole up to a
-cap, counted in estimated tokens (a quarter of its characters), so the same
-resource is treated the same whatever the model. Over the cap, mesh shows the
-element alone, with the resource's size, and never a cut-off part of it: a
-model given the start of a document can reason from it without noticing the
-rest is missing. The cap has a default in mesh, which an agent can override.
-Its value is to be set from real use.
+All of this keeps the prompt's prefix stable. The content of the history is
+bytes mesh already holds, read before the call, so every call of the turn sends
+the same bytes. A tool result is appended after the history.
 
-**What cannot be shown becomes an element.** A media type mesh has no block
-for, or one the model cannot take, gives the element alone. Today the same case
-fails the whole model request with "unsupported mime type for exposing to
-model", and an image or PDF the provider refuses fails at the provider.
+**Reading on demand.** Mesh offers one tool of its own,
+`read_resource(handle, offset, limit)`. It becomes visible the first time a
+resource enters the conversation, under the same additive rule as a server's
+tools. Every read adds a `read_result` that holds exactly what it read, and its
+tool result refers to it, so the read is rendered in full right there. A
+resource mesh has the content of is read from that content; an embedded
+resource is read from the copy the agent saw. A `link` is read with
+`resources/read` on its connection. Reading the same link twice gives two read
+results, since its content may have changed.
 
-All of this keeps the prompt's prefix stable. A turn's input is the start of the
-turn, and what it shows is bytes mesh already holds, so every call of the turn
-sends the same bytes. A tool result is appended after the history.
-
-**Reading on demand.** For a resource whose content was not shown, mesh offers
-one tool of its own, `read_resource(handle, offset, limit)`. It becomes visible
-the first time a resource enters the conversation, under the same additive rule
-as a server's tools. It reads with `resources/read` on the connection that returned the
-resource, and its result carries the same native block. A resource with nothing
-to read answers with an error, as any failed tool call does.
-
-`offset` and `limit` are optional, and apply to text. They let the agent read a
-text over the cap in parts, rather than get all of it back in one tool result,
-which would crowd the prompt the same way. `resources/read` has no range, so
-mesh reads the whole resource and returns the part asked for.
-
-Where a provider's tool results cannot hold media — Anthropic's `tool_result`
-holds images and documents, OpenAI's `function_call_output` holds images and files, and Gemini's
-function responses hold inline data on newer models — the result says so and
-gives the element alone.
+`offset` and `limit` are optional, and apply to text. `resources/read` has no
+range, so mesh reads the whole resource and keeps the part asked for. A read
+may return contents under other URIs, such as the files of a directory: the
+contents under the URI read are the read result, and each of the others is an
+`embedded` resource of the connection. A read with none under the URI read is
+of a directory, and its result says what the resource holds.
 
 **Pointing at the tools.** Mesh adds a fixed note to the description of each
 resource parameter in the tool definition the model sees, such as "Takes the

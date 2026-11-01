@@ -3,40 +3,40 @@ package anthropic
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
 // A resource referred to in the input follows the input, as its element and
-// its content. In a tool result, an image is an image block.
+// its content. In a tool result, an image is an image block after its
+// resource's element, and a link is its element alone.
 func TestResourcesAreShownWhereReferred(t *testing.T) {
-	contents := map[string]*resource.Content{
-		"img": {MimeType: "image/png", Blob: []byte("png")},
+	resources := model.NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewFile(&assettest.Asset{AssetID: "a1", Name: "photo.png", MediaType: "image/png", Data: []byte("png")})),
+		resource.NewHandle("r2", resource.NewLink("conn", "doc://2", "doc", "", "text/plain", optional.Uninitialized[int64](), nil, false)),
+		resource.NewHandle("r3", resource.NewToolMedia(assettest.New("a3", "image/png", []byte("png")), "conn", false)),
+	}, resourceContentRenderMode)
+	parts := []model.MessagePart{
+		model.NewUserMessagePart(serializable.NewMap(
+			serializable.ObjectProperty{Key: "photo", Value: resource.Reference("r1")},
+		)),
+		model.NewToolOutputPart("call_1", []serializable.Value{resource.Reference("r2"), resource.Reference("r3")}, false),
 	}
-	resources := model.NewResources(context.Background(), []*resource.Resource{
-		{Handle: "r1", Descriptor: resource.Descriptor{Source: resource.SourceAsset, URI: resource.AssetURI("img"), Name: "photo.png", MimeType: "image/png"}},
-		{Handle: "r2", Descriptor: resource.Descriptor{Source: resource.MCPSource("conn"), URI: "doc://2", Name: "doc", MimeType: "text/plain"}},
-	}, func(ctx context.Context, id string) (*resource.Content, error) {
-		if content, ok := contents[id]; ok {
-			return content, nil
-		}
-		return nil, fmt.Errorf("no asset %s", id)
-	}, 0)
+	if err := resources.LoadContent(context.Background(), parts); err != nil {
+		t.Fatal(err)
+	}
 
 	var encoder partEncoder
-	encoder.EncodeResources(resources)
-	encoder.EncodeUserPromptPart(serializable.NewMap(
-		serializable.ObjectProperty{Key: "photo", Value: resource.Reference("r1")},
-	))
-	encoder.EncodeToolOutput("call_1", []serializable.Value{
-		resource.Reference("r2"),
-		resource.AssetReference("img"),
-	}, false)
+	model.NewResourcesPart(resources).EncodeMessagePart(&encoder)
+	for _, part := range parts {
+		part.EncodeMessagePart(&encoder)
+	}
 
 	params, err := encoder.CreateRequest(context.Background())
 	if err != nil {
@@ -74,8 +74,8 @@ func TestResourcesAreShownWhereReferred(t *testing.T) {
 	}
 
 	result := messages[0].Content[3].Content
-	if len(result) != 2 || result[0].Type != "text" || result[1].Type != "image" {
-		t.Fatalf("tool result = %+v, want r2's element then an image", result)
+	if len(result) != 3 || result[0].Type != "text" || result[1].Type != "text" || result[2].Type != "image" {
+		t.Fatalf("tool result = %+v, want r2's element, r3's element, then an image", result)
 	}
 	if !strings.Contains(result[0].Text, `handle="r2"`) || strings.Contains(result[0].Text, "doc://2") {
 		t.Errorf("tool result element = %q", result[0].Text)

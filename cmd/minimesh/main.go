@@ -15,6 +15,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
+	"github.com/partite-ai/mesh/pkg/asset/memstore"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -107,7 +108,9 @@ func run(ctx context.Context) error {
 	mcpConnStore := &mcpConnectionStore{
 		mcpServers: mcpServers,
 	}
-	mcpGateway := mcp.NewGateway(mcpConnStore, mcp.NewConnectionPool(5*time.Minute), nil)
+	// The assets of images and embedded resources are kept in memory, with
+	// the conversations that hold them.
+	mcpGateway := mcp.NewGateway(mcpConnStore, mcp.NewConnectionPool(5*time.Minute), memstore.New())
 
 	var builder mesh.Builder
 

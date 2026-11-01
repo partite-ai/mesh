@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"iter"
+	"net/url"
 	"strconv"
 
 	"github.com/partite-ai/mesh/pkg/asset"
@@ -21,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -118,12 +121,12 @@ func (c *Conversation) recordTurn(ctx context.Context, turn conversation.Turn) e
 // appeared before.
 func mergeTags(conversationTags, requestTags []*conversation.Tag) []*conversation.Tag {
 	out := make([]*conversation.Tag, 0, len(conversationTags)+len(requestTags))
-	held := make(map[conversation.Tag]bool, len(conversationTags)+len(requestTags))
+	seen := make(map[conversation.Tag]bool, len(conversationTags)+len(requestTags))
 	for _, tag := range append(append([]*conversation.Tag{}, conversationTags...), requestTags...) {
-		if tag == nil || held[*tag] {
+		if tag == nil || seen[*tag] {
 			continue
 		}
-		held[*tag] = true
+		seen[*tag] = true
 		out = append(out, tag)
 	}
 	return out
@@ -133,12 +136,12 @@ func mergeTags(conversationTags, requestTags []*conversation.Tag) []*conversatio
 // runtime names them and as the database stores them. They are one pair of
 // strings under two names: the runtime holds its own, so that nothing in it
 // depends on the database.
-func storedTags(held []*conversation.Tag) []*common.Tag {
-	if held == nil {
+func storedTags(tags []*conversation.Tag) []*common.Tag {
+	if tags == nil {
 		return nil
 	}
-	out := make([]*common.Tag, 0, len(held))
-	for _, tag := range held {
+	out := make([]*common.Tag, 0, len(tags))
+	for _, tag := range tags {
 		if tag == nil {
 			continue
 		}
@@ -147,12 +150,12 @@ func storedTags(held []*conversation.Tag) []*common.Tag {
 	return out
 }
 
-func runtimeTags(held []*common.Tag) []*conversation.Tag {
-	if held == nil {
+func runtimeTags(tags []*common.Tag) []*conversation.Tag {
+	if tags == nil {
 		return nil
 	}
-	out := make([]*conversation.Tag, 0, len(held))
-	for _, tag := range held {
+	out := make([]*conversation.Tag, 0, len(tags))
+	for _, tag := range tags {
 		if tag == nil {
 			continue
 		}
@@ -178,12 +181,12 @@ func (c *Conversation) RequestTags(ctx context.Context, requestID conversation.R
 	if err != nil {
 		return nil, err
 	}
-	held, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(
+	request, err := c.conversationStore.conversationRequestQueries.GetConversationRequest(
 		ctx, c.InternalID, parsedReqID, convdb.LockModeNone)
 	if err != nil {
 		return nil, err
 	}
-	return runtimeTags(held.Tags), nil
+	return runtimeTags(request.Tags), nil
 }
 
 func (c *Conversation) UpdateRequest(ctx context.Context, requestID conversation.RequestID, updater conversation.RequestUpdater) error {
@@ -272,16 +275,27 @@ func (c *Conversation) GetRequestOutput(ctx context.Context, requestID conversat
 	return c.conversationStore.GetRequestOutput(ctx, c.InternalID, parsedReqID, convdb.ConversationRequestOutputID(outputID))
 }
 
-func (c *Conversation) AddResource(ctx context.Context, r *resource.Descriptor) (*resource.Resource, error) {
+func (c *Conversation) AddResource(ctx context.Context, r resource.Resource) (resource.Handle, error) {
 	return c.conversationStore.AddResource(ctx, c.InternalID, r)
 }
 
-func (c *Conversation) Resources(ctx context.Context) ([]*resource.Resource, error) {
-	return c.conversationStore.Resources(ctx, c.InternalID)
+func (c *Conversation) Resources(ctx context.Context) ([]resource.Handle, error) {
+	return c.conversationStore.Resources(ctx, c.InternalID, nil)
 }
 
-func (c *Conversation) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
-	return (&AssetStore{queries: c.conversationStore.assetQueries}).GetAsset(ctx, id)
+func (c *Conversation) ResourcesByHandle(ctx context.Context, handles ...string) ([]resource.Handle, error) {
+	if len(handles) == 0 {
+		return nil, nil
+	}
+	return c.conversationStore.Resources(ctx, c.InternalID, handles)
+}
+
+func (c *Conversation) HasResources(ctx context.Context) (bool, error) {
+	return c.conversationStore.conversationResourceQueries.HasConversationResources(ctx, c.InternalID)
+}
+
+func (c *Conversation) ResourceArgumentMediaTypes(ctx context.Context) ([]string, error) {
+	return c.conversationStore.conversationResourceQueries.FindConversationResourceArgumentMediaTypes(ctx, c.InternalID)
 }
 
 func (c *Conversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
@@ -817,64 +831,142 @@ func (cs *ConversationStore) queueNotification(ctx context.Context, channelID co
 	return cs.notificationChannelQueueQueries.CreateNotificationChannelQueueEntry(ctx, channelID, offset, outputID)
 }
 
-// AddResource takes a resource into a conversation. A resource already there
-// is returned as it is. Otherwise it is written with the next handle, from the
-// conversation's counter. Two writers adding the same resource at once both
-// take a number, and the one whose row is written second skips its number and
-// gets the first one's row.
-func (cs *ConversationStore) AddResource(ctx context.Context, conversationID convdb.ConversationID, r *resource.Descriptor) (*resource.Resource, error) {
-	existing, err := cs.conversationResourceQueries.FindConversationResourceBySourceAndURI(ctx, conversationID, r.Source, r.URI)
-	if err != nil {
-		return nil, err
+// AddResource takes a resource into a conversation. A link already there is
+// returned as it is. Otherwise the resource is written with the next handle,
+// from the conversation's counter. Two writers adding the same link at once
+// both take a number, and the one whose row is written second skips its
+// number and gets the first one's row.
+func (cs *ConversationStore) AddResource(ctx context.Context, conversationID convdb.ConversationID, r resource.Resource) (resource.Handle, error) {
+	summary := r.Summary()
+	params := &convdb.ConversationResourceCreateParams{
+		ConversationID: conversationID,
+		Kind:           string(r.Kind()),
+		Name:           summary.Name,
+		Description:    summary.Description,
+		MimeType:       summary.MediaType,
+		UserOnly:       r.UserOnly(),
 	}
-	if len(existing) > 0 {
-		return resourceFromRow(existing[0]), nil
+	var contentAsset asset.Asset
+	var connectionID string
+	switch k := r.(type) {
+	case *resource.File:
+		contentAsset = k.Asset()
+	case *resource.ToolMedia:
+		contentAsset, connectionID = k.Asset(), k.ConnectionID()
+	case *resource.Embedded:
+		contentAsset, connectionID = k.Asset(), k.ConnectionID()
+		params.URI = k.URI()
+		params.Meta = k.Meta()
+		params.LastModified = k.LastModified()
+	case *resource.Link:
+		connectionID = k.ConnectionID()
+		params.URI = k.URI()
+		params.Meta = k.Meta()
+		params.Size = summary.Size
+	case *resource.ReadResult:
+		contentAsset = k.Asset()
+		params.ReadOfHandle = optional.Of(summary.Of)
+		params.ReadOffset = summary.Offset
+		params.ReadLimit = summary.Limit
+	default:
+		return nil, fmt.Errorf("a resource of kind %s cannot be stored", r.Kind())
+	}
+	if contentAsset != nil {
+		id, err := common.ParseID[convdb.Asset](contentAsset.ID())
+		if err != nil {
+			return nil, fmt.Errorf("the asset of a resource: %w", err)
+		}
+		params.AssetID = optional.Of(id)
+	}
+	// The source of a resource an MCP connection returned is mcp://<connection id>.
+	if connectionID != "" {
+		params.Source = (&url.URL{Scheme: "mcp", Host: connectionID}).String()
+	}
+
+	if r.Kind() == resource.KindLink {
+		existing, err := cs.conversationResourceQueries.FindConversationLinkBySourceAndURI(ctx, conversationID, params.Source, params.URI)
+		if err != nil {
+			return nil, err
+		}
+		if len(existing) > 0 {
+			// A link holds no asset.
+			first, err := cs.resourceFromRow(existing[0], nil)
+			if err != nil {
+				return nil, err
+			}
+			return resource.NewHandle(existing[0].Handle, first), nil
+		}
 	}
 
 	number, err := cs.conversationQueries.IncrementConversationLastResourceNumber(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	row, err := cs.conversationResourceQueries.CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
-		ConversationID: conversationID,
-		Handle:         "r" + strconv.FormatInt(number, 10),
-		Source:         r.Source,
-		URI:            r.URI,
-		Name:           r.Name,
-		Description:    r.Description,
-		MimeType:       r.MimeType,
-		Meta:           r.Meta,
-	})
+	params.Handle = "r" + strconv.FormatInt(number, 10)
+	row, err := cs.conversationResourceQueries.CreateConversationResource(ctx, params)
 	if err != nil {
 		return nil, err
 	}
-	return resourceFromRow(row), nil
+	return resource.NewHandle(row.Handle, r), nil
 }
 
-func (cs *ConversationStore) Resources(ctx context.Context, conversationID convdb.ConversationID) ([]*resource.Resource, error) {
-	rows, err := cs.conversationResourceQueries.FindConversationResourcesByConversationID(ctx, conversationID)
+// Resources returns the resources of a conversation in the order they entered
+// it: all of them, or those with the handles given.
+func (cs *ConversationStore) Resources(ctx context.Context, conversationID convdb.ConversationID, handles []string) ([]resource.Handle, error) {
+	values := make(modelg.InValues, len(handles))
+	for i, handle := range handles {
+		values[i] = handle
+	}
+	rows, err := cs.conversationResourceQueries.FindConversationResourcesWithAssets(ctx, conversationID, values)
 	if err != nil {
 		return nil, err
 	}
-	resources := make([]*resource.Resource, 0, len(rows))
+	out := make([]resource.Handle, 0, len(rows))
 	for _, row := range rows {
-		resources = append(resources, resourceFromRow(row))
+		var info *convdb.AssetInfo
+		if row.Resource.AssetID.HasValue() && row.AssetSize.HasValue() {
+			info = &convdb.AssetInfo{
+				ID:            row.Resource.AssetID.Value(),
+				ExposeToModel: row.AssetExposeToModel.Value(),
+				Size:          row.AssetSize.Value(),
+				Filename:      row.AssetFilename.Value(),
+				ContentType:   row.AssetContentType.Value(),
+			}
+		}
+		r, err := cs.resourceFromRow(&row.Resource, info)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, resource.NewHandle(row.Resource.Handle, r))
 	}
-	return resources, nil
+	return out, nil
 }
 
-func resourceFromRow(row *convdb.ConversationResource) *resource.Resource {
-	return &resource.Resource{
-		Handle: row.Handle,
-		Descriptor: resource.Descriptor{
-			Source:      row.Source,
-			URI:         row.URI,
-			Name:        row.Name,
-			Description: row.Description,
-			MimeType:    row.MimeType,
-			Meta:        row.Meta,
-		},
+// resourceFromRow builds a resource of its kind from its row, with the asset
+// it is held in, or nil when that is no longer stored. An asset that was
+// deleted opens to asset.ErrNotFound.
+func (cs *ConversationStore) resourceFromRow(row *convdb.ConversationResource, info *convdb.AssetInfo) (resource.Resource, error) {
+	var contentAsset asset.Asset = &missingAsset{name: row.Name, contentType: row.MimeType}
+	if info != nil {
+		contentAsset = &Asset{ai: info, queries: cs.assetQueries}
 	}
+	var connectionID string
+	if u, err := url.Parse(row.Source); err == nil && u.Scheme == "mcp" {
+		connectionID = u.Host
+	}
+	switch resource.Kind(row.Kind) {
+	case resource.KindFile:
+		return resource.NewFile(contentAsset), nil
+	case resource.KindToolMedia:
+		return resource.NewToolMedia(contentAsset, connectionID, row.UserOnly), nil
+	case resource.KindEmbedded:
+		return resource.NewEmbedded(contentAsset, connectionID, row.URI, row.Name, row.Meta, row.LastModified, row.UserOnly), nil
+	case resource.KindLink:
+		return resource.NewLink(connectionID, row.URI, row.Name, row.Description, row.MimeType, row.Size, row.Meta, row.UserOnly), nil
+	case resource.KindReadResult:
+		return resource.NewReadResult(contentAsset, row.ReadOfHandle.Value(), row.CreatedAt, row.ReadOffset, row.ReadLimit), nil
+	}
+	return nil, fmt.Errorf("resource %s has unknown kind %q", row.Handle, row.Kind)
 }
 
 func (cs *ConversationStore) GetAttachment(ctx context.Context, conversationID convdb.ConversationID, attachmentID string) (serializable.Value, error) {

@@ -2,10 +2,12 @@ package asset
 
 import (
 	"context"
+	"errors"
 	"io"
-
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
+
+// ErrNotFound is returned for an asset that does not exist.
+var ErrNotFound = errors.New("asset not found")
 
 type Asset interface {
 	ID() string
@@ -28,26 +30,6 @@ type AssetInfo struct {
 	ContentType   string
 	Size          int64
 	Body          io.Reader
-}
-
-// ResourceOf describes an asset as a resource mesh made, such as a file
-// attached to a request or an image a tool returned.
-func ResourceOf(a Asset) resource.Descriptor {
-	return resource.Descriptor{
-		Source:   resource.SourceAsset,
-		URI:      resource.AssetURI(a.ID()),
-		Name:     a.Filename(),
-		MimeType: a.ContentType(),
-	}
-}
-
-// Returned is an asset as a tool returns it: a resource mesh made, with its
-// bytes shown.
-func Returned(a Asset) *resource.Returned {
-	return &resource.Returned{
-		Resource: ResourceOf(a),
-		Content:  resource.AssetReference(a.ID()),
-	}
 }
 
 // ReadAll reads an asset's bytes.

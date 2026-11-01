@@ -1,92 +1,172 @@
 package model
 
 import (
-	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
-var takesImagesAndText = ContentLimits{
-	Takes: func(mediaType string) bool {
-		return strings.HasPrefix(mediaType, "image/") || resource.IsText(mediaType)
-	},
-	Fits: func(content *resource.Content) bool { return len(content.Blob) <= 10 },
-}
-
-func testResources(contents map[string]*resource.Content, held ...*resource.Resource) *Resources {
-	return NewResources(context.Background(), held, func(ctx context.Context, id string) (*resource.Content, error) {
-		if content, ok := contents[id]; ok {
-			return content, nil
-		}
-		return nil, fmt.Errorf("no asset %s", id)
-	}, 10)
-}
-
-func heldAsset(handle, assetID, mimeType string) *resource.Resource {
-	return &resource.Resource{Handle: handle, Descriptor: resource.Descriptor{
-		Source: resource.SourceAsset, URI: resource.AssetURI(assetID), Name: handle + ".file", MimeType: mimeType,
-	}}
-}
-
-func TestShowInInput(t *testing.T) {
-	fromServer := &resource.Resource{Handle: "r1", Descriptor: resource.Descriptor{
-		Source: resource.MCPSource("conn"), URI: "doc://1", Name: "doc", MimeType: "text/plain",
-	}}
-	contents := map[string]*resource.Content{
-		"small-text":  {MimeType: "text/plain", Text: "hello"},
-		"long-text":   {MimeType: "text/plain", Text: strings.Repeat("a", 100)},
-		"small-image": {MimeType: "image/png", Blob: []byte("png")},
-		"big-image":   {MimeType: "image/png", Blob: []byte("a much larger png")},
-		"pdf":         {MimeType: "application/pdf", Blob: []byte("pdf")},
+func TestDecideResourceContentRenderMode(t *testing.T) {
+	text := func(size int64, showInFull bool) resource.Summary {
+		return resource.Summary{MediaType: "text/plain", Size: optional.Of(size), ShowInFull: showInFull}
 	}
-	resources := testResources(contents)
-
+	overCap := int64(DefaultResourceTextCap*4 + 8)
 	tests := []struct {
-		name        string
-		held        *resource.Resource
-		wantContent bool
-		wantNote    string
+		name     string
+		summary  resource.Summary
+		takes    bool
+		maxBytes int64
+		want     ResourceContentRenderMode
 	}{
-		{"a server resource shows its element only", fromServer, false, ""},
-		{"small text shows its content", heldAsset("r2", "small-text", "text/plain"), true, ""},
-		{"text over the cap says how to read it", heldAsset("r3", "long-text", "text/plain"), false, "about 25 tokens"},
-		{"a small image shows its content", heldAsset("r4", "small-image", "image/png"), true, ""},
-		{"an image over the limit says so", heldAsset("r5", "big-image", "image/png"), false, "too large"},
-		{"a type the model does not take says so", heldAsset("r6", "pdf", "application/pdf"), false, "cannot be shown"},
+		{"a type the model does not take is omitted", text(10, false), false, 0, ResourceContentOmitUnsupportedType},
+		{"content over the size limit is omitted", resource.Summary{MediaType: "image/png", Size: optional.Of[int64](11)}, true, 10, ResourceContentOmitTooLarge},
+		{"text over the cap is omitted", text(overCap, false), true, 0, ResourceContentOmitOverTextCap},
+		{"text shown in full is rendered over the cap", text(overCap, true), true, 0, ResourceContentRender},
+		{"content within the limits is rendered", resource.Summary{MediaType: "image/png", Size: optional.Of[int64](10)}, true, 10, ResourceContentRender},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			shown, err := resources.ShowInInput(test.held, takesImagesAndText)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if (shown.Content != nil) != test.wantContent {
-				t.Errorf("content = %v, want content: %v", shown.Content, test.wantContent)
-			}
-			if !strings.Contains(shown.Element, `handle="`+test.held.Handle+`"`) {
-				t.Errorf("element %q does not name the handle", shown.Element)
-			}
-			if test.wantNote != "" && !strings.Contains(shown.Element, test.wantNote) {
-				t.Errorf("element %q does not say %q", shown.Element, test.wantNote)
-			}
-			if strings.Contains(shown.Element, test.held.URI) {
-				t.Errorf("element %q shows the URI", shown.Element)
+			if got := DecideResourceContentRenderMode(test.summary, test.takes, test.maxBytes); got != test.want {
+				t.Errorf("mode = %v, want %v", got, test.want)
 			}
 		})
 	}
 }
 
+// A resource's content is rendered where it is first referred to, and only
+// there. A link has no content mesh has, and renders its summary alone.
+func TestRenderInstructionRendersContentWhereFirstReferred(t *testing.T) {
+	note := assettest.New("a1", "text/plain", []byte("hello"))
+	handles := []resource.Handle{
+		resource.NewHandle("r1", resource.NewFile(note)),
+		resource.NewHandle("r2", resource.NewLink("conn", "doc://1", "doc", "", "text/plain", optional.Uninitialized[int64](), nil, false)),
+	}
+	resources := NewResources(handles, nil)
+	parts := []MessagePart{
+		NewUserMessagePart(serializable.NewList(resource.Reference("r1"), resource.Reference("r2"))),
+		NewToolOutputPart("c1", []serializable.Value{resource.Reference("r1")}, false),
+	}
+	if err := resources.LoadContent(t.Context(), parts); err != nil {
+		t.Fatal(err)
+	}
+
+	encoding := resources.forEncoding()
+	first, err := encoding.RenderInstruction("r1", ResourceLocationInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first.Content) != "hello" {
+		t.Errorf("first reference content = %q, want hello", first.Content)
+	}
+	link, err := encoding.RenderInstruction("r2", ResourceLocationInput)
+	if err != nil || link.Content != nil || link.Summary.Name != "doc" {
+		t.Errorf("link = %+v, %v, want its summary alone", link, err)
+	}
+	later, err := encoding.RenderInstruction("r1", ResourceLocationToolResult)
+	if err != nil || later.Content != nil || later.Summary.Kind != resource.KindFile {
+		t.Errorf("later reference = %+v, %v, want the summary alone", later, err)
+	}
+
+	// The next encoding starts again.
+	if again, _ := resources.forEncoding().RenderInstruction("r1", ResourceLocationInput); string(again.Content) != "hello" {
+		t.Errorf("next encoding's first reference content = %q, want hello", again.Content)
+	}
+}
+
+// Content the model cannot render is not read, and the instruction says why.
+func TestRenderInstructionOmitsContentTheModelCannotRender(t *testing.T) {
+	image := assettest.New("a1", "image/png", []byte("png"))
+	resources := NewResources([]resource.Handle{resource.NewHandle("r1", resource.NewFile(image))}, func(resource.Summary, ResourceLocation) ResourceContentRenderMode {
+		return ResourceContentOmitTooLarge
+	})
+	parts := []MessagePart{NewUserMessagePart(resource.Reference("r1"))}
+	if err := resources.LoadContent(t.Context(), parts); err != nil {
+		t.Fatal(err)
+	}
+	if image.Opened() != 0 {
+		t.Errorf("the asset was opened %d times, want none", image.Opened())
+	}
+	instruction, err := resources.forEncoding().RenderInstruction("r1", ResourceLocationInput)
+	if err != nil || instruction.Content != nil || instruction.ContentMode != ResourceContentOmitTooLarge {
+		t.Errorf("instruction = %+v, %v, want too large with no content", instruction, err)
+	}
+	if element := ResourceElement(instruction, err); !strings.Contains(element, "too large") {
+		t.Errorf("element %q does not say it is too large", element)
+	}
+}
+
+// Content that was deleted renders as no longer available. A handle with no
+// resource, and a resource only for the user, render as not available.
+func TestRenderInstructionOfMissingResources(t *testing.T) {
+	deleted := assettest.New("a1", "image/png", []byte("png"))
+	deleted.Deleted = true
+	forUser := assettest.New("a2", "image/png", []byte("png"))
+	resources := NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewFile(deleted)),
+		resource.NewHandle("r2", resource.NewToolMedia(forUser, "conn", true)),
+	}, nil)
+	parts := []MessagePart{NewUserMessagePart(serializable.NewList(resource.Reference("r1"), resource.Reference("r2")))}
+	if err := resources.LoadContent(t.Context(), parts); err != nil {
+		t.Fatal(err)
+	}
+	encoding := resources.forEncoding()
+
+	instruction, err := encoding.RenderInstruction("r1", ResourceLocationInput)
+	if !errors.Is(err, resource.ErrContentNotFound) {
+		t.Errorf("deleted content error = %v, want ErrContentNotFound", err)
+	}
+	if element := ResourceElement(instruction, err); !strings.Contains(element, "no longer available") {
+		t.Errorf("element %q does not say it is no longer available", element)
+	}
+	for _, handle := range []string{"r2", "r9"} {
+		instruction, err := encoding.RenderInstruction(handle, ResourceLocationInput)
+		if !errors.Is(err, ErrResourceNotFound) {
+			t.Errorf("%s error = %v, want ErrResourceNotFound", handle, err)
+		}
+		if element := ResourceElement(instruction, err); !strings.Contains(element, "not available") {
+			t.Errorf("element %q does not say %s is not available", element, handle)
+		}
+	}
+	if forUser.Opened() != 0 {
+		t.Errorf("the user's asset was opened %d times, want none", forUser.Opened())
+	}
+}
+
 func TestResourceElement(t *testing.T) {
-	held := &resource.Resource{Handle: "r1", Descriptor: resource.Descriptor{
-		Name: "report", MimeType: "application/pdf", Description: "Q3 report",
-	}}
-	want := "<resource handle=\"r1\" name=\"report\" mime_type=\"application/pdf\">\nQ3 report\nRead it in parts.\n</resource>"
-	if got := ResourceElement(held, "Read it in parts."); got != want {
-		t.Errorf("element = %q, want %q", got, want)
+	readAt := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		instruction ResourceRenderInstruction
+		want        string
+	}{
+		{
+			"a file",
+			ResourceRenderInstruction{HandleID: "r1", Summary: resource.Summary{Kind: resource.KindFile, Name: "q3.pdf", MediaType: "application/pdf"}},
+			"<resource handle=\"r1\" kind=\"file\" name=\"q3.pdf\" mime_type=\"application/pdf\">\n</resource>",
+		},
+		{
+			"a link says how to read it",
+			ResourceRenderInstruction{HandleID: "r2", Summary: resource.Summary{Kind: resource.KindLink, Name: "Ada", MediaType: "text/plain", Description: "A person."}},
+			"<resource handle=\"r2\" kind=\"link\" name=\"Ada\" mime_type=\"text/plain\">\nA person.\nRead it with read_resource.\n</resource>",
+		},
+		{
+			"a read result says what it read",
+			ResourceRenderInstruction{HandleID: "r3", Summary: resource.Summary{Kind: resource.KindReadResult, MediaType: "text/plain", Of: "r2", ReadAt: readAt, Offset: optional.Of(10), Limit: optional.Of(5)}},
+			"<resource handle=\"r3\" kind=\"read_result\" mime_type=\"text/plain\" of=\"r2\" read_at=\"2026-10-31T12:00:00Z\" offset=\"10\" limit=\"5\">\n</resource>",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := ResourceElement(test.instruction, nil); got != test.want {
+				t.Errorf("element = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 
@@ -95,7 +175,7 @@ func TestResourceHandles(t *testing.T) {
 		serializable.ObjectProperty{Key: "a", Value: resource.Reference("r2")},
 		serializable.ObjectProperty{Key: "b", Value: serializable.NewList(
 			resource.Reference("r1"),
-			resource.AssetReference("x"),
+			serializable.NewReference("attachment", "x"),
 			resource.Reference("r2"),
 		)},
 	)
@@ -105,40 +185,110 @@ func TestResourceHandles(t *testing.T) {
 	}
 }
 
-func TestToolOutput(t *testing.T) {
-	held := heldAsset("r1", "img", "image/png")
-	resources := testResources(map[string]*resource.Content{
-		"img":  {MimeType: "image/png", Blob: []byte("png")},
-		"note": {MimeType: "text/markdown", Text: "# Note"},
-	}, held)
+// With its content shown, a text resource is its text in its element and a
+// media resource a label for its block. A read result is its content alone.
+func TestResourceElementWithContent(t *testing.T) {
+	tests := []struct {
+		name        string
+		instruction ResourceRenderInstruction
+		want        string
+	}{
+		{
+			"text in its element",
+			ResourceRenderInstruction{HandleID: "r1", Referable: true, Summary: resource.Summary{Name: "main.rs", MediaType: "text/x-rust"}, Content: []byte("fn main() {}")},
+			"<resource handle=\"r1\" name=\"main.rs\">\nfn main() {}\n</resource>",
+		},
+		{
+			"a label for media",
+			ResourceRenderInstruction{HandleID: "r2", Referable: true, Summary: resource.Summary{MediaType: "image/png"}, Content: []byte("png")},
+			"<resource handle=\"r2\"/>",
+		},
+		{
+			"a read's text alone",
+			ResourceRenderInstruction{HandleID: "r3", Summary: resource.Summary{Kind: resource.KindReadResult, MediaType: "text/plain", Of: "r2"}, Content: []byte("hello")},
+			"hello",
+		},
+		{
+			"no label for a read's media",
+			ResourceRenderInstruction{HandleID: "r4", Summary: resource.Summary{Kind: resource.KindReadResult, MediaType: "image/png", Of: "r2"}, Content: []byte("png")},
+			"",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := ResourceElement(test.instruction, nil); got != test.want {
+				t.Errorf("element = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// A read result the model can't be shown says to read a smaller part of what
+// it read, since its own handle can't be read.
+func TestATooLargeReadSaysToReadLess(t *testing.T) {
+	instruction := ResourceRenderInstruction{
+		HandleID:    "r3",
+		Summary:     resource.Summary{Kind: resource.KindReadResult, MediaType: "image/png", Of: "r2"},
+		ContentMode: ResourceContentOmitTooLarge,
+	}
+	if got := ResourceElement(instruction, nil); !strings.Contains(got, "Read a smaller part of r2.") {
+		t.Errorf("element %q does not say to read a smaller part of r2", got)
+	}
+}
+
+// The model is told it may not refer to a read result, so the instruction
+// says so.
+func TestARenderInstructionSaysWhetherTheHandleIsReferable(t *testing.T) {
+	note := assettest.New("a1", "text/plain", []byte("hello"))
+	resources := NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewFile(note)),
+		resource.NewHandle("r2", resource.NewReadResult(note, "r1", time.Now(), optional.Uninitialized[int](), optional.Uninitialized[int]())),
+	}, nil)
+	parts := []MessagePart{NewToolOutputPart("c1", []serializable.Value{resource.Reference("r1"), resource.Reference("r2")}, false)}
+	if err := resources.LoadContent(t.Context(), parts); err != nil {
+		t.Fatal(err)
+	}
+	encoding := resources.forEncoding()
+	for handle, want := range map[string]bool{"r1": true, "r2": false} {
+		instruction, err := encoding.RenderInstruction(handle, ResourceLocationToolResult)
+		if err != nil || instruction.Referable != want {
+			t.Errorf("%s referable = %v, %v, want %v", handle, instruction.Referable, err, want)
+		}
+	}
+}
+
+func TestToolOutputText(t *testing.T) {
+	resources := NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewToolMedia(assettest.New("a1", "image/png", []byte("png")), "conn", false)),
+		resource.NewHandle("r2", resource.NewFile(assettest.New("a2", "text/markdown", []byte("# Note")))),
+	}, func(summary resource.Summary, _ ResourceLocation) ResourceContentRenderMode {
+		if resource.IsText(summary.MediaType) {
+			return ResourceContentRender
+		}
+		return ResourceContentOmitUnsupportedType
+	})
 	output := []serializable.Value{
 		serializable.VString("found it"),
 		resource.Reference("r1"),
-		resource.AssetReference("img"),
-		resource.AssetReference("note"),
+		resource.Reference("r2"),
 		resource.Reference("r9"),
 		serializable.NewMap(serializable.ObjectProperty{Key: "n", Value: serializable.VInt(1)}),
 	}
+	if err := resources.LoadContent(t.Context(), []MessagePart{NewToolOutputPart("c1", output, false)}); err != nil {
+		t.Fatal(err)
+	}
 
-	items, err := resources.ToolOutputItems(output)
+	text, err := ToolOutputText("c1", resources.forEncoding(), output)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 6 {
-		t.Fatalf("items = %+v, want 6", items)
-	}
-	if items[0].Text != "found it" || items[2].AssetID != "img" || items[5].Text != `{"n":1}` {
-		t.Errorf("items = %+v", items)
-	}
-	if !strings.Contains(items[1].Text, `handle="r1"`) || !strings.Contains(items[4].Text, "not available") {
-		t.Errorf("resource items = %q, %q", items[1].Text, items[4].Text)
-	}
-
-	text, err := resources.ToolOutputText(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"found it", CannotShowContent("image/png"), "# Note"} {
+	for _, want := range []string{
+		`<tool_call_results tool_call_id="c1">found it</tool_call_results>`,
+		"<resource handle=\"r1\" kind=\"tool_media\" mime_type=\"image/png\">\nIts content cannot be shown here.\n</resource>",
+		"<resource handle=\"r2\">\n# Note\n</resource>",
+		"<resource handle=\"r9\">\nThis resource is not available.\n</resource>",
+		`<tool_call_results tool_call_id="c1">{"n":1}</tool_call_results>`,
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text %q does not hold %q", text, want)
 		}

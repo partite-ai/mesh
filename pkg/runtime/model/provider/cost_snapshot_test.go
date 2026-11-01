@@ -15,7 +15,10 @@ func (*snapshotCost) CalculateCost(context.Context, model.CostInput) (*model.Cos
 	return nil, nil
 }
 
-type snapshotModel struct{ options model.ModelOptions }
+type snapshotModel struct {
+	model.RendersAllResourceContent
+	options model.ModelOptions
+}
 
 func (*snapshotModel) CountTokens(context.Context, []model.MessagePart) (int, error) { return 0, nil }
 func (*snapshotModel) HandleRequest(context.Context, *model.Request) ([]model.ModelResponsePart, error) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -452,9 +454,9 @@ func (e *userPartEncoder) EncodeConversationHistoryPart(turns []model.Conversati
 	if len(turns) == 0 {
 		return
 	}
-	held := make([]serializable.VMap, 0, len(turns))
+	turnValues := make([]serializable.VMap, 0, len(turns))
 	for _, turn := range turns {
-		held = append(held, serializable.NewMap(
+		turnValues = append(turnValues, serializable.NewMap(
 			serializable.ObjectProperty{Key: "role", Value: serializable.VString(string(turn.Role))},
 			serializable.ObjectProperty{Key: "content", Value: serializable.VString(turn.Content)},
 			serializable.ObjectProperty{Key: "sequence", Value: serializable.VInt(turn.Sequence)},
@@ -464,7 +466,7 @@ func (e *userPartEncoder) EncodeConversationHistoryPart(turns []model.Conversati
 		))
 	}
 	e.history = append(e.history, serializable.NewMap(
-		serializable.ObjectProperty{Key: "turns", Value: serializable.NewList(held...)},
+		serializable.ObjectProperty{Key: "turns", Value: serializable.NewList(turnValues...)},
 	))
 }
 
@@ -474,9 +476,9 @@ func (e *userPartEncoder) EncodeMemoryPart(description string, records []model.M
 	if len(records) == 0 {
 		return
 	}
-	held := make([]serializable.VMap, 0, len(records))
+	recordValues := make([]serializable.VMap, 0, len(records))
 	for _, record := range records {
-		held = append(held, serializable.NewMap(
+		recordValues = append(recordValues, serializable.NewMap(
 			serializable.ObjectProperty{Key: "kind", Value: serializable.VString(string(record.Kind))},
 			serializable.ObjectProperty{Key: "text", Value: serializable.VString(record.Text)},
 			serializable.ObjectProperty{Key: "id", Value: serializable.VString(record.ID)},
@@ -489,7 +491,7 @@ func (e *userPartEncoder) EncodeMemoryPart(description string, records []model.M
 	}
 	e.memories = append(e.memories, serializable.NewMap(
 		serializable.ObjectProperty{Key: "description", Value: serializable.VString(description)},
-		serializable.ObjectProperty{Key: "records", Value: serializable.NewList(held...)},
+		serializable.ObjectProperty{Key: "records", Value: serializable.NewList(recordValues...)},
 	))
 }
 
@@ -592,20 +594,25 @@ func (e *userPartEncoder) referredResources() []serializable.Value {
 
 	records := make([]serializable.Value, 0, len(handles))
 	for _, handle := range handles {
-		held, ok := e.resources.Resource(handle)
+		referred, ok := e.resources.Handle(handle)
 		if !ok {
 			continue
 		}
+		summary := referred.Resource().Summary()
 		properties := []serializable.ObjectProperty{
-			{Key: "handle", Value: serializable.VString(held.Handle)},
-			{Key: "name", Value: serializable.VString(held.Name)},
-			{Key: "description", Value: serializable.VString(held.Description)},
-			{Key: "mime_type", Value: serializable.VString(held.MimeType)},
-			{Key: "source", Value: serializable.VString(held.Source)},
-			{Key: "uri", Value: serializable.VString(held.URI)},
+			{Key: "handle", Value: serializable.VString(referred.ID())},
+			{Key: "kind", Value: serializable.VString(string(summary.Kind))},
+			{Key: "name", Value: serializable.VString(summary.Name)},
+			{Key: "description", Value: serializable.VString(summary.Description)},
+			{Key: "mime_type", Value: serializable.VString(summary.MediaType)},
 		}
-		if held.Meta != nil {
-			properties = append(properties, serializable.ObjectProperty{Key: "metadata", Value: held.Meta})
+		if fetchable, ok := referred.Resource().(resource.Fetchable); ok {
+			request := fetchable.ServerReadRequest()
+			source := (&url.URL{Scheme: "mcp", Host: request.ConnectionID}).String()
+			properties = append(properties,
+				serializable.ObjectProperty{Key: "source", Value: serializable.VString(source)},
+				serializable.ObjectProperty{Key: "uri", Value: serializable.VString(request.URI)},
+			)
 		}
 		records = append(records, serializable.NewMap(properties...))
 	}

@@ -216,23 +216,23 @@ type IntentDescription struct {
 }
 
 // toolResponseToValues turns a tool's output into the values of its result. A
-// resource it returned enters the conversation and appears by its handle,
-// followed by whatever content came with it.
+// resource it returned enters the conversation and appears by its handle. A
+// resource only for the user enters the conversation and does not appear.
 func toolResponseToValues(ctx context.Context, convo conversation.Conversation, response *externaltool.CallResponse) ([]serializable.Value, error) {
 	values := make([]serializable.Value, 0, len(response.Output))
 	for _, item := range response.Output {
-		if returned, ok := item.(*resource.Returned); ok {
-			added, err := convo.AddResource(ctx, &returned.Resource)
+		switch t := item.(type) {
+		case resource.Resource:
+			added, err := convo.AddResource(ctx, t)
 			if err != nil {
 				return nil, fmt.Errorf("failed to add resource: %w", err)
 			}
-			values = append(values, resource.Reference(added.Handle))
-			if returned.Content != nil {
-				values = append(values, returned.Content)
+			if !t.UserOnly() {
+				values = append(values, resource.Reference(added.ID()))
 			}
-		} else if data, ok := item.(serializable.Value); ok {
-			values = append(values, data)
-		} else {
+		case serializable.Value:
+			values = append(values, t)
+		default:
 			return nil, fmt.Errorf("unexpected output type: %T", item)
 		}
 	}

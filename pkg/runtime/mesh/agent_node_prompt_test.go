@@ -6,12 +6,15 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-test/deep"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -69,7 +72,7 @@ func TestACallToAnOfferedToolSelectsItsAction(t *testing.T) {
 	input := serializable.NewMap(
 		serializable.ObjectProperty{Key: "input", Value: serializable.VString("link call input")},
 	)
-	interp := interpretResponse(context.Background(), prompt, []model.ModelResponsePart{
+	interp := interpretResponse(context.Background(), prompt, nil, []model.ModelResponsePart{
 		toolCallPart{callID: "link-transfer", toolName: "link-transfer", input: input},
 	})
 	if interp.reprompt() {
@@ -87,11 +90,42 @@ func TestACallToAnOfferedToolSelectsItsAction(t *testing.T) {
 	}
 }
 
+// A call is refused when its input refers to a resource the model may not
+// use: a read result, one only for the user, or one that doesn't exist.
+func TestACallReferringToAResourceTheModelMayNotUseIsRefused(t *testing.T) {
+	prompt, _ := promptOf(t, false, testTools, nil)
+	note := assettest.New("a1", "text/plain", []byte("hello"))
+	resources := model.NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewFile(note)),
+		resource.NewHandle("r2", resource.NewReadResult(note, "r1", time.Now(), optional.Uninitialized[int](), optional.Uninitialized[int]())),
+		resource.NewHandle("r3", resource.NewToolMedia(assettest.New("a2", "image/png", []byte("png")), "conn", true)),
+	}, nil)
+	for handle, refused := range map[string]bool{"r1": false, "r2": true, "r3": true, "r9": true} {
+		input := serializable.NewMap(serializable.ObjectProperty{Key: "document", Value: resource.Reference(handle)})
+		interp := interpretResponse(context.Background(), prompt, resources, []model.ModelResponsePart{
+			toolCallPart{callID: "1", toolName: "response", input: input},
+		})
+		if interp.reprompt() != refused {
+			t.Errorf("a response handing on %s: refused = %v, want %v", handle, interp.reprompt(), refused)
+		}
+		if !refused {
+			continue
+		}
+		var enc mockPartEncoder
+		for _, part := range interp.followUp {
+			part.EncodeMessagePart(&enc)
+		}
+		if len(enc.toolOutputs) != 1 || !enc.toolOutputs[0].isError {
+			t.Errorf("a response handing on %s: follow-up %+v, want an error for the call", handle, enc.toolOutputs)
+		}
+	}
+}
+
 // A call to a tool the agent is not offered is answered with an error, and the
 // model is asked again.
 func TestABadToolCallIsAnsweredAndTheModelIsAskedAgain(t *testing.T) {
 	prompt, _ := promptOf(t, false, testTools, nil)
-	interp := interpretResponse(context.Background(), prompt, []model.ModelResponsePart{
+	interp := interpretResponse(context.Background(), prompt, nil, []model.ModelResponsePart{
 		toolCallPart{callID: "1", toolName: "missing", input: serializable.NewMap()},
 		toolCallPart{callID: "2", toolName: "also-missing", input: serializable.NewMap()},
 	})
@@ -157,7 +191,7 @@ func TestTheAgentSaysHowTheTurnEnds(t *testing.T) {
 // reaches nobody.
 func TestAReplyThatCallsNoToolGetsAReminder(t *testing.T) {
 	prompt, _ := promptOf(t, true, nil, doneTool)
-	interp := interpretResponse(context.Background(), prompt, []model.ModelResponsePart{
+	interp := interpretResponse(context.Background(), prompt, nil, []model.ModelResponsePart{
 		textPart{"I have finished the task."},
 	})
 	if !interp.reprompt() {
@@ -182,7 +216,7 @@ func TestAReplyThatCallsNoToolGetsAReminder(t *testing.T) {
 // What the model writes next to a call that selects an action reaches the user.
 func TestProgressGoesWithSelectedActions(t *testing.T) {
 	prompt, _ := promptOf(t, true, nil, doneTool)
-	interp := interpretResponse(context.Background(), prompt, []model.ModelResponsePart{
+	interp := interpretResponse(context.Background(), prompt, nil, []model.ModelResponsePart{
 		textPart{"Finishing up."},
 		toolCallPart{callID: "1", toolName: "done", input: serializable.NewMap()},
 	})

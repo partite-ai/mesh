@@ -2,127 +2,176 @@ package resource
 
 import (
 	"context"
-	"net/url"
+	"errors"
+	"io"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
-// The reference types a resource appears as in a value. A resource is
-// {"$ref":"resource://r1"}, by its handle. Bytes that came with a resource,
-// such as an image, are {"$ref":"asset://<id>"}, by the asset that holds them.
-const (
-	ReferenceType      = "resource"
-	AssetReferenceType = "asset"
-)
+// A resource appears in a value as {"$ref":"resource://r1"}, by its handle.
+const ReferenceType = "resource"
 
 // Reference returns the value a resource appears as, by its handle.
-func Reference(handle string) serializable.VReference {
-	return serializable.NewReference(ReferenceType, handle)
-}
-
-// AssetReference returns the value bytes held in an asset appear as.
-func AssetReference(assetID string) serializable.VReference {
-	return serializable.NewReference(AssetReferenceType, assetID)
+func Reference(handleID string) serializable.VReference {
+	return serializable.NewReference(ReferenceType, handleID)
 }
 
 // ReadToolName and ReadToolScheme name the tool mesh offers for reading a
-// resource whose content was not shown: read_resource, at
-// resource:read_resource.
+// resource: read_resource, at resource:read_resource.
 const (
 	ReadToolName   = "read_resource"
 	ReadToolScheme = "resource"
 )
 
-// SourceAsset is the source of a resource mesh made itself, such as an
-// attached file or an image a tool returned. Its URI is asset://<id>.
-const SourceAsset = "asset"
+// ErrContentNotFound is returned when the content of a resource was deleted.
+var ErrContentNotFound = errors.New("resource content not found")
 
-// MCPSource returns the source of a resource an MCP connection returned.
-func MCPSource(connectionID string) string {
-	return (&url.URL{Scheme: "mcp", Host: connectionID}).String()
+// A Handle names a resource in one conversation.
+type Handle interface {
+	// ID is how the history and the agent refer to the resource: r1, r2,
+	// and on, in the order resources entered the conversation.
+	ID() string
+	Resource() Resource
 }
 
-// ConnectionOf returns the MCP connection a source names, if it names one.
-func ConnectionOf(source string) (string, bool) {
-	u, err := url.Parse(source)
-	if err != nil || u.Scheme != "mcp" || u.Host == "" {
-		return "", false
+// NewHandle returns the handle id names r by.
+func NewHandle(id string, r Resource) Handle {
+	return &handle{id: id, r: r}
+}
+
+type handle struct {
+	id string
+	r  Resource
+}
+
+func (h *handle) ID() string         { return h.id }
+func (h *handle) Resource() Resource { return h.r }
+
+// Find returns the handle with an id, if there is one.
+func Find(handles []Handle, id string) (Handle, bool) {
+	for _, h := range handles {
+		if h.ID() == id {
+			return h, true
+		}
 	}
-	return u.Host, true
+	return nil, false
 }
 
-// AssetURI returns the URI of a resource held in an asset.
-func AssetURI(assetID string) string {
-	return (&url.URL{Scheme: SourceAsset, Host: assetID}).String()
-}
-
-// AssetOf returns the asset a resource held in one is, if it is held in one.
-func AssetOf(r *Descriptor) (string, bool) {
-	if r.Source != SourceAsset {
-		return "", false
+// FindAll returns the handles with the ids, in the order of handles. An id no
+// handle has is left out.
+func FindAll(handles []Handle, ids ...string) []Handle {
+	var found []Handle
+	for _, h := range handles {
+		if slices.Contains(ids, h.ID()) {
+			found = append(found, h)
+		}
 	}
-	u, err := url.Parse(r.URI)
-	if err != nil || u.Scheme != SourceAsset || u.Host == "" {
-		return "", false
-	}
-	return u.Host, true
+	return found
 }
 
-// A Descriptor is a resource as whoever made it knows it, before it enters a
-// conversation.
-type Descriptor struct {
-	// Source is where the resource can be read from: MCPSource of the
-	// connection that returned it, or SourceAsset.
-	Source string
+// ArgumentMediaTypes returns the media types of the resources a tool can be
+// handed by URI, each once: those that are Addressable and not only for the
+// user.
+func ArgumentMediaTypes(handles []Handle) []string {
+	var mediaTypes []string
+	for _, h := range handles {
+		addressable, ok := h.Resource().(Addressable)
+		if !ok || addressable.UserOnly() {
+			continue
+		}
+		if mediaType := addressable.Summary().MediaType; !slices.Contains(mediaTypes, mediaType) {
+			mediaTypes = append(mediaTypes, mediaType)
+		}
+	}
+	return mediaTypes
+}
 
-	// URI is the resource's URI, as its source minted it.
-	URI string
+type Kind string
 
+const (
+	KindFile       Kind = "file"        // a file a client attached
+	KindToolMedia  Kind = "tool_media"  // an image or audio block a tool returned
+	KindEmbedded   Kind = "embedded"    // a server resource that came with its content
+	KindLink       Kind = "link"        // a server resource mesh knows only by URI
+	KindReadResult Kind = "read_result" // what one read_resource call read
+)
+
+type Resource interface {
+	Kind() Kind
+
+	// Summary is what the model is told about the resource wherever it is
+	// referred to.
+	Summary() Summary
+
+	// UserOnly reports whether the resource is only for the user. The model
+	// never sees it.
+	UserOnly() bool
+
+	// ReferableByModel reports whether the model is shown the resource's
+	// handle and may hand it on. A read result is not: the model sees its
+	// content alone.
+	ReferableByModel() bool
+}
+
+// A Summary is the facts about a resource an encoder renders. Each kind fills
+// in the facts it has.
+type Summary struct {
+	Kind        Kind
 	Name        string
 	Description string
-	MimeType    string
+	MediaType   string
+	Size        optional.Optional[int64]
 
-	// Meta is the resource's _meta.
-	Meta serializable.VMap
+	// ShowInFull is set when its text is rendered whole, never cut down by
+	// the text cap.
+	ShowInFull bool
+
+	// AsOf is when the server last changed it, for an embedded resource.
+	AsOf optional.Optional[time.Time]
+
+	// Of, ReadAt, Offset and Limit describe a read result: the handle it
+	// read, when, and which part.
+	Of     string
+	ReadAt time.Time
+	Offset optional.Optional[int]
+	Limit  optional.Optional[int]
 }
 
-// A Resource is a resource in a conversation.
-type Resource struct {
-	// Handle is how the agent refers to the resource: r1, r2, and on, in the
-	// order resources entered the conversation.
-	Handle string
-
-	Descriptor
+// An Opener is a resource whose content mesh has, so it can be rendered or
+// read without asking anyone.
+type Opener interface {
+	Resource
+	Open(ctx context.Context) (io.ReadCloser, error)
 }
 
-// FromServer reports whether the resource is one a server returned, as
-// opposed to one mesh made.
-func (r *Resource) FromServer() bool {
-	_, ok := ConnectionOf(r.Source)
-	return ok
+// A Fetchable is a resource whose current content its MCP server can be asked
+// for.
+type Fetchable interface {
+	Resource
+	// ServerReadRequest is the resources/read to send for its current
+	// content.
+	ServerReadRequest() ServerReadRequest
 }
 
-// A Returned is a resource a tool returned, with what came with it.
-type Returned struct {
-	Resource Descriptor
-
-	// Content is what came with the resource. It is nil for a resource link,
-	// a VString for text, and an AssetReference for bytes.
-	Content serializable.Value
+// A ServerReadRequest is a resources/read: the connection to send it on, and
+// the URI to read.
+type ServerReadRequest struct {
+	ConnectionID string
+	URI          string
 }
 
-// Content is what reading a resource gives.
-type Content struct {
-	MimeType string
-
-	// Text is set for a resource that reads as text, and Blob for one that
-	// reads as bytes.
-	Text string
-	Blob []byte
+// An Addressable is a resource with a URI that things outside mesh can
+// resolve, so a tool can be handed it in place of the handle.
+type Addressable interface {
+	Resource
+	URI() string
 }
 
-// IsText reports whether content of a media type is shown to a model as text.
+// IsText reports whether content of a media type is rendered as text.
 func IsText(mediaType string) bool {
 	mediaType, err := NormalizeMediaType(mediaType)
 	if err != nil {
@@ -131,9 +180,4 @@ func IsText(mediaType string) bool {
 	return strings.HasPrefix(mediaType, "text/") ||
 		mediaType == "application/json" ||
 		strings.HasSuffix(mediaType, "+json")
-}
-
-// A Reader reads resources.
-type Reader interface {
-	ReadResource(ctx context.Context, r *Resource) (*Content, error)
 }

@@ -31,7 +31,10 @@ func (c *fakeConfig) Validate() error {
 	return nil
 }
 
-type fakeModel struct{ p *fakeProvider }
+type fakeModel struct {
+	model.RendersAllResourceContent
+	p *fakeProvider
+}
 
 func (fakeModel) CountTokens(context.Context, []model.MessagePart) (int, error) { return 0, nil }
 func (m fakeModel) HandleRequest(ctx context.Context, _ *model.Request) ([]model.ModelResponsePart, error) {

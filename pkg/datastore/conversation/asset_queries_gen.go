@@ -9,6 +9,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
 	"strings"
+	"time"
 )
 
 // sometimes required, sometimes not, avoid a compile error
@@ -172,6 +173,41 @@ func (q *generatedAssetQueries) DeleteAsset(ctx context.Context, id AssetID) err
 	}
 	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
 	return err__
+
+}
+
+func (q *generatedAssetQueries) DeleteUnusedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM conversation_asset "
+	sqlText__ += "WHERE id IN ( "
+	sqlText__ += "SELECT id FROM conversation_asset "
+	sqlText__ += "WHERE created_at < "
+	sqlText__ += vars__.CreatePlaceholder("stored_before", storedBefore)
+	sqlText__ += " "
+	sqlText__ += "AND NOT EXISTS ( "
+	sqlText__ += "SELECT 1 FROM conversation_resource "
+	sqlText__ += "WHERE conversation_resource.asset_id = conversation_asset.id "
+	sqlText__ += ") "
+	sqlText__ += "LIMIT "
+	sqlText__ += vars__.CreatePlaceholder("limit", limit)
+	sqlText__ += " "
+	sqlText__ += "); "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 

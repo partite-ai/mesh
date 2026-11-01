@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/partite-ai/modelg"
+
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -25,6 +27,9 @@ type CheckpointActionID = common.EntityID[CheckpointAction]
 type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
+
+// ConversationPendingDeleteID is internal only.
+type ConversationPendingDeleteID = common.EntityID[ConversationPendingDelete]
 
 // BoundaryDecisionID is internal only: a decision is looked up by its
 // DecisionID.
@@ -94,6 +99,25 @@ type conversationQueries interface {
 	IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error)
 	IncrementConversationLastResourceNumber(ctx context.Context, id ConversationID) (int64, error)
 	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
+	FindIdleConversations(ctx context.Context, idleSince time.Time, limit int) ([]*Conversation, error)
+}
+
+// ConversationPendingDelete is a deleted conversation whose workspace data is
+// still to be removed. ConversationID is the conversation's external id, which
+// is what that data is keyed by.
+type ConversationPendingDelete struct {
+	ID             ConversationPendingDeleteID `modelg:"pk,computed"`
+	ConversationID string                      `modelg:"immutable"`
+	EnqueuedAt     time.Time                   `modelg:"computed"`
+	LastAttemptAt  optional.Optional[time.Time]
+	Attempts       int
+	LastError      optional.Optional[string]
+}
+
+type conversationPendingDeleteQueries interface {
+	EnqueueConversationPendingDelete(ctx context.Context, conversationID string) error
+	ClaimConversationPendingDeletes(ctx context.Context, retryAfter time.Time, maxAttempts int, limit int) ([]*ConversationPendingDelete, error)
+	MarkConversationPendingDeleteFailed(ctx context.Context, id ConversationPendingDeleteID, lastError string) error
 }
 
 type ConversationRequestStatus int
@@ -198,29 +222,59 @@ func (m LockMode) SQLText(mode string) string {
 	panic("invalid lock mode")
 }
 
-// A ConversationResource is an MCP resource in a conversation, such as one a
-// tool returned or a file attached to a request. It never changes once it is
-// written: the agent's prompt shows it, and a resource that changed would
-// change prompts already sent.
+// A ConversationResource is a resource in a conversation: a file attached to a
+// request, an image a tool returned, a server resource, or what a read
+// returned. It never changes once it is written: the agent's prompt shows it,
+// and a resource that changed would change prompts already sent.
 type ConversationResource struct {
 	ID             ConversationResourceID `modelg:"pk,computed"`
 	ConversationID ConversationID         `modelg:"immutable"`
 	// Handle is how the agent refers to the resource, such as r1.
 	Handle string `modelg:"immutable"`
-	// Source is where the resource can be read from: an MCP connection, or
-	// asset for a resource mesh made.
+	// Kind is the kind of resource, as resource.Kind names it.
+	Kind string `modelg:"immutable"`
+	// Source is the MCP connection of a resource a server returned, as
+	// mcp://<connection>. It is asset for a file stored before resources had
+	// kinds, and empty otherwise.
 	Source      string            `modelg:"immutable"`
 	URI         string            `modelg:"immutable"`
 	Name        string            `modelg:"immutable"`
 	Description string            `modelg:"immutable"`
 	MimeType    string            `modelg:"immutable"`
 	Meta        serializable.VMap `modelg:"immutable"`
-	CreatedAt   time.Time         `modelg:"computed"`
+	// AssetID is the asset that holds the content, for a kind whose content
+	// mesh has. It is what keeps the asset from being deleted.
+	AssetID optional.Optional[AssetID] `modelg:"immutable"`
+	// Size is the size a server gave for a link.
+	Size optional.Optional[int64] `modelg:"immutable"`
+	// LastModified is when the server last changed an embedded resource.
+	LastModified optional.Optional[time.Time] `modelg:"immutable"`
+	UserOnly     bool                         `modelg:"immutable"`
+	// ReadOfHandle, ReadOffset and ReadLimit are, for a read result, the
+	// handle that was read and which part.
+	ReadOfHandle optional.Optional[string] `modelg:"immutable"`
+	ReadOffset   optional.Optional[int]    `modelg:"immutable"`
+	ReadLimit    optional.Optional[int]    `modelg:"immutable"`
+	CreatedAt    time.Time                 `modelg:"computed"`
+}
+
+// A ConversationResourceWithAsset is a resource and the asset it is held in.
+// The asset's fields are set when the resource names an asset that is still
+// stored.
+type ConversationResourceWithAsset struct {
+	Resource           ConversationResource `modelg:"flatten"`
+	AssetExposeToModel optional.Optional[bool]
+	AssetSize          optional.Optional[int64]
+	AssetFilename      optional.Optional[string]
+	AssetContentType   optional.Optional[string]
 }
 
 type conversationResourceQueries interface {
 	FindConversationResourcesByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationResource, error)
-	FindConversationResourceBySourceAndURI(ctx context.Context, conversationID ConversationID, source string, uri string) ([]*ConversationResource, error)
+	FindConversationResourcesWithAssets(ctx context.Context, conversationID ConversationID, handles modelg.InValues) ([]*ConversationResourceWithAsset, error)
+	HasConversationResources(ctx context.Context, conversationID ConversationID) (bool, error)
+	FindConversationResourceArgumentMediaTypes(ctx context.Context, conversationID ConversationID) ([]string, error)
+	FindConversationLinkBySourceAndURI(ctx context.Context, conversationID ConversationID, source string, uri string) ([]*ConversationResource, error)
 }
 
 // A Checkpoint is one point in a node entry. It never changes once it is
@@ -402,6 +456,7 @@ type assetQueries interface {
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
 	GetAssetData(ctx context.Context, id AssetID) ([]byte, error)
 	DeleteAsset(ctx context.Context, id AssetID) error
+	DeleteUnusedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error)
 }
 
 // WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes
@@ -420,7 +475,7 @@ type workspaceKvQueries interface {
 	Get(ctx context.Context, namespace string, key string) ([]byte, error)
 	Delete(ctx context.Context, namespace string, key string) error
 	ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
-	DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error
+	DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error
 }
 
 type NotificationChannel struct {

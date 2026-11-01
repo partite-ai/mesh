@@ -3,7 +3,9 @@ package grounding
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -52,15 +54,21 @@ func ValidateCitations(ctx context.Context, convo conversation.Conversation, his
 	if se.err != nil {
 		return toolInput, se.err
 	}
+	if err := readResultTexts(ctx, convo, se.sources); err != nil {
+		return toolInput, err
+	}
 
 	for _, c := range citations {
 		var citationError error
-		if c.resourceHandle != "" {
+		switch {
+		case c.resourceHandle != "":
 			citationError = validateResourceCitation(ctx, convo, c, se.sources)
-		} else if c.toolCallID != "" {
+		case c.toolCallID != "":
 			citationError = validateToolCallCitation(c, se.sources)
-		} else if c.textChunkID == "" {
+		case c.textChunkID != "":
 			citationError = validateTextChunkCitation(c, se.sources)
+		default:
+			citationError = errors.New("the citation names no source: give it a tool_call_id, resource or text_chunk")
 		}
 
 		if citationError != nil {
@@ -71,6 +79,72 @@ func ValidateCitations(ctx context.Context, convo conversation.Conversation, his
 	return transformedInput, nil
 }
 
+// readResultTexts puts the text of each read result in the output of a tool
+// call in place of its reference. The model is shown a read result as its
+// text alone, in the tag of the read_resource call, so a citation of that call
+// is checked against what it read.
+func readResultTexts(ctx context.Context, convo conversation.Conversation, sources []*source) error {
+	var referred []string
+	for _, s := range sources {
+		for _, value := range s.data {
+			if ref, ok := value.(serializable.VReference); ok && s.toolCallID != "" && ref.Type() == resource.ReferenceType {
+				referred = append(referred, ref.ID())
+			}
+		}
+	}
+	if len(referred) == 0 {
+		return nil
+	}
+	handles, err := convo.ResourcesByHandle(ctx, referred...)
+	if err != nil {
+		return fmt.Errorf("failed to get resources: %w", err)
+	}
+
+	for _, s := range sources {
+		if s.toolCallID == "" {
+			continue
+		}
+		copied := false
+		for i, value := range s.data {
+			ref, ok := value.(serializable.VReference)
+			if !ok || ref.Type() != resource.ReferenceType {
+				continue
+			}
+			h, ok := resource.Find(handles, ref.ID())
+			if !ok || h.Resource().ReferableByModel() || !resource.IsText(h.Resource().Summary().MediaType) {
+				continue
+			}
+			opener, ok := h.Resource().(resource.Opener)
+			if !ok {
+				continue
+			}
+			rc, err := opener.Open(ctx)
+			if errors.Is(err, resource.ErrContentNotFound) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("failed to read resource %s: %w", ref.ID(), err)
+			}
+			text, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil {
+				return fmt.Errorf("failed to read resource %s: %w", ref.ID(), err)
+			}
+			// The output is the history's own, so it is copied before it
+			// changes.
+			if !copied {
+				s.data = slices.Clone(s.data)
+				copied = true
+			}
+			s.data[i] = serializable.VString(text)
+		}
+	}
+	return nil
+}
+
+// validateToolCallCitation checks a citation of a tool call. The model is
+// shown each value of the call's output in a tag of its own and doesn't say
+// which it cites, so the citation holds if it holds of any of them.
 func validateToolCallCitation(c *citation, sources []*source) error {
 	var toolCall *source
 	for _, s := range sources {
@@ -83,36 +157,46 @@ func validateToolCallCitation(c *citation, sources []*source) error {
 	if toolCall == nil {
 		return fmt.Errorf("tool call not found: %s", c.toolCallID)
 	}
-
-	var value serializable.Value
-	if len(toolCall.data) == 1 {
-		value = toolCall.data[0]
-	} else {
-		value = serializable.NewList(toolCall.data...)
+	if len(toolCall.data) == 0 {
+		return fmt.Errorf("tool call %s returned nothing to cite", c.toolCallID)
 	}
 
+	var ptr *jsonpointer.Pointer
 	if c.jsonPointer != "" {
-		ptr, err := jsonpointer.Parse(c.jsonPointer)
-
-		if err != nil {
+		var err error
+		if ptr, err = jsonpointer.Parse(c.jsonPointer); err != nil {
 			return fmt.Errorf("invalid json_pointer: %w", err)
 		}
-
-		resolved, err := ptr.Eval(toolCall.data[0])
-		if err != nil {
-			return fmt.Errorf("failed to evaluate pointer: %w", err)
-		}
-
-		value = resolved
 	}
-
-	if c.validateText {
-		if err := validateTextualMatch(value, c.content); err != nil {
-			return err
+	// A mismatch of a value the pointer selects says more than a value the
+	// pointer doesn't select, so it is the error returned.
+	var pointerErr, matchErr error
+	for _, value := range toolCall.data {
+		if c.jsonPointer != "" {
+			selected, err := ptr.Eval(value)
+			if err != nil {
+				if pointerErr == nil {
+					pointerErr = fmt.Errorf("failed to evaluate pointer: %w", err)
+				}
+				continue
+			}
+			value = selected
+		}
+		if !c.validateText {
+			return nil
+		}
+		err := validateTextualMatch(value, c.content)
+		if err == nil {
+			return nil
+		}
+		if matchErr == nil {
+			matchErr = err
 		}
 	}
-
-	return nil
+	if matchErr != nil {
+		return matchErr
+	}
+	return pointerErr
 }
 
 // validateResourceCitation checks a citation of a resource: the resource must
@@ -137,24 +221,27 @@ func validateResourceCitation(ctx context.Context, convo conversation.Conversati
 	if err != nil {
 		return fmt.Errorf("invalid json_pointer: %w", err)
 	}
-	resources, err := convo.Resources(ctx)
+	found, err := convo.ResourcesByHandle(ctx, c.resourceHandle)
 	if err != nil {
 		return fmt.Errorf("failed to get resources: %w", err)
 	}
-	for _, held := range resources {
-		if held.Handle != c.resourceHandle {
-			continue
-		}
-		resolved, err := ptr.Eval(held.Meta)
-		if err != nil {
-			return fmt.Errorf("failed to evaluate pointer: %w", err)
-		}
-		if c.validateText {
-			return validateTextualMatch(resolved, c.content)
-		}
-		return nil
+	if len(found) == 0 {
+		return fmt.Errorf("resource not found: %s", c.resourceHandle)
 	}
-	return fmt.Errorf("resource not found: %s", c.resourceHandle)
+	grounded := found[0]
+	// Only a server resource has metadata, its _meta.
+	var meta serializable.VMap
+	if withMeta, ok := grounded.Resource().(interface{ Meta() serializable.VMap }); ok {
+		meta = withMeta.Meta()
+	}
+	resolved, err := ptr.Eval(meta)
+	if err != nil {
+		return fmt.Errorf("failed to evaluate pointer: %w", err)
+	}
+	if c.validateText {
+		return validateTextualMatch(resolved, c.content)
+	}
+	return nil
 }
 
 func validateTextChunkCitation(c *citation, sources []*source) error {
@@ -167,7 +254,7 @@ func validateTextChunkCitation(c *citation, sources []*source) error {
 	}
 
 	if chunk == nil {
-		return fmt.Errorf("chunk not found: %s", c.toolCallID)
+		return fmt.Errorf("chunk not found: %s", c.textChunkID)
 	}
 
 	if c.validateText {

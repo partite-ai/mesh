@@ -1,13 +1,8 @@
 package mesh
 
 import (
-	"context"
-
-	"github.com/partite-ai/mesh/pkg/asset"
-	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
 
 // newToolDefinitions returns the definitions of the tools the agent wasn't
@@ -30,26 +25,4 @@ func newToolDefinitions(history []model.MessagePart, offered []string, tools []*
 		}
 	}
 	return parts
-}
-
-// assetReader reads the assets of a conversation, for the encoders to show
-// the content they hold.
-func assetReader(convo conversation.Conversation) func(ctx context.Context, id string) (*resource.Content, error) {
-	return func(ctx context.Context, id string) (*resource.Content, error) {
-		stored, err := convo.GetAsset(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		data, err := asset.ReadAll(ctx, stored)
-		if err != nil {
-			return nil, err
-		}
-		content := &resource.Content{MimeType: stored.ContentType()}
-		if resource.IsText(content.MimeType) {
-			content.Text = string(data)
-		} else {
-			content.Blob = data
-		}
-		return content, nil
-	}
 }

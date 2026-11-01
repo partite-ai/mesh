@@ -29,7 +29,10 @@ func (i *interpretation) reprompt() bool {
 	return len(i.actions) == 0
 }
 
-func interpretResponse(ctx context.Context, prompt *agentPrompt, response []model.ModelResponsePart) *interpretation {
+// interpretResponse reads the model's response. A call whose input refers to
+// a resource the model may not use is refused, so the model can't hand on a
+// handle it was never shown.
+func interpretResponse(ctx context.Context, prompt *agentPrompt, resources *model.Resources, response []model.ModelResponsePart) *interpretation {
 	var out interpretation
 	hasToolCalls := false
 	for _, part := range response {
@@ -44,6 +47,17 @@ func interpretResponse(ctx context.Context, prompt *agentPrompt, response []mode
 					v.GetToolCallID(),
 					[]serializable.Value{
 						serializable.VString(fmt.Sprintf("Tool %s does not exist.", v.GetToolName())),
+					},
+					true,
+				))
+				continue
+			}
+
+			if handle, ok := unusableResourceHandle(resources, v.GetInput()); ok {
+				out.followUp = append(out.followUp, model.NewToolOutputPart(
+					v.GetToolCallID(),
+					[]serializable.Value{
+						serializable.VString(fmt.Sprintf("%q is not a resource of this conversation.", handle)),
 					},
 					true,
 				))
@@ -71,4 +85,16 @@ func interpretResponse(ctx context.Context, prompt *agentPrompt, response []mode
 		}
 	}
 	return &out
+}
+
+// unusableResourceHandle returns the first handle input refers to that the
+// model may not use: one it can't see, or one it may not refer to.
+func unusableResourceHandle(resources *model.Resources, input serializable.Value) (string, bool) {
+	for _, handle := range model.ResourceHandles(input) {
+		h, ok := resources.Handle(handle)
+		if !ok || !h.Resource().ReferableByModel() {
+			return handle, true
+		}
+	}
+	return "", false
 }

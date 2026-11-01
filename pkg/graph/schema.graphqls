@@ -1335,7 +1335,7 @@ type MeshSnapshot
   links: [LinkSnapshot!]!
 }
 
-"A resource in a conversation: one a tool returned, or one mesh made, such as an attached file."
+"A resource in a conversation: a file attached to a request, an image or audio a tool returned, a server resource, or what a read returned."
 type Resource
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResource"
@@ -1343,9 +1343,16 @@ type Resource
   id: ConversationResourceID!
   "How the agent refers to the resource, such as r1."
   handle: String!
-  "Where the resource is read from: mcp://<connection>, or asset for one mesh made."
+  "What kind of resource it is: file, tool_media, embedded, link or read_result."
+  kind: String!
+  "The MCP connection of a resource a server returned, as mcp://<connection>. Empty for one mesh made."
   source: String!
+  "The server's URI of an embedded resource or a link."
   uri: String!
+  "Whether the resource is only for the user. The agent never sees it."
+  userOnly: Boolean!
+  "For a read result, the handle of the resource it read."
+  of: String
   name: String!
   description: String!
   mimeType: String!
@@ -3141,6 +3148,13 @@ type Mutation {
 
   deleteTraces(traceIDs: [TraceID!]!): DeleteResults!
 
+  """
+  Deletes conversations with everything they hold, including the data of their
+  conversation-scoped workspaces. Their traces are kept. An id with no
+  conversation is left out of the result.
+  """
+  deleteConversations(conversationIDs: [String!]!): DeleteResults!
+
   makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
 
   createApiKey(
@@ -4723,8 +4737,8 @@ input UpdateMemoryStore {
   updateScopes: [MemoryStoreScopeEdit!]
 
   """
-  Scopes to write with this update. A scope written here reads the content the
-  store already holds, as one written on its own does.
+  Scopes to write with this update. A new scope reads what the store records
+  from then on. It is not run over what the store already holds.
   """
   createScopes: [NewMemoryStoreScope!]
 }

@@ -63,7 +63,7 @@ func (q *generatedWorkspaceKVQueries) Delete(ctx context.Context, namespace stri
 
 }
 
-func (q *generatedWorkspaceKVQueries) DeleteByNamespacePrefix(ctx context.Context, namespacePrefix string) error {
+func (q *generatedWorkspaceKVQueries) DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -77,9 +77,9 @@ func (q *generatedWorkspaceKVQueries) DeleteByNamespacePrefix(ctx context.Contex
 
 	sqlText__ += "DELETE FROM workspace_kv "
 	sqlText__ += "WHERE namespace LIKE "
-	sqlText__ += vars__.CreatePlaceholder("namespace_prefix", namespacePrefix)
+	sqlText__ += vars__.CreatePlaceholder("namespace_pattern", namespacePattern)
 	sqlText__ += " "
-	sqlText__ += "|| '%' ; "
+	sqlText__ += "; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return buildErr

@@ -396,6 +396,54 @@ paths:
                 $ref: "#/components/schemas/ResourceList"
         "404":
           $ref: "#/components/responses/NotFound"
+  /conversations/{conversation_id}/resources/{handle}/content:
+    get:
+      tags: [Resources]
+      summary: Get a resource's content.
+      description: >
+        Returns the content of a resource whose content mesh holds: a file a client attached, an image or audio a
+        tool returned, a document a server sent with its content, or what a read returned. Resources only for the
+        user are included. A link is refused, since only its server has the content, and the API never asks a
+        server for it. The content is always sent as a download, never to be shown in a browser.
+      operationId: getResourceContent
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+        - name: handle
+          in: path
+          required: true
+          description: The resource's handle, such as `r1`, as its reference names it.
+          schema:
+            type: string
+          example: r1
+      responses:
+        "200":
+          description: The content, with the media type the resource was stored with.
+          headers:
+            Content-Disposition:
+              description: "`attachment`, with the resource's name, or its handle, as the file name."
+              schema:
+                type: string
+            X-Content-Type-Options:
+              description: Always `nosniff`.
+              schema:
+                type: string
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: The conversation has no resource with the handle, or its content was deleted.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The resource is a link, whose content only its server has.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /notification-channels/{notification_channel_id}/events:
     get:
       tags:
@@ -971,17 +1019,31 @@ components:
     Resource:
       description: Something the conversation holds, such as a file.
       type: object
-      required: [reference, name, description, mime_type]
+      required: [reference, kind, name, description, mime_type, user_only]
       properties:
         reference:
           description: The value to put in an input wherever it refers to this resource.
           $ref: "#/components/schemas/Reference"
+        kind:
+          description: >
+            What the resource is: `file`, a file a client attached; `tool_media`, an image or audio a tool returned;
+            `embedded`, a server resource that came with its content; `link`, a server resource known only by its URI;
+            `read_result`, what one read of a resource returned. Every kind but `link` has content the content
+            endpoint returns.
+          type: string
+          enum: [file, tool_media, embedded, link, read_result]
         name:
           type: string
         description:
           type: string
         mime_type:
           type: string
+        user_only:
+          description: Whether the resource is only for the user. The model never sees it.
+          type: boolean
+        of:
+          description: For a `read_result`, the resource it read.
+          $ref: "#/components/schemas/Reference"
     Reference:
       description: "An object with one key, `$ref`, whose value names the resource, such as `resource://r1`."
       type: object

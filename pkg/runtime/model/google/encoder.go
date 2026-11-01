@@ -74,8 +74,8 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 }
 
 // EncodeUserPromptPart writes a part of the turn's input. Each resource it
-// refers to follows it, as its element and, for a resource whose bytes mesh
-// holds, its content.
+// refers to follows it, as its element, with media content as a part after
+// it.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 	var de dataEncoder
 	data.Encode(&de)
@@ -89,19 +89,12 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 		parts = append(parts, genai.NewPartFromText(de.value))
 	}
 	for _, handle := range model.ResourceHandles(data) {
-		held, ok := e.resources.Resource(handle)
-		if !ok {
-			parts = append(parts, genai.NewPartFromText(model.UnknownResourceElement(handle)))
-			continue
+		instruction, err := e.resources.RenderInstruction(handle, model.ResourceLocationInput)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			parts = append(parts, genai.NewPartFromText(text))
 		}
-		shown, err := e.resources.ShowInInput(held, contentLimits)
-		if err != nil {
-			e.err = err
-			return
-		}
-		parts = append(parts, genai.NewPartFromText(shown.Element))
-		if shown.Content != nil {
-			parts = append(parts, contentPart(shown.Content))
+		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
+			parts = append(parts, &genai.Part{InlineData: &genai.Blob{MIMEType: normalized(instruction.Summary.MediaType), Data: instruction.Content}})
 		}
 	}
 
@@ -148,24 +141,39 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	e.currentInputMessage = nil
 }
 
-// EncodeToolOutput writes a tool's output as a function response. A resource
-// is shown by its element. Media held in an asset goes in the response's
-// parts, and the output says which part it is. The Gemini API ignores a
-// part's display name, so a {"$ref": <display name>} in the output fails.
+// EncodeToolOutput writes a tool's output as a function response. Each value
+// is text in a tag that names the call, which is how the model cites it, and a
+// resource is shown by its element. Media goes in the response's parts, and
+// its label says which part it is.
+// The Gemini API ignores a part's display name, so a {"$ref": <display name>}
+// in the output fails.
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
 	values := make([]any, 0, len(output))
 	var mediaParts []*genai.FunctionResponsePart
 	for _, value := range output {
-		shown, mediaPart, err := e.toolOutputValue(value)
-		if err != nil {
-			e.err = fmt.Errorf("failed to encode tool call output: %w", err)
-			return
+		ref, ok := value.(serializable.VReference)
+		if !ok || ref.Type() != resource.ReferenceType {
+			text, err := model.ToolOutputValueText(value)
+			if err != nil {
+				e.err = fmt.Errorf("failed to encode tool call output: %w", err)
+				return
+			}
+			values = append(values, fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text))
+			continue
 		}
-		if mediaPart != nil {
-			mediaParts = append(mediaParts, mediaPart)
-			shown = fmt.Sprintf("[%s attached as media part %d of this response]", mediaPart.InlineData.MIMEType, len(mediaParts))
+		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
+		text := model.ToolOutputResourceText(callID, instruction, err)
+		mediaType := instruction.Summary.MediaType
+		if err != nil || instruction.Content == nil || resource.IsText(mediaType) {
+			if text != "" {
+				values = append(values, text)
+			}
+			continue
 		}
-		values = append(values, shown)
+		mediaParts = append(mediaParts, &genai.FunctionResponsePart{
+			InlineData: &genai.FunctionResponseBlob{MIMEType: normalized(mediaType), Data: instruction.Content},
+		})
+		values = append(values, strings.TrimSpace(fmt.Sprintf("%s [%s, media part %d of this response]", text, normalized(mediaType), len(mediaParts))))
 	}
 	var data any = values
 	if len(values) == 1 {
@@ -209,39 +217,6 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 		e.currentInputMessage = &message
 	}
 	e.currentOutputMessage = nil
-}
-
-// toolOutputValue returns a value of a tool's output as a function response
-// holds it, or the media part that stands for it.
-func (e *partEncoder) toolOutputValue(value serializable.Value) (any, *genai.FunctionResponsePart, error) {
-	if ref, ok := value.(serializable.VReference); ok {
-		switch ref.Type() {
-		case resource.ReferenceType:
-			if held, ok := e.resources.Resource(ref.ID()); ok {
-				return model.ResourceElement(held, ""), nil, nil
-			}
-			return model.UnknownResourceElement(ref.ID()), nil, nil
-		case resource.AssetReferenceType:
-			content, err := e.resources.ReadAsset(ref.ID())
-			if err != nil {
-				return nil, nil, err
-			}
-			switch {
-			case resource.IsText(content.MimeType):
-				return content.Text, nil, nil
-			case takesInToolResult(content.MimeType) && contentLimits.Fits(content):
-				return nil, &genai.FunctionResponsePart{
-					InlineData: &genai.FunctionResponseBlob{
-						MIMEType: normalized(content.MimeType),
-						Data:     content.Blob,
-					},
-				}, nil
-			}
-			return model.CannotShowContent(content.MimeType), nil, nil
-		}
-	}
-	data, err := serializable.ToDeserializedJSON(value)
-	return data, nil, err
 }
 
 type replayedCall struct {
@@ -356,19 +331,21 @@ func (e *dataEncoder) Reference(v serializable.VReference) {
 // Gemini takes up to 20 MB of inline data in a request.
 const maxInlineBytes = 20 << 20
 
-// contentLimits is what Gemini can be shown in a message.
-var contentLimits = model.ContentLimits{
-	Takes: func(mediaType string) bool {
-		mediaType = normalized(mediaType)
-		return strings.HasPrefix(mediaType, "image/") ||
-			strings.HasPrefix(mediaType, "audio/") ||
-			strings.HasPrefix(mediaType, "video/") ||
-			mediaType == "application/pdf" ||
-			resource.IsText(mediaType)
-	},
-	Fits: func(content *resource.Content) bool {
-		return len(content.Blob) <= maxInlineBytes
-	},
+// resourceContentRenderMode is how Gemini renders content: images, audio,
+// video, PDFs and text in a message, and text and the media a function
+// response takes in a tool result, up to the inline data limit.
+func resourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	mediaType := summary.MediaType
+	if location == model.ResourceLocationToolResult {
+		return model.DecideResourceContentRenderMode(summary, resource.IsText(mediaType) || takesInToolResult(mediaType), maxInlineBytes)
+	}
+	normalizedType := normalized(mediaType)
+	takes := strings.HasPrefix(normalizedType, "image/") ||
+		strings.HasPrefix(normalizedType, "audio/") ||
+		strings.HasPrefix(normalizedType, "video/") ||
+		normalizedType == "application/pdf" ||
+		resource.IsText(mediaType)
+	return model.DecideResourceContentRenderMode(summary, takes, maxInlineBytes)
 }
 
 // takesInToolResult reports whether a function response can hold media of a
@@ -387,12 +364,4 @@ func normalized(mediaType string) string {
 		return ""
 	}
 	return n
-}
-
-// contentPart is content as the part a message holds it in.
-func contentPart(content *resource.Content) *genai.Part {
-	if resource.IsText(content.MimeType) {
-		return genai.NewPartFromText(content.Text)
-	}
-	return &genai.Part{InlineData: &genai.Blob{MIMEType: normalized(content.MimeType), Data: content.Blob}}
 }

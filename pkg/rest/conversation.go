@@ -1,8 +1,10 @@
 package rest
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -21,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -81,6 +84,7 @@ func NewConversationAPI(
 
 	mux.Handle("POST /conversations/{conversation_id}/resources", a.txHandler(a.handleAddResources, false))
 	mux.Handle("GET /conversations/{conversation_id}/resources", a.txHandler(a.handleListResources, true))
+	mux.Handle("GET /conversations/{conversation_id}/resources/{handle}/content", a.txHandler(a.handleGetResourceContent, true))
 	return a
 }
 
@@ -364,7 +368,7 @@ func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runt
 	}
 	attachmentHandles := make(map[string]string, len(added))
 	for i, file := range attachments {
-		attachmentHandles[file.Filename] = added[i].Handle
+		attachmentHandles[file.Filename] = added[i].ID()
 	}
 
 	input, invalidRefs, err := resolveInputReferences(r.Context(), convo, input, attachmentHandles)
@@ -390,8 +394,8 @@ func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runt
 }
 
 // ingestFiles stores files and adds each to the conversation as a resource.
-func (a *ConversationAPI) ingestFiles(r *http.Request, convo *runtime.Conversation, files []*multipart.FileHeader) ([]*resource.Resource, response) {
-	added := make([]*resource.Resource, 0, len(files))
+func (a *ConversationAPI) ingestFiles(r *http.Request, convo *runtime.Conversation, files []*multipart.FileHeader) ([]resource.Handle, response) {
+	added := make([]resource.Handle, 0, len(files))
 	for _, file := range files {
 		stored, err := func() (asset.Asset, error) {
 			f, err := file.Open()
@@ -411,12 +415,12 @@ func (a *ConversationAPI) ingestFiles(r *http.Request, convo *runtime.Conversati
 			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
 		}
-		held, err := convo.AddResource(r.Context(), new(asset.ResourceOf(stored)))
+		addedResource, err := convo.AddResource(r.Context(), resource.NewFile(stored))
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
 		}
-		added = append(added, held)
+		added = append(added, addedResource)
 	}
 	return added, nil
 }
@@ -634,8 +638,8 @@ func (a *ConversationAPI) handleAddResources(r *http.Request) response {
 		return bodyReadProblem(err, maxMultipartBodyBytes, "the body must be a multipart form of files")
 	}
 	var files []*multipart.FileHeader
-	for _, held := range r.MultipartForm.File {
-		files = append(files, held...)
+	for _, fieldFiles := range r.MultipartForm.File {
+		files = append(files, fieldFiles...)
 	}
 	if len(files) == 0 {
 		return parameterErrorResponse{"requestBody", "at least one file is required"}
@@ -645,8 +649,8 @@ func (a *ConversationAPI) handleAddResources(r *http.Request) response {
 		return resp
 	}
 	entries := make([]map[string]any, 0, len(added))
-	for _, held := range added {
-		entries = append(entries, resourceJSON(held))
+	for _, addedResource := range added {
+		entries = append(entries, resourceJSON(addedResource))
 	}
 	return createdResponse{data: map[string]any{"resources": entries}}
 }
@@ -656,13 +660,13 @@ func (a *ConversationAPI) handleListResources(r *http.Request) response {
 	if resp != nil {
 		return resp
 	}
-	held, err := convo.Resources(r.Context())
+	resources, err := convo.Resources(r.Context())
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading conversation resources")}
 	}
-	entries := make([]map[string]any, 0, len(held))
-	for _, r := range held {
+	entries := make([]map[string]any, 0, len(resources))
+	for _, r := range resources {
 		entries = append(entries, resourceJSON(r))
 	}
 	return jsonResponse{data: map[string]any{"resources": entries}}
@@ -670,13 +674,59 @@ func (a *ConversationAPI) handleListResources(r *http.Request) response {
 
 // resourceJSON is one resource of a conversation. Its reference is the value an
 // input puts wherever it refers to the resource.
-func resourceJSON(held *resource.Resource) map[string]any {
-	return map[string]any{
-		"reference":   serializable.JsonMarshaller{Value: resource.Reference(held.Handle)},
-		"name":        held.Name,
-		"description": held.Description,
-		"mime_type":   held.MimeType,
+func resourceJSON(handle resource.Handle) map[string]any {
+	summary := handle.Resource().Summary()
+	entry := map[string]any{
+		"reference":   serializable.JsonMarshaller{Value: resource.Reference(handle.ID())},
+		"kind":        summary.Kind,
+		"name":        summary.Name,
+		"description": summary.Description,
+		"mime_type":   summary.MediaType,
+		"user_only":   handle.Resource().UserOnly(),
 	}
+	if summary.Kind == resource.KindReadResult {
+		entry["of"] = serializable.JsonMarshaller{Value: resource.Reference(summary.Of)}
+	}
+	return entry
+}
+
+// handleGetResourceContent returns the content of a resource whose content
+// mesh has, a resource only for the user among them. A resource only a server
+// has the content of is refused: the API never asks a server for it.
+func (a *ConversationAPI) handleGetResourceContent(r *http.Request) response {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return resp
+	}
+	found, err := convo.ResourcesByHandle(r.Context(), r.PathValue("handle"))
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading conversation resources")}
+	}
+	if len(found) == 0 {
+		return notFoundResponse{"the conversation has no resource " + r.PathValue("handle")}
+	}
+	requested := found[0]
+	opener, ok := requested.Resource().(resource.Opener)
+	if !ok {
+		return conflictResponse{"the content of resource " + requested.ID() + " is not readable"}
+	}
+	rc, err := opener.Open(r.Context())
+	if errors.Is(err, resource.ErrContentNotFound) {
+		return notFoundResponse{"the content of resource " + requested.ID() + " is no longer available"}
+	}
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error reading resource content", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading resource content")}
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error reading resource content", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading resource content")}
+	}
+	summary := requested.Resource().Summary()
+	return contentResponse{name: cmp.Or(summary.Name, requested.ID()), mediaType: summary.MediaType, data: data}
 }
 
 // resolveInputReferences resolves the references in an input. An input may
@@ -684,13 +734,13 @@ func resourceJSON(held *resource.Resource) map[string]any {
 // conversation, by its handle. A handle is a capability, so one that names no
 // resource of this conversation is returned as invalid.
 func resolveInputReferences(ctx context.Context, convo conversation.Conversation, mm serializable.VMap, attachmentHandles map[string]string) (serializable.VMap, []serializable.VReference, error) {
-	resources, err := convo.Resources(ctx)
+	resources, err := convo.ResourcesByHandle(ctx, model.ResourceHandles(mm)...)
 	if err != nil {
 		return nil, nil, err
 	}
 	handles := make(map[string]bool, len(resources))
-	for _, held := range resources {
-		handles[held.Handle] = true
+	for _, existing := range resources {
+		handles[existing.ID()] = true
 	}
 
 	var invalidRefs []serializable.VReference

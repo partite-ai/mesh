@@ -5,7 +5,6 @@ import (
 	"errors"
 	"iter"
 
-	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -64,17 +63,27 @@ type Conversation interface {
 	TracingEnabled() bool
 
 	// AddResource takes a resource into the conversation and gives it the next
-	// handle. A resource already in the conversation, from the same source and
-	// with the same URI, keeps the handle and description it entered with.
-	AddResource(ctx context.Context, r *resource.Descriptor) (*resource.Resource, error)
+	// handle. A link already in the conversation, from the same connection and
+	// with the same URI, keeps the handle it entered with. Every other kind
+	// gets a new handle each time.
+	AddResource(ctx context.Context, r resource.Resource) (resource.Handle, error)
 
 	// Resources returns the conversation's resources, in the order they
 	// entered it.
-	Resources(ctx context.Context) ([]*resource.Resource, error)
+	Resources(ctx context.Context) ([]resource.Handle, error)
 
-	// GetAsset returns an asset that holds bytes the conversation shows, such
-	// as an attached file or an image a tool returned.
-	GetAsset(ctx context.Context, id string) (asset.Asset, error)
+	// ResourcesByHandle returns the conversation's resources with the
+	// handles, in the order they entered it. A handle no resource has is
+	// left out.
+	ResourcesByHandle(ctx context.Context, handles ...string) ([]resource.Handle, error)
+
+	// HasResources reports whether the conversation holds any resource.
+	HasResources(ctx context.Context) (bool, error)
+
+	// ResourceArgumentMediaTypes returns the media types of the resources a
+	// tool can be handed by URI: those with a URI a server resolves, not only
+	// for the user.
+	ResourceArgumentMediaTypes(ctx context.Context) ([]string, error)
 
 	GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error)
 	UpdateAttachment(ctx context.Context, attachmentID string, updater AttachmentUpdater) error
@@ -177,16 +186,16 @@ func (o GetRequestOutputsOptionWrapLoad) isGetRequestOutputsOption() {}
 // team:ui give both.
 func MergeTags(conversationTags, requestTags []*Tag) []*Tag {
 	out := make([]*Tag, 0, len(conversationTags)+len(requestTags))
-	held := make(map[Tag]bool, len(conversationTags)+len(requestTags))
+	seen := make(map[Tag]bool, len(conversationTags)+len(requestTags))
 	for _, tag := range conversationTags {
-		if tag != nil && !held[*tag] {
-			held[*tag] = true
+		if tag != nil && !seen[*tag] {
+			seen[*tag] = true
 			out = append(out, tag)
 		}
 	}
 	for _, tag := range requestTags {
-		if tag != nil && !held[*tag] {
-			held[*tag] = true
+		if tag != nil && !seen[*tag] {
+			seen[*tag] = true
 			out = append(out, tag)
 		}
 	}
