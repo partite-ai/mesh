@@ -193,11 +193,11 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 				e.err = err
 				return
 			}
-			texts = append(texts, text)
+			texts = append(texts, fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text))
 			continue
 		}
 		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
-		label := model.ResourceElement(instruction, err)
+		label := model.ToolOutputResourceText(callID, instruction, err)
 		if err != nil || instruction.Content == nil || resource.IsText(instruction.Summary.MediaType) {
 			if label != "" {
 				texts = append(texts, label)
@@ -210,10 +210,9 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 		}
 		e.pendingToolImages = append(e.pendingToolImages, contentPart(&instruction))
 	}
-	text := strings.Join(texts, "\n")
-	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
+	message := strings.Join(texts, "\n")
 	if isError {
-		message = "ERROR: " + text
+		message = "ERROR: " + message
 	}
 	e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{
 		OfTool: &openai.ChatCompletionToolMessageParam{

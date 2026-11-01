@@ -382,14 +382,29 @@ func ToolOutputValueText(value serializable.Value) (string, error) {
 	return string(encoded), nil
 }
 
+// ToolOutputResourceText returns the text a resource in a tool's output reads
+// as: its element, as ResourceElement returns it, except that the text of a
+// resource the model may not refer to, a read result, is in the call's tag,
+// since it is cited as the call. err is what RenderInstruction returned.
+func ToolOutputResourceText(callID string, instruction ResourceRenderInstruction, err error) string {
+	text := ResourceElement(instruction, err)
+	if err == nil && !instruction.Referable && instruction.Content != nil && text != "" {
+		return fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
+	}
+	return text
+}
+
 // ToolOutputText returns a tool's output as text, for a model whose tool
-// results hold text only. Such a model renders no media in a tool result, so
-// a resource is its element alone.
-func ToolOutputText(resources *Resources, output []serializable.Value) (string, error) {
+// results hold text only: each value in a tag that names its call, which is
+// how the model cites the call, and each resource as ToolOutputResourceText
+// returns it. One call's id may thus appear in several tags. Such a model renders no media in a tool
+// result.
+func ToolOutputText(callID string, resources *Resources, output []serializable.Value) (string, error) {
 	texts := make([]string, 0, len(output))
 	for _, value := range output {
 		if ref, ok := value.(serializable.VReference); ok && ref.Type() == resource.ReferenceType {
-			if text := ResourceElement(resources.RenderInstruction(ref.ID(), ResourceLocationToolResult)); text != "" {
+			instruction, err := resources.RenderInstruction(ref.ID(), ResourceLocationToolResult)
+			if text := ToolOutputResourceText(callID, instruction, err); text != "" {
 				texts = append(texts, text)
 			}
 			continue
@@ -398,7 +413,7 @@ func ToolOutputText(resources *Resources, output []serializable.Value) (string, 
 		if err != nil {
 			return "", err
 		}
-		texts = append(texts, text)
+		texts = append(texts, fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text))
 	}
 	return strings.Join(texts, "\n"), nil
 }

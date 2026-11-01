@@ -58,7 +58,7 @@ func TestConverseSendsToolsAndToolResults(t *testing.T) {
 	wantResult := map[string]any{"role": "user", "content": []any{map[string]any{"toolResult": map[string]any{
 		"toolUseId": "tooluse_1",
 		"status":    "error",
-		"content":   []any{map[string]any{"text": "ERROR: too big"}},
+		"content":   []any{map[string]any{"text": "ERROR: <tool_call_results tool_call_id=\"tooluse_1\">too big</tool_call_results>"}},
 	}}}}
 	if got := messages[2]; !reflect.DeepEqual(got, wantResult) {
 		t.Errorf("last message = %#v, want %#v", got, wantResult)
@@ -105,7 +105,7 @@ func TestAToolsImageIsAnImageBlockForAModelThatTakesOne(t *testing.T) {
 			map[string]any{"image": map[string]any{"format": "png", "source": map[string]any{"bytes": "UE5H"}}},
 		}},
 		{maverickID, []any{
-			map[string]any{"text": "<tool_call_results tool_call_id=\"tooluse_1\"><resource handle=\"r1\" kind=\"tool_media\" mime_type=\"image/png\">\nIts content cannot be shown here.\n</resource></tool_call_results>"},
+			map[string]any{"text": "<resource handle=\"r1\" kind=\"tool_media\" mime_type=\"image/png\">\nIts content cannot be shown here.\n</resource>"},
 		}},
 	} {
 		t.Run(test.modelID, func(t *testing.T) {

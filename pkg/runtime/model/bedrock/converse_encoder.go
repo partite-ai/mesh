@@ -179,12 +179,15 @@ func (e *converseEncoder) EncodeToolOutput(callID string, output []serializable.
 		result.Status = types.ToolResultStatusError
 	}
 	if !e.takesImagesInToolResults {
-		text, err := model.ToolOutputText(e.resources, output)
+		text, err := model.ToolOutputText(callID, e.resources, output)
 		if err != nil {
 			e.err = err
 			return
 		}
-		result.Content = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: toolResultMessage(callID, text, isError)}}
+		if isError {
+			text = "ERROR: " + text
+		}
+		result.Content = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: text}}
 		e.add(types.ConversationRoleUser, &types.ContentBlockMemberToolResult{Value: result})
 		return
 	}
@@ -200,12 +203,13 @@ func (e *converseEncoder) EncodeToolOutput(callID string, output []serializable.
 				e.err = err
 				return
 			}
+			text = fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 			texts = append(texts, text)
-			blocks = append(blocks, &types.ToolResultContentBlockMemberText{Value: fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)})
+			blocks = append(blocks, &types.ToolResultContentBlockMemberText{Value: text})
 			continue
 		}
 		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
-		if text := model.ResourceElement(instruction, err); text != "" {
+		if text := model.ToolOutputResourceText(callID, instruction, err); text != "" {
 			texts = append(texts, text)
 			blocks = append(blocks, &types.ToolResultContentBlockMemberText{Value: text})
 		}
@@ -219,7 +223,11 @@ func (e *converseEncoder) EncodeToolOutput(callID string, output []serializable.
 		shown = true
 	}
 	if !shown {
-		blocks = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: toolResultMessage(callID, strings.Join(texts, "\n"), isError)}}
+		text := strings.Join(texts, "\n")
+		if isError {
+			text = "ERROR: " + text
+		}
+		blocks = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: text}}
 	} else if isError {
 		blocks = append([]types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: "ERROR:"}}, blocks...)
 	}
@@ -227,12 +235,6 @@ func (e *converseEncoder) EncodeToolOutput(callID string, output []serializable.
 	e.add(types.ConversationRoleUser, &types.ContentBlockMemberToolResult{Value: result})
 }
 
-func toolResultMessage(callID, text string, isError bool) string {
-	if isError {
-		return "ERROR: " + text
-	}
-	return fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
-}
 
 // add appends blocks to the last message if it has the role. Otherwise it
 // starts a message. Converse wants user and assistant messages in turn, so

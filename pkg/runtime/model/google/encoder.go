@@ -141,9 +141,10 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	e.currentInputMessage = nil
 }
 
-// EncodeToolOutput writes a tool's output as a function response. A resource
-// is shown by its element. Media goes in the response's parts, and the output
-// says which part it is, after the media's label.
+// EncodeToolOutput writes a tool's output as a function response. Each value
+// is text in a tag that names the call, which is how the model cites it, and a
+// resource is shown by its element. Media goes in the response's parts, and
+// its label says which part it is.
 // The Gemini API ignores a part's display name, so a {"$ref": <display name>}
 // in the output fails.
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
@@ -152,26 +153,27 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 	for _, value := range output {
 		ref, ok := value.(serializable.VReference)
 		if !ok || ref.Type() != resource.ReferenceType {
-			data, err := serializable.ToDeserializedJSON(value)
+			text, err := model.ToolOutputValueText(value)
 			if err != nil {
 				e.err = fmt.Errorf("failed to encode tool call output: %w", err)
 				return
 			}
-			values = append(values, data)
+			values = append(values, fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text))
 			continue
 		}
 		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
-		if text := model.ResourceElement(instruction, err); text != "" {
-			values = append(values, text)
-		}
+		text := model.ToolOutputResourceText(callID, instruction, err)
 		mediaType := instruction.Summary.MediaType
 		if err != nil || instruction.Content == nil || resource.IsText(mediaType) {
+			if text != "" {
+				values = append(values, text)
+			}
 			continue
 		}
 		mediaParts = append(mediaParts, &genai.FunctionResponsePart{
 			InlineData: &genai.FunctionResponseBlob{MIMEType: normalized(mediaType), Data: instruction.Content},
 		})
-		values = append(values, fmt.Sprintf("[%s attached as media part %d of this response]", normalized(mediaType), len(mediaParts)))
+		values = append(values, strings.TrimSpace(fmt.Sprintf("%s [%s, media part %d of this response]", text, normalized(mediaType), len(mediaParts))))
 	}
 	var data any = values
 	if len(values) == 1 {

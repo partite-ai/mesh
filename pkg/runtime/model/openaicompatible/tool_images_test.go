@@ -49,7 +49,7 @@ func TestAToolsImageFollowsTheToolResults(t *testing.T) {
 			map[string]any{"id": "call_1", "type": "function", "function": map[string]any{"name": "image", "arguments": "{}"}},
 			map[string]any{"id": "call_2", "type": "function", "function": map[string]any{"name": "echo", "arguments": "{}"}},
 		}},
-		{"role": "tool", "tool_call_id": "call_1", "content": `<tool_call_results tool_call_id="call_1"><resource handle="r1"/> [image follows the tool results]</tool_call_results>`},
+		{"role": "tool", "tool_call_id": "call_1", "content": `<resource handle="r1"/> [image follows the tool results]`},
 		{"role": "tool", "tool_call_id": "call_2", "content": `<tool_call_results tool_call_id="call_2">echoed</tool_call_results>`},
 		{"role": "user", "content": []any{
 			map[string]any{"type": "text", "text": `<resource handle="r1"/>`},

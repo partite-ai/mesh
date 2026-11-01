@@ -2,8 +2,6 @@ package google
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/asset/assettest"
@@ -13,7 +11,7 @@ import (
 )
 
 // An image in a tool result goes in the function response's parts, with no
-// display name, and the output says which part it is. The Gemini API ignores
+// display name, and its label in the output says which part it is. The Gemini API ignores
 // display names, so a $ref to one fails.
 func TestAnImageInAToolResultIsAMediaPartWithoutAReference(t *testing.T) {
 	resources := model.NewResources([]resource.Handle{
@@ -43,7 +41,7 @@ func TestAnImageInAToolResultIsAMediaPartWithoutAReference(t *testing.T) {
 		t.Fatalf("media part %+v, want the image with no display name", blob)
 	}
 	output, _ := response.Response["output"].([]any)
-	if len(output) != 3 || output[0] != "here" || !strings.Contains(fmt.Sprint(output[1]), `handle="r1"`) || output[2] != "[image/png attached as media part 1 of this response]" {
+	if len(output) != 2 || output[0] != `<tool_call_results tool_call_id="call_1">here</tool_call_results>` || output[1] != `<resource handle="r1"/> [image/png, media part 1 of this response]` {
 		t.Fatalf("output %#v", response.Response["output"])
 	}
 }

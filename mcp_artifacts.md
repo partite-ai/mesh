@@ -364,7 +364,18 @@ fn main() {}
 
 **A read result** is shown as its content alone, with no element and no label.
 It is the answer to a call the model just made, so the model is never shown
-its handle and may not hand it on. A read result too large to show renders its
+its handle and may not hand it on.
+
+**Citing what a tool returned.** The model can't see a call's id in the API's
+structure, so each value of a tool's output is written in a tag that names
+its call, `<tool_call_results tool_call_id="call_1">…</tool_call_results>`,
+which is how the model cites it. Each value has a tag of its own, so one call's
+id may appear in several, and a citation of the call holds if it holds of any
+of them, with a `json_pointer` tried against each. A read result's text is in
+the tag of its `read_resource` call, and is checked as that call's value. A
+resource's element is never inside such a tag: a resource is cited by its
+handle. So every piece of text the model may cite is in exactly one tag, and
+the model cites it by copying that tag's id. A read result too large to show renders its
 element, which says to read a smaller part of what it read. A model that names
 one anyway, in a tool call, a response, or `read_resource`, is refused as it
 is for a handle that names nothing. The same goes for a resource only for the

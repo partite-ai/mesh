@@ -196,12 +196,13 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 				e.err = err
 				return
 			}
+			text = fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 			texts = append(texts, text)
-			contents = append(contents, map[string]any{"type": "input_text", "text": fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)})
+			contents = append(contents, map[string]any{"type": "input_text", "text": text})
 			continue
 		}
 		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
-		if text := model.ResourceElement(instruction, err); text != "" {
+		if text := model.ToolOutputResourceText(callID, instruction, err); text != "" {
 			texts = append(texts, text)
 			contents = append(contents, map[string]any{"type": "input_text", "text": text})
 		}
@@ -223,10 +224,13 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 	}
 	if !shown {
 		text := strings.Join(texts, "\n")
+		if isError {
+			text = "ERROR: " + text
+		}
 		e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
 			OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
 				CallID: callID,
-				Output: toolOutputMessage(callID, text, isError),
+				Output: text,
 			},
 		})
 		return
@@ -247,13 +251,6 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 		return
 	}
 	e.messages = append(e.messages, param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(raw)))
-}
-
-func toolOutputMessage(callID, text string, isError bool) string {
-	if isError {
-		return "ERROR: " + text
-	}
-	return fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 }
 
 func (e *partEncoder) EncodeResources(resources *model.Resources) {

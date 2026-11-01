@@ -278,16 +278,16 @@ func TestToolOutputText(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text, err := ToolOutputText(resources.forEncoding(), output)
+	text, err := ToolOutputText("c1", resources.forEncoding(), output)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"found it",
+		`<tool_call_results tool_call_id="c1">found it</tool_call_results>`,
 		"<resource handle=\"r1\" kind=\"tool_media\" mime_type=\"image/png\">\nIts content cannot be shown here.\n</resource>",
 		"<resource handle=\"r2\">\n# Note\n</resource>",
 		"<resource handle=\"r9\">\nThis resource is not available.\n</resource>",
-		`{"n":1}`,
+		`<tool_call_results tool_call_id="c1">{"n":1}</tool_call_results>`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text %q does not hold %q", text, want)

@@ -213,7 +213,7 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 			continue
 		}
 		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
-		if text := model.ResourceElement(instruction, err); text != "" {
+		if text := model.ToolOutputResourceText(callID, instruction, err); text != "" {
 			parts = append(parts, anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: text}})
 		}
 		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
