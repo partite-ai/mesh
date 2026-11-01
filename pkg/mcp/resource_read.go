@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -17,13 +19,15 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
 // ResourceReadTool serves read_resource: it reads a resource of a
-// conversation by its handle. A resource a server returned is read from that
-// server; one mesh made is read from its asset. Text comes back as text, a
-// part of it when offset and limit are given. Bytes come back as an asset the
-// result refers to, so no checkpoint holds a copy of them.
+// conversation by its handle. A resource whose content mesh has is read from
+// that content; any other is read from the server that knows it. Each read
+// adds what it read to the conversation as a read result, which the tool
+// result refers to, so no checkpoint holds a copy of it. For text, a read
+// holds the part asked for with offset and limit.
 type ResourceReadTool struct {
 	gateway *Gateway
 }
@@ -77,8 +81,8 @@ func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conv
 	if !allowed(boundary.ResourceReaderTool()) {
 		return agentcontext.Static{}, nil
 	}
-	held, err := convo.Resources(ctx)
-	if err != nil || len(held) == 0 {
+	resources, err := convo.Resources(ctx)
+	if err != nil || len(resources) == 0 {
 		return agentcontext.Static{}, err
 	}
 	return agentcontext.Static{Tools: []*externaltool.Definition{readResourceDefinition}}, nil
@@ -88,9 +92,11 @@ func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conv
 // the resource the read saved when it was queued.
 func (t *ResourceReadTool) ResumeToolRequest(_ context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
 	handle, _ := serializable.GetMapValue[string](resume.State, "handle")
+	connectionID, _ := serializable.GetMapValue[string](resume.State, "connection_id")
+	uri, _ := serializable.GetMapValue[string](resume.State, "uri")
 	offset, _ := serializable.GetMapValue[int](resume.State, "offset")
 	limit, _ := serializable.GetMapValue[int](resume.State, "limit")
-	return &queuedReplyRequest{gateway: t.gateway, read: &queuedRead{Handle: handle, Offset: offset, Limit: limit}, reply: resume.Response}, nil
+	return &queuedReplyRequest{gateway: t.gateway, connectionID: connectionID, read: &queuedRead{Handle: handle, URI: uri, Offset: offset, Limit: limit}, reply: resume.Response}, nil
 }
 
 func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
@@ -98,57 +104,31 @@ func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *external
 	offset, _ := serializable.GetMapValue[int](req.Input, "offset")
 	limit, _ := serializable.GetMapValue[int](req.Input, "limit")
 
-	resources, err := req.Conversation.Resources(ctx)
+	handles, err := req.Conversation.Resources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var held *resource.Resource
-	for _, r := range resources {
-		if r.Handle == handle {
-			held = r
-			break
-		}
-	}
-	if held == nil {
+	requested, ok := resource.Find(handles, handle)
+	if !ok || requested.Resource().UserOnly() || !requested.Resource().ReferableByModel() {
 		return readError(fmt.Errorf("%q is not a resource of this conversation", handle)), nil
 	}
 
-	if assetID, ok := resource.AssetOf(&held.Descriptor); ok {
-		stored, err := req.Conversation.GetAsset(ctx, assetID)
-		if errors.Is(err, asset.ErrNotFound) {
-			return readError(fmt.Errorf("the content of resource %s is no longer available", handle)), nil
-		}
+	switch r := requested.Resource().(type) {
+	case resource.Opener:
+		return &openedReadRequest{gateway: t.gateway, opener: r, read: &queuedRead{Handle: handle, Offset: offset, Limit: limit}}, nil
+	case resource.Fetchable:
+		request := r.ServerReadRequest()
+		prepared, err := t.gateway.prepareConnection(ctx, request.ConnectionID, req.Conversation)
 		if err != nil {
-			return nil, err
+			return readError(err), nil
 		}
-		if !resource.IsText(stored.ContentType()) {
-			return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
-				Output: []any{resource.Reference(held.Handle), resource.AssetReference(assetID)},
-			}), nil
-		}
-		data, err := asset.ReadAll(ctx, stored)
-		if err != nil {
-			return nil, err
-		}
-		return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{
-			Output: []any{resource.Reference(held.Handle), serializable.VString(textPart(string(data), offset, limit))},
-		}), nil
+		return &resourceReadRequest{
+			gateway:  t.gateway,
+			prepared: prepared,
+			read:     &queuedRead{Handle: handle, URI: request.URI, Offset: offset, Limit: limit},
+		}, nil
 	}
-
-	connectionID, ok := resource.ConnectionOf(held.Source)
-	if !ok {
-		return readError(fmt.Errorf("resource %s cannot be read", handle)), nil
-	}
-	prepared, err := t.gateway.prepareConnection(ctx, connectionID, req.Conversation)
-	if err != nil {
-		return readError(err), nil
-	}
-	return &resourceReadRequest{
-		gateway:  t.gateway,
-		prepared: prepared,
-		read:     &queuedRead{Handle: held.Handle, Offset: offset, Limit: limit},
-		uri:      held.URI,
-	}, nil
+	return readError(fmt.Errorf("resource %s cannot be read", handle)), nil
 }
 
 func readError(err error) externaltool.ToolRequest {
@@ -158,12 +138,54 @@ func readError(err error) externaltool.ToolRequest {
 	})
 }
 
-// resourceReadRequest reads a resource from the server that returned it.
+// openedReadRequest reads a resource whose content mesh has. It reads and
+// stores when the call is committed, since that is when it may write.
+type openedReadRequest struct {
+	gateway *Gateway
+	opener  resource.Opener
+	read    *queuedRead
+}
+
+func (r *openedReadRequest) Perform(context.Context) error {
+	return nil
+}
+
+func (r *openedReadRequest) Commit(ctx context.Context, _ conversation.Request, _ externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	rc, err := r.opener.Open(ctx)
+	if errors.Is(err, resource.ErrContentNotFound) {
+		return externaltool.ToolCallResultOf(&externaltool.CallResponse{
+			Output:  []any{serializable.VString(fmt.Sprintf("the content of resource %s is no longer available", r.read.Handle))},
+			IsError: true,
+		}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil {
+		return nil, err
+	}
+
+	mediaType := r.opener.Summary().MediaType
+	// The whole of a resource is the same bytes, so the read is held in the
+	// asset that already holds them.
+	var stored asset.Asset
+	if assetOpener, ok := r.opener.(interface{ Asset() asset.Asset }); ok && r.read.wholeOf(mediaType, data) {
+		stored = assetOpener.Asset()
+	} else if stored, err = r.gateway.storeAsset(ctx, r.read.partOf(mediaType, data), mediaType); err != nil {
+		return nil, err
+	}
+	return externaltool.ToolCallResultOf(&externaltool.CallResponse{
+		Output: []any{resource.NewReadResult(stored, r.read.Handle, time.Now(), r.read.offset(), r.read.limit())},
+	}), nil
+}
+
+// resourceReadRequest reads a resource from the server that knows it.
 type resourceReadRequest struct {
 	gateway  *Gateway
 	prepared *preparedConnection
 	read     *queuedRead
-	uri      string
 
 	async   asyncTransport
 	release func()
@@ -182,7 +204,7 @@ func (r *resourceReadRequest) Perform(ctx context.Context) error {
 	}
 	defer release()
 
-	result, err := transport.readResource(ctx, r.uri)
+	result, err := transport.readResource(ctx, r.read.URI)
 	if err != nil {
 		return errors.Enhanced(fmt.Errorf("resource %s could not be read: %w", r.read.Handle, err)).
 			WithUserMessage(fmt.Sprintf("resource %s could not be read: %v", r.read.Handle, err))
@@ -196,59 +218,103 @@ func (r *resourceReadRequest) Commit(ctx context.Context, _ conversation.Request
 		defer r.release()
 		token, result := suspend(replyWaitName, serializable.NewMap(
 			serializable.ObjectProperty{Key: "handle", Value: serializable.VString(r.read.Handle)},
+			serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString(r.prepared.id)},
+			serializable.ObjectProperty{Key: "uri", Value: serializable.VString(r.read.URI)},
 			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(r.read.Offset)},
 			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(r.read.Limit)},
 		))
 		key := resumeTokenFor(r.prepared.request.conversationID, r.prepared.id, token)
-		if err := r.async.readResourceAsync(ctx, r.uri, key); err != nil {
+		if err := r.async.readResourceAsync(ctx, r.read.URI, key); err != nil {
 			return nil, fmt.Errorf("resource %s could not be queued: %w", r.read.Handle, err)
 		}
 		return result, nil
 	}
 
-	output, err := r.gateway.readOutput(ctx, r.read.Handle, r.result, r.read.Offset, r.read.Limit)
+	output, err := r.gateway.readOutput(ctx, r.prepared.id, r.read, r.result)
 	if err != nil {
 		return nil, err
 	}
 	return externaltool.ToolCallResultOf(&externaltool.CallResponse{Output: output}), nil
 }
 
-// queuedRead is what a queued read has to remember to build its output when
-// the reply arrives: which resource, and which part of its text.
+// queuedRead is what a read has to remember to build its output, also when a
+// queued read's reply arrives: which resource, the URI it was read by, and
+// which part of its text.
 type queuedRead struct {
 	Handle string
+	URI    string
 	Offset int
 	Limit  int
 }
 
-// readOutput is a read as the tool result holds it: the resource, then each of
-// its contents. Text is cut to the part asked for. Bytes are stored as an asset
-// the result refers to.
-func (g *Gateway) readOutput(ctx context.Context, handle string, result *sdk.ReadResourceResult, offset, limit int) ([]any, error) {
-	output := []any{resource.Reference(handle)}
-	for _, contents := range result.Contents {
-		part, err := g.contentsOutput(ctx, contents, offset, limit)
+func (q *queuedRead) offset() optional.Optional[int] {
+	if q.Offset > 0 {
+		return optional.Of(q.Offset)
+	}
+	return optional.Uninitialized[int]()
+}
+
+func (q *queuedRead) limit() optional.Optional[int] {
+	if q.Limit > 0 {
+		return optional.Of(q.Limit)
+	}
+	return optional.Uninitialized[int]()
+}
+
+// partOf returns the part of content the read asked for: of text, the
+// characters from offset, at most limit of them; of bytes, all of them.
+func (q *queuedRead) partOf(mediaType string, data []byte) []byte {
+	if !resource.IsText(mediaType) {
+		return data
+	}
+	return []byte(textPart(string(data), q.Offset, q.Limit))
+}
+
+// wholeOf reports whether the part the read asked for is all of content.
+func (q *queuedRead) wholeOf(mediaType string, data []byte) bool {
+	return len(q.partOf(mediaType, data)) == len(data)
+}
+
+// readOutput is a server's read as the tool result holds it. The contents
+// under the URI read are the read result. Contents under other URIs, such as
+// the files of a directory, are resources of their own that came with their
+// content. A read that returned only those is of a directory, and says so.
+func (g *Gateway) readOutput(ctx context.Context, connectionID string, read *queuedRead, result *sdk.ReadResourceResult) ([]any, error) {
+	matching := -1
+	for i, contents := range result.Contents {
+		if contents.URI == read.URI || len(result.Contents) == 1 {
+			matching = i
+			break
+		}
+	}
+
+	var output []any
+	if matching < 0 {
+		output = append(output, serializable.VString(fmt.Sprintf("%s holds these:", read.Handle)))
+	}
+	for i, contents := range result.Contents {
+		if i != matching {
+			embedded, err := g.embeddedResource(ctx, connectionID, contents, nil)
+			if err != nil {
+				return nil, err
+			}
+			output = append(output, embedded)
+			continue
+		}
+		data, mediaType := contents.Blob, contents.MIMEType
+		if data == nil {
+			data = []byte(contents.Text)
+			if mediaType == "" {
+				mediaType = "text/plain"
+			}
+		}
+		stored, err := g.storeAsset(ctx, read.partOf(mediaType, data), mediaType)
 		if err != nil {
 			return nil, err
 		}
-		output = append(output, part)
+		output = append(output, resource.NewReadResult(stored, read.Handle, time.Now(), read.offset(), read.limit()))
 	}
 	return output, nil
-}
-
-// contentsOutput is one contents block of a read, as the result holds it.
-func (g *Gateway) contentsOutput(ctx context.Context, contents *sdk.ResourceContents, offset, limit int) (serializable.Value, error) {
-	if contents.Blob == nil {
-		return serializable.VString(textPart(contents.Text, offset, limit)), nil
-	}
-	if resource.IsText(contents.MIMEType) {
-		return serializable.VString(textPart(string(contents.Blob), offset, limit)), nil
-	}
-	stored, err := g.storeAsset(ctx, contents.Blob, contents.MIMEType)
-	if err != nil {
-		return nil, err
-	}
-	return resource.AssetReference(stored.ID()), nil
 }
 
 // textPart returns the part of a text the agent asked for, counted in

@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/asset/memstore"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -61,25 +65,57 @@ func TestTunnelReadResourceAsyncQueuesWithItsKey(t *testing.T) {
 	}
 }
 
-// A read's reply becomes the read output: the resource, then the part of its
-// text that was asked for.
+// A read's reply becomes the read output: a read result that holds the part
+// of the text that was asked for.
 func TestQueuedReadReplyBecomesTheReadOutput(t *testing.T) {
-	gateway := &Gateway{}
+	gateway := &Gateway{assetStore: memstore.New()}
 	reply := &QueueRequest{Message: json.RawMessage(
 		`{"jsonrpc":"2.0","id":"req-1","result":{"contents":[{"uri":"doc://1","mimeType":"text/plain","text":"hello world"}]}}`)}
 
-	response, err := gateway.queuedReplyResponse(context.Background(), reply.Message, "conn-1", &queuedRead{Handle: "r3", Offset: 6, Limit: 5})
+	response, err := gateway.queuedReplyResponse(context.Background(), reply.Message, "conn-1", &queuedRead{Handle: "r3", URI: "doc://1", Offset: 6, Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.IsError || len(response.Output) != 2 {
+	if response.IsError || len(response.Output) != 1 {
 		t.Fatalf("response = %+v", response)
 	}
-	if ref, ok := response.Output[0].(serializable.VReference); !ok || ref.Type() != resource.ReferenceType || ref.ID() != "r3" {
-		t.Errorf("output 0 = %v, want a reference to r3", response.Output[0])
+	read, ok := response.Output[0].(*resource.ReadResult)
+	if !ok {
+		t.Fatalf("output 0 = %T, want a read result", response.Output[0])
 	}
-	if response.Output[1] != serializable.VString("world") {
-		t.Errorf("output 1 = %v, want the part asked for", response.Output[1])
+	if s := read.Summary(); s.Of != "r3" || s.Offset.Value() != 6 || s.Limit.Value() != 5 {
+		t.Errorf("summary = %+v, want a read of r3 from 6 for 5", s)
+	}
+	if data, err := asset.ReadAll(context.Background(), read.Asset()); err != nil || string(data) != "world" {
+		t.Errorf("content = %q, %v, want the part asked for", data, err)
+	}
+}
+
+// A read that returns contents under other URIs only, such as a directory's
+// files, says what the read resource holds, and each one is a resource of the
+// connection that came with its content.
+func TestReadOfADirectoryAddsWhatItHolds(t *testing.T) {
+	gateway := &Gateway{assetStore: memstore.New()}
+	result := &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{
+		{URI: "file:///src/a.go", MIMEType: "text/x-go", Text: "package a"},
+		{URI: "file:///src/b.go", MIMEType: "text/x-go", Text: "package b"},
+	}}
+
+	output, err := gateway.readOutput(context.Background(), "conn-1", &queuedRead{Handle: "r2", URI: "file:///src/"}, result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(output) != 3 || output[0] != serializable.VString("r2 holds these:") {
+		t.Fatalf("output = %v, want what r2 holds", output)
+	}
+	for i, want := range []string{"a.go", "b.go"} {
+		file, ok := output[i+1].(*resource.Embedded)
+		if !ok {
+			t.Fatalf("output %d = %T, want an embedded resource", i+1, output[i+1])
+		}
+		if file.Summary().Name != want || file.ServerReadRequest().ConnectionID != "conn-1" {
+			t.Errorf("output %d = %s of %s", i+1, file.Summary().Name, file.ServerReadRequest().ConnectionID)
+		}
 	}
 }
 
@@ -168,13 +204,15 @@ func TestAQueuedCallResumedWithItsReplyIsNotMadeAgain(t *testing.T) {
 }
 
 // A queued read resumed with its reply reads the part of the resource it
-// saved when it was queued.
+// saved when it was queued, by the URI and connection it saved.
 func TestAQueuedReadResumesWithWhatItSaved(t *testing.T) {
-	tool := &ResourceReadTool{gateway: &Gateway{}}
+	tool := &ResourceReadTool{gateway: &Gateway{assetStore: memstore.New()}}
 	request, err := tool.ResumeToolRequest(context.Background(), &externaltool.ResumeRequest{
 		WaitName: replyWaitName,
 		State: serializable.NewMap(
 			serializable.ObjectProperty{Key: "handle", Value: serializable.VString("r3")},
+			serializable.ObjectProperty{Key: "connection_id", Value: serializable.VString("conn-1")},
+			serializable.ObjectProperty{Key: "uri", Value: serializable.VString("doc://1")},
 			serializable.ObjectProperty{Key: "offset", Value: serializable.VInt(6)},
 			serializable.ObjectProperty{Key: "limit", Value: serializable.VInt(5)},
 		),
@@ -189,8 +227,15 @@ func TestAQueuedReadResumesWithWhatItSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	response, ok := result.Reply()
-	if !ok || response.IsError || len(response.Output) != 2 || response.Output[1] != serializable.VString("world") {
-		t.Errorf("response = %+v, want r3's text from offset 6 for 5", response)
+	if !ok || response.IsError || len(response.Output) != 1 {
+		t.Fatalf("response = %+v, want one read result", response)
+	}
+	read, ok := response.Output[0].(*resource.ReadResult)
+	if !ok {
+		t.Fatalf("output = %T, want a read result", response.Output[0])
+	}
+	if data, err := asset.ReadAll(context.Background(), read.Asset()); err != nil || string(data) != "world" || read.Summary().Of != "r3" {
+		t.Errorf("read = %q of %s, %v, want r3's text from offset 6 for 5", data, read.Summary().Of, err)
 	}
 }
 

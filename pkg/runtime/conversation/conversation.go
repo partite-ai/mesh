@@ -5,7 +5,6 @@ import (
 	"errors"
 	"iter"
 
-	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -64,24 +63,14 @@ type Conversation interface {
 	TracingEnabled() bool
 
 	// AddResource takes a resource into the conversation and gives it the next
-	// handle. A resource already in the conversation, from the same source and
-	// with the same URI, keeps the handle and description it entered with.
-	AddResource(ctx context.Context, r *resource.Descriptor) (*resource.Resource, error)
+	// handle. A link already in the conversation, from the same connection and
+	// with the same URI, keeps the handle it entered with. Every other kind
+	// gets a new handle each time.
+	AddResource(ctx context.Context, r resource.Resource) (resource.Handle, error)
 
 	// Resources returns the conversation's resources, in the order they
 	// entered it.
-	Resources(ctx context.Context) ([]*resource.Resource, error)
-
-	// GetAsset returns an asset linked to the conversation, one that holds
-	// bytes the conversation shows, such as an attached file or an image a
-	// tool returned.
-	GetAsset(ctx context.Context, id string) (asset.Asset, error)
-
-	// LinkAsset links a stored asset to the conversation, so the conversation
-	// can read it and it is kept while the conversation is. An asset no
-	// conversation links is deleted after a while. Linking an asset twice
-	// does nothing.
-	LinkAsset(ctx context.Context, id string) error
+	Resources(ctx context.Context) ([]resource.Handle, error)
 
 	GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error)
 	UpdateAttachment(ctx context.Context, attachmentID string, updater AttachmentUpdater) error
@@ -184,16 +173,16 @@ func (o GetRequestOutputsOptionWrapLoad) isGetRequestOutputsOption() {}
 // team:ui give both.
 func MergeTags(conversationTags, requestTags []*Tag) []*Tag {
 	out := make([]*Tag, 0, len(conversationTags)+len(requestTags))
-	held := make(map[Tag]bool, len(conversationTags)+len(requestTags))
+	seen := make(map[Tag]bool, len(conversationTags)+len(requestTags))
 	for _, tag := range conversationTags {
-		if tag != nil && !held[*tag] {
-			held[*tag] = true
+		if tag != nil && !seen[*tag] {
+			seen[*tag] = true
 			out = append(out, tag)
 		}
 	}
 	for _, tag := range requestTags {
-		if tag != nil && !held[*tag] {
-			held[*tag] = true
+		if tag != nil && !seen[*tag] {
+			seen[*tag] = true
 			out = append(out, tag)
 		}
 	}

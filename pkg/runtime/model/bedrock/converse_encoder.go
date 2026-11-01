@@ -20,7 +20,11 @@ import (
 // converseEncoder builds a Converse request from message parts. It writes
 // the same text as the encoder of the openaicompatible package.
 type converseEncoder struct {
-	wireID                  string
+	wireID string
+	// takesImagesInToolResults is set for a model that takes an image block
+	// in a tool result.
+	takesImagesInToolResults bool
+
 	tools                   []types.Tool
 	identityParts           []string
 	taskInstructionsParts   []string
@@ -101,8 +105,7 @@ func (e *converseEncoder) EncodeMemoryPart(description string, records []model.M
 }
 
 // EncodeUserPromptPart writes a part of the turn's input. Each resource it
-// refers to follows it, as its element and, for a resource whose bytes mesh
-// holds, its content.
+// refers to follows it, as its element, with an image as a block after it.
 func (e *converseEncoder) EncodeUserPromptPart(data serializable.Value) {
 	var de dataEncoder
 	data.Encode(&de)
@@ -116,19 +119,12 @@ func (e *converseEncoder) EncodeUserPromptPart(data serializable.Value) {
 		blocks = append(blocks, textBlock(de.value))
 	}
 	for _, handle := range model.ResourceHandles(data) {
-		held, ok := e.resources.Resource(handle)
-		if !ok {
-			blocks = append(blocks, textBlock(model.UnknownResourceElement(handle)))
-			continue
+		instruction, err := e.resources.RenderInstruction(handle, model.ResourceLocationInput)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			blocks = append(blocks, textBlock(text))
 		}
-		shown, err := e.resources.ShowInInput(held, converseContentLimits)
-		if err != nil {
-			e.err = err
-			return
-		}
-		blocks = append(blocks, textBlock(shown.Element))
-		if shown.Content != nil {
-			blocks = append(blocks, contentBlock(shown.Content))
+		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
+			blocks = append(blocks, contentBlock(instruction.Summary.MediaType, instruction.Content))
 		}
 	}
 	e.add(types.ConversationRoleUser, blocks...)
@@ -173,20 +169,69 @@ func (e *converseEncoder) EncodeModelResponsePart(part model.ModelResponsePart) 
 	}
 }
 
+// EncodeToolOutput writes a tool's output as a tool result. An output that
+// holds only text is one text block. For a model that takes images in a tool
+// result, one with an image is a list of blocks, with each image after its
+// label.
 func (e *converseEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	text, err := e.resources.ToolOutputText(output)
-	if err != nil {
-		e.err = err
-		return
-	}
-	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 	result := types.ToolResultBlock{ToolUseId: aws.String(callID)}
 	if isError {
-		message = "ERROR: " + text
 		result.Status = types.ToolResultStatusError
 	}
-	result.Content = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: message}}
+	if !e.takesImagesInToolResults {
+		text, err := model.ToolOutputText(e.resources, output)
+		if err != nil {
+			e.err = err
+			return
+		}
+		result.Content = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: toolResultMessage(callID, text, isError)}}
+		e.add(types.ConversationRoleUser, &types.ContentBlockMemberToolResult{Value: result})
+		return
+	}
+
+	var texts []string
+	var blocks []types.ToolResultContentBlock
+	shown := false
+	for _, value := range output {
+		ref, ok := value.(serializable.VReference)
+		if !ok || ref.Type() != resource.ReferenceType {
+			text, err := model.ToolOutputValueText(value)
+			if err != nil {
+				e.err = err
+				return
+			}
+			texts = append(texts, text)
+			blocks = append(blocks, &types.ToolResultContentBlockMemberText{Value: fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)})
+			continue
+		}
+		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			texts = append(texts, text)
+			blocks = append(blocks, &types.ToolResultContentBlockMemberText{Value: text})
+		}
+		if err != nil || instruction.Content == nil || resource.IsText(instruction.Summary.MediaType) {
+			continue
+		}
+		blocks = append(blocks, &types.ToolResultContentBlockMemberImage{Value: types.ImageBlock{
+			Format: imageFormat(instruction.Summary.MediaType),
+			Source: &types.ImageSourceMemberBytes{Value: instruction.Content},
+		}})
+		shown = true
+	}
+	if !shown {
+		blocks = []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: toolResultMessage(callID, strings.Join(texts, "\n"), isError)}}
+	} else if isError {
+		blocks = append([]types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: "ERROR:"}}, blocks...)
+	}
+	result.Content = blocks
 	e.add(types.ConversationRoleUser, &types.ContentBlockMemberToolResult{Value: result})
+}
+
+func toolResultMessage(callID, text string, isError bool) string {
+	if isError {
+		return "ERROR: " + text
+	}
+	return fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 }
 
 // add appends blocks to the last message if it has the role. Otherwise it
@@ -310,18 +355,19 @@ func (e *dataEncoder) Reference(v serializable.VReference) {}
 // maxImageBytes is the largest image that Converse takes in a message.
 const maxImageBytes = 3_932_160
 
-// converseContentLimits is what a model behind Converse can be shown in a
-// message: images and text.
-var converseContentLimits = model.ContentLimits{
-	Takes: func(mediaType string) bool {
-		return imageFormat(mediaType) != "" || resource.IsText(mediaType)
-	},
-	Fits: func(content *resource.Content) bool {
-		if imageFormat(content.MimeType) != "" {
-			return len(content.Blob) <= maxImageBytes
-		}
-		return true
-	},
+// resourceContentRenderMode is how a model behind Converse renders content:
+// images and text in a message, and in a tool result text, with images too
+// for a model that takes them there.
+func resourceContentRenderMode(summary resource.Summary, location model.ResourceLocation, takesImagesInToolResults bool) model.ResourceContentRenderMode {
+	mediaType := summary.MediaType
+	if location == model.ResourceLocationToolResult && !takesImagesInToolResults {
+		return model.DecideResourceContentRenderMode(summary, resource.IsText(mediaType), 0)
+	}
+	var maxBytes int64
+	if imageFormat(mediaType) != "" {
+		maxBytes = maxImageBytes
+	}
+	return model.DecideResourceContentRenderMode(summary, imageFormat(mediaType) != "" || resource.IsText(mediaType), maxBytes)
 }
 
 // imageFormat returns the Converse image format of a media type, or an empty
@@ -348,16 +394,13 @@ func textBlock(text string) types.ContentBlock {
 	return &types.ContentBlockMemberText{Value: text}
 }
 
-// contentBlock is content as the block a message holds it in.
-func contentBlock(content *resource.Content) types.ContentBlock {
-	if format := imageFormat(content.MimeType); format != "" {
+// contentBlock is media content as the block a message holds it in.
+func contentBlock(mediaType string, data []byte) types.ContentBlock {
+	if format := imageFormat(mediaType); format != "" {
 		return &types.ContentBlockMemberImage{Value: types.ImageBlock{
 			Format: format,
-			Source: &types.ImageSourceMemberBytes{Value: content.Blob},
+			Source: &types.ImageSourceMemberBytes{Value: data},
 		}}
 	}
-	if resource.IsText(content.MimeType) {
-		return textBlock(content.Text)
-	}
-	return textBlock(model.CannotShowContent(content.MimeType))
+	return textBlock(model.CannotShowContent(mediaType))
 }

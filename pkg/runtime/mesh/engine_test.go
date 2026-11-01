@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	merrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -87,6 +87,10 @@ func (t *testTools) PrepareToolRequest(_ context.Context, req *externaltool.Call
 		return &brokenRequest{tools: t}, nil
 	case "two-faced":
 		return twoFacedRequest{}, nil
+	case "image":
+		return externaltool.NoCommitToolRequest(func(context.Context) (*externaltool.CallResponse, error) {
+			return &externaltool.CallResponse{Output: []any{resource.NewToolMedia(assettest.New("a1", "image/png", []byte("png")), "conn", false)}}, nil
+		}), nil
 	}
 	return nil, fmt.Errorf("no tool %s", req.ToolURL)
 }
@@ -207,7 +211,7 @@ func newEngineWith(t *testing.T, maxIterations int, maxToolFailures int, maxTool
 	}
 
 	var b mesh.Builder
-	shape(&b, staticTools{toolDef("echo"), toolDef("wait"), toolDef("fail"), toolDef("broken"), toolDef("two-faced")})
+	shape(&b, staticTools{toolDef("echo"), toolDef("wait"), toolDef("fail"), toolDef("broken"), toolDef("two-faced"), toolDef("image")})
 
 	inner := inmemory.NewDispatcher()
 	e.dispatcher = &recordingDispatcher{inner: inner}
@@ -273,6 +277,62 @@ func TestARequestIsAnsweredThroughAToolCall(t *testing.T) {
 	outputs := toolOutputs(e.model.Requests()[1])
 	if len(outputs) != 1 || outputs[0] != `c1:false:{"said":"hi"}` {
 		t.Errorf("the second call saw tool outputs %v", outputs)
+	}
+}
+
+// renderedContent returns, for each tool output that refers to a resource, the
+// content an encoder renders there.
+func renderedContent(req *model.Request) []string {
+	var enc contentEncoder
+	for _, part := range req.Parts {
+		part.EncodeMessagePart(&enc)
+	}
+	return enc.contents
+}
+
+type contentEncoder struct {
+	model.NullMessagePartEncoder
+	resources *model.Resources
+	contents  []string
+}
+
+func (e *contentEncoder) EncodeResources(resources *model.Resources) {
+	e.resources = resources
+}
+
+func (e *contentEncoder) EncodeToolOutput(_ string, output []serializable.Value, _ bool) {
+	for _, value := range output {
+		if ref, ok := value.(serializable.VReference); ok && ref.Type() == resource.ReferenceType {
+			if instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult); err == nil && instruction.Content != nil {
+				e.contents = append(e.contents, string(instruction.Content))
+			}
+		}
+	}
+}
+
+// An image a tool returned enters the conversation as a resource, and its
+// content is rendered in the tool result on every later call, read again for
+// each from the conversation.
+func TestAToolsImageIsRenderedInItsResult(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(t, 0,
+		respond(call("c1", "image")),
+		respond(call("c2", "echo")),
+		respond(answer("done")),
+	)
+	id := e.request(ctx)
+	e.runner.Drain(ctx)
+
+	if got := e.convo.response(id); got != `{"text":"done"}` {
+		t.Fatalf("response = %s", got)
+	}
+	if outputs := toolOutputs(e.model.Requests()[1]); len(outputs) != 1 || outputs[0] != `c1:false:{"$ref":"resource://r1"}` {
+		t.Errorf("the second call saw tool outputs %v", outputs)
+	}
+	for i, req := range e.model.Requests()[1:] {
+		if got := renderedContent(req); len(got) != 1 || got[0] != "png" {
+			t.Errorf("call %d rendered %q, want the image once", i+2, got)
+		}
 	}
 }
 
@@ -760,7 +820,7 @@ type testConversation struct {
 	next      int
 	outputs   map[conversation.RequestID][]conversation.RequestOutput
 	endedBy   map[conversation.RequestID]bool
-	resources []*resource.Resource
+	resources []resource.Handle
 }
 
 func newTestConversation() *testConversation {
@@ -844,26 +904,18 @@ func (c *testConversation) RequestTags(context.Context, conversation.RequestID) 
 	return nil, nil
 }
 
-func (c *testConversation) AddResource(_ context.Context, d *resource.Descriptor) (*resource.Resource, error) {
+func (c *testConversation) AddResource(_ context.Context, r resource.Resource) (resource.Handle, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r := &resource.Resource{Handle: fmt.Sprintf("r%d", len(c.resources)+1), Descriptor: *d}
-	c.resources = append(c.resources, r)
-	return r, nil
+	h := resource.NewHandle(fmt.Sprintf("r%d", len(c.resources)+1), r)
+	c.resources = append(c.resources, h)
+	return h, nil
 }
 
-func (c *testConversation) Resources(context.Context) ([]*resource.Resource, error) {
+func (c *testConversation) Resources(context.Context) ([]resource.Handle, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]*resource.Resource(nil), c.resources...), nil
-}
-
-func (c *testConversation) GetAsset(context.Context, string) (asset.Asset, error) {
-	return nil, errors.New("no assets")
-}
-
-func (c *testConversation) LinkAsset(context.Context, string) error {
-	return nil
+	return append([]resource.Handle(nil), c.resources...), nil
 }
 
 func (c *testConversation) GetAttachment(context.Context, string) (serializable.Value, error) {

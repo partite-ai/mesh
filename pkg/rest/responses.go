@@ -1,10 +1,13 @@
 package rest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -71,6 +74,47 @@ func (r serializableResponse) WriteResponse(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	serializable.WriteJSON(w, r.data)
+}
+
+// contentResponse is the content of a resource, as it is stored. Its media
+// type comes from whoever uploaded it or the server that returned it, so it is
+// sent as a download that browsers neither sniff nor run: HTML or SVG content
+// must never run script on the API's origin.
+type contentResponse struct {
+	name      string
+	mediaType string
+	data      []byte
+}
+
+func (r contentResponse) CanCommit() bool {
+	return true
+}
+
+func (r contentResponse) WriteResponse(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", cmp.Or(r.mediaType, "application/octet-stream"))
+	w.Header().Set("Content-Length", strconv.Itoa(len(r.data)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": r.name})
+	if disposition == "" {
+		disposition = "attachment"
+	}
+	w.Header().Set("Content-Disposition", disposition)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(r.data)
+}
+
+// conflictResponse refuses a request the target's state does not allow.
+type conflictResponse struct {
+	message string
+}
+
+func (r conflictResponse) CanCommit() bool {
+	return false
+}
+
+func (r conflictResponse) WriteResponse(w http.ResponseWriter) {
+	writeProblem(w, http.StatusConflict, r.message, "")
 }
 
 type notFoundResponse struct {

@@ -8,6 +8,8 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/asset/memstore"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -118,55 +120,55 @@ func TestResourceLinkIsReturnedAsAResource(t *testing.T) {
 	if response.Output[0] != serializable.VString("before") || response.Output[2] != serializable.VString("after") {
 		t.Errorf("surrounding text blocks lost: %v", response.Output)
 	}
-	returned, ok := response.Output[1].(*resource.Returned)
+	link, ok := response.Output[1].(*resource.Link)
 	if !ok {
-		t.Fatalf("output 1 is %T, want a returned resource", response.Output[1])
+		t.Fatalf("output 1 is %T, want a link", response.Output[1])
 	}
-	want := resource.Descriptor{
-		Source:      "mcp://conn",
-		URI:         "file:///src/main.rs",
-		Name:        "main.rs",
-		Description: "entry point",
-		MimeType:    "text/x-rust",
+	if request := link.ServerReadRequest(); request != (resource.ServerReadRequest{ConnectionID: "conn", URI: "file:///src/main.rs"}) {
+		t.Errorf("read request = %+v", request)
 	}
-	got := returned.Resource
-	got.Meta = nil
-	if got != want {
-		t.Errorf("resource = %+v, want %+v", got, want)
+	if s := link.Summary(); s.Name != "main.rs" || s.Description != "entry point" || s.MediaType != "text/x-rust" {
+		t.Errorf("summary = %+v", s)
 	}
-	meta, err := serializable.AppendJSON(nil, returned.Resource.Meta)
+	meta, err := serializable.AppendJSON(nil, link.Meta())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(meta) != `{"a":1,"b":2}` {
 		t.Errorf("meta = %s, want its keys sorted", meta)
 	}
-	if returned.Content != nil {
-		t.Errorf("a link came with content %v", returned.Content)
-	}
 }
 
-// An embedded text resource comes with its text.
+// An embedded text resource keeps its text in an asset, and is named by the
+// last segment of its URI. One for the user alone says so.
 func TestEmbeddedTextResourceComesWithItsText(t *testing.T) {
-	gateway := &Gateway{}
+	gateway := &Gateway{assetStore: memstore.New()}
 
 	response, err := gateway.CreateToolCallResponse(context.Background(), "conn", toolResult(t, `{
 		"content": [
-			{"type": "resource", "resource": {"uri": "report://7", "mimeType": "application/vnd.example.report+json", "text": "{\"total\":3}"}}
+			{"type": "resource", "resource": {"uri": "report://7/summary.json", "mimeType": "application/vnd.example.report+json", "text": "{\"total\":3}"}},
+			{"type": "resource", "resource": {"uri": "report://7/chart.png", "mimeType": "image/png", "blob": "cG5n"}, "annotations": {"audience": ["user"]}}
 		]
 	}`))
 	if err != nil {
 		t.Fatalf("CreateToolCallResponse: %v", err)
 	}
-	returned, ok := response.Output[0].(*resource.Returned)
+	embedded, ok := response.Output[0].(*resource.Embedded)
 	if !ok {
-		t.Fatalf("output 0 is %T, want a returned resource", response.Output[0])
+		t.Fatalf("output 0 is %T, want an embedded resource", response.Output[0])
 	}
-	if returned.Resource.URI != "report://7" || returned.Resource.MimeType != "application/vnd.example.report+json" {
-		t.Errorf("resource = %+v", returned.Resource)
+	if s := embedded.Summary(); embedded.URI() != "report://7/summary.json" || s.Name != "summary.json" || s.MediaType != "application/vnd.example.report+json" || embedded.UserOnly() {
+		t.Errorf("resource = %s %+v, user only %v", embedded.URI(), s, embedded.UserOnly())
 	}
-	if returned.Content != serializable.VString(`{"total":3}`) {
-		t.Errorf("content = %v, want the text", returned.Content)
+	if data, err := asset.ReadAll(context.Background(), embedded.Asset()); err != nil || string(data) != `{"total":3}` {
+		t.Errorf("content = %q, %v, want the text", data, err)
+	}
+	chart, ok := response.Output[1].(*resource.Embedded)
+	if !ok || !chart.UserOnly() {
+		t.Fatalf("output 1 is %T, want an embedded resource only for the user", response.Output[1])
+	}
+	if data, err := asset.ReadAll(context.Background(), chart.Asset()); err != nil || string(data) != "png" {
+		t.Errorf("chart content = %q, %v, want the bytes", data, err)
 	}
 }
 

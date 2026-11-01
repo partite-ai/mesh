@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
@@ -77,7 +78,14 @@ func (p bedrockProvider) NewModel(ctx context.Context, c *ModelProviderConfig, p
 	if familyOf(baseModelID) == familyClaude {
 		return newClaudeModel(p.anthropicClient(c), profile, options, baseModelID), nil
 	}
-	return &converseModel{client: p.runtimeClient(c), profile: profile, options: options}, nil
+	return &converseModel{
+		client:  p.runtimeClient(c),
+		profile: profile,
+		options: options,
+		// Converse takes an image in a tool result only from Amazon Nova and
+		// Claude, and Claude is served through the Anthropic API.
+		takesImagesInToolResults: strings.HasPrefix(withoutGeoPrefix(baseModelID), "amazon.nova"),
+	}, nil
 }
 
 // pricedAs prices a request by the base model ID. An application inference

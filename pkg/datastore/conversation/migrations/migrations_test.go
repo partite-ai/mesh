@@ -9,7 +9,6 @@ import (
 	_ "modernc.org/sqlite"
 
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
 
 // Traces map hops to checkpoints by id, so the checkpoints written after the
@@ -55,9 +54,9 @@ func TestImmutableCheckpointsContinueTheOldIDs(t *testing.T) {
 	}
 }
 
-// An asset a resource is held in is linked to that resource's conversation.
-// An asset no resource names is left unlinked.
-func TestLinkAssets(t *testing.T) {
+// A resource held in an asset becomes a file that names its asset. A server
+// resource becomes a link, with no asset.
+func TestFillResourceAssets(t *testing.T) {
 	dsn := "file:" + url.PathEscape(filepath.Join(t.TempDir(), "test.db")) + "?_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -69,15 +68,15 @@ func TestLinkAssets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider: %v", err)
 	}
-	if _, err := provider.UpTo(t.Context(), assetsLinked-1); err != nil {
-		t.Fatalf("migrate up to the links: %v", err)
+	// 20261030000002 is the last migration before the resource kinds.
+	if _, err := provider.UpTo(t.Context(), 20261030000002); err != nil {
+		t.Fatalf("migrate up to the resource kinds: %v", err)
 	}
-	held := resource.AssetURI(convdb.AssetID(1).ExternalRepresentation())
+	assetURI := (&url.URL{Scheme: "asset", Host: convdb.AssetID(1).ExternalRepresentation()}).String()
 	for _, stmt := range []string{
 		`INSERT INTO conversation (mesh_id, mesh_version_id, created_at, updated_at) VALUES ('1', '10', '2026-01-01', '2026-01-01')`,
 		`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, created_at) VALUES (1, 1, 'a.png', 1, x'00', '2026-01-01')`,
-		`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, created_at) VALUES (2, 1, '', 1, x'00', '2026-01-01')`,
-		`INSERT INTO conversation_resource (conversation_id, handle, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'asset', '` + held + `', '', '', '', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'asset', '` + assetURI + `', '', '', '', '2026-01-01')`,
 		`INSERT INTO conversation_resource (conversation_id, handle, source, uri, name, description, mime_type, created_at) VALUES (1, 'r2', 'mcp://server', 'file:///x', '', '', '', '2026-01-01')`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
@@ -89,20 +88,28 @@ func TestLinkAssets(t *testing.T) {
 		t.Fatalf("apply the migration: %v", err)
 	}
 
-	rows, err := db.Query(`SELECT conversation_id, asset_id FROM conversation_asset_link`)
+	rows, err := db.Query(`SELECT handle, kind, asset_id FROM conversation_resource ORDER BY handle`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var links [][2]int64
+	type row struct {
+		handle, kind string
+		assetID      sql.NullInt64
+	}
+	var got []row
 	for rows.Next() {
-		var link [2]int64
-		if err := rows.Scan(&link[0], &link[1]); err != nil {
+		var r row
+		if err := rows.Scan(&r.handle, &r.kind, &r.assetID); err != nil {
 			t.Fatal(err)
 		}
-		links = append(links, link)
+		got = append(got, r)
 	}
-	if len(links) != 1 || links[0] != [2]int64{1, 1} {
-		t.Fatalf("links = %v, want only conversation 1 to asset 1", links)
+	want := []row{
+		{"r1", "file", sql.NullInt64{Int64: 1, Valid: true}},
+		{"r2", "link", sql.NullInt64{}},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("resources = %v, want %v", got, want)
 	}
 }

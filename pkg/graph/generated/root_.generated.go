@@ -1561,11 +1561,14 @@ type ComplexityRoot struct {
 		Description func(childComplexity int) int
 		Handle      func(childComplexity int) int
 		ID          func(childComplexity int) int
+		Kind        func(childComplexity int) int
 		Meta        func(childComplexity int) int
 		MimeType    func(childComplexity int) int
 		Name        func(childComplexity int) int
+		Of          func(childComplexity int) int
 		Source      func(childComplexity int) int
 		URI         func(childComplexity int) int
+		UserOnly    func(childComplexity int) int
 	}
 
 	ResourcePart struct {
@@ -9557,6 +9560,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Resource.ID(childComplexity), true
 
+	case "Resource.kind":
+		if e.ComplexityRoot.Resource.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Kind(childComplexity), true
+
 	case "Resource.meta":
 		if e.ComplexityRoot.Resource.Meta == nil {
 			break
@@ -9578,6 +9588,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Resource.Name(childComplexity), true
 
+	case "Resource.of":
+		if e.ComplexityRoot.Resource.Of == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.Of(childComplexity), true
+
 	case "Resource.source":
 		if e.ComplexityRoot.Resource.Source == nil {
 			break
@@ -9591,6 +9608,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Resource.URI(childComplexity), true
+
+	case "Resource.userOnly":
+		if e.ComplexityRoot.Resource.UserOnly == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Resource.UserOnly(childComplexity), true
 
 	case "ResourcePart.description":
 		if e.ComplexityRoot.ResourcePart.Description == nil {
@@ -12243,7 +12267,7 @@ type MeshSnapshot
   links: [LinkSnapshot!]!
 }
 
-"A resource in a conversation: one a tool returned, or one mesh made, such as an attached file."
+"A resource in a conversation: a file attached to a request, an image or audio a tool returned, a server resource, or what a read returned."
 type Resource
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResource"
@@ -12251,9 +12275,16 @@ type Resource
   id: ConversationResourceID!
   "How the agent refers to the resource, such as r1."
   handle: String!
-  "Where the resource is read from: mcp://<connection>, or asset for one mesh made."
+  "What kind of resource it is: file, tool_media, embedded, link or read_result."
+  kind: String!
+  "The MCP connection of a resource a server returned, as mcp://<connection>. Empty for one mesh made."
   source: String!
+  "The server's URI of an embedded resource or a link."
   uri: String!
+  "Whether the resource is only for the user. The agent never sees it."
+  userOnly: Boolean!
+  "For a read result, the handle of the resource it read."
+  of: String
   name: String!
   description: String!
   mimeType: String!
@@ -19070,10 +19101,16 @@ func (ec *executionContext) childFields_Resource(ctx context.Context, field grap
 		return ec.fieldContext_Resource_id(ctx, field)
 	case "handle":
 		return ec.fieldContext_Resource_handle(ctx, field)
+	case "kind":
+		return ec.fieldContext_Resource_kind(ctx, field)
 	case "source":
 		return ec.fieldContext_Resource_source(ctx, field)
 	case "uri":
 		return ec.fieldContext_Resource_uri(ctx, field)
+	case "userOnly":
+		return ec.fieldContext_Resource_userOnly(ctx, field)
+	case "of":
+		return ec.fieldContext_Resource_of(ctx, field)
 	case "name":
 		return ec.fieldContext_Resource_name(ctx, field)
 	case "description":

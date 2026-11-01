@@ -3,54 +3,50 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"net/url"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
 
-// linkAssets links each asset a resource is held in to that resource's
-// conversation. An asset that is only the content of a resource, such as the
-// bytes of a resource a tool embedded or a read returned, has no resource
-// naming it and is left unlinked. The ids in resource URIs are encrypted, so
-// this runs in Go rather than SQL.
-func linkAssets(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT conversation_id, uri FROM conversation_resource WHERE source = ?`, resource.SourceAsset)
+// fillResourceAssets names, on each resource held in an asset, the asset that
+// holds it. The ids in the resources' asset:// URIs are encrypted, so this runs
+// in Go rather than SQL.
+func fillResourceAssets(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id, uri FROM conversation_resource WHERE source = 'asset'`)
 	if err != nil {
 		return err
 	}
-	type link struct {
-		conversationID int64
-		assetID        int64
+	type resourceAsset struct {
+		resourceID int64
+		assetID    int64
 	}
-	var links []link
+	var found []resourceAsset
 	for rows.Next() {
-		var conversationID int64
+		var resourceID int64
 		var uri string
-		if err := rows.Scan(&conversationID, &uri); err != nil {
+		if err := rows.Scan(&resourceID, &uri); err != nil {
 			rows.Close()
 			return err
 		}
-		external, ok := resource.AssetOf(&resource.Descriptor{Source: resource.SourceAsset, URI: uri})
-		if !ok {
+		// The id in an asset://<id> URI is the asset's encrypted external id.
+		u, err := url.Parse(uri)
+		if err != nil || u.Scheme != "asset" || u.Host == "" {
 			continue
 		}
-		assetID, err := common.ParseID[convdb.Asset](external)
+		assetID, err := common.ParseID[convdb.Asset](u.Host)
 		if err != nil {
 			continue
 		}
-		links = append(links, link{conversationID, int64(assetID)})
+		found = append(found, resourceAsset{resourceID, int64(assetID)})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
 
-	for _, l := range links {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO conversation_asset_link (conversation_id, asset_id)
-			SELECT ?, id FROM conversation_asset WHERE id = ?
-			ON CONFLICT DO NOTHING`, l.conversationID, l.assetID); err != nil {
+	for _, r := range found {
+		if _, err := tx.ExecContext(ctx, `UPDATE conversation_resource SET asset_id = ? WHERE id = ?`, r.assetID, r.resourceID); err != nil {
 			return err
 		}
 	}

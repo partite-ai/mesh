@@ -18,13 +18,13 @@ import (
 const resourceQueryKey = "resource"
 
 // canTakeResources reports whether the conversation holds, for each of a
-// tool's resource parameters, a resource a server returned of a media type
-// the parameter takes. A tool that can't take them yet isn't offered.
-func canTakeResources(parameters map[string][]string, held []*resource.Resource) bool {
+// tool's resource parameters, a resource the parameter takes. A tool that
+// can't take them yet isn't offered.
+func canTakeResources(parameters map[string][]string, resources []resource.Handle) bool {
 	for _, mediaTypes := range parameters {
 		taken := false
-		for _, r := range held {
-			if r.FromServer() && takesMediaType(mediaTypes, r.MimeType) {
+		for _, h := range resources {
+			if _, ok := resourceArgumentURI(h, mediaTypes); ok {
 				taken = true
 				break
 			}
@@ -34,6 +34,18 @@ func canTakeResources(parameters map[string][]string, held []*resource.Resource)
 		}
 	}
 	return true
+}
+
+// resourceArgumentURI returns the URI a tool is handed in place of a handle, for a
+// parameter that takes these media types: the URI of a resource things outside
+// mesh can resolve, of a media type the parameter takes. A resource only for
+// the user is never handed over, since the agent never saw it.
+func resourceArgumentURI(h resource.Handle, mediaTypes []string) (string, bool) {
+	addressable, ok := h.Resource().(resource.Addressable)
+	if !ok || addressable.UserOnly() || !takesMediaType(mediaTypes, addressable.Summary().MediaType) {
+		return "", false
+	}
+	return addressable.URI(), true
 }
 
 // addResourceParameters names a tool's resource parameters in the query of
@@ -60,10 +72,10 @@ func resourceParametersFromURL(toolURL *url.URL) map[string][]string {
 
 // resolveResourceArguments checks each argument that takes a resource, and
 // replaces the handle the agent passed with the resource's URI. The handle
-// must name a resource of the conversation that a server returned, of a media
-// type the parameter takes. A call that fails is refused with the handles the
-// parameter takes, so the model can correct itself.
-func resolveResourceArguments(held []*resource.Resource, parameters map[string][]string, args serializable.VMap) (serializable.VMap, error) {
+// must name a resource of the conversation with a URI things outside mesh can
+// resolve, of a media type the parameter takes. A call that fails is refused
+// with the handles the parameter takes, so the model can correct itself.
+func resolveResourceArguments(resources []resource.Handle, parameters map[string][]string, args serializable.VMap) (serializable.VMap, error) {
 	properties := make([]serializable.ObjectProperty, 0)
 	for name, value := range args.Items() {
 		mediaTypes, takesResource := parameters[name]
@@ -72,23 +84,17 @@ func resolveResourceArguments(held []*resource.Resource, parameters map[string][
 			continue
 		}
 		handle, _ := value.(serializable.VString)
-		found := heldResource(held, string(handle))
-		if found == nil || !found.FromServer() || !takesMediaType(mediaTypes, found.MimeType) {
-			message := refusedHandle(held, name, string(handle), mediaTypes)
+		uri, ok := "", false
+		if found, exists := resource.Find(resources, string(handle)); exists {
+			uri, ok = resourceArgumentURI(found, mediaTypes)
+		}
+		if !ok {
+			message := refusedHandle(resources, name, string(handle), mediaTypes)
 			return nil, errors.Enhanced(errors.New(message)).WithUserMessage(message)
 		}
-		properties = append(properties, serializable.ObjectProperty{Key: name, Value: serializable.VString(found.URI)})
+		properties = append(properties, serializable.ObjectProperty{Key: name, Value: serializable.VString(uri)})
 	}
 	return serializable.NewMap(properties...), nil
-}
-
-func heldResource(held []*resource.Resource, handle string) *resource.Resource {
-	for _, r := range held {
-		if r.Handle == handle {
-			return r
-		}
-	}
-	return nil
 }
 
 func takesMediaType(declared []string, actual string) bool {
@@ -100,11 +106,11 @@ func takesMediaType(declared []string, actual string) bool {
 	return false
 }
 
-func refusedHandle(held []*resource.Resource, parameter, handle string, mediaTypes []string) string {
+func refusedHandle(resources []resource.Handle, parameter, handle string, mediaTypes []string) string {
 	var valid []string
-	for _, r := range held {
-		if r.FromServer() && takesMediaType(mediaTypes, r.MimeType) {
-			valid = append(valid, r.Handle)
+	for _, h := range resources {
+		if _, ok := resourceArgumentURI(h, mediaTypes); ok {
+			valid = append(valid, h.ID())
 		}
 	}
 	if len(valid) == 0 {

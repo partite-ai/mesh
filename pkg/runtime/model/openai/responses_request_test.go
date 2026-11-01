@@ -12,6 +12,7 @@ import (
 	"github.com/openai/openai-go/responses"
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -170,19 +171,17 @@ func TestReasoningItemsWithoutEncryptedContentAreLeftOut(t *testing.T) {
 // A tool output with an image is a list of content items. One with text only
 // stays a string.
 func TestToolOutputCarriesImages(t *testing.T) {
-	contents := map[string]*resource.Content{
-		"img": {MimeType: "image/png", Blob: []byte("png")},
+	resources := model.NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewToolMedia(assettest.New("a1", "image/png", []byte("png")), "conn", false)),
+	}, resourceContentRenderMode)
+	withImage := model.NewToolOutputPart("call_1", []serializable.Value{serializable.VString("a chart"), resource.Reference("r1")}, false)
+	if err := resources.LoadContent(context.Background(), []model.MessagePart{withImage}); err != nil {
+		t.Fatal(err)
 	}
-	resources := model.NewResources(context.Background(), nil, func(ctx context.Context, id string) (*resource.Content, error) {
-		if content, ok := contents[id]; ok {
-			return content, nil
-		}
-		return nil, fmt.Errorf("no asset %s", id)
-	}, 0)
 
 	var encoder partEncoder
-	encoder.EncodeResources(resources)
-	encoder.EncodeToolOutput("call_1", []serializable.Value{serializable.VString("a chart"), resource.AssetReference("img")}, false)
+	model.NewResourcesPart(resources).EncodeMessagePart(&encoder)
+	withImage.EncodeMessagePart(&encoder)
 	encoder.EncodeToolOutput("call_2", []serializable.Value{serializable.VString("plain")}, false)
 	params, err := encoder.CreateRequest(context.Background())
 	if err != nil {
@@ -202,12 +201,12 @@ func TestToolOutputCarriesImages(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("items = %s", raw)
 	}
-	var withImage []map[string]any
-	if err := json.Unmarshal(items[0].Output, &withImage); err != nil {
+	var withImageItems []map[string]any
+	if err := json.Unmarshal(items[0].Output, &withImageItems); err != nil {
 		t.Fatalf("output with an image is not a list: %s", items[0].Output)
 	}
-	if len(withImage) != 2 || withImage[0]["type"] != "input_text" || withImage[1]["type"] != "input_image" ||
-		!strings.HasPrefix(fmt.Sprint(withImage[1]["image_url"]), "data:image/png;base64,") {
+	if len(withImageItems) != 3 || withImageItems[0]["type"] != "input_text" || withImageItems[1]["type"] != "input_text" || withImageItems[2]["type"] != "input_image" ||
+		!strings.HasPrefix(fmt.Sprint(withImageItems[2]["image_url"]), "data:image/png;base64,") {
 		t.Errorf("output = %s", items[0].Output)
 	}
 	var plain string

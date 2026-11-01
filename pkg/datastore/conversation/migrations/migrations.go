@@ -14,9 +14,9 @@ import (
 //go:embed */*.sql
 var migrationsFS embed.FS
 
-// assetsLinked is the migration that links the assets already stored into the
-// conversations whose resources hold them.
-const assetsLinked = 20261030000003
+// resourceAssetsFilled is the migration that names, on each resource already
+// held in an asset, the asset that holds it.
+const resourceAssetsFilled = 20261031000002
 
 func Migrate(db *sql.DB, driverName string) error {
 	provider, err := newProvider(db, driverName)
@@ -39,6 +39,7 @@ func newProvider(db *sql.DB, driverName string) (*goose.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	linkAssets := goose.NewGoMigration(assetsLinked, &goose.GoFunc{RunTx: linkAssets}, nil)
-	return goose.NewProvider("", db, files, goose.WithStore(store), goose.WithGoMigrations(linkAssets))
+	return goose.NewProvider("", db, files, goose.WithStore(store), goose.WithGoMigrations(
+		goose.NewGoMigration(resourceAssetsFilled, &goose.GoFunc{RunTx: fillResourceAssets}, nil),
+	))
 }

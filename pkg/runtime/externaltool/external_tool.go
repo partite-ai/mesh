@@ -68,10 +68,10 @@ type ResumeResponse struct {
 var ErrNeverSuspends = errors.New("the tool never suspends, so there is no call to resume")
 
 // CallResponse represents the response from an external tool call. It contains the output of the
-// tool, each item either a serializable.Value or a *resource.Returned, and a boolean indicating
+// tool, each item either a serializable.Value or a resource.Resource, and a boolean indicating
 // whether the call resulted in an error.
 type CallResponse struct {
-	Output  []any // Either a serializable.Value or a *resource.Returned
+	Output  []any // Either a serializable.Value or a resource.Resource
 	IsError bool
 }
 

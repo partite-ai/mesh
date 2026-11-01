@@ -148,8 +148,8 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 }
 
 // EncodeUserPromptPart writes a part of the turn's input. Each resource it
-// refers to follows it, as its element and, for a resource whose bytes mesh
-// holds, its content as a native block.
+// refers to follows it, as its element, with media content as a native block
+// after it.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 	var de dataEncoder
 	data.Encode(&de)
@@ -160,19 +160,12 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 
 	blocks := []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock(de.value)}
 	for _, handle := range model.ResourceHandles(data) {
-		held, ok := e.resources.Resource(handle)
-		if !ok {
-			blocks = append(blocks, anthropic.NewTextBlock(model.UnknownResourceElement(handle)))
-			continue
+		instruction, err := e.resources.RenderInstruction(handle, model.ResourceLocationInput)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			blocks = append(blocks, anthropic.NewTextBlock(text))
 		}
-		shown, err := e.resources.ShowInInput(held, contentLimits)
-		if err != nil {
-			e.err = err
-			return
-		}
-		blocks = append(blocks, anthropic.NewTextBlock(shown.Element))
-		if shown.Content != nil {
-			blocks = append(blocks, messageContentBlock(shown.Content))
+		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
+			blocks = append(blocks, messageContentBlock(instruction.Summary.MediaType, instruction.Content))
 		}
 	}
 
@@ -203,27 +196,29 @@ func (e *partEncoder) EncodeModelResponsePart(p model.ModelResponsePart) {
 }
 
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
-	items, err := e.resources.ToolOutputItems(output)
-	if err != nil {
-		e.err = err
-		return
-	}
-	parts := make([]anthropic.ToolResultBlockParamContentUnion, 0, len(items))
-	for _, item := range items {
-		if item.AssetID == "" {
+	parts := make([]anthropic.ToolResultBlockParamContentUnion, 0, len(output))
+	for _, value := range output {
+		ref, ok := value.(serializable.VReference)
+		if !ok || ref.Type() != resource.ReferenceType {
+			text, err := model.ToolOutputValueText(value)
+			if err != nil {
+				e.err = err
+				return
+			}
 			parts = append(parts, anthropic.ToolResultBlockParamContentUnion{
 				OfText: &anthropic.TextBlockParam{
-					Text: fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, item.Text),
+					Text: fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text),
 				},
 			})
 			continue
 		}
-		content, err := e.resources.ReadAsset(item.AssetID)
-		if err != nil {
-			e.err = err
-			return
+		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			parts = append(parts, anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: text}})
 		}
-		parts = append(parts, toolResultContentBlock(content))
+		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
+			parts = append(parts, toolResultContentBlock(instruction.Summary.MediaType, instruction.Content))
+		}
 	}
 
 	content := anthropic.ContentBlockParamUnion{
@@ -367,21 +362,18 @@ const (
 	maxPDFBytes   = 32 << 20
 )
 
-// contentLimits is what Anthropic can be shown, in a message and in a tool
-// result alike.
-var contentLimits = model.ContentLimits{
-	Takes: func(mediaType string) bool {
-		return isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType)
-	},
-	Fits: func(content *resource.Content) bool {
-		switch {
-		case isImage(content.MimeType):
-			return len(content.Blob) <= maxImageBytes
-		case isPDF(content.MimeType):
-			return len(content.Blob) <= maxPDFBytes
-		}
-		return true
-	},
+// resourceContentRenderMode is how Anthropic renders content, in a message and
+// in a tool result alike: images, PDFs and text, up to their size limits.
+func resourceContentRenderMode(summary resource.Summary, _ model.ResourceLocation) model.ResourceContentRenderMode {
+	mediaType := summary.MediaType
+	var maxBytes int64
+	switch {
+	case isImage(mediaType):
+		maxBytes = maxImageBytes
+	case isPDF(mediaType):
+		maxBytes = maxPDFBytes
+	}
+	return model.DecideResourceContentRenderMode(summary, isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType), maxBytes)
 }
 
 func isImage(mediaType string) bool {
@@ -404,41 +396,38 @@ func normalized(mediaType string) string {
 	return n
 }
 
-// messageContentBlock is content as the block a message holds it in.
-func messageContentBlock(content *resource.Content) anthropic.ContentBlockParamUnion {
+// messageContentBlock is media content as the block a message holds it in.
+func messageContentBlock(mediaType string, data []byte) anthropic.ContentBlockParamUnion {
 	switch {
-	case isImage(content.MimeType) && contentLimits.Fits(content):
-		return anthropic.ContentBlockParamUnion{OfImage: imageBlock(content)}
-	case isPDF(content.MimeType) && contentLimits.Fits(content):
-		return anthropic.ContentBlockParamUnion{OfDocument: documentBlock(content)}
-	case resource.IsText(content.MimeType):
-		return anthropic.NewTextBlock(content.Text)
+	case isImage(mediaType):
+		return anthropic.ContentBlockParamUnion{OfImage: imageBlock(mediaType, data)}
+	case isPDF(mediaType):
+		return anthropic.ContentBlockParamUnion{OfDocument: documentBlock(data)}
 	}
-	return anthropic.NewTextBlock(model.CannotShowContent(content.MimeType))
+	return anthropic.NewTextBlock(model.CannotShowContent(mediaType))
 }
 
-// toolResultContentBlock is content as the block a tool result holds it in.
-func toolResultContentBlock(content *resource.Content) anthropic.ToolResultBlockParamContentUnion {
+// toolResultContentBlock is media content as the block a tool result holds it
+// in.
+func toolResultContentBlock(mediaType string, data []byte) anthropic.ToolResultBlockParamContentUnion {
 	switch {
-	case isImage(content.MimeType) && contentLimits.Fits(content):
-		return anthropic.ToolResultBlockParamContentUnion{OfImage: imageBlock(content)}
-	case isPDF(content.MimeType) && contentLimits.Fits(content):
-		return anthropic.ToolResultBlockParamContentUnion{OfDocument: documentBlock(content)}
-	case resource.IsText(content.MimeType):
-		return anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: content.Text}}
+	case isImage(mediaType):
+		return anthropic.ToolResultBlockParamContentUnion{OfImage: imageBlock(mediaType, data)}
+	case isPDF(mediaType):
+		return anthropic.ToolResultBlockParamContentUnion{OfDocument: documentBlock(data)}
 	}
-	return anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: model.CannotShowContent(content.MimeType)}}
+	return anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: model.CannotShowContent(mediaType)}}
 }
 
-func imageBlock(content *resource.Content) *anthropic.ImageBlockParam {
+func imageBlock(mediaType string, data []byte) *anthropic.ImageBlockParam {
 	return &anthropic.ImageBlockParam{Source: anthropic.ImageBlockParamSourceUnion{OfBase64: &anthropic.Base64ImageSourceParam{
-		Data:      base64.StdEncoding.EncodeToString(content.Blob),
-		MediaType: anthropic.Base64ImageSourceMediaType(normalized(content.MimeType)),
+		Data:      base64.StdEncoding.EncodeToString(data),
+		MediaType: anthropic.Base64ImageSourceMediaType(normalized(mediaType)),
 	}}}
 }
 
-func documentBlock(content *resource.Content) *anthropic.DocumentBlockParam {
+func documentBlock(data []byte) *anthropic.DocumentBlockParam {
 	return &anthropic.DocumentBlockParam{Source: anthropic.DocumentBlockParamSourceUnion{OfBase64: &anthropic.Base64PDFSourceParam{
-		Data: base64.StdEncoding.EncodeToString(content.Blob),
+		Data: base64.StdEncoding.EncodeToString(data),
 	}}}
 }

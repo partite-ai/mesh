@@ -83,6 +83,7 @@ func tagsMatch(required []MatchTag, tags map[string]string) bool {
 // errorModel is what ModelFor returns when it cannot build a model. Its
 // methods return the error, because ModelFor itself cannot.
 type errorModel struct {
+	model.RendersAllResourceContent
 	e error
 }
 

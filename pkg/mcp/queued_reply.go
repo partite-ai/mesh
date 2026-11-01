@@ -86,7 +86,7 @@ func (g *Gateway) queuedReplyResponse(ctx context.Context, message json.RawMessa
 	if err := json.Unmarshal(response.Result, &result); err != nil {
 		return unreadableReply(fmt.Errorf("the resource read result: %w", err)), nil
 	}
-	output, err := g.readOutput(ctx, read.Handle, &result, read.Offset, read.Limit)
+	output, err := g.readOutput(ctx, connectionID, read, &result)
 	if err != nil {
 		return nil, err
 	}

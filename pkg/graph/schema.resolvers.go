@@ -801,7 +801,7 @@ func (r *memoryInteractionProfileResolver) QueryTools(ctx context.Context, obj *
 				TokenBudget: level.TokenBudget,
 			})
 		}
-		held := &model.MemoryQueryTool{
+		queryTool := &model.MemoryQueryTool{
 			ToolName:     tool.ToolName,
 			Description:  tool.Description,
 			RecordTypes:  types,
@@ -810,9 +810,9 @@ func (r *memoryInteractionProfileResolver) QueryTools(ctx context.Context, obj *
 		}
 		if tool.TokenBudget > 0 {
 			budget := tool.TokenBudget
-			held.TokenBudget = &budget
+			queryTool.TokenBudget = &budget
 		}
-		out = append(out, held)
+		out = append(out, queryTool)
 	}
 	return out, nil
 }
@@ -823,11 +823,11 @@ func (r *memoryInteractionProfileResolver) WriteTools(ctx context.Context, obj *
 	for _, tool := range obj.WriteTools {
 		mappings := make([]*model.MemoryTagMapping, 0, len(tool.TagMappings))
 		for _, mapping := range tool.TagMappings {
-			held, err := apiMemoryTagMapping(mapping)
+			apiMapping, err := apiMemoryTagMapping(mapping)
 			if err != nil {
 				return nil, err
 			}
-			mappings = append(mappings, held)
+			mappings = append(mappings, apiMapping)
 		}
 		out = append(out, &model.MemoryWriteTool{
 			ToolName:    tool.ToolName,
@@ -1998,44 +1998,44 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 
 	// The agents come first, because the inputs and the links name them.
 	agents := make(map[string]meshAgent, len(input.Agents.Value()))
-	for _, held := range input.Agents.Value() {
-		version, err := r.CreateAgent(ctx, *held)
+	for _, newAgent := range input.Agents.Value() {
+		version, err := r.CreateAgent(ctx, *newAgent)
 		if err != nil {
 			log.Error(ctx, "failed to create the agent of a mesh",
-				"mesh", mesh.ID, "agent", held.Name, "error", err)
+				"mesh", mesh.ID, "agent", newAgent.Name, "error", err)
 			return nil, err
 		}
-		agents[held.Name] = meshAgent{id: version.AgentID, version: version.ID}
+		agents[newAgent.Name] = meshAgent{id: version.AgentID, version: version.ID}
 	}
 
-	for _, held := range input.Inputs.Value() {
-		agentID, err := meshAgentOf(agents, held.AgentID, held.AgentName, "input "+held.Name)
+	for _, newInput := range input.Inputs.Value() {
+		agentID, err := meshAgentOf(agents, newInput.AgentID, newInput.AgentName, "input "+newInput.Name)
 		if err != nil {
 			return nil, err
 		}
 		if _, err := r.AddMeshInput(ctx, mesh.ID, model.NewInput{
-			Name:      held.Name,
-			Responses: held.Responses,
+			Name:      newInput.Name,
+			Responses: newInput.Responses,
 			AgentID:   graphql.OmittableOf(&agentID.id),
 		}); err != nil {
 			return nil, err
 		}
 	}
 
-	for _, held := range input.Links.Value() {
-		from, err := meshAgentOf(agents, held.FromAgentID, held.FromAgentName, "link "+held.Name)
+	for _, newLink := range input.Links.Value() {
+		from, err := meshAgentOf(agents, newLink.FromAgentID, newLink.FromAgentName, "link "+newLink.Name)
 		if err != nil {
 			return nil, err
 		}
-		to, err := meshAgentOf(agents, held.ToAgentID, held.ToAgentName, "link "+held.Name)
+		to, err := meshAgentOf(agents, newLink.ToAgentID, newLink.ToAgentName, "link "+newLink.Name)
 		if err != nil {
 			return nil, err
 		}
 		link := model.NewLink{
-			Name:             held.Name,
-			Description:      held.Description,
-			TransfersControl: held.TransfersControl,
-			Responses:        held.Responses,
+			Name:             newLink.Name,
+			Description:      newLink.Description,
+			TransfersControl: newLink.TransfersControl,
+			Responses:        newLink.Responses,
 			FromAgentID:      from.id,
 			ToAgentID:        graphql.OmittableOf(&to.id),
 		}
@@ -4791,7 +4791,7 @@ func (r *mutationResolver) CreateMemoryStore(ctx context.Context, input model.Ne
 
 // UpdateMemoryStore is the resolver for the updateMemoryStore field.
 func (r *mutationResolver) UpdateMemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) (*configuration.MemoryStore, error) {
-	held, err := log.Check(
+	existingStore, err := log.Check(
 		r.memoryStoreQueries.GetMemoryStore(ctx, id),
 	).LogError(ctx, "failed to get memory store", "memoryStoreID", id)
 	if err != nil {
@@ -4814,11 +4814,11 @@ func (r *mutationResolver) UpdateMemoryStore(ctx context.Context, id common.Enti
 	// Check the store as it will be after the update, scopes included. So you
 	// can clear the embedding profile in the same call that turns off the
 	// scopes needing it, but not on its own.
-	indexMessages := held.IndexConversationMessages
+	indexMessages := existingStore.IndexConversationMessages
 	if on := input.IndexConversationMessages.Value(); input.IndexConversationMessages.IsSet() && on != nil {
 		indexMessages = *on
 	}
-	hasProfile := held.EmbeddingProfileID.HasValue()
+	hasProfile := existingStore.EmbeddingProfileID.HasValue()
 	if input.EmbeddingProfileID.IsSet() {
 		hasProfile = input.EmbeddingProfileID.Value() != nil
 	}
@@ -4912,13 +4912,13 @@ func (r *mutationResolver) CreateMemoryStoreScope(ctx context.Context, memorySto
 
 // UpdateMemoryStoreScope is the resolver for the updateMemoryStoreScope field.
 func (r *mutationResolver) UpdateMemoryStoreScope(ctx context.Context, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) (*configuration.MemoryStoreScope, error) {
-	held, err := log.Check(
+	existingScope, err := log.Check(
 		r.memoryStoreScopeQueries.GetMemoryStoreScope(ctx, id),
 	).LogError(ctx, "failed to get memory scope", "memoryStoreScopeID", id)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMemoryScopeChange(held, input); err != nil {
+	if err := checkMemoryScopeChange(existingScope, input); err != nil {
 		return nil, err
 	}
 	params, err := memoryScopeUpdateParams(input)
@@ -4930,13 +4930,13 @@ func (r *mutationResolver) UpdateMemoryStoreScope(ctx context.Context, id common
 	// profile, just as creating such a scope does. Use an update of the store
 	// to change both at once.
 	store, err := log.Check(
-		r.memoryStoreQueries.GetMemoryStore(ctx, held.MemoryStoreID),
-	).LogError(ctx, "failed to get memory store", "memoryStoreID", held.MemoryStoreID)
+		r.memoryStoreQueries.GetMemoryStore(ctx, existingScope.MemoryStoreID),
+	).LogError(ctx, "failed to get memory store", "memoryStoreID", existingScope.MemoryStoreID)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkMemoryStoreEmbedding(store.IndexConversationMessages,
-		store.EmbeddingProfileID.HasValue(), memoryScopeWorkAfter(held, input)); err != nil {
+		store.EmbeddingProfileID.HasValue(), memoryScopeWorkAfter(existingScope, input)); err != nil {
 		return nil, err
 	}
 
@@ -5056,7 +5056,7 @@ func (r *mutationResolver) CreateMemoryInteractionProfile(ctx context.Context, i
 
 // UpdateMemoryInteractionProfile is the resolver for the updateMemoryInteractionProfile field.
 func (r *mutationResolver) UpdateMemoryInteractionProfile(ctx context.Context, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) (*configuration.MemoryInteractionProfile, error) {
-	held, err := log.Check(
+	existingProfile, err := log.Check(
 		r.memoryInteractionProfileQueries.GetMemoryInteractionProfile(ctx, id),
 	).LogError(ctx, "failed to get memory interaction profile", "memoryInteractionProfileID", id)
 	if err != nil {
@@ -5071,7 +5071,7 @@ func (r *mutationResolver) UpdateMemoryInteractionProfile(ctx context.Context, i
 
 	// The rules run across the whole profile, so what the update leaves alone
 	// is read from the profile as it stands.
-	want := *held
+	want := *existingProfile
 	if input.Name.IsSet() && input.Name.Value() != nil {
 		want.Name = *input.Name.Value()
 	}
@@ -6626,11 +6626,11 @@ func (r *queryResolver) MemoryRecall(ctx context.Context, memoryStoreID common.E
 	}
 	types := make([]mnemonic.RecordType, 0, len(recordTypes))
 	for _, kind := range recordTypes {
-		held, err := memoryRecordTypeOf(kind)
+		recordType, err := memoryRecordTypeOf(kind)
 		if err != nil {
 			return nil, err
 		}
-		types = append(types, mnemonic.RecordType(held))
+		types = append(types, mnemonic.RecordType(recordType))
 	}
 
 	ask := mnemonic.RecallQuery{
@@ -6647,8 +6647,8 @@ func (r *queryResolver) MemoryRecall(ctx context.Context, memoryStoreID common.E
 		// rather than left to the engine's own.
 		ask.MinSimilarity = optional.Of(*minSimilarity)
 	}
-	if held := memoryTagOf(tag); held.HasValue() {
-		ask.Tags = []mnemonic.TagMatch{mnemonic.MatchTag(held.Value().Key, held.Value().Value)}
+	if filterTag := memoryTagOf(tag); filterTag.HasValue() {
+		ask.Tags = []mnemonic.TagMatch{mnemonic.MatchTag(filterTag.Value().Key, filterTag.Value().Value)}
 	}
 	if ask.Conversation != "" {
 		// A read of one conversation weighs a turn by how near the head of it
@@ -6947,6 +6947,14 @@ func (r *queryResolver) BoundaryDecision(ctx context.Context, decisionID string)
 		return nil, err
 	}
 	return boundaryDecisionOf(&recorded)
+}
+
+// Of is the resolver for the of field.
+func (r *resourceResolver) Of(ctx context.Context, obj *conversation.ConversationResource) (*string, error) {
+	if !obj.ReadOfHandle.HasValue() {
+		return nil, nil
+	}
+	return new(obj.ReadOfHandle.Value()), nil
 }
 
 // Meta is the resolver for the meta field.

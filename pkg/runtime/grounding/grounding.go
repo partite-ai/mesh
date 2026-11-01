@@ -141,20 +141,23 @@ func validateResourceCitation(ctx context.Context, convo conversation.Conversati
 	if err != nil {
 		return fmt.Errorf("failed to get resources: %w", err)
 	}
-	for _, held := range resources {
-		if held.Handle != c.resourceHandle {
-			continue
-		}
-		resolved, err := ptr.Eval(held.Meta)
-		if err != nil {
-			return fmt.Errorf("failed to evaluate pointer: %w", err)
-		}
-		if c.validateText {
-			return validateTextualMatch(resolved, c.content)
-		}
-		return nil
+	grounded, ok := resource.Find(resources, c.resourceHandle)
+	if !ok {
+		return fmt.Errorf("resource not found: %s", c.resourceHandle)
 	}
-	return fmt.Errorf("resource not found: %s", c.resourceHandle)
+	// Only a server resource has metadata, its _meta.
+	var meta serializable.VMap
+	if withMeta, ok := grounded.Resource().(interface{ Meta() serializable.VMap }); ok {
+		meta = withMeta.Meta()
+	}
+	resolved, err := ptr.Eval(meta)
+	if err != nil {
+		return fmt.Errorf("failed to evaluate pointer: %w", err)
+	}
+	if c.validateText {
+		return validateTextualMatch(resolved, c.content)
+	}
+	return nil
 }
 
 func validateTextChunkCitation(c *citation, sources []*source) error {

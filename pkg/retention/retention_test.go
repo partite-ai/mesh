@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,7 +19,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
-	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -49,7 +49,7 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 		addWorkspaceData(t, db, fsBackend, c)
 	}
 
-	retention.NewWorker(db, fsBackend, convruntime.NewAssetStore(db), 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, fsBackend, 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		conversations := convdb.NewConversationQueries(db)
@@ -105,7 +105,7 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	idle := createTrace(t, db, idleConversation, "idle", twoDaysAgo)
 	active := createTrace(t, db, activeConversation, "active", time.Now())
 
-	retention.NewWorker(db, fsBackend, convruntime.NewAssetStore(db), 0, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, fsBackend, 0, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		traces := tracedb.NewTraceQueries(db)
@@ -129,10 +129,11 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	})
 }
 
-// An asset is deleted once nothing links it and it is old enough: the asset of
-// a deleted conversation, and one that was never linked. A recent unlinked
-// asset and one a live conversation links are kept.
-func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
+// An asset is deleted once no resource is held in it and it is old enough:
+// the asset of a deleted conversation's resource, and one no resource was ever
+// held in. A recent asset no resource holds, and one a live conversation's
+// resource is held in, are kept.
+func TestWorkerDeletesUnusedAssets(t *testing.T) {
 	db, fsBackend, _ := setup(t)
 	ctx := context.Background()
 
@@ -140,14 +141,14 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	active := createConversation(t, db, twoDaysAgo, time.Now())
 	ofIdle := createAsset(t, db, idle, twoDaysAgo)
 	ofActive := createAsset(t, db, active, twoDaysAgo)
-	neverLinked := createAsset(t, db, nil, twoDaysAgo)
+	neverReferenced := createAsset(t, db, nil, twoDaysAgo)
 	recent := createAsset(t, db, nil, time.Now())
 
-	retention.NewWorker(db, fsBackend, convruntime.NewAssetStore(db), 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, fsBackend, 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		assets := convdb.NewAssetQueries(db)
-		for id, want := range map[convdb.AssetID]bool{ofIdle: false, ofActive: true, neverLinked: false, recent: true} {
+		for id, want := range map[convdb.AssetID]bool{ofIdle: false, ofActive: true, neverReferenced: false, recent: true} {
 			_, err := assets.GetAssetInfo(ctx, id)
 			if errors.Is(err, sql.ErrNoRows) == want {
 				t.Errorf("asset %d: kept = %v, want %v (err = %v)", id, !want, want, err)
@@ -165,7 +166,7 @@ func TestWorkerKeepsEverythingWithoutRetention(t *testing.T) {
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	trace := createTrace(t, db, idle, "snapshot", twoDaysAgo)
 
-	retention.NewWorker(db, fsBackend, convruntime.NewAssetStore(db), 0, 0).RunOnce(ctx)
+	retention.NewWorker(db, fsBackend, 0, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		if _, err := convdb.NewConversationQueries(db).GetConversation(ctx, idle.ID); err != nil {
@@ -323,7 +324,8 @@ func addWorkspaceData(t *testing.T, db *tx.DB, fsBackend filestore.Backend, c *c
 	}
 }
 
-// createAsset stores an asset at storedAt, linked to c if c is set.
+// createAsset stores an asset at storedAt, with a file of c held in it if c is
+// set.
 func createAsset(t *testing.T, db *tx.DB, c *convdb.Conversation, storedAt time.Time) convdb.AssetID {
 	t.Helper()
 	var id convdb.AssetID
@@ -335,7 +337,12 @@ func createAsset(t *testing.T, db *tx.DB, c *convdb.Conversation, storedAt time.
 		}
 		id = created.ID
 		if c != nil {
-			if err := assets.LinkAssetToConversation(ctx, c.ID, id); err != nil {
+			if _, err := convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
+				ConversationID: c.ID,
+				Handle:         fmt.Sprintf("r%d", id),
+				Kind:           "file",
+				AssetID:        optional.Of(id),
+			}); err != nil {
 				return err
 			}
 		}

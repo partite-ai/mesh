@@ -3,8 +3,10 @@ package google
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -14,18 +16,19 @@ import (
 // display name, and the output says which part it is. The Gemini API ignores
 // display names, so a $ref to one fails.
 func TestAnImageInAToolResultIsAMediaPartWithoutAReference(t *testing.T) {
-	resources := model.NewResources(context.Background(), nil, func(ctx context.Context, id string) (*resource.Content, error) {
-		if id == "img" {
-			return &resource.Content{MimeType: "image/png", Blob: []byte("png")}, nil
-		}
-		return nil, fmt.Errorf("no asset %s", id)
-	}, 0)
+	resources := model.NewResources([]resource.Handle{
+		resource.NewHandle("r1", resource.NewToolMedia(assettest.New("a1", "image/png", []byte("png")), "conn", false)),
+	}, resourceContentRenderMode)
+	toolOutput := model.NewToolOutputPart("call_1", []serializable.Value{serializable.VString("here"), resource.Reference("r1")}, false)
+	if err := resources.LoadContent(context.Background(), []model.MessagePart{toolOutput}); err != nil {
+		t.Fatal(err)
+	}
 
 	var encoder partEncoder
-	encoder.EncodeResources(resources)
+	model.NewResourcesPart(resources).EncodeMessagePart(&encoder)
 	encoder.EncodeUserPromptPart(serializable.VString("show me"))
 	encoder.EncodeModelResponsePart(&modelResponseToolCall{id: "call_1", name: "image", input: serializable.NewMap()})
-	encoder.EncodeToolOutput("call_1", []serializable.Value{serializable.VString("here"), resource.AssetReference("img")}, false)
+	toolOutput.EncodeMessagePart(&encoder)
 
 	contents, _, err := encoder.CreateRequest(context.Background())
 	if err != nil {
@@ -40,7 +43,7 @@ func TestAnImageInAToolResultIsAMediaPartWithoutAReference(t *testing.T) {
 		t.Fatalf("media part %+v, want the image with no display name", blob)
 	}
 	output, _ := response.Response["output"].([]any)
-	if len(output) != 2 || output[0] != "here" || output[1] != "[image/png attached as media part 1 of this response]" {
+	if len(output) != 3 || output[0] != "here" || !strings.Contains(fmt.Sprint(output[1]), `handle="r1"`) || output[2] != "[image/png attached as media part 1 of this response]" {
 		t.Fatalf("output %#v", response.Response["output"])
 	}
 }

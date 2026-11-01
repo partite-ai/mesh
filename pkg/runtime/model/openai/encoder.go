@@ -85,8 +85,8 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 }
 
 // EncodeUserPromptPart writes a part of the turn's input. Each resource it
-// refers to follows it, as its element and, for a resource whose bytes mesh
-// holds, its content.
+// refers to follows it, as its element, with media content as an item after
+// it.
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 	var de dataEncoder
 	data.Encode(&de)
@@ -100,19 +100,12 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 		contents = append(contents, responses.ResponseInputContentParamOfInputText(de.value))
 	}
 	for _, handle := range model.ResourceHandles(data) {
-		held, ok := e.resources.Resource(handle)
-		if !ok {
-			contents = append(contents, responses.ResponseInputContentParamOfInputText(model.UnknownResourceElement(handle)))
-			continue
+		instruction, err := e.resources.RenderInstruction(handle, model.ResourceLocationInput)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			contents = append(contents, responses.ResponseInputContentParamOfInputText(text))
 		}
-		shown, err := e.resources.ShowInInput(held, contentLimits)
-		if err != nil {
-			e.err = err
-			return
-		}
-		contents = append(contents, responses.ResponseInputContentParamOfInputText(shown.Element))
-		if shown.Content != nil {
-			contents = append(contents, inputContent(held, shown.Content))
+		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
+			contents = append(contents, inputContent(&instruction))
 		}
 	}
 
@@ -190,17 +183,46 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
 	e.currentInputMessage = nil
 
-	contents, shown, err := e.toolOutputContents(callID, output)
-	if err != nil {
-		e.err = err
-		return
+	// The output is a list of content items when it shows an image or a PDF,
+	// and one string otherwise.
+	var contents []map[string]any
+	var texts []string
+	shown := false
+	for _, value := range output {
+		ref, ok := value.(serializable.VReference)
+		if !ok || ref.Type() != resource.ReferenceType {
+			text, err := model.ToolOutputValueText(value)
+			if err != nil {
+				e.err = err
+				return
+			}
+			texts = append(texts, text)
+			contents = append(contents, map[string]any{"type": "input_text", "text": fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)})
+			continue
+		}
+		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			texts = append(texts, text)
+			contents = append(contents, map[string]any{"type": "input_text", "text": text})
+		}
+		if err != nil || instruction.Content == nil || resource.IsText(instruction.Summary.MediaType) {
+			continue
+		}
+		mediaType, data := instruction.Summary.MediaType, instruction.Content
+		switch {
+		case isImage(mediaType):
+			contents = append(contents, map[string]any{"type": "input_image", "image_url": dataURL(mediaType, data)})
+			shown = true
+		case isPDF(mediaType):
+			contents = append(contents, map[string]any{"type": "input_file", "file_data": dataURL(mediaType, data), "filename": cmp.Or(instruction.Summary.Name, instruction.HandleID+".pdf")})
+			shown = true
+		default:
+			texts = append(texts, model.CannotShowContent(mediaType))
+			contents = append(contents, map[string]any{"type": "input_text", "text": model.CannotShowContent(mediaType)})
+		}
 	}
 	if !shown {
-		text, err := e.resources.ToolOutputText(output)
-		if err != nil {
-			e.err = err
-			return
-		}
+		text := strings.Join(texts, "\n")
 		e.messages = append(e.messages, responses.ResponseInputItemUnionParam{
 			OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
 				CallID: callID,
@@ -232,41 +254,6 @@ func toolOutputMessage(callID, text string, isError bool) string {
 		return "ERROR: " + text
 	}
 	return fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
-}
-
-// toolOutputContents returns a tool's output as content items, and whether
-// any of them is an image or a PDF the model can take.
-func (e *partEncoder) toolOutputContents(callID string, output []serializable.Value) ([]map[string]any, bool, error) {
-	items, err := e.resources.ToolOutputItems(output)
-	if err != nil {
-		return nil, false, err
-	}
-	var contents []map[string]any
-	shown := false
-	for _, item := range items {
-		if item.AssetID == "" {
-			text := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, item.Text)
-			contents = append(contents, map[string]any{"type": "input_text", "text": text})
-			continue
-		}
-		content, err := e.resources.ReadAsset(item.AssetID)
-		if err != nil {
-			return nil, false, err
-		}
-		switch {
-		case isImage(content.MimeType) && contentLimits.Fits(content):
-			contents = append(contents, map[string]any{"type": "input_image", "image_url": dataURL(content)})
-			shown = true
-		case isPDF(content.MimeType) && contentLimits.Fits(content):
-			contents = append(contents, map[string]any{"type": "input_file", "file_data": dataURL(content), "filename": item.AssetID + ".pdf"})
-			shown = true
-		case resource.IsText(content.MimeType):
-			contents = append(contents, map[string]any{"type": "input_text", "text": content.Text})
-		default:
-			contents = append(contents, map[string]any{"type": "input_text", "text": model.CannotShowContent(content.MimeType)})
-		}
-	}
-	return contents, shown, nil
 }
 
 func (e *partEncoder) EncodeResources(resources *model.Resources) {
@@ -404,20 +391,18 @@ const (
 	maxFileBytes  = 32 << 20
 )
 
-// contentLimits is what OpenAI can be shown in a message.
-var contentLimits = model.ContentLimits{
-	Takes: func(mediaType string) bool {
-		return isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType)
-	},
-	Fits: func(content *resource.Content) bool {
-		switch {
-		case isImage(content.MimeType):
-			return len(content.Blob) <= maxImageBytes
-		case isPDF(content.MimeType):
-			return len(content.Blob) <= maxFileBytes
-		}
-		return true
-	},
+// resourceContentRenderMode is how OpenAI renders content, in a message and in
+// a tool result alike: images, PDFs and text, up to their size limits.
+func resourceContentRenderMode(summary resource.Summary, _ model.ResourceLocation) model.ResourceContentRenderMode {
+	mediaType := summary.MediaType
+	var maxBytes int64
+	switch {
+	case isImage(mediaType):
+		maxBytes = maxImageBytes
+	case isPDF(mediaType):
+		maxBytes = maxFileBytes
+	}
+	return model.DecideResourceContentRenderMode(summary, isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType), maxBytes)
 }
 
 func isImage(mediaType string) bool {
@@ -440,26 +425,27 @@ func normalized(mediaType string) string {
 	return n
 }
 
-// inputContent is content as the block a message holds it in.
-func inputContent(held *resource.Resource, content *resource.Content) responses.ResponseInputContentUnionParam {
+// inputContent is a resource's media content as the block a message holds it
+// in.
+func inputContent(instruction *model.ResourceRenderInstruction) responses.ResponseInputContentUnionParam {
+	mediaType, data := instruction.Summary.MediaType, instruction.Content
 	switch {
-	case isImage(content.MimeType):
+	case isImage(mediaType):
 		var image responses.ResponseInputImageParam
-		image.ImageURL = param.NewOpt(dataURL(content))
+		image.ImageURL = param.NewOpt(dataURL(mediaType, data))
 		return responses.ResponseInputContentUnionParam{OfInputImage: &image}
-	case isPDF(content.MimeType):
+	case isPDF(mediaType):
 		var file responses.ResponseInputFileParam
-		file.FileData = param.NewOpt(dataURL(content))
-		file.Filename = param.NewOpt(cmp.Or(held.Name, held.Handle+".pdf"))
+		file.FileData = param.NewOpt(dataURL(mediaType, data))
+		// A PDF is sent under its name, or its handle.
+		file.Filename = param.NewOpt(cmp.Or(instruction.Summary.Name, instruction.HandleID+".pdf"))
 		return responses.ResponseInputContentUnionParam{OfInputFile: &file}
-	case resource.IsText(content.MimeType):
-		return responses.ResponseInputContentParamOfInputText(content.Text)
 	}
-	return responses.ResponseInputContentParamOfInputText(model.CannotShowContent(content.MimeType))
+	return responses.ResponseInputContentParamOfInputText(model.CannotShowContent(mediaType))
 }
 
-func dataURL(content *resource.Content) string {
-	return "data:" + normalized(content.MimeType) + ";base64," + base64.StdEncoding.EncodeToString(content.Blob)
+func dataURL(mediaType string, data []byte) string {
+	return "data:" + normalized(mediaType) + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
 type tokenCountEncoder struct {

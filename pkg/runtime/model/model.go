@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+
+	"github.com/partite-ai/mesh/pkg/runtime/resource"
 )
 
 // Request is one call to a model: the message parts that make up the prompt,
@@ -28,4 +30,8 @@ func NewRequest(parts ...MessagePart) *Request {
 type Model interface {
 	CountTokens(ctx context.Context, input []MessagePart) (int, error)
 	HandleRequest(ctx context.Context, req *Request) ([]ModelResponsePart, error)
+
+	// ResourceContentRenderMode says how this model's encoder renders content
+	// with this summary at a location.
+	ResourceContentRenderMode(summary resource.Summary, location ResourceLocation) ResourceContentRenderMode
 }

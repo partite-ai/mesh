@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
+	"slices"
 	"strings"
+	"time"
 
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,6 +22,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
 const McpGatewayMetadataKey = "mcp_gateway_meta"
@@ -116,11 +120,11 @@ func (g *Gateway) ResumeToolRequest(_ context.Context, resume *externaltool.Resu
 func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	input := req.Input
 	if parameters := resourceParametersFromURL(req.ToolURL); len(parameters) > 0 && input != nil {
-		held, err := req.Conversation.Resources(ctx)
+		resources, err := req.Conversation.Resources(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if input, err = resolveResourceArguments(held, parameters, input); err != nil {
+		if input, err = resolveResourceArguments(resources, parameters, input); err != nil {
 			return nil, err
 		}
 	}
@@ -315,7 +319,6 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 		return nil, err
 	}
 
-	source := resource.MCPSource(connectionID)
 	outputs := make([]any, 0, len(result.Content))
 	for _, content := range result.Content {
 		switch block := content.(type) {
@@ -327,36 +330,33 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 			if err != nil {
 				return nil, fmt.Errorf("failed to store image asset: %w", err)
 			}
-			outputs = append(outputs, asset.Returned(stored))
+			outputs = append(outputs, resource.NewToolMedia(stored, connectionID, annotationsExcludeAssistant(block.Annotations)))
 
 		case *sdk.AudioContent:
 			stored, err := g.storeAsset(ctx, block.Data, block.MIMEType)
 			if err != nil {
 				return nil, fmt.Errorf("failed to store audio asset: %w", err)
 			}
-			outputs = append(outputs, asset.Returned(stored))
+			outputs = append(outputs, resource.NewToolMedia(stored, connectionID, annotationsExcludeAssistant(block.Annotations)))
 
 		case *sdk.ResourceLink:
 			// A resource to act on later. Nothing is read now: the agent reads
 			// it with read_resource if it wants to.
-			outputs = append(outputs, &resource.Returned{Resource: resource.Descriptor{
-				Source:      source,
-				URI:         block.URI,
-				Name:        block.Name,
-				Description: block.Description,
-				MimeType:    block.MIMEType,
-				Meta:        metaValue(block.Meta),
-			}})
+			size := optional.Uninitialized[int64]()
+			if block.Size != nil {
+				size = optional.Of(*block.Size)
+			}
+			outputs = append(outputs, resource.NewLink(connectionID, block.URI, block.Name, block.Description, block.MIMEType, size, metaValue(block.Meta), annotationsExcludeAssistant(block.Annotations)))
 
 		case *sdk.EmbeddedResource:
 			if block.Resource == nil {
 				continue
 			}
-			returned, err := g.embeddedResource(ctx, source, block.Resource)
+			embedded, err := g.embeddedResource(ctx, connectionID, block.Resource, block.Annotations)
 			if err != nil {
 				return nil, err
 			}
-			outputs = append(outputs, returned)
+			outputs = append(outputs, embedded)
 
 		default:
 			// Unknown block types are dropped rather than left as a hole in the
@@ -381,26 +381,40 @@ func (g *Gateway) CreateToolCallResponse(ctx context.Context, connectionID strin
 	}, nil
 }
 
-// embeddedResource is a resource a tool returned with its contents. Text goes
-// into the history as it is; bytes are stored once as an asset, which the
-// history refers to, so no checkpoint holds a copy of them.
-func (g *Gateway) embeddedResource(ctx context.Context, source string, contents *sdk.ResourceContents) (*resource.Returned, error) {
-	returned := &resource.Returned{Resource: resource.Descriptor{
-		Source:   source,
-		URI:      contents.URI,
-		MimeType: contents.MIMEType,
-		Meta:     metaValue(contents.Meta),
-	}}
-	if contents.Blob == nil {
-		returned.Content = serializable.VString(contents.Text)
-		return returned, nil
+// embeddedResource is a server resource that came with its contents. The
+// contents, text or bytes, are stored once as an asset, so no checkpoint holds
+// a copy of them.
+func (g *Gateway) embeddedResource(ctx context.Context, connectionID string, contents *sdk.ResourceContents, annotations *sdk.Annotations) (*resource.Embedded, error) {
+	data, mediaType := contents.Blob, contents.MIMEType
+	if data == nil {
+		data = []byte(contents.Text)
+		if mediaType == "" {
+			mediaType = "text/plain"
+		}
 	}
-	stored, err := g.storeAsset(ctx, contents.Blob, contents.MIMEType)
+	stored, err := g.storeAsset(ctx, data, mediaType)
 	if err != nil {
 		return nil, fmt.Errorf("failed to store embedded resource asset: %w", err)
 	}
-	returned.Content = resource.AssetReference(stored.ID())
-	return returned, nil
+	var lastModified optional.Optional[time.Time]
+	if annotations != nil && annotations.LastModified != "" {
+		if at, err := time.Parse(time.RFC3339, annotations.LastModified); err == nil {
+			lastModified = optional.Of(at)
+		}
+	}
+	// An embedded resource comes with no name, so it goes by the last segment
+	// of its URI's path, such as main.rs.
+	var name string
+	if u, err := url.Parse(contents.URI); err == nil && u.Path != "" && !strings.HasSuffix(u.Path, "/") {
+		name = path.Base(u.Path)
+	}
+	return resource.NewEmbedded(stored, connectionID, contents.URI, name, metaValue(contents.Meta), lastModified, annotationsExcludeAssistant(annotations)), nil
+}
+
+// annotationsExcludeAssistant reports whether annotations give an audience
+// without the assistant, so the content is for the user alone.
+func annotationsExcludeAssistant(annotations *sdk.Annotations) bool {
+	return annotations != nil && len(annotations.Audience) > 0 && !slices.Contains(annotations.Audience, sdk.Role("assistant"))
 }
 
 func (g *Gateway) storeAsset(ctx context.Context, body []byte, contentType string) (asset.Asset, error) {

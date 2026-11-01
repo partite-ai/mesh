@@ -30,7 +30,12 @@ type partEncoder struct {
 	// goes on the next assistant message, which the text or tool call part
 	// of the same answer creates.
 	pendingReasoning map[string]any
-	messages         []openai.ChatCompletionMessageParamUnion
+	// pendingToolImages are the images of the tool results being written,
+	// each after its label. A tool message holds text only, and every call of
+	// a reply is answered before any other message, so they go in a user
+	// message after the last of the results.
+	pendingToolImages []openai.ChatCompletionContentPartUnionParam
+	messages          []openai.ChatCompletionMessageParamUnion
 	err              error
 }
 
@@ -89,6 +94,7 @@ func (e *partEncoder) EncodeMemoryPart(description string, records []model.Memor
 func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 	e.pendingReasoning = nil
 	e.currentOutputMessage = nil
+	e.writeToolImages()
 
 	var de dataEncoder
 	data.Encode(&de)
@@ -102,19 +108,12 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 		contents = append(contents, textPart(de.value))
 	}
 	for _, handle := range model.ResourceHandles(data) {
-		held, ok := e.resources.Resource(handle)
-		if !ok {
-			contents = append(contents, textPart(model.UnknownResourceElement(handle)))
-			continue
+		instruction, err := e.resources.RenderInstruction(handle, model.ResourceLocationInput)
+		if text := model.ResourceElement(instruction, err); text != "" {
+			contents = append(contents, textPart(text))
 		}
-		shown, err := e.resources.ShowInInput(held, contentLimits)
-		if err != nil {
-			e.err = err
-			return
-		}
-		contents = append(contents, textPart(shown.Element))
-		if shown.Content != nil {
-			contents = append(contents, contentPart(held, shown.Content))
+		if err == nil && instruction.Content != nil && !resource.IsText(instruction.Summary.MediaType) {
+			contents = append(contents, contentPart(&instruction))
 		}
 	}
 
@@ -135,6 +134,7 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 // calls of one reply all go on this one message.
 func (e *partEncoder) outputMessage() *openai.ChatCompletionAssistantMessageParam {
 	if e.currentOutputMessage == nil {
+		e.writeToolImages()
 		e.currentOutputMessage = &openai.ChatCompletionAssistantMessageParam{
 			Role: "assistant",
 		}
@@ -184,11 +184,33 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 	e.currentInputMessage = nil
 	e.currentOutputMessage = nil
 
-	text, err := e.resources.ToolOutputText(output)
-	if err != nil {
-		e.err = err
-		return
+	var texts []string
+	for _, value := range output {
+		ref, ok := value.(serializable.VReference)
+		if !ok || ref.Type() != resource.ReferenceType {
+			text, err := model.ToolOutputValueText(value)
+			if err != nil {
+				e.err = err
+				return
+			}
+			texts = append(texts, text)
+			continue
+		}
+		instruction, err := e.resources.RenderInstruction(ref.ID(), model.ResourceLocationToolResult)
+		label := model.ResourceElement(instruction, err)
+		if err != nil || instruction.Content == nil || resource.IsText(instruction.Summary.MediaType) {
+			if label != "" {
+				texts = append(texts, label)
+			}
+			continue
+		}
+		texts = append(texts, strings.TrimSpace(label+" [image follows the tool results]"))
+		if label != "" {
+			e.pendingToolImages = append(e.pendingToolImages, textPart(label))
+		}
+		e.pendingToolImages = append(e.pendingToolImages, contentPart(&instruction))
 	}
+	text := strings.Join(texts, "\n")
 	message := fmt.Sprintf("<tool_call_results tool_call_id=%q>%s</tool_call_results>", callID, text)
 	if isError {
 		message = "ERROR: " + text
@@ -201,6 +223,19 @@ func (e *partEncoder) EncodeToolOutput(callID string, output []serializable.Valu
 			},
 		},
 	})
+}
+
+// writeToolImages writes the images of the tool results before it as a user
+// message, which the input after the results joins.
+func (e *partEncoder) writeToolImages() {
+	if len(e.pendingToolImages) == 0 {
+		return
+	}
+	message := &openai.ChatCompletionUserMessageParam{Role: "user"}
+	message.Content.OfArrayOfContentParts = e.pendingToolImages
+	e.messages = append(e.messages, openai.ChatCompletionMessageParamUnion{OfUser: message})
+	e.currentInputMessage = message
+	e.pendingToolImages = nil
 }
 
 func (e *partEncoder) EncodeResources(resources *model.Resources) {
@@ -218,6 +253,7 @@ func (e *partEncoder) CreateRequest(ctx context.Context) ([]openai.ChatCompletio
 	if e.err != nil {
 		return nil, e.err
 	}
+	e.writeToolImages()
 
 	// Some chat templates, Qwen's among them, take only the system role, and
 	// only one system message, at the start.
@@ -297,21 +333,27 @@ const (
 	maxFileBytes  = 32 << 20
 )
 
-// contentLimits is what a model behind the chat completions API can be shown
-// in a message.
-var contentLimits = model.ContentLimits{
-	Takes: func(mediaType string) bool {
-		return isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType)
-	},
-	Fits: func(content *resource.Content) bool {
-		switch {
-		case isImage(content.MimeType):
-			return len(content.Blob) <= maxImageBytes
-		case isPDF(content.MimeType):
-			return len(content.Blob) <= maxFileBytes
+// resourceContentRenderMode is how a model behind the chat completions API
+// renders content: images, PDFs and text in a message, up to their size
+// limits. A tool message holds text only, so a tool result's images go in a
+// user message after it, and its other media are not shown.
+func resourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
+	mediaType := summary.MediaType
+	if location == model.ResourceLocationToolResult {
+		var maxBytes int64
+		if isImage(mediaType) {
+			maxBytes = maxImageBytes
 		}
-		return true
-	},
+		return model.DecideResourceContentRenderMode(summary, isImage(mediaType) || resource.IsText(mediaType), maxBytes)
+	}
+	var maxBytes int64
+	switch {
+	case isImage(mediaType):
+		maxBytes = maxImageBytes
+	case isPDF(mediaType):
+		maxBytes = maxFileBytes
+	}
+	return model.DecideResourceContentRenderMode(summary, isImage(mediaType) || isPDF(mediaType) || resource.IsText(mediaType), maxBytes)
 }
 
 func isImage(mediaType string) bool {
@@ -340,32 +382,32 @@ func textPart(text string) openai.ChatCompletionContentPartUnionParam {
 	}
 }
 
-// contentPart is content as the part a message holds it in.
-func contentPart(held *resource.Resource, content *resource.Content) openai.ChatCompletionContentPartUnionParam {
+// contentPart is a resource's media content as the part a message holds it
+// in.
+func contentPart(instruction *model.ResourceRenderInstruction) openai.ChatCompletionContentPartUnionParam {
+	mediaType, data := instruction.Summary.MediaType, instruction.Content
 	switch {
-	case isImage(content.MimeType):
+	case isImage(mediaType):
 		return openai.ChatCompletionContentPartUnionParam{
 			OfImageURL: &openai.ChatCompletionContentPartImageParam{
-				ImageURL: openai.ChatCompletionContentPartImageImageURLParam{URL: dataURL(content)},
+				ImageURL: openai.ChatCompletionContentPartImageImageURLParam{URL: dataURL(mediaType, data)},
 			},
 		}
-	case isPDF(content.MimeType):
+	case isPDF(mediaType):
 		return openai.ChatCompletionContentPartUnionParam{
 			OfFile: &openai.ChatCompletionContentPartFileParam{
 				File: openai.ChatCompletionContentPartFileFileParam{
-					FileData: param.NewOpt(dataURL(content)),
-					Filename: param.NewOpt(cmp.Or(held.Name, held.Handle+".pdf")),
+					FileData: param.NewOpt(dataURL(mediaType, data)),
+					Filename: param.NewOpt(cmp.Or(instruction.Summary.Name, instruction.HandleID+".pdf")),
 				},
 			},
 		}
-	case resource.IsText(content.MimeType):
-		return textPart(content.Text)
 	}
-	return textPart(model.CannotShowContent(content.MimeType))
+	return textPart(model.CannotShowContent(mediaType))
 }
 
-func dataURL(content *resource.Content) string {
-	return "data:" + normalized(content.MimeType) + ";base64," + base64.StdEncoding.EncodeToString(content.Blob)
+func dataURL(mediaType string, data []byte) string {
+	return "data:" + normalized(mediaType) + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
 type tokenCountEncoder struct {

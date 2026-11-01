@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"iter"
 
-	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -41,7 +40,7 @@ type memConversation struct {
 	requests    map[conversation.RequestID]chan conversation.RequestOutput
 	requestTags map[conversation.RequestID][]*conversation.Tag
 	ended       map[conversation.RequestID]bool
-	resources   []*resource.Resource
+	resources   []resource.Handle
 }
 
 func (c *memConversation) ID() string {
@@ -114,32 +113,24 @@ func (c *memConversation) GetRequestOutput(ctx context.Context, requestID conver
 	return conversation.RequestOutput{}, fmt.Errorf("not implemented")
 }
 
-// AddResource adds a resource, or returns the one already added from the same
-// source and URI.
-func (c *memConversation) AddResource(ctx context.Context, descriptor *resource.Descriptor) (*resource.Resource, error) {
-	for _, r := range c.resources {
-		if r.Source == descriptor.Source && r.URI == descriptor.URI {
-			return r, nil
+// AddResource adds a resource, or returns the link already added from the
+// same connection and URI. The resources, and the assets they hold, are kept
+// in memory.
+func (c *memConversation) AddResource(ctx context.Context, r resource.Resource) (resource.Handle, error) {
+	if link, ok := r.(*resource.Link); ok {
+		for _, h := range c.resources {
+			if other, ok := h.Resource().(*resource.Link); ok && other.ServerReadRequest() == link.ServerReadRequest() {
+				return h, nil
+			}
 		}
 	}
-	r := &resource.Resource{Handle: fmt.Sprintf("r%d", len(c.resources)+1), Descriptor: *descriptor}
-	c.resources = append(c.resources, r)
-	return r, nil
+	h := resource.NewHandle(fmt.Sprintf("r%d", len(c.resources)+1), r)
+	c.resources = append(c.resources, h)
+	return h, nil
 }
 
-func (c *memConversation) Resources(ctx context.Context) ([]*resource.Resource, error) {
+func (c *memConversation) Resources(ctx context.Context) ([]resource.Handle, error) {
 	return c.resources, nil
-}
-
-// GetAsset fails: a conversation held in memory has nowhere to keep assets.
-func (c *memConversation) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
-	return nil, fmt.Errorf("assets are not supported")
-}
-
-// LinkAsset does nothing: a conversation held in memory keeps no assets, and
-// leaves nothing to clean up.
-func (c *memConversation) LinkAsset(ctx context.Context, id string) error {
-	return nil
 }
 
 func (c *memConversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {

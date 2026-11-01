@@ -53,11 +53,11 @@ func (m *AgentToolsProvider) PrepareAllowedContext(ctx context.Context, conversa
 	// A tool that takes resources is offered once the conversation holds
 	// what it takes. Resources only ever grow, so what is read here holds for
 	// the step.
-	held, err := conversation.Resources(ctx)
+	resources, err := conversation.Resources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &agentToolsContext{provider: m, prepared: prepared, held: held, allowed: allowed}, nil
+	return &agentToolsContext{provider: m, prepared: prepared, resources: resources, allowed: allowed}, nil
 }
 
 // ToolDescriber says what MCP tool an mcp:// URL calls, as boundary rules
@@ -114,8 +114,8 @@ func (d toolDescriber) PrepareToolInput(ctx context.Context, convo conversation.
 type agentToolsContext struct {
 	provider *AgentToolsProvider
 	prepared []*preparedTools
-	// held are the conversation's resources.
-	held []*resource.Resource
+	// resources are the conversation's resources.
+	resources []resource.Handle
 	// allowed is whether the agent may be given a tool.
 	allowed func(boundary.Provided) bool
 }
@@ -135,7 +135,7 @@ func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltoo
 		toolDefs = connection.SelectTools(toolDefs)
 
 		for _, toolDef := range toolDefs {
-			if !canTakeResources(toolDef.ResourceParameters, c.held) ||
+			if !canTakeResources(toolDef.ResourceParameters, c.resources) ||
 				!c.allowed(boundary.MCPTool(connection.ConnectionID(), c.provider.connectionNames[connection.ConnectionID()], toolDef.Name)) {
 				continue
 			}

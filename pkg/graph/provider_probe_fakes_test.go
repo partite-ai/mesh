@@ -111,6 +111,7 @@ func (f *fakeProbes) cancelled() int {
 }
 
 type fakeProbeModel struct {
+	rtmodel.RendersAllResourceContent
 	f       *fakeProbes
 	profile *rtmodel.ProfileConfig
 }

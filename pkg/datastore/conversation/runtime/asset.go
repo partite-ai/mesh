@@ -3,8 +3,9 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
 	"io"
-	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -61,6 +62,9 @@ func (s *AssetStore) GetAsset(ctx context.Context, id string) (asset.Asset, erro
 		return nil, err
 	}
 	ai, err := s.queries.GetAssetInfo(ctx, assetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, asset.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -74,23 +78,6 @@ func (s *AssetStore) DeleteAsset(ctx context.Context, id string) error {
 		return err
 	}
 	return s.queries.DeleteAsset(ctx, assetID)
-}
-
-// unlinkedAssetBatchSize is how many assets one call to DeleteUnlinkedAssets
-// deletes. Most assets are small images, and the caller's transaction holds
-// SQLite's one write lock while they are deleted.
-const unlinkedAssetBatchSize = 100
-
-func (s *AssetStore) DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time) (int, bool, error) {
-	result, err := s.queries.DeleteUnlinkedAssets(ctx, storedBefore, unlinkedAssetBatchSize)
-	if err != nil {
-		return 0, false, err
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, false, err
-	}
-	return int(deleted), deleted == unlinkedAssetBatchSize, nil
 }
 
 type Asset struct {
@@ -122,9 +109,31 @@ func (a *Asset) ContentType() string {
 
 func (a *Asset) Open(ctx context.Context) (io.ReadCloser, error) {
 	data, err := a.queries.GetAssetData(ctx, a.ai.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, asset.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+// missingAsset stands in for an asset that was deleted. It keeps the name and
+// media type its resource was stored with.
+type missingAsset struct {
+	name        string
+	contentType string
+}
+
+var _ asset.Asset = (*missingAsset)(nil)
+
+func (m *missingAsset) ID() string          { return "" }
+func (m *missingAsset) Size() int64         { return 0 }
+func (m *missingAsset) Filename() string    { return m.name }
+func (m *missingAsset) ContentType() string { return m.contentType }
+func (m *missingAsset) ExposeToModel() bool { return false }
+
+func (m *missingAsset) Open(context.Context) (io.ReadCloser, error) {
+	return nil, asset.ErrNotFound
 }

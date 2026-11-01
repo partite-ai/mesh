@@ -1335,7 +1335,7 @@ type MeshSnapshot
   links: [LinkSnapshot!]!
 }
 
-"A resource in a conversation: one a tool returned, or one mesh made, such as an attached file."
+"A resource in a conversation: a file attached to a request, an image or audio a tool returned, a server resource, or what a read returned."
 type Resource
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationResource"
@@ -1343,9 +1343,16 @@ type Resource
   id: ConversationResourceID!
   "How the agent refers to the resource, such as r1."
   handle: String!
-  "Where the resource is read from: mcp://<connection>, or asset for one mesh made."
+  "What kind of resource it is: file, tool_media, embedded, link or read_result."
+  kind: String!
+  "The MCP connection of a resource a server returned, as mcp://<connection>. Empty for one mesh made."
   source: String!
+  "The server's URI of an embedded resource or a link."
   uri: String!
+  "Whether the resource is only for the user. The agent never sees it."
+  userOnly: Boolean!
+  "For a read result, the handle of the resource it read."
+  of: String
   name: String!
   description: String!
   mimeType: String!

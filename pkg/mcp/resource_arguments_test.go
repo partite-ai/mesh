@@ -6,26 +6,32 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
-func conversationResources() []*resource.Resource {
-	server := resource.MCPSource("conn")
-	return []*resource.Resource{
-		{Handle: "r1", Descriptor: resource.Descriptor{Source: server, URI: "img://1", MimeType: "image/png"}},
-		{Handle: "r2", Descriptor: resource.Descriptor{Source: server, URI: "report://2", MimeType: "application/vnd.example.report+json"}},
-		{Handle: "r3", Descriptor: resource.Descriptor{Source: resource.SourceAsset, URI: resource.AssetURI("a"), MimeType: "image/png"}},
+func conversationResources() []resource.Handle {
+	link := func(uri, mediaType string, userOnly bool) resource.Resource {
+		return resource.NewLink("conn", uri, "", "", mediaType, optional.Uninitialized[int64](), nil, userOnly)
+	}
+	return []resource.Handle{
+		resource.NewHandle("r1", link("img://1", "image/png", false)),
+		resource.NewHandle("r2", link("report://2", "application/vnd.example.report+json", false)),
+		resource.NewHandle("r3", resource.NewFile(assettest.New("a3", "image/png", []byte("png")))),
+		resource.NewHandle("r4", link("img://4", "image/png", true)),
 	}
 }
 
 // A tool is offered once the conversation holds, for each of its resource
-// parameters, a resource a server returned of a type the parameter takes.
+// parameters, a resource with a URI of a type the parameter takes.
 func TestCanTakeResources(t *testing.T) {
-	held := conversationResources()
+	resources := conversationResources()
 	for _, tc := range []struct {
 		parameters map[string][]string
 		want       bool
@@ -35,13 +41,30 @@ func TestCanTakeResources(t *testing.T) {
 		{map[string][]string{"image": {"image/*"}, "report": {"application/pdf"}}, false},
 		{map[string][]string{"audio": {"audio/*"}}, false},
 	} {
-		if got := canTakeResources(tc.parameters, held); got != tc.want {
+		if got := canTakeResources(tc.parameters, resources); got != tc.want {
 			t.Errorf("%v: %v, want %v", tc.parameters, got, tc.want)
 		}
 	}
-	// A resource mesh made opens no tool.
-	if canTakeResources(map[string][]string{"image": {"image/png"}}, held[2:]) {
-		t.Error("a resource mesh made opened a tool")
+	// A resource mesh made opens no tool, and neither does one only for the
+	// user.
+	if canTakeResources(map[string][]string{"image": {"image/png"}}, resources[2:]) {
+		t.Error("a resource mesh made, or one only for the user, opened a tool")
+	}
+}
+
+// A resource another connection returned is handed over too: tools may agree
+// to share references to a thing they can each resolve.
+func TestResolveResourceArgumentsTakesAnyConnectionsResource(t *testing.T) {
+	resources := []resource.Handle{resource.NewHandle("r1", resource.NewEmbedded(
+		assettest.New("a1", "image/png", []byte("png")), "elsewhere", "img://9", "", nil, optional.Uninitialized[time.Time](), false,
+	))}
+	args := serializable.NewMap(serializable.ObjectProperty{Key: "image", Value: serializable.VString("r1")})
+	resolved, err := resolveResourceArguments(resources, map[string][]string{"image": {"image/*"}}, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uri, _ := serializable.GetMapValue[string](resolved, "image"); uri != "img://9" {
+		t.Errorf("image = %q, want the embedded resource's URI", uri)
 	}
 }
 
@@ -89,6 +112,7 @@ func TestResolveResourceArgumentsRefusesBadHandles(t *testing.T) {
 		"r9",      // no such resource
 		"r2",      // the wrong media type
 		"r3",      // made by mesh, so no server can read it
+		"r4",      // only for the user, so the agent never saw it
 		"img://1", // a URI, not a handle
 	} {
 		args := serializable.NewMap(serializable.ObjectProperty{Key: "image", Value: serializable.VString(handle)})

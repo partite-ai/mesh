@@ -68,6 +68,9 @@ func Fail(err error) Step {
 // Script answers each call with the next of its steps, for every complexity.
 // It keeps the requests it was given.
 type Script struct {
+	// A test sees every resource's content where it is first referred to.
+	model.RendersAllResourceContent
+
 	mu       sync.Mutex
 	steps    []Step
 	requests []*model.Request
