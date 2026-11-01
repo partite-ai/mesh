@@ -99,22 +99,23 @@ func (n *agentNode) resolveStep(ctx context.Context, nc *nodeContext, cp *checkp
 		}, nil
 	}
 
-	handles, err := nc.convo.Resources(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get resources: %w", err)
-	}
-
 	// The prompt renders the content of the resources it refers to, as the
 	// model decides. The model is picked and the content read here, with the
 	// rest of what the call is built from, because the call itself runs with
-	// no transaction open.
-	agentModel := m.modelSet.ModelFor(ctx, n.config.complexity, n.config.tags)
-	resources := model.NewResources(handles, agentModel.ResourceContentRenderMode)
+	// no transaction open. Only the resources the prompt refers to are loaded,
+	// so the model can use no handle it wasn't shown.
 	referring := slices.Clone(history.parts)
 	if !history.started() {
 		referring = append(referring, model.NewUserMessagePart(history.input))
 	}
-	if err := resources.LoadContent(ctx, append(referring, toolOutputs...)); err != nil {
+	referring = append(referring, toolOutputs...)
+	handles, err := nc.convo.ResourcesByHandle(ctx, model.PartsResourceHandles(referring)...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get resources: %w", err)
+	}
+	agentModel := m.modelSet.ModelFor(ctx, n.config.complexity, n.config.tags)
+	resources := model.NewResources(handles, agentModel.ResourceContentRenderMode)
+	if err := resources.LoadContent(ctx, referring); err != nil {
 		return nil, err
 	}
 

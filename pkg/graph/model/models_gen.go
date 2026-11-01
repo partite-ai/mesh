@@ -2394,8 +2394,8 @@ type UpdateMemoryStore struct {
 	DeleteScopeIDs graphql.Omittable[[]common.EntityID[configuration.MemoryStoreScope]] `json:"deleteScopeIDs,omitempty"`
 	// Scopes to change with this update.
 	UpdateScopes graphql.Omittable[[]*MemoryStoreScopeEdit] `json:"updateScopes,omitempty"`
-	// Scopes to write with this update. A scope written here reads the content the
-	// store already holds, as one written on its own does.
+	// Scopes to write with this update. A new scope reads what the store records
+	// from then on. It is not run over what the store already holds.
 	CreateScopes graphql.Omittable[[]*NewMemoryStoreScope] `json:"createScopes,omitempty"`
 }
 

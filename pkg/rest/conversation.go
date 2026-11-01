@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -697,15 +698,15 @@ func (a *ConversationAPI) handleGetResourceContent(r *http.Request) response {
 	if resp != nil {
 		return resp
 	}
-	handles, err := convo.Resources(r.Context())
+	found, err := convo.ResourcesByHandle(r.Context(), r.PathValue("handle"))
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading conversation resources")}
 	}
-	requested, ok := resource.Find(handles, r.PathValue("handle"))
-	if !ok {
+	if len(found) == 0 {
 		return notFoundResponse{"the conversation has no resource " + r.PathValue("handle")}
 	}
+	requested := found[0]
 	opener, ok := requested.Resource().(resource.Opener)
 	if !ok {
 		return conflictResponse{"the content of resource " + requested.ID() + " is not readable"}
@@ -733,7 +734,7 @@ func (a *ConversationAPI) handleGetResourceContent(r *http.Request) response {
 // conversation, by its handle. A handle is a capability, so one that names no
 // resource of this conversation is returned as invalid.
 func resolveInputReferences(ctx context.Context, convo conversation.Conversation, mm serializable.VMap, attachmentHandles map[string]string) (serializable.VMap, []serializable.VReference, error) {
-	resources, err := convo.Resources(ctx)
+	resources, err := convo.ResourcesByHandle(ctx, model.ResourceHandles(mm)...)
 	if err != nil {
 		return nil, nil, err
 	}

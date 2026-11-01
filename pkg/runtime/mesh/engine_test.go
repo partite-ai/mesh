@@ -918,6 +918,24 @@ func (c *testConversation) Resources(context.Context) ([]resource.Handle, error)
 	return append([]resource.Handle(nil), c.resources...), nil
 }
 
+func (c *testConversation) ResourcesByHandle(_ context.Context, handles ...string) ([]resource.Handle, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return resource.FindAll(c.resources, handles...), nil
+}
+
+func (c *testConversation) HasResources(context.Context) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.resources) > 0, nil
+}
+
+func (c *testConversation) ResourceArgumentMediaTypes(context.Context) ([]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return resource.ArgumentMediaTypes(c.resources), nil
+}
+
 func (c *testConversation) GetAttachment(context.Context, string) (serializable.Value, error) {
 	return nil, nil
 }

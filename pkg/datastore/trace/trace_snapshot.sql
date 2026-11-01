@@ -24,11 +24,15 @@ VALUES (
 ON CONFLICT DO NOTHING
 RETURNING *;
 
--- name: GetSnapshotIDByHash
-SELECT id FROM trace_snapshot WHERE hash = :hash;
+-- name: getSnapshotIDByHash
+SELECT id FROM trace_snapshot WHERE hash = :hash :lock!;
 
 -- name: GetByID
 SELECT * FROM trace_snapshot WHERE id = :id;
--- name: DeleteUnusedSnapshots
+-- name: deleteUnusedSnapshots
 DELETE FROM trace_snapshot
-WHERE NOT EXISTS (SELECT 1 FROM trace WHERE trace.snapshot_id = trace_snapshot.id);
+WHERE id IN (
+    SELECT id FROM trace_snapshot
+    WHERE NOT EXISTS (SELECT 1 FROM trace WHERE trace.snapshot_id = trace_snapshot.id)
+    :lock!
+);

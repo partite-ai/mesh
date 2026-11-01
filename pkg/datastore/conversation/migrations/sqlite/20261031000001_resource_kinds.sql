@@ -25,7 +25,9 @@ CREATE INDEX IF NOT EXISTS idx_conversation_resource_asset_id ON conversation_re
 -- +goose Down
 DROP INDEX IF EXISTS idx_conversation_resource_asset_id;
 DROP INDEX IF EXISTS idx_conversation_resource_link_uri;
-DELETE FROM conversation_resource WHERE kind NOT IN ('file', 'link');
+-- The code before the resource kinds reads links, and files held in assets by
+-- their asset:// URI. Files the new code wrote have neither source nor URI.
+DELETE FROM conversation_resource WHERE kind <> 'link' AND source <> 'asset';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_resource_uri ON conversation_resource (conversation_id, source, uri);
 
 ALTER TABLE conversation_resource DROP COLUMN read_limit;

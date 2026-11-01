@@ -120,11 +120,8 @@ func (g *Gateway) ResumeToolRequest(_ context.Context, resume *externaltool.Resu
 func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
 	input := req.Input
 	if parameters := resourceParametersFromURL(req.ToolURL); len(parameters) > 0 && input != nil {
-		resources, err := req.Conversation.Resources(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if input, err = resolveResourceArguments(resources, parameters, input); err != nil {
+		var err error
+		if input, err = resolveResourceArguments(ctx, req.Conversation, parameters, input); err != nil {
 			return nil, err
 		}
 	}

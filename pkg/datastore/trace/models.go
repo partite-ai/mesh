@@ -256,9 +256,31 @@ type TraceSnapshotCreateParams struct {
 
 type traceSnapshotQueries interface {
 	CreateSnapshot(ctx context.Context, params *TraceSnapshotCreateParams) (*TraceSnapshot, error)
-	GetSnapshotIDByHash(ctx context.Context, hash string) (*TraceSnapshotID, error)
+	getSnapshotIDByHash(ctx context.Context, hash string, lock LockMode) (*TraceSnapshotID, error)
 	GetByID(ctx context.Context, id TraceSnapshotID) (*TraceSnapshot, error)
-	DeleteUnusedSnapshots(ctx context.Context) error
+	deleteUnusedSnapshots(ctx context.Context, lock LockMode) error
+}
+
+// LockMode is the row lock a query takes on Postgres. SQLite has a single
+// writer, and takes none.
+type LockMode int
+
+const (
+	LockModeNone LockMode = iota
+	LockModeForKeyShare
+	LockModeForUpdateSkipLocked
+)
+
+func (m LockMode) SQLText(mode string) string {
+	switch m {
+	case LockModeNone:
+		return ""
+	case LockModeForKeyShare:
+		return "FOR KEY SHARE"
+	case LockModeForUpdateSkipLocked:
+		return "FOR UPDATE SKIP LOCKED"
+	}
+	panic("invalid lock mode")
 }
 
 type SortColumn int

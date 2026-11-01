@@ -72,6 +72,19 @@ type Conversation interface {
 	// entered it.
 	Resources(ctx context.Context) ([]resource.Handle, error)
 
+	// ResourcesByHandle returns the conversation's resources with the
+	// handles, in the order they entered it. A handle no resource has is
+	// left out.
+	ResourcesByHandle(ctx context.Context, handles ...string) ([]resource.Handle, error)
+
+	// HasResources reports whether the conversation holds any resource.
+	HasResources(ctx context.Context) (bool, error)
+
+	// ResourceArgumentMediaTypes returns the media types of the resources a
+	// tool can be handed by URI: those with a URI a server resolves, not only
+	// for the user.
+	ResourceArgumentMediaTypes(ctx context.Context) ([]string, error)
+
 	GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error)
 	UpdateAttachment(ctx context.Context, attachmentID string, updater AttachmentUpdater) error
 }

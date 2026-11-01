@@ -53,6 +53,34 @@ WHERE
     conversation_id = :conversation_id
 ORDER BY id;
 
+-- name: FindConversationResourcesWithAssets
+-- The resources of a conversation, with the asset each is held in when that
+-- is still stored, but not the asset's data. With handles, only the resources
+-- with those handles; with none, all of them.
+SELECT
+    conversation_resource.*,
+    conversation_asset.expose_to_model AS asset_expose_to_model,
+    conversation_asset.size AS asset_size,
+    conversation_asset.filename AS asset_filename,
+    conversation_asset.content_type AS asset_content_type
+FROM conversation_resource
+LEFT JOIN conversation_asset ON conversation_asset.id = conversation_resource.asset_id
+WHERE conversation_resource.conversation_id = :conversation_id
+--when :handles.HasValues
+    AND conversation_resource.handle IN (:handles!)
+--endwhen
+ORDER BY conversation_resource.id;
+
+-- name: HasConversationResources
+SELECT EXISTS (SELECT 1 FROM conversation_resource WHERE conversation_id = :conversation_id);
+
+-- name: FindConversationResourceArgumentMediaTypes
+-- The media types of the resources of a conversation a tool can be handed by
+-- URI, which are the kinds with a URI a server resolves, embedded resources
+-- and links, and are not only for the user.
+SELECT DISTINCT mime_type FROM conversation_resource
+WHERE conversation_id = :conversation_id AND kind IN ('embedded', 'link') AND NOT user_only;
+
 -- name: FindConversationLinkBySourceAndURI
 SELECT
     *

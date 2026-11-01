@@ -1,12 +1,15 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -18,18 +21,12 @@ import (
 const resourceQueryKey = "resource"
 
 // canTakeResources reports whether the conversation holds, for each of a
-// tool's resource parameters, a resource the parameter takes. A tool that
-// can't take them yet isn't offered.
-func canTakeResources(parameters map[string][]string, resources []resource.Handle) bool {
+// tool's resource parameters, a resource the parameter takes. heldMediaTypes
+// are those of the resources a tool can be handed. A tool that can't take them
+// yet isn't offered.
+func canTakeResources(parameters map[string][]string, heldMediaTypes []string) bool {
 	for _, mediaTypes := range parameters {
-		taken := false
-		for _, h := range resources {
-			if _, ok := resourceArgumentURI(h, mediaTypes); ok {
-				taken = true
-				break
-			}
-		}
-		if !taken {
+		if !slices.ContainsFunc(heldMediaTypes, func(held string) bool { return takesMediaType(mediaTypes, held) }) {
 			return false
 		}
 	}
@@ -75,7 +72,18 @@ func resourceParametersFromURL(toolURL *url.URL) map[string][]string {
 // must name a resource of the conversation with a URI things outside mesh can
 // resolve, of a media type the parameter takes. A call that fails is refused
 // with the handles the parameter takes, so the model can correct itself.
-func resolveResourceArguments(resources []resource.Handle, parameters map[string][]string, args serializable.VMap) (serializable.VMap, error) {
+func resolveResourceArguments(ctx context.Context, convo conversation.Conversation, parameters map[string][]string, args serializable.VMap) (serializable.VMap, error) {
+	var named []string
+	for name, value := range args.Items() {
+		if handle, ok := value.(serializable.VString); ok && parameters[name] != nil {
+			named = append(named, string(handle))
+		}
+	}
+	resources, err := convo.ResourcesByHandle(ctx, named...)
+	if err != nil {
+		return nil, err
+	}
+
 	properties := make([]serializable.ObjectProperty, 0)
 	for name, value := range args.Items() {
 		mediaTypes, takesResource := parameters[name]
@@ -89,7 +97,13 @@ func resolveResourceArguments(resources []resource.Handle, parameters map[string
 			uri, ok = resourceArgumentURI(found, mediaTypes)
 		}
 		if !ok {
-			message := refusedHandle(resources, name, string(handle), mediaTypes)
+			// The refusal names every handle the parameter takes, so the
+			// model can correct itself.
+			all, err := convo.Resources(ctx)
+			if err != nil {
+				return nil, err
+			}
+			message := refusedHandle(all, name, string(handle), mediaTypes)
 			return nil, errors.Enhanced(errors.New(message)).WithUserMessage(message)
 		}
 		properties = append(properties, serializable.ObjectProperty{Key: name, Value: serializable.VString(uri)})

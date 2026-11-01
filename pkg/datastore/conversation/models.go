@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/partite-ai/modelg"
+
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -256,8 +258,22 @@ type ConversationResource struct {
 	CreatedAt    time.Time                 `modelg:"computed"`
 }
 
+// A ConversationResourceWithAsset is a resource and the asset it is held in.
+// The asset's fields are set when the resource names an asset that is still
+// stored.
+type ConversationResourceWithAsset struct {
+	Resource           ConversationResource `modelg:"flatten"`
+	AssetExposeToModel optional.Optional[bool]
+	AssetSize          optional.Optional[int64]
+	AssetFilename      optional.Optional[string]
+	AssetContentType   optional.Optional[string]
+}
+
 type conversationResourceQueries interface {
 	FindConversationResourcesByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationResource, error)
+	FindConversationResourcesWithAssets(ctx context.Context, conversationID ConversationID, handles modelg.InValues) ([]*ConversationResourceWithAsset, error)
+	HasConversationResources(ctx context.Context, conversationID ConversationID) (bool, error)
+	FindConversationResourceArgumentMediaTypes(ctx context.Context, conversationID ConversationID) ([]string, error)
 	FindConversationLinkBySourceAndURI(ctx context.Context, conversationID ConversationID, source string, uri string) ([]*ConversationResource, error)
 }
 
@@ -440,7 +456,6 @@ type assetQueries interface {
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
 	GetAssetData(ctx context.Context, id AssetID) ([]byte, error)
 	DeleteAsset(ctx context.Context, id AssetID) error
-	FindAssetInfosByConversationID(ctx context.Context, conversationID ConversationID) ([]*AssetInfo, error)
 	DeleteUnusedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error)
 }
 

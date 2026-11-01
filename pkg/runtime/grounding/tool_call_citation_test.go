@@ -50,6 +50,14 @@ func (c resourcesConversation) Resources(context.Context) ([]resource.Handle, er
 	return c.handles, nil
 }
 
+func (c resourcesConversation) ResourcesByHandle(_ context.Context, handles ...string) ([]resource.Handle, error) {
+	return resource.FindAll(c.handles, handles...), nil
+}
+
+func (c resourcesConversation) HasResources(context.Context) (bool, error) {
+	return len(c.handles) > 0, nil
+}
+
 // What read_resource read is cited as the read_resource call, checked against
 // the text of its read result.
 func TestAReadIsCitedAsItsCall(t *testing.T) {

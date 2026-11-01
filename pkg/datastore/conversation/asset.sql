@@ -19,15 +19,6 @@ SELECT data FROM conversation_asset WHERE id = :id;
 
 -- name: DeleteAsset
 DELETE FROM conversation_asset WHERE id = :id;
--- name: FindAssetInfosByConversationID
--- The assets the resources of a conversation are held in.
-SELECT conversation_asset.id, expose_to_model, size, filename, content_type
-FROM conversation_asset
-WHERE conversation_asset.id IN (
-    SELECT asset_id FROM conversation_resource
-    WHERE conversation_resource.conversation_id = :conversation_id
-);
-
 -- name: DeleteUnusedAssets
 -- Deletes up to :limit assets stored before :stored_before that no resource
 -- is held in.

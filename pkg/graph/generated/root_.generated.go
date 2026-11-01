@@ -15669,8 +15669,8 @@ input UpdateMemoryStore {
   updateScopes: [MemoryStoreScopeEdit!]
 
   """
-  Scopes to write with this update. A scope written here reads the content the
-  store already holds, as one written on its own does.
+  Scopes to write with this update. A new scope reads what the store records
+  from then on. It is not run over what the store already holds.
   """
   createScopes: [NewMemoryStoreScope!]
 }

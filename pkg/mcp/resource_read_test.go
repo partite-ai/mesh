@@ -97,6 +97,14 @@ func (c resourcesConversation) Resources(context.Context) ([]resource.Handle, er
 	return c.handles, nil
 }
 
+func (c resourcesConversation) ResourcesByHandle(_ context.Context, handles ...string) ([]resource.Handle, error) {
+	return resource.FindAll(c.handles, handles...), nil
+}
+
+func (c resourcesConversation) HasResources(context.Context) (bool, error) {
+	return len(c.handles) > 0, nil
+}
+
 // A read result can't be read: the model is never shown its handle.
 func TestAReadResultCannotBeRead(t *testing.T) {
 	note := assettest.New("note", "text/plain", []byte("hello"))

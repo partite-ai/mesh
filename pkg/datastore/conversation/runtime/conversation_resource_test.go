@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -202,4 +203,90 @@ func TestConversationResourceKinds(t *testing.T) {
 	if s := handles[5].Resource().Summary(); s.MediaType != "image/png" {
 		t.Errorf("deleted content summary = %+v, want the media type it was stored with", s)
 	}
+}
+
+// A conversation's resources can be read by handle, a handle no resource has
+// is left out, and a resource whose asset was deleted is read with content
+// that is no longer found. The conversation says whether it holds resources,
+// and the media types of those a tool can be handed: ones with a URI, not
+// only for the user.
+func TestConversationResourcesByHandle(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	assets := runtime.NewAssetStore(txDB)
+	inTx := func(fn func(ctx context.Context) error) {
+		t.Helper()
+		if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var conv *runtime.Conversation
+	var deleted asset.Asset
+	inTx(func(ctx context.Context) error {
+		var err error
+		if conv, err = cs.NewConversation(ctx, "mesh-1", "v1"); err != nil {
+			return err
+		}
+		if held, err := conv.HasResources(ctx); err != nil || held {
+			t.Errorf("a new conversation holds resources: %v, %v", held, err)
+		}
+		store := func(mediaType, data string) asset.Asset {
+			stored, err := assets.StoreAsset(ctx, &asset.AssetInfo{ContentType: mediaType, Size: int64(len(data)), Body: bytes.NewReader([]byte(data))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return stored
+		}
+		deleted = store("image/png", "png")
+		for _, r := range []resource.Resource{
+			resource.NewFile(store("text/plain", "a note")),
+			resource.NewToolMedia(deleted, "conn", false),
+			resource.NewEmbedded(store("text/markdown", "# Doc"), "conn", "doc://1", "doc", nil, optional.Uninitialized[time.Time](), false),
+			resource.NewLink("conn", "doc://2", "linked", "", "application/pdf", noSize(), nil, false),
+			resource.NewLink("conn", "doc://3", "secret", "", "text/csv", noSize(), nil, true),
+		} {
+			if _, err := conv.AddResource(ctx, r); err != nil {
+				return err
+			}
+		}
+		return assets.DeleteAsset(ctx, deleted.ID())
+	})
+
+	inTx(func(ctx context.Context) error {
+		found, err := conv.ResourcesByHandle(ctx, "r3", "r1", "r9", "r2")
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for _, h := range found {
+			ids = append(ids, h.ID())
+		}
+		if len(ids) != 3 || ids[0] != "r1" || ids[1] != "r2" || ids[2] != "r3" {
+			t.Fatalf("found %v, want r1, r2 and r3 in order", ids)
+		}
+		note, err := asset.ReadAll(ctx, found[0].Resource().(*resource.File).Asset())
+		if err != nil || string(note) != "a note" {
+			t.Errorf("r1 content = %q, %v", note, err)
+		}
+		if _, err := found[1].Resource().(resource.Opener).Open(ctx); !errors.Is(err, resource.ErrContentNotFound) {
+			t.Errorf("r2, whose asset was deleted, opens to %v, want content not found", err)
+		}
+		if none, err := conv.ResourcesByHandle(ctx); err != nil || len(none) != 0 {
+			t.Errorf("no handles found %v, %v, want none", none, err)
+		}
+
+		if held, err := conv.HasResources(ctx); err != nil || !held {
+			t.Errorf("holds resources = %v, %v, want true", held, err)
+		}
+		mediaTypes, err := conv.ResourceArgumentMediaTypes(ctx)
+		if err != nil {
+			return err
+		}
+		if len(mediaTypes) != 2 || !slices.Contains(mediaTypes, "text/markdown") || !slices.Contains(mediaTypes, "application/pdf") {
+			t.Errorf("argument media types = %v, want the embedded document's and the link's", mediaTypes)
+		}
+		return nil
+	})
 }

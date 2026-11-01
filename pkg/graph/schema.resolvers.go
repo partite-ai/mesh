@@ -4784,7 +4784,6 @@ func (r *mutationResolver) CreateMemoryStore(ctx context.Context, input model.Ne
 			}
 		}
 
-		// No backfill is needed: a new store has no content yet.
 		return store, nil
 	})
 }
@@ -4838,8 +4837,6 @@ func (r *mutationResolver) UpdateMemoryStore(ctx context.Context, id common.Enti
 		ConsolidateIntervalSeconds: OptOfOmittable(input.ConsolidateIntervalSeconds),
 	}
 
-	// Update the store first, so a new scope backfills against its new
-	// settings.
 	return tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.MemoryStore, error) {
 		store, err := log.Check(
 			r.memoryStoreQueries.UpdateMemoryStore(ctx, id, params),
@@ -4889,21 +4886,12 @@ func (r *mutationResolver) CreateMemoryStoreScope(ctx context.Context, memorySto
 		return nil, err
 	}
 
-	// The row and the backfill commit together, and the backfill runs while the
-	// row is still uncommitted. A planning run reads a store's scopes from
-	// this database on a connection of its own, so it cannot hold this scope
-	// yet: the backfill covers every document a planning run has already read,
-	// and the planning runs after the commit cover the rest. The two sets are
-	// disjoint, so no document is read twice for this scope.
-	scope, err := tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.MemoryStoreScope, error) {
-		made, err := log.Check(
-			r.memoryStoreScopeQueries.CreateMemoryStoreScope(ctx, memoryScopeCreateParams(memoryStoreID, &input)),
-		).LogError(ctx, "failed to create memory scope", "memoryStoreID", memoryStoreID)
-		if err != nil {
-			return nil, err
-		}
-		return made, r.backfillMemoryScope(ctx, made.ID)
-	})
+	// A new scope isn't run over what the store already holds: it reads what
+	// the next planning runs read, which is what the store records from now on
+	// and any turns it recorded since its last planning run.
+	scope, err := log.Check(
+		r.memoryStoreScopeQueries.CreateMemoryStoreScope(ctx, memoryScopeCreateParams(memoryStoreID, &input)),
+	).LogError(ctx, "failed to create memory scope", "memoryStoreID", memoryStoreID)
 	if err != nil {
 		return nil, err
 	}

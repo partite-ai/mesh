@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
@@ -279,7 +280,22 @@ func (c *Conversation) AddResource(ctx context.Context, r resource.Resource) (re
 }
 
 func (c *Conversation) Resources(ctx context.Context) ([]resource.Handle, error) {
-	return c.conversationStore.Resources(ctx, c.InternalID)
+	return c.conversationStore.Resources(ctx, c.InternalID, nil)
+}
+
+func (c *Conversation) ResourcesByHandle(ctx context.Context, handles ...string) ([]resource.Handle, error) {
+	if len(handles) == 0 {
+		return nil, nil
+	}
+	return c.conversationStore.Resources(ctx, c.InternalID, handles)
+}
+
+func (c *Conversation) HasResources(ctx context.Context) (bool, error) {
+	return c.conversationStore.conversationResourceQueries.HasConversationResources(ctx, c.InternalID)
+}
+
+func (c *Conversation) ResourceArgumentMediaTypes(ctx context.Context) ([]string, error) {
+	return c.conversationStore.conversationResourceQueries.FindConversationResourceArgumentMediaTypes(ctx, c.InternalID)
 }
 
 func (c *Conversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
@@ -894,39 +910,45 @@ func (cs *ConversationStore) AddResource(ctx context.Context, conversationID con
 	return resource.NewHandle(row.Handle, r), nil
 }
 
-func (cs *ConversationStore) Resources(ctx context.Context, conversationID convdb.ConversationID) ([]resource.Handle, error) {
-	rows, err := cs.conversationResourceQueries.FindConversationResourcesByConversationID(ctx, conversationID)
+// Resources returns the resources of a conversation in the order they entered
+// it: all of them, or those with the handles given.
+func (cs *ConversationStore) Resources(ctx context.Context, conversationID convdb.ConversationID, handles []string) ([]resource.Handle, error) {
+	values := make(modelg.InValues, len(handles))
+	for i, handle := range handles {
+		values[i] = handle
+	}
+	rows, err := cs.conversationResourceQueries.FindConversationResourcesWithAssets(ctx, conversationID, values)
 	if err != nil {
 		return nil, err
 	}
-	infos, err := cs.assetQueries.FindAssetInfosByConversationID(ctx, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	assets := make(map[convdb.AssetID]*convdb.AssetInfo, len(infos))
-	for _, info := range infos {
-		assets[info.ID] = info
-	}
-
-	handles := make([]resource.Handle, 0, len(rows))
+	out := make([]resource.Handle, 0, len(rows))
 	for _, row := range rows {
-		r, err := cs.resourceFromRow(row, assets)
+		var info *convdb.AssetInfo
+		if row.Resource.AssetID.HasValue() && row.AssetSize.HasValue() {
+			info = &convdb.AssetInfo{
+				ID:            row.Resource.AssetID.Value(),
+				ExposeToModel: row.AssetExposeToModel.Value(),
+				Size:          row.AssetSize.Value(),
+				Filename:      row.AssetFilename.Value(),
+				ContentType:   row.AssetContentType.Value(),
+			}
+		}
+		r, err := cs.resourceFromRow(&row.Resource, info)
 		if err != nil {
 			return nil, err
 		}
-		handles = append(handles, resource.NewHandle(row.Handle, r))
+		out = append(out, resource.NewHandle(row.Resource.Handle, r))
 	}
-	return handles, nil
+	return out, nil
 }
 
 // resourceFromRow builds a resource of its kind from its row, with the asset
-// it is held in. An asset that was deleted opens to asset.ErrNotFound.
-func (cs *ConversationStore) resourceFromRow(row *convdb.ConversationResource, assets map[convdb.AssetID]*convdb.AssetInfo) (resource.Resource, error) {
+// it is held in, or nil when that is no longer stored. An asset that was
+// deleted opens to asset.ErrNotFound.
+func (cs *ConversationStore) resourceFromRow(row *convdb.ConversationResource, info *convdb.AssetInfo) (resource.Resource, error) {
 	var contentAsset asset.Asset = &missingAsset{name: row.Name, contentType: row.MimeType}
-	if row.AssetID.HasValue() {
-		if info, ok := assets[row.AssetID.Value()]; ok {
-			contentAsset = &Asset{ai: info, queries: cs.assetQueries}
-		}
+	if info != nil {
+		contentAsset = &Asset{ai: info, queries: cs.assetQueries}
 	}
 	var connectionID string
 	if u, err := url.Parse(row.Source); err == nil && u.Scheme == "mcp" {

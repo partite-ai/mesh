@@ -428,6 +428,36 @@ func ResourceHandles(value serializable.Value) []string {
 	return collector.handles
 }
 
+// PartsResourceHandles returns the handles of the resources the inputs and
+// tool outputs of parts refer to, in the order they appear, each once. They
+// are the only parts that refer to resources.
+func PartsResourceHandles(parts []MessagePart) []string {
+	collector := partsResourceHandleCollector{resourceHandleCollector: resourceHandleCollector{seen: map[string]bool{}}}
+	for _, part := range parts {
+		part.EncodeMessagePart(&collector)
+	}
+	return collector.handles
+}
+
+type partsResourceHandleCollector struct {
+	NullMessagePartEncoder
+	resourceHandleCollector
+}
+
+func (c *partsResourceHandleCollector) EncodeUserPromptPart(data serializable.Value) {
+	if data != nil {
+		data.Encode(&c.resourceHandleCollector)
+	}
+}
+
+func (c *partsResourceHandleCollector) EncodeToolOutput(_ string, output []serializable.Value, _ bool) {
+	for _, value := range output {
+		if value != nil {
+			value.Encode(&c.resourceHandleCollector)
+		}
+	}
+}
+
 type resourceHandleCollector struct {
 	seen    map[string]bool
 	handles []string

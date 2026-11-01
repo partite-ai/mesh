@@ -81,8 +81,8 @@ func (t *ResourceReadTool) PrepareAllowedContext(ctx context.Context, convo conv
 	if !allowed(boundary.ResourceReaderTool()) {
 		return agentcontext.Static{}, nil
 	}
-	resources, err := convo.Resources(ctx)
-	if err != nil || len(resources) == 0 {
+	held, err := convo.HasResources(ctx)
+	if err != nil || !held {
 		return agentcontext.Static{}, err
 	}
 	return agentcontext.Static{Tools: []*externaltool.Definition{readResourceDefinition}}, nil
@@ -104,14 +104,14 @@ func (t *ResourceReadTool) PrepareToolRequest(ctx context.Context, req *external
 	offset, _ := serializable.GetMapValue[int](req.Input, "offset")
 	limit, _ := serializable.GetMapValue[int](req.Input, "limit")
 
-	handles, err := req.Conversation.Resources(ctx)
+	found, err := req.Conversation.ResourcesByHandle(ctx, handle)
 	if err != nil {
 		return nil, err
 	}
-	requested, ok := resource.Find(handles, handle)
-	if !ok || requested.Resource().UserOnly() || !requested.Resource().ReferableByModel() {
+	if len(found) == 0 || found[0].Resource().UserOnly() || !found[0].Resource().ReferableByModel() {
 		return readError(fmt.Errorf("%q is not a resource of this conversation", handle)), nil
 	}
+	requested := found[0]
 
 	switch r := requested.Resource().(type) {
 	case resource.Opener:

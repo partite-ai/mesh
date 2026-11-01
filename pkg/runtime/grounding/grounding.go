@@ -84,8 +84,22 @@ func ValidateCitations(ctx context.Context, convo conversation.Conversation, his
 // text alone, in the tag of the read_resource call, so a citation of that call
 // is checked against what it read.
 func readResultTexts(ctx context.Context, convo conversation.Conversation, sources []*source) error {
-	var handles []resource.Handle
-	loaded := false
+	var referred []string
+	for _, s := range sources {
+		for _, value := range s.data {
+			if ref, ok := value.(serializable.VReference); ok && s.toolCallID != "" && ref.Type() == resource.ReferenceType {
+				referred = append(referred, ref.ID())
+			}
+		}
+	}
+	if len(referred) == 0 {
+		return nil
+	}
+	handles, err := convo.ResourcesByHandle(ctx, referred...)
+	if err != nil {
+		return fmt.Errorf("failed to get resources: %w", err)
+	}
+
 	for _, s := range sources {
 		if s.toolCallID == "" {
 			continue
@@ -95,13 +109,6 @@ func readResultTexts(ctx context.Context, convo conversation.Conversation, sourc
 			ref, ok := value.(serializable.VReference)
 			if !ok || ref.Type() != resource.ReferenceType {
 				continue
-			}
-			if !loaded {
-				var err error
-				if handles, err = convo.Resources(ctx); err != nil {
-					return fmt.Errorf("failed to get resources: %w", err)
-				}
-				loaded = true
 			}
 			h, ok := resource.Find(handles, ref.ID())
 			if !ok || h.Resource().ReferableByModel() || !resource.IsText(h.Resource().Summary().MediaType) {
@@ -214,14 +221,14 @@ func validateResourceCitation(ctx context.Context, convo conversation.Conversati
 	if err != nil {
 		return fmt.Errorf("invalid json_pointer: %w", err)
 	}
-	resources, err := convo.Resources(ctx)
+	found, err := convo.ResourcesByHandle(ctx, c.resourceHandle)
 	if err != nil {
 		return fmt.Errorf("failed to get resources: %w", err)
 	}
-	grounded, ok := resource.Find(resources, c.resourceHandle)
-	if !ok {
+	if len(found) == 0 {
 		return fmt.Errorf("resource not found: %s", c.resourceHandle)
 	}
+	grounded := found[0]
 	// Only a server resource has metadata, its _meta.
 	var meta serializable.VMap
 	if withMeta, ok := grounded.Resource().(interface{ Meta() serializable.VMap }); ok {

@@ -133,6 +133,18 @@ func (c *memConversation) Resources(ctx context.Context) ([]resource.Handle, err
 	return c.resources, nil
 }
 
+func (c *memConversation) ResourcesByHandle(_ context.Context, handles ...string) ([]resource.Handle, error) {
+	return resource.FindAll(c.resources, handles...), nil
+}
+
+func (c *memConversation) HasResources(context.Context) (bool, error) {
+	return len(c.resources) > 0, nil
+}
+
+func (c *memConversation) ResourceArgumentMediaTypes(context.Context) ([]string, error) {
+	return resource.ArgumentMediaTypes(c.resources), nil
+}
+
 func (c *memConversation) GetAttachment(ctx context.Context, attachmentID string) (serializable.Value, error) {
 	return nil, fmt.Errorf("not implemented")
 }

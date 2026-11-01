@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -41,13 +42,13 @@ func TestCanTakeResources(t *testing.T) {
 		{map[string][]string{"image": {"image/*"}, "report": {"application/pdf"}}, false},
 		{map[string][]string{"audio": {"audio/*"}}, false},
 	} {
-		if got := canTakeResources(tc.parameters, resources); got != tc.want {
+		if got := canTakeResources(tc.parameters, resource.ArgumentMediaTypes(resources)); got != tc.want {
 			t.Errorf("%v: %v, want %v", tc.parameters, got, tc.want)
 		}
 	}
 	// A resource mesh made opens no tool, and neither does one only for the
 	// user.
-	if canTakeResources(map[string][]string{"image": {"image/png"}}, resources[2:]) {
+	if canTakeResources(map[string][]string{"image": {"image/png"}}, resource.ArgumentMediaTypes(resources[2:])) {
 		t.Error("a resource mesh made, or one only for the user, opened a tool")
 	}
 }
@@ -59,7 +60,7 @@ func TestResolveResourceArgumentsTakesAnyConnectionsResource(t *testing.T) {
 		assettest.New("a1", "image/png", []byte("png")), "elsewhere", "img://9", "", nil, optional.Uninitialized[time.Time](), false,
 	))}
 	args := serializable.NewMap(serializable.ObjectProperty{Key: "image", Value: serializable.VString("r1")})
-	resolved, err := resolveResourceArguments(resources, map[string][]string{"image": {"image/*"}}, args)
+	resolved, err := resolveResourceArguments(context.Background(), resourcesConversation{handles: resources}, map[string][]string{"image": {"image/*"}}, args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestResolveResourceArguments(t *testing.T) {
 		serializable.ObjectProperty{Key: "caption", Value: serializable.VString("r2")},
 	)
 
-	resolved, err := resolveResourceArguments(conversationResources(), parameters, args)
+	resolved, err := resolveResourceArguments(context.Background(), resourcesConversation{handles: conversationResources()}, parameters, args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestResolveResourceArgumentsRefusesBadHandles(t *testing.T) {
 		"img://1", // a URI, not a handle
 	} {
 		args := serializable.NewMap(serializable.ObjectProperty{Key: "image", Value: serializable.VString(handle)})
-		_, err := resolveResourceArguments(conversationResources(), parameters, args)
+		_, err := resolveResourceArguments(context.Background(), resourcesConversation{handles: conversationResources()}, parameters, args)
 		shown, ok := errors.AsT[errors.ErrorWithMessage](err)
 		if !ok {
 			t.Errorf("handle %q: %v, want an error shown to the agent", handle, err)

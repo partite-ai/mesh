@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,6 +59,35 @@ func Find(handles []Handle, id string) (Handle, bool) {
 		}
 	}
 	return nil, false
+}
+
+// FindAll returns the handles with the ids, in the order of handles. An id no
+// handle has is left out.
+func FindAll(handles []Handle, ids ...string) []Handle {
+	var found []Handle
+	for _, h := range handles {
+		if slices.Contains(ids, h.ID()) {
+			found = append(found, h)
+		}
+	}
+	return found
+}
+
+// ArgumentMediaTypes returns the media types of the resources a tool can be
+// handed by URI, each once: those that are Addressable and not only for the
+// user.
+func ArgumentMediaTypes(handles []Handle) []string {
+	var mediaTypes []string
+	for _, h := range handles {
+		addressable, ok := h.Resource().(Addressable)
+		if !ok || addressable.UserOnly() {
+			continue
+		}
+		if mediaType := addressable.Summary().MediaType; !slices.Contains(mediaTypes, mediaType) {
+			mediaTypes = append(mediaTypes, mediaType)
+		}
+	}
+	return mediaTypes
 }
 
 type Kind string
