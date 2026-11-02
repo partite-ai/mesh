@@ -518,7 +518,7 @@ To generate database code after changing models or queries, run `go generate ./p
 
 ## Versioning Strategy
 
-We follow semantic versioning. It is our intent to rarely, if ever, break API compatibility for both the GraphQL and Conversation APIs.
+We follow semantic versioning. It is our intent to rarely, if ever, break API compatibility for either the GraphQL or Conversation APIs in such a way that would require a new major version.
 
 ---
 
@@ -529,13 +529,11 @@ We believe that it's critical that all of the pieces needed to execute a mesh sh
 - Data Privacy - having source available is critical to ensure that your data remains yours and be able to verify where your data is sent and used.
 - Technology Assurance - we never want you to be in a position where you're "trapped" - unable to continue leveraging your investment due to a licensing change or a change in our business.
 
-At the same time, we've invested heavily in building Partite Mesh, and we'd like to build a sustainable business around it that will enable the project to grow and thrive. This means that not all of the code we develop will be released in source code form, and we will release code under a license that prevents other parties from competing with us using our own code.
+To achieve these goals, Partite Mesh is licensed under the [Apache License 2.0](LICENSE.md).
 
-We believe that the best way to accomplish this goal is to offer a proprietary, cloud hosted version of the software with a UI to configure, debug and iterate on Meshes and Agents. The intent is that the free, source available components of the project will always have the full ability to execute any configuration created in the cloud version. This prevents us from performing any sort of rug pull or lock-in approach, and ensures that if you use the cloud version you always have the option to export your data and go self-hosted. We will invest in proprietary extensions to the core engine in areas needed for a cloud hosted service: scalability, multi-tenancy, disaster recovery, high availability, etc. These extensions will plug into the core engine using interfaces and extension points that are available to all.
+At the same time, we've invested heavily in building Partite Mesh, and we'd like to build a sustainable business around it that will enable the project to grow and thrive. This means that not all of the code we develop will be released in source code form.
 
-To protect our ability to offer a cloud service, we've chosen a [license](LICENSE.md) that prohibits others from offering a product that competes with us using our code. Our intent is not to limit what end-users can do with the project, or monetize self-hosting, but prohibit the use of our code to run a service substantially similar to ours that competes with us.
-
-We welcome any feedback on this licensing choice - we think it's important to be transparent and clear on this point to ensure that no one ever feels betrayed in the future.
+We believe that the best way to accomplish this goal is to offer a proprietary, cloud hosted version of the software with a UI to configure, debug and iterate on Meshes and Agents. The intent is that the open source components of the project will always have the full ability to execute any configuration created in the cloud version. This prevents us from performing any sort of rug pull or lock-in approach, and ensures that if you use the cloud version you always have the option to export your data and go self-hosted. We will invest in proprietary extensions to the core engine in governance, control plane functionality and areas needed for a cloud hosted service: scalability, multi-tenancy, disaster recovery, high availability, etc. These extensions will plug into the core engine using interfaces and extension points that are available to all.
 
 ---
 
