@@ -133,7 +133,7 @@ type expression struct {
 
 // warn notes the warnings of a compiled expression of action, saying where it
 // is.
-func (b *Boundary) warn(action Action, where string, compiled *expression) {
+func (b *Boundary) warn(_ Action, where string, compiled *expression) {
 	for _, warning := range expressionWarnings(compiled.checked) {
 		b.Warnings = append(b.Warnings, where+": "+warning)
 	}

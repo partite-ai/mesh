@@ -228,6 +228,11 @@ scalar MemoryInteractionProfileID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryInteractionProfileID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar ConversationRequestID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationRequestID"
+  )
+  @jsonSchema(schema: { type: "string" })
 
 scalar Upload
 

@@ -35,7 +35,8 @@ func compileMessage(env *cel.Env, source string, note func(source string, compil
 			break
 		}
 		if i > 0 && rest[i-1] == '$' {
-			text.WriteString(rest[:i-1] + "${")
+			text.WriteString(rest[:i-1])
+			text.WriteString("${")
 			rest = rest[i+2:]
 			continue
 		}
@@ -76,9 +77,10 @@ func expressionEnd(s string) (int, error) {
 		c := s[i]
 		switch {
 		case quote != 0:
-			if c == '\\' {
+			switch c {
+			case '\\':
 				i++
-			} else if c == quote {
+			case quote:
 				quote = 0
 			}
 		case c == '"' || c == '\'':
