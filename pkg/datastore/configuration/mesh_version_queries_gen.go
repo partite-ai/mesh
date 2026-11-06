@@ -776,6 +776,119 @@ func (q *generatedMeshVersionQueries) IsMeshVersion(ctx context.Context, meshID 
 
 }
 
+func (q *generatedMeshVersionQueries) UnlabelMeshVersion(ctx context.Context, meshVersionID MeshVersionID) (*MeshVersion, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE mesh_version "
+	sqlText__ += "SET "
+	sqlText__ += "label = NULL, "
+	sqlText__ += "updated_at = CASE WHEN label IS NULL THEN updated_at ELSE NOW() END "
+	sqlText__ += "WHERE "
+	sqlText__ += "id = "
+	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(meshVersionID))
+	sqlText__ += " "
+	sqlText__ += "RETURNING *; "
+
+	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.EntityIDScanner(&result__.ModelSetID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.OptionalScanner(&result__.Label, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "mesh_id":
+					targets__[i__] = cvt__1
+
+				case "model_set_id":
+					targets__[i__] = cvt__2
+
+				case "is_draft":
+					targets__[i__] = &result__.IsDraft
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "label":
+					targets__[i__] = cvt__5
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
 func (q *generatedMeshVersionQueries) UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -1738,6 +1851,123 @@ func (q *generatedMeshVersionQueries) findMeshLinks(ctx context.Context, meshVer
 	}
 
 	return allRows__, nil
+
+}
+
+func (q *generatedMeshVersionQueries) labelDraftMeshVersion(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE mesh_version "
+	sqlText__ += "SET "
+	sqlText__ += "label = "
+	sqlText__ += vars__.CreatePlaceholder("label", label)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += "updated_at = NOW() "
+	sqlText__ += "WHERE "
+	sqlText__ += "mesh_id = "
+	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))
+	sqlText__ += " "
+	sqlText__ += "AND is_draft = true "
+	sqlText__ += "RETURNING *; "
+
+	var result__ MeshVersion
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__2 := converters.EntityIDScanner(&result__.ModelSetID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.OptionalScanner(&result__.Label, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "mesh_id":
+					targets__[i__] = cvt__1
+
+				case "model_set_id":
+					targets__[i__] = cvt__2
+
+				case "is_draft":
+					targets__[i__] = &result__.IsDraft
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "label":
+					targets__[i__] = cvt__5
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "updated_at":
+					targets__[i__] = &result__.UpdatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
 
 }
 

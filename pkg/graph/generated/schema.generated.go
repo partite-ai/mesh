@@ -36,7 +36,7 @@ type AccessPointResolver interface {
 	Boundaries(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.Boundary, error)
 }
 type AccessPointClientResolver interface {
-	Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error)
+	Claims(ctx context.Context, obj *configuration.AccessPointClient) (any, error)
 	RedirectUris(ctx context.Context, obj *configuration.AccessPointClient) ([]string, error)
 	Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error)
 }
@@ -46,7 +46,7 @@ type AccessPointClientSecretResolver interface {
 	LastUsedAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error)
 }
 type AccessPointIssuerResolver interface {
-	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (interface{}, error)
+	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (any, error)
 }
 type AgentResolver interface {
 	Versions(ctx context.Context, obj *configuration.Agent, first int, after *string, order model.Order, query *string) (*model.AgentVersionsConnection, error)
@@ -173,6 +173,7 @@ type MeshResolver interface {
 	Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order, query *string) (*model.MeshVersionsConnection, error)
 	DraftVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error)
 	Labels(ctx context.Context, obj *configuration.Mesh) ([]string, error)
+	VersionByLabel(ctx context.Context, obj *configuration.Mesh, label string) (*configuration.MeshVersion, error)
 	MemoryStore(ctx context.Context, obj *configuration.Mesh) (*configuration.MemoryStore, error)
 	Routes(ctx context.Context, obj *configuration.Mesh) ([]*configuration.Route, error)
 	Boundaries(ctx context.Context, obj *configuration.Mesh) ([]*configuration.Boundary, error)
@@ -248,6 +249,8 @@ type MutationResolver interface {
 	RemoveLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) (*configuration.MeshVersion, error)
 	UpdateLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) (*configuration.MeshVersion, error)
 	LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string) (*configuration.MeshVersion, error)
+	LabelMeshDraft(ctx context.Context, meshID common.EntityID[configuration.Mesh], label string) (*configuration.MeshVersion, error)
+	UnlabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error)
 	LabelAgentVersion(ctx context.Context, agentVersionID common.EntityID[configuration.AgentVersion], label string) (*configuration.AgentVersion, error)
 	CreateMcpConnection(ctx context.Context, input model.NewMcpConnection) (*configuration.McpConnection, error)
 	UpdateMcpConnection(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) (*configuration.McpConnection, error)
@@ -257,8 +260,8 @@ type MutationResolver interface {
 	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
 	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
 	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
-	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error)
-	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgents(ctx context.Context, agentIDs []common.EntityID[configuration.Agent]) (*model.DeleteResults, error)
@@ -470,10 +473,10 @@ type TraceModelResolver interface {
 	TokensCacheWrite(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 	TokensReasoning(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 
-	Metadata(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
-	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	Metadata(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (any, error)
 
-	Usage(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	Usage(ctx context.Context, obj *trace1.TraceModel) (any, error)
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *trace1.TraceRequest) (string, error)
@@ -489,7 +492,7 @@ type WebhookDestinationResolver interface {
 }
 type WebhookHandlerResolver interface {
 	Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error)
-	Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error)
+	Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error)
 	Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error)
 }
 type WebhookHandlerCodeResolver interface {
@@ -574,6 +577,20 @@ func (ec *executionContext) field_InstalledParticle_replacementRequirements_args
 		return nil, err
 	}
 	args["artifactID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mesh_versionByLabel_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "label",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["label"] = arg0
 	return args, nil
 }
 
@@ -1855,6 +1872,28 @@ func (ec *executionContext) field_Mutation_labelAgentVersion_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_labelMeshDraft_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
+			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["meshID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "label",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["label"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_labelMeshVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2162,6 +2201,20 @@ func (ec *executionContext) field_Mutation_setWorkspaceKeyValue_args(ctx context
 		return nil, err
 	}
 	args["value"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_unlabelMeshVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshVersionID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.MeshVersion], error) {
+			return ec.unmarshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["meshVersionID"] = arg0
 	return args, nil
 }
 
@@ -19376,6 +19429,50 @@ func (ec *executionContext) fieldContext_Mesh_labels(_ context.Context, field gr
 	return graphql.NewScalarFieldContext("Mesh", field, true, true, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _Mesh_versionByLabel(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mesh_versionByLabel(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mesh().VersionByLabel(ctx, obj, fc.Args["label"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
+			return ec.marshalOMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Mesh_versionByLabel(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mesh",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MeshVersion(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mesh_versionByLabel_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mesh_memoryStore(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23929,6 +24026,94 @@ func (ec *executionContext) fieldContext_Mutation_labelMeshVersion(ctx context.C
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_labelMeshVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_labelMeshDraft(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_labelMeshDraft(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().LabelMeshDraft(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["label"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
+			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_labelMeshDraft(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MeshVersion(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_labelMeshDraft_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_unlabelMeshVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_unlabelMeshVersion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UnlabelMeshVersion(ctx, fc.Args["meshVersionID"].(common.EntityID[configuration.MeshVersion]))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
+			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_unlabelMeshVersion(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MeshVersion(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_unlabelMeshVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -52859,6 +53044,39 @@ func (ec *executionContext) _Mesh(ctx context.Context, sel ast.SelectionSet, obj
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "versionByLabel":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Mesh_versionByLabel(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "memoryStore":
 			field := field
 
@@ -55575,6 +55793,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "labelMeshVersion":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_labelMeshVersion(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "labelMeshDraft":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_labelMeshDraft(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unlabelMeshVersion":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_unlabelMeshVersion(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

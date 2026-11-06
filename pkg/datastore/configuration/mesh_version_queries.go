@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 )
 
@@ -75,4 +76,30 @@ func (q MeshVersionQueries) LabelMeshVersion(ctx context.Context, meshVersionID 
 	}
 
 	return q.CopyMeshVersion(ctx, mv.ID, true)
+}
+
+// ErrDraftChanged means that another operation replaced the mesh's draft while
+// LabelMeshDraft labeled it.
+var ErrDraftChanged = errors.New("the mesh's draft changed")
+
+// LabelMeshDraft labels the mesh's draft, which freezes it, and starts a new
+// draft. It returns the frozen version. If the mesh does not exist, it returns
+// sql.ErrNoRows. If another operation replaces the draft at the same time, it
+// returns ErrDraftChanged.
+func (q MeshVersionQueries) LabelMeshDraft(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error) {
+	mv, err := q.labelDraftMeshVersion(ctx, meshID, label)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err := q.GetDraftMeshVersion(ctx, meshID); err != nil {
+			return nil, err
+		}
+		return nil, ErrDraftChanged
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := q.CopyMeshVersion(ctx, mv.ID, true); err != nil {
+		return nil, err
+	}
+	return q.GetMeshVersion(ctx, mv.ID)
 }

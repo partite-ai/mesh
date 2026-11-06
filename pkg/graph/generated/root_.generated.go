@@ -84,7 +84,7 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -975,18 +975,19 @@ type ComplexityRoot struct {
 	}
 
 	Mesh struct {
-		Boundaries   func(childComplexity int) int
-		CreatedAt    func(childComplexity int) int
-		Description  func(childComplexity int) int
-		DraftVersion func(childComplexity int) int
-		ID           func(childComplexity int) int
-		Labels       func(childComplexity int) int
-		MemoryStore  func(childComplexity int) int
-		Name         func(childComplexity int) int
-		Routes       func(childComplexity int) int
-		Tags         func(childComplexity int) int
-		UpdatedAt    func(childComplexity int) int
-		Versions     func(childComplexity int, first int, after *string, order model.Order, query *string) int
+		Boundaries     func(childComplexity int) int
+		CreatedAt      func(childComplexity int) int
+		Description    func(childComplexity int) int
+		DraftVersion   func(childComplexity int) int
+		ID             func(childComplexity int) int
+		Labels         func(childComplexity int) int
+		MemoryStore    func(childComplexity int) int
+		Name           func(childComplexity int) int
+		Routes         func(childComplexity int) int
+		Tags           func(childComplexity int) int
+		UpdatedAt      func(childComplexity int) int
+		VersionByLabel func(childComplexity int, label string) int
+		Versions       func(childComplexity int, first int, after *string, order model.Order, query *string) int
 	}
 
 	MeshEdge struct {
@@ -1279,9 +1280,10 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
+		LabelMeshDraft                   func(childComplexity int, meshID common.EntityID[configuration.Mesh], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
 		ProbeEmbeddingProfile            func(childComplexity int, credentials model.ModelProviderCredentials, configuration model.EmbeddingProfileConfigInput) int
@@ -1295,6 +1297,7 @@ type ComplexityRoot struct {
 		RevokeMcpConnectionTunnelKey     func(childComplexity int, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) int
 		RotateAccessPointSigningKey      func(childComplexity int, accessPointID common.EntityID[configuration.AccessPoint], dropPrevious bool) int
 		SetWorkspaceKeyValue             func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) int
+		UnlabelMeshVersion               func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
 		UpdateAPIKey                     func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
 		UpdateAccessPoint                func(childComplexity int, id common.EntityID[configuration.AccessPoint], input model.UpdateAccessPoint) int
 		UpdateAccessPointClient          func(childComplexity int, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) int
@@ -5828,6 +5831,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mesh.UpdatedAt(childComplexity), true
 
+	case "Mesh.versionByLabel":
+		if e.ComplexityRoot.Mesh.VersionByLabel == nil {
+			break
+		}
+
+		args, err := ec.field_Mesh_versionByLabel_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mesh.VersionByLabel(childComplexity, args["label"].(string)), true
+
 	case "Mesh.versions":
 		if e.ComplexityRoot.Mesh.Versions == nil {
 			break
@@ -7547,7 +7562,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -7559,7 +7574,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -7572,6 +7587,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.LabelAgentVersion(childComplexity, args["agentVersionID"].(common.EntityID[configuration.AgentVersion]), args["label"].(string)), true
+
+	case "Mutation.labelMeshDraft":
+		if e.ComplexityRoot.Mutation.LabelMeshDraft == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_labelMeshDraft_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.LabelMeshDraft(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["label"].(string)), true
 
 	case "Mutation.labelMeshVersion":
 		if e.ComplexityRoot.Mutation.LabelMeshVersion == nil {
@@ -7728,6 +7755,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetWorkspaceKeyValue(childComplexity, args["id"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["key"].(string), args["value"].(string)), true
+
+	case "Mutation.unlabelMeshVersion":
+		if e.ComplexityRoot.Mutation.UnlabelMeshVersion == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_unlabelMeshVersion_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UnlabelMeshVersion(childComplexity, args["meshVersionID"].(common.EntityID[configuration.MeshVersion])), true
 
 	case "Mutation.updateApiKey":
 		if e.ComplexityRoot.Mutation.UpdateAPIKey == nil {
@@ -11160,6 +11199,11 @@ scalar MemoryInteractionProfileID
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MemoryInteractionProfileID"
   )
   @jsonSchema(schema: { type: "string" })
+scalar ConversationRequestID
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/conversation.ConversationRequestID"
+  )
+  @jsonSchema(schema: { type: "string" })
 
 scalar Upload
 
@@ -11555,6 +11599,11 @@ type Mesh
   ): MeshVersionsConnection!
   draftVersion: MeshVersion!
   labels: [String!]!
+
+  """
+  The version of this mesh with exactly this label, or null if no version has it.
+  """
+  versionByLabel(label: String!): MeshVersion
 
   """
   The memory this mesh reads and writes, or null where it holds none. The
@@ -13978,6 +14027,14 @@ type Mutation {
   ): MeshVersion!
 
   labelMeshVersion(meshVersionID: MeshVersionID!, label: String!): MeshVersion!
+  """
+  Labels the mesh's draft, which freezes it, and starts a new draft with the same configuration. Returns the frozen version. The draft is found and labeled in one transaction. If another operation replaces the draft at the same time, the mutation fails with a conflict.
+  """
+  labelMeshDraft(meshID: MeshID!, label: String!): MeshVersion!
+  """
+  Removes the label of a mesh version. The version stays frozen. If the version has no label, it is returned unchanged.
+  """
+  unlabelMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
   labelAgentVersion(
     agentVersionID: AgentVersionID!
     label: String!
@@ -18397,6 +18454,8 @@ func (ec *executionContext) childFields_Mesh(ctx context.Context, field graphql.
 		return ec.fieldContext_Mesh_draftVersion(ctx, field)
 	case "labels":
 		return ec.fieldContext_Mesh_labels(ctx, field)
+	case "versionByLabel":
+		return ec.fieldContext_Mesh_versionByLabel(ctx, field)
 	case "memoryStore":
 		return ec.fieldContext_Mesh_memoryStore(ctx, field)
 	case "routes":
