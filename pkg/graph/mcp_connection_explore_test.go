@@ -14,6 +14,7 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/graph/model"
@@ -95,6 +96,7 @@ func newExploreResolver(store mcp.ConnectionStore) *Resolver {
 		mcpConnectionStore: store,
 		mcpRoundTripper:    http.DefaultTransport,
 		gateway:            mcp.NewGateway(store, nil, nil),
+		scopeChecker:       &authz.AllowAllScopeChecker{},
 	}
 }
 
@@ -360,5 +362,31 @@ func TestDescribeExploreTimeout(t *testing.T) {
 	defer cancelLive()
 	if err := describeExploreTimeout(caller, live, limit, original); err != original {
 		t.Errorf("an unrelated failure was reported as a timeout: %v", err)
+	}
+}
+
+// Browsing a stored connection with replaced settings uses its stored
+// credentials, so it needs configuration:write.
+func TestBrowsingAStoredConnectionWithReplacedSettingsNeedsWrite(t *testing.T) {
+	replacement := newToolServer(t)
+	store := &fakeMcpConfigStore{config: &mcp.StreamableHTTPConfig{
+		Endpoint:     mustParseURL(t, "https://stored.example.com/mcp"),
+		AuthFlow:     mcp.AuthFlowHeader,
+		HeaderName:   "X-Api-Key",
+		HeaderValue:  "stored-secret",
+		RoundTripper: http.DefaultTransport,
+	}}
+	resolver := newExploreResolver(store)
+	resolver.scopeChecker = authz.ContextScopeChecker{}
+	readOnly := authz.WithAllowedScopes(context.Background(), authz.ScopeConfigurationRead)
+
+	endpoint := replacement.server.URL
+	_, err := (&queryResolver{resolver}).McpConnectionTools(readOnly, storedConnectionID(t),
+		&model.McpConnectionSettingsOverrides{TargetURL: graphql.OmittableOf(&endpoint)})
+	if err == nil || !strings.Contains(err.Error(), "configuration:write") {
+		t.Errorf("err = %v, want a refusal naming configuration:write", err)
+	}
+	if authorization, _, _ := replacement.observed(); authorization != "" {
+		t.Error("the stored credential reached the replacement endpoint")
 	}
 }

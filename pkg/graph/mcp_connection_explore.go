@@ -10,6 +10,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -160,6 +161,10 @@ func (r *Resolver) mcpExploreTarget(
 //
 // Without a stored connection everything comes from the overrides, which is how a
 // connection still being configured is exercised.
+//
+// Replacing a stored connection's settings needs configuration:write. The stored
+// credentials are used with whatever the caller replaced, so a caller who can
+// only read could otherwise send them to an endpoint of its own.
 func (r *Resolver) mcpHTTPConfig(
 	ctx context.Context,
 	connectionID *common.EntityID[configuration.McpConnection],
@@ -167,6 +172,9 @@ func (r *Resolver) mcpHTTPConfig(
 ) (*mcp.StreamableHTTPConfig, error) {
 	config := &mcp.StreamableHTTPConfig{RoundTripper: r.mcpRoundTripper}
 	if connectionID != nil {
+		if settings.replacesAnything() && !r.scopeChecker.CheckScope(ctx, authz.ScopeConfigurationWrite, "") {
+			return nil, fmt.Errorf("unauthorized: replacing a stored connection's settings needs scope %s", authz.ScopeConfigurationWrite)
+		}
 		configStore, ok := r.mcpConnectionStore.(mcp.StreamableHTTPConfigStore)
 		if !ok {
 			return nil, perrors.New("this deployment cannot read stored MCP connections")

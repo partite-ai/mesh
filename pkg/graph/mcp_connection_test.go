@@ -15,6 +15,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"golang.org/x/oauth2"
 
+	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
@@ -154,6 +155,7 @@ func newCredentialResolverWithExchanges(store mcp.ConnectionStore, exchanges oau
 		mcpConnectionStore: store,
 		mcpRoundTripper:    http.DefaultTransport,
 		oauthClient:        mcp.NewOAuthClient(&http.Client{}, exchanges, nil),
+		scopeChecker:       &authz.AllowAllScopeChecker{},
 	}}
 }
 
@@ -560,5 +562,44 @@ func TestMcpConnectionResolverMessageWording(t *testing.T) {
 			}
 			t.Logf("message: %q", *result.Message)
 		})
+	}
+}
+
+// A test of a stored connection uses its stored credentials with whatever the
+// caller replaced, so replacing anything needs configuration:write. A caller
+// that can only read may still test the stored connection as it is, or a
+// connection that isn't stored.
+func TestReplacingAStoredConnectionsSettingsNeedsWrite(t *testing.T) {
+	target := newCredentialTarget(t)
+	store := &fakeMcpConfigStore{config: &mcp.StreamableHTTPConfig{
+		ID:           "stored",
+		Endpoint:     target.endpoint("/mcp"),
+		AuthFlow:     mcp.AuthFlowHeader,
+		HeaderName:   "X-Api-Key",
+		HeaderValue:  "stored-key",
+		RoundTripper: http.DefaultTransport,
+	}}
+	resolver := newCredentialResolver(store)
+	resolver.scopeChecker = authz.ContextScopeChecker{}
+	readOnly := authz.WithAllowedScopes(context.Background(), authz.ScopeConfigurationRead)
+	readWrite := authz.WithAllowedScopes(context.Background(), authz.ScopeConfigurationRead, authz.ScopeConfigurationWrite)
+	elsewhere := target.server.URL + "/other"
+	yes := true
+
+	if _, err := resolver.TestMcpConnection(readOnly, storedConnectionID(t), &elsewhere, nil, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "configuration:write") {
+		t.Errorf("read only, replaced endpoint: err = %v, want a refusal naming configuration:write", err)
+	}
+	if paths, _, _ := target.observed(); paths["/other"] != 0 {
+		t.Error("the replaced endpoint was called for a caller that can only read")
+	}
+
+	if result, err := resolver.TestMcpConnection(readOnly, storedConnectionID(t), nil, nil, nil, nil, nil, nil); err != nil || !result.Authenticated {
+		t.Errorf("read only, stored connection as it is: %v, %v; want it tested", result, err)
+	}
+	if result, err := resolver.TestMcpConnection(readOnly, nil, &elsewhere, nil, nil, nil, nil, &yes); err != nil || result == nil {
+		t.Errorf("read only, no stored connection: %v, %v; want it tested", result, err)
+	}
+	if result, err := resolver.TestMcpConnection(readWrite, storedConnectionID(t), &elsewhere, nil, nil, nil, nil, nil); err != nil || !result.Authenticated {
+		t.Errorf("read and write, replaced endpoint: %v, %v; want it tested", result, err)
 	}
 }

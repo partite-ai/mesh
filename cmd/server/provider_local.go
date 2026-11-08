@@ -364,6 +364,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		download.NewIssuer(downloadGrants, p.downloadLinkTTL),
 		p.memoryService,
 		p.publicBaseURL,
+		scopeChecker,
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{

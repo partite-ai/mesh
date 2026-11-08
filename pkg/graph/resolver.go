@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
@@ -69,6 +70,7 @@ type Resolver struct {
 	gateway                                         *mcp.Gateway
 	mcpRoundTripper                                 http.RoundTripper
 	oauthHTTPClient                                 *http.Client
+	scopeChecker                                    authz.ScopeChecker
 	oauthClient                                     *mcp.OAuthClient
 	installedParticleQueries                        configuration.InstalledParticleQueries
 	particleArtifactQueries                         configuration.ParticleArtifactQueries
@@ -120,6 +122,7 @@ func NewResolver(
 	workspaceDownloads *download.Issuer,
 	memoryService *memory.Service,
 	publicBaseURL *url.URL,
+	scopeChecker authz.ScopeChecker,
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -223,6 +226,7 @@ func NewResolver(
 		db:                               db,
 		mcpRoundTripper:                  mcpRoundTripper,
 		oauthHTTPClient:                  &http.Client{Transport: mcpRoundTripper, Timeout: 30 * time.Second},
+		scopeChecker:                     scopeChecker,
 		routeQueries:                     routeQueries,
 		installedParticleQueries:         installedParticleQueries,
 		webhookHandlerArtifactQueries:    webhookHandlerArtifactQueries,
