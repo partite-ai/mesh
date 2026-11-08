@@ -431,7 +431,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	mux.Handle("GET /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
-	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, p.db, &http.Client{Timeout: 30 * time.Second}))
+	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
 
 	// Deliberately outside RequireScopeMiddleware: the download token in
 	// the URL is the whole credential, because the process redeeming it

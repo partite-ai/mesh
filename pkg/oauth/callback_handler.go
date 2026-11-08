@@ -5,7 +5,6 @@ import (
 	"html/template"
 	"net/http"
 
-	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
@@ -16,7 +15,6 @@ import (
 // subsystem started it.
 type CallbackHandler struct {
 	store      ExchangeStore
-	db         *tx.DB
 	httpClient *http.Client
 }
 
@@ -24,20 +22,18 @@ type CallbackHandler struct {
 // redirects. The handler:
 //
 //  1. Pulls `state`, `code`, `error`, `error_description` from form values.
-//  2. Calls CompleteAuthorizationCodeExchange in a transaction.
+//  2. Calls CompleteAuthorizationCodeExchange.
 //  3. Renders a small HTML page that posts an `oauth_complete` or
 //     `oauth_failed` message to window.opener and closes the tab.
 //
-// The transaction handle is plumbed in because token-exchange callbacks may
-// hit the DB for other tx-bound work (currently they don't, but the previous
-// MCP-specific handler did, and keeping the tx ctx makes downstream changes
-// safer).
+// It opens no transaction: the exchange store is not the database, and a
+// transaction would be held for the whole token request.
 //
 // httpClient makes the token request. The provider that started the flow
 // names the token endpoint, so it needs the same limits as other calls to
 // addresses that users choose.
-func NewCallbackHandler(store ExchangeStore, db *tx.DB, httpClient *http.Client) http.Handler {
-	return &CallbackHandler{store: store, db: db, httpClient: httpClient}
+func NewCallbackHandler(store ExchangeStore, httpClient *http.Client) http.Handler {
+	return &CallbackHandler{store: store, httpClient: httpClient}
 }
 
 func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -49,21 +45,8 @@ func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	failed := errorMsg != ""
 
-	ctx, commit, done, err := h.db.TransactionCtx(r.Context(), nil)
-	if err != nil {
-		log.Error(r.Context(), "oauth callback: failed to start transaction", "error", err)
-		renderCallbackResult(r.Context(), w, state, true)
-		return
-	}
-	defer done()
-
-	if err := CompleteAuthorizationCodeExchange(ctx, h.httpClient, h.store, code, state, errorMsg, errorDescription, iss); err != nil {
+	if err := CompleteAuthorizationCodeExchange(r.Context(), h.httpClient, h.store, code, state, errorMsg, errorDescription, iss); err != nil {
 		log.Error(r.Context(), "oauth callback: failed to complete authentication", "error", err)
-		failed = true
-	}
-
-	if err := commit(); err != nil {
-		log.Error(r.Context(), "oauth callback: failed to commit transaction", "error", err)
 		failed = true
 	}
 

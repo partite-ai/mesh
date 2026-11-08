@@ -705,3 +705,27 @@ func TestOAuth_AnErrorLeavesOutTheResponseBody(t *testing.T) {
 		t.Errorf("device authorization: err = %v, want the status without the body", err)
 	}
 }
+
+// The callback completes an exchange with no database: the exchange store
+// holds everything it reads and writes.
+func TestTheCallbackCompletesAnExchange(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{CodeVerifier: "v", TokenURL: provider.srv.URL + "/token", ClientID: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	oauth.NewCallbackHandler(store, http.DefaultClient).ServeHTTP(w,
+		httptest.NewRequest(http.MethodGet, "/oauth/callback?code=test-auth-code&state="+exchangeID, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	done, errMsg, err := store.Status(ctx, exchangeID)
+	if err != nil || !done || errMsg != "" {
+		t.Errorf("done %v, error %q, %v; want the exchange completed", done, errMsg, err)
+	}
+}
