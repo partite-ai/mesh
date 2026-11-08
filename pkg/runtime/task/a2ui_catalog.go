@@ -12,6 +12,8 @@ import (
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/partite-ai/mesh/pkg/jsonschemacheck"
 )
 
 // a2uiBasicCatalogJSON is the A2UI v0.9 basic catalog,
@@ -83,6 +85,17 @@ func parseA2UICatalog(raw []byte) (*a2uiCatalog, error) {
 		}
 	}
 	defs = relinkRefs(defs).(map[string]any)
+	whole := map[string]any{"$defs": defs}
+	if s, ok := document["$schema"]; ok {
+		whole["$schema"] = s
+	}
+	b, err := json.Marshal(whole)
+	if err != nil {
+		return nil, err
+	}
+	if err := jsonschemacheck.CheckSafeToValidate(b); err != nil {
+		return nil, err
+	}
 
 	c := &a2uiCatalog{document: document, components: make(map[string]*jsonschema.Resolved, len(components))}
 	for name := range components {

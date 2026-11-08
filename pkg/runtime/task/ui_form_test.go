@@ -259,6 +259,13 @@ func TestValidateA2UIFormCustomCatalog(t *testing.T) {
 			components: `[{"id": "root", "component": "FancyConfirm"}]`,
 			wantErr:    `catalog: the catalog refers to "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"; a catalog must stand alone`,
 		},
+		{
+			name: "catalog that loops",
+			catalog: `{"catalogId": "https://example.com/catalog.json", "components": {"FancyConfirm": {
+			  "allOf": [{"$ref": "#/components/FancyConfirm"}]}}}`,
+			components: `[{"id": "root", "component": "FancyConfirm"}]`,
+			wantErr:    `catalog: the schema at "/$defs/components:FancyConfirm" applies to the same value again without going into a property or an item`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

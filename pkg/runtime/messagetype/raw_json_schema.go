@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/partite-ai/mesh/pkg/jsonschemacheck"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -53,6 +54,9 @@ func resolveJSONSchema(raw []byte) (*jsonschema.Resolved, error) {
 	var schema jsonschema.Schema
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, fmt.Errorf("failed to read schema: %w", err)
+	}
+	if err := jsonschemacheck.CheckSafeToValidate(raw); err != nil {
+		return nil, err
 	}
 	switch schema.Schema {
 	case "", draft07, draft07Secure, draft202012:

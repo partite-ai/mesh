@@ -83,3 +83,11 @@ func TestASchemaFromAMapValidates(t *testing.T) {
 		t.Error("an invalid schema was accepted")
 	}
 }
+
+// Validating against a schema that refers to itself without going into the
+// value would overflow the stack.
+func TestASchemaThatLoopsIsRefused(t *testing.T) {
+	if _, err := MessageTypeFromRawJSONSchema(json.RawMessage(`{"allOf":[{"$ref":"#"}]}`)); err == nil {
+		t.Error("a schema that loops was accepted")
+	}
+}
