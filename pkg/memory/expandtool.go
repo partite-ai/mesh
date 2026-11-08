@@ -51,17 +51,26 @@ var expansionToolInputs = map[string]messagetype.MessageType{
 	factsOfSummaryTool: recordType{parameter: summaryParameter},
 }
 
-// expansionToolURL names one tool that reads around a record. It names the mesh
-// and the tool, with no profile: the tool takes the identity of a record rather
-// than a configuration.
-func expansionToolURL(meshID string, name string) *url.URL {
+// expansionToolURL names one tool that reads around a record. It names the mesh,
+// the tool, and the agent's profiles that allow expansion. A record is read
+// around only when a selection of one of those profiles would read it.
+func expansionToolURL(meshID string, name string, profiles []InteractionProfileID) *url.URL {
+	query := url.Values{}
+	for _, id := range profiles {
+		query.Add(expandProfileParameter, string(id))
+	}
 	return &url.URL{
-		Scheme:  ExpandURLScheme,
-		Host:    string(meshID),
-		Path:    "/" + name,
-		RawPath: "/" + url.PathEscape(name),
+		Scheme:   ExpandURLScheme,
+		Host:     string(meshID),
+		Path:     "/" + name,
+		RawPath:  "/" + url.PathEscape(name),
+		RawQuery: query.Encode(),
 	}
 }
+
+// expandProfileParameter is the query parameter of an expand tool's URL that
+// names a profile allowing expansion. It appears once for each profile.
+const expandProfileParameter = "profile"
 
 // expansionTool is one tool that reads around what the agent was given.
 func expansionTool(
@@ -69,9 +78,10 @@ func expansionTool(
 	name string,
 	description string,
 	input messagetype.MessageType,
+	profiles []InteractionProfileID,
 ) *externaltool.Definition {
 	return &externaltool.Definition{
-		URL:         expansionToolURL(meshID, name),
+		URL:         expansionToolURL(meshID, name, profiles),
 		Name:        name,
 		Description: description,
 		MessageType: input,

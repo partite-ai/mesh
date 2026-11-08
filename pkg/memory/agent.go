@@ -511,7 +511,13 @@ func (p *AgentContextProvider) GetAgentToolDefinitions(
 // facts is offered the tool that reads the quote a fact came from and neither
 // of the others.
 func (p *AgentContextProvider) expansionTools(meshID string) []*externaltool.Definition {
-	if !p.allowExpansion() {
+	var expanding []InteractionProfileID
+	for _, profile := range p.profiles {
+		if profile != nil && profile.AllowExpansion {
+			expanding = append(expanding, profile.ID)
+		}
+	}
+	if len(expanding) == 0 {
 		return nil
 	}
 
@@ -525,21 +531,21 @@ func (p *AgentContextProvider) expansionTools(meshID string) []*externaltool.Def
 				"Reads what was said around a quote you have already been given: "+
 					"the quotes before it and after it, in the conversation it came from. "+
 					"Call it when a quote is the middle of something and you need the rest.",
-				expansionToolInputs[aroundQuoteTool])
+				expansionToolInputs[aroundQuoteTool], expanding)
 		}},
 		{RecordTypeFact, func() *externaltool.Definition {
 			return expansionTool(meshID, quoteOfFactTool,
 				"Reads the quote that a fact was drawn from, so you can see it said in full "+
 					"and in the words of whoever said it. Call it when you need more information about "+
 					"the exact words spoken than the fact provides.",
-				expansionToolInputs[quoteOfFactTool])
+				expansionToolInputs[quoteOfFactTool], expanding)
 		}},
 		{RecordTypeObservation, func() *externaltool.Definition {
 			return expansionTool(meshID, factsOfSummaryTool,
 				"Reads the facts that a summary was drawn from. A summary states what holds "+
 					"across many occasions; this is the record of those occasions. "+
 					"Call it when you need the particulars behind one.",
-				expansionToolInputs[factsOfSummaryTool])
+				expansionToolInputs[factsOfSummaryTool], expanding)
 		}},
 	} {
 		if !p.readsRecordType(offer.kind) {

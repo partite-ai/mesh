@@ -382,3 +382,50 @@ func TestReadingAroundARecordThatIsGoneIsRefused(t *testing.T) {
 func identityOf(ref mnemonic.RecordRef) string {
 	return fmt.Sprintf("%s-%d", ref.Type, ref.ID)
 }
+
+// Record IDs are numbered in order, so an agent could name a record it was
+// never given. Reading around one is allowed only when a selection of a
+// profile that allows expansion reads it for this request.
+func TestReadingAroundARecordOutsideTheSelectionIsRefused(t *testing.T) {
+	injection := chunksOf(
+		"what this customer said",
+		memory.Selection{
+			Kind: memory.SelectionKindTags,
+			Tags: []memory.SelectionTag{{Source: memory.TagSourceKindRequestTag, TagKey: "user"}},
+		},
+		memory.QuerySource{Kind: memory.QuerySourceKindFixed, Text: "label printer"},
+	)
+	r, profiles := withInjection(t, injection, true)
+	bo := []*conversation.Tag{{Name: "user", Value: "Bo"}}
+
+	tool := toolNamed(toolsOf(t, r, profiles, fakeRequest{tags: bo}), "memory_read_around_quote")
+	if tool == nil {
+		t.Fatal("the agent was offered no tool to read around a quote")
+	}
+
+	quoteSaying := func(text string) string {
+		t.Helper()
+		found, err := r.svc.Engine().Recall(t.Context(), mnemonic.Partition(r.storeID.ExternalRepresentation()),
+			mnemonic.RecallQuery{Query: "label printer", Types: []mnemonic.RecordType{mnemonic.RecordChunk}, Budget: 5000})
+		if err != nil {
+			t.Fatalf("Recall: %v", err)
+		}
+		for _, record := range found.Records {
+			if strings.Contains(record.Record.Text, text) {
+				return identityOf(record.Record.Ref)
+			}
+		}
+		t.Fatalf("memory holds no quote of %q", text)
+		return ""
+	}
+
+	others := call(t, r, tool.URL, map[string]any{"quote_id": quoteSaying("jams every few labels"), "before": 1, "after": 1}, bo...)
+	if !others.response.IsError || !strings.Contains(others.text(t), "no longer holds") {
+		t.Errorf("reading around another user's quote answered %q", others.text(t))
+	}
+
+	own := call(t, r, tool.URL, map[string]any{"quote_id": quoteSaying("out of ribbon"), "before": 1, "after": 1}, bo...)
+	if own.response.IsError {
+		t.Errorf("reading around the user's own quote was refused: %s", own.text(t))
+	}
+}

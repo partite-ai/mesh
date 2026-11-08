@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,7 +82,7 @@ func (d toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
 		return boundary.Tool{}, fmt.Errorf("not a memory tool: %s", toolURL)
 	}
 	if toolURL.Scheme == ExpandURLScheme {
-		_, name, err := parseExpandToolURL(toolURL)
+		_, name, _, err := parseExpandToolURL(toolURL)
 		if err != nil {
 			return boundary.Tool{}, err
 		}
@@ -96,7 +97,7 @@ func (d toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
 
 func (d toolDescriber) PrepareToolInput(_ context.Context, _ conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
 	if toolURL.Scheme == ExpandURLScheme {
-		_, name, err := parseExpandToolURL(toolURL)
+		_, name, _, err := parseExpandToolURL(toolURL)
 		if err != nil {
 			return nil, err
 		}
@@ -180,8 +181,13 @@ func (c *toolCall) reply(response *externaltool.CallResponse) error {
 
 // handleExpandCall runs a tool that reads around a record the agent already
 // holds.
+//
+// A record is read around only when a selection of one of the agent's profiles
+// that allow expansion would read it, resolved against this request as a query
+// tool's is. Record IDs are numbered in order, so without this an agent could
+// read any record of the store, such as another user's, by guessing its ID.
 func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *toolCall) error {
-	meshID, name, err := parseExpandToolURL(req.ToolURL)
+	meshID, name, profileIDs, err := parseExpandToolURL(req.ToolURL)
 	if err != nil {
 		return fmt.Errorf("memory: %w", err)
 	}
@@ -189,7 +195,47 @@ func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *toolCall) erro
 	if err != nil || store == nil {
 		return err
 	}
-	return e.runExpandTool(ctx, req, store, name, true)
+	var readable readableSelections
+	for _, id := range profileIDs {
+		profile, err := e.service.config.InteractionProfile(ctx, id)
+		if err != nil {
+			return fmt.Errorf("memory: read the memory interaction profile %s: %w", string(id), err)
+		}
+		if !profile.AllowExpansion {
+			continue
+		}
+		var selections []Selection
+		for _, injection := range profile.ContextInjections {
+			selections = append(selections, injection.Selection)
+		}
+		for _, tool := range profile.QueryTools {
+			selections = append(selections, tool.Selection)
+		}
+		for _, selection := range selections {
+			tags, ok, err := e.tagMatchesForCall(ctx, req, selection)
+			if err != nil {
+				return err
+			}
+			if ok {
+				readable = append(readable, tags)
+			}
+		}
+	}
+	if len(readable) == 0 {
+		return renderToolReplyError(req, "this request reads no memory that can be read around")
+	}
+	return e.runExpandTool(ctx, req, store, name, readable, true)
+}
+
+// readableSelections are the tag matches of the selections an expand call may
+// read through. A selection that reads every record has no matches.
+type readableSelections [][]mnemonic.TagMatch
+
+// hold reports whether a record with tags is one that some selection reads.
+func (r readableSelections) hold(tags []mnemonic.Tag) bool {
+	return slices.ContainsFunc(r, func(matches []mnemonic.TagMatch) bool {
+		return mnemonic.TagsMatch(tags, matches)
+	})
 }
 
 // handleProfileCall runs a query tool or a write tool of one memory interaction
@@ -344,17 +390,21 @@ func parseProfileToolURL(u *url.URL) (string, InteractionProfileID, string, erro
 	return meshID, InteractionProfileID(profile), name, nil
 }
 
-// parseExpandToolURL reads the mesh and the tool name off the URL of a tool that
-// reads around a record.
-func parseExpandToolURL(u *url.URL) (string, string, error) {
+// parseExpandToolURL reads the mesh, the tool name and the profiles allowing
+// expansion off the URL of a tool that reads around a record.
+func parseExpandToolURL(u *url.URL) (string, string, []InteractionProfileID, error) {
 	meshID, path, err := meshAndPath(u)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	if path == "" || strings.Contains(path, "/") {
-		return "", "", fmt.Errorf("%q names no memory tool of a record", u)
+		return "", "", nil, fmt.Errorf("%q names no memory tool of a record", u)
 	}
-	return meshID, path, nil
+	var profiles []InteractionProfileID
+	for _, id := range u.Query()[expandProfileParameter] {
+		profiles = append(profiles, InteractionProfileID(id))
+	}
+	return meshID, path, profiles, nil
 }
 
 // meshAndPath reads the mesh a tool URL names, and what follows it.
@@ -422,16 +472,17 @@ func (e *ToolExecutor) runExpandTool(
 	req *toolCall,
 	store *Store,
 	name string,
+	readable readableSelections,
 	withIdentity bool,
 ) error {
 	partition := mnemonic.Partition(store.ID)
 	switch name {
 	case aroundQuoteTool:
-		return e.handleAroundQuote(ctx, req, partition, withIdentity)
+		return e.handleAroundQuote(ctx, req, partition, readable, withIdentity)
 	case quoteOfFactTool:
-		return e.handleQuoteOfFact(ctx, req, partition, withIdentity)
+		return e.handleQuoteOfFact(ctx, req, partition, readable, withIdentity)
 	case factsOfSummaryTool:
-		return e.handleFactsOfSummary(ctx, req, partition, withIdentity)
+		return e.handleFactsOfSummary(ctx, req, partition, readable, withIdentity)
 	default:
 		return fmt.Errorf("memory: %q is not a memory tool", name)
 	}
@@ -442,11 +493,19 @@ func (e *ToolExecutor) handleAroundQuote(
 	ctx context.Context,
 	req *toolCall,
 	partition mnemonic.Partition,
+	readable readableSelections,
 	withIdentity bool,
 ) error {
 	ref, err := readRecordArgument(req, quoteParameter, mnemonic.RecordChunk)
 	if err != nil {
 		return renderToolReplyError(req, err.Error())
+	}
+	quote, err := e.service.engine.Chunks(ctx, partition, []mnemonic.ChunkID{mnemonic.ChunkID(ref.ID)})
+	if err != nil {
+		return fmt.Errorf("memory: read a quote: %w", err)
+	}
+	if len(quote) == 0 || !readable.hold(quote[0].Tags) {
+		return renderToolReplyRecordGone(req, mnemonic.ErrNotFound, "that quote")
 	}
 	before, err := readIntArgument(req.Input, beforeParameter)
 	if err != nil {
@@ -486,6 +545,7 @@ func (e *ToolExecutor) handleQuoteOfFact(
 	ctx context.Context,
 	req *toolCall,
 	partition mnemonic.Partition,
+	readable readableSelections,
 	withIdentity bool,
 ) error {
 	ref, err := readRecordArgument(req, factParameter, mnemonic.RecordFact)
@@ -496,6 +556,9 @@ func (e *ToolExecutor) handleQuoteOfFact(
 	fact, err := e.service.engine.Fact(ctx, partition, mnemonic.FactID(ref.ID))
 	if err != nil {
 		return renderToolReplyRecordGone(req, err, "that fact")
+	}
+	if !readable.hold(fact.Tags) {
+		return renderToolReplyRecordGone(req, mnemonic.ErrNotFound, "that fact")
 	}
 	if fact.Chunk == 0 {
 		return renderToolReplyText(req, "That was told to us directly, so there is nothing it was drawn from.")
@@ -516,6 +579,7 @@ func (e *ToolExecutor) handleFactsOfSummary(
 	ctx context.Context,
 	req *toolCall,
 	partition mnemonic.Partition,
+	readable readableSelections,
 	withIdentity bool,
 ) error {
 	ref, err := readRecordArgument(req, summaryParameter, mnemonic.RecordObservation)
@@ -526,6 +590,9 @@ func (e *ToolExecutor) handleFactsOfSummary(
 	observation, err := e.service.engine.Observation(ctx, partition, mnemonic.ObservationID(ref.ID))
 	if err != nil {
 		return renderToolReplyRecordGone(req, err, "that summary")
+	}
+	if !readable.hold([]mnemonic.Tag{observation.ScopeTag}) {
+		return renderToolReplyRecordGone(req, mnemonic.ErrNotFound, "that summary")
 	}
 	if len(observation.Facts) == 0 {
 		return renderToolReplyText(req, "That summary holds no facts any more.")
