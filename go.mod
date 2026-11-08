@@ -24,7 +24,7 @@ require (
 	github.com/lestrrat-go/jwx/v3 v3.1.1
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/openai/openai-go v1.12.0
-	github.com/partite-ai/mnemonic v0.0.0-20261008155839-2ec6215eca3b
+	github.com/partite-ai/mnemonic v0.0.0-20261108024342-8ac03a93369a
 	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16
