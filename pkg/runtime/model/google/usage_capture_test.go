@@ -1,21 +1,18 @@
 package google
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"cloud.google.com/go/auth"
 	"google.golang.org/genai"
 )
 
@@ -23,42 +20,6 @@ type captureRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f captureRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-type captureTokens struct{}
-
-func (captureTokens) Token(context.Context) (*auth.Token, error) {
-	return &auth.Token{Value: "test-token", Type: "Bearer", Expiry: time.Now().Add(time.Hour)}, nil
-}
-
-func TestUsageCaptureVertexAuth(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer test-token" {
-			t.Error("Vertex authentication lost")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2}}`)
-	}))
-	defer srv.Close()
-	client, err := genai.NewClient(t.Context(), &genai.ClientConfig{Backend: genai.BackendVertexAI, Project: "p", Location: "us-central1", Credentials: auth.NewCredentials(&auth.CredentialsOptions{TokenProvider: captureTokens{}}), HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := client.ClientConfig().HTTPClient
-	wrapped, err := wrapUsageClient(t.Context(), client)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if client.ClientConfig().HTTPClient != original {
-		t.Fatal("original client mutated")
-	}
-	ctx, capture := withUsageCapture(t.Context())
-	_, err = wrapped.Models.GenerateContent(ctx, "m", genai.Text("hi"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !capture.Complete || !strings.Contains(string(capture.RawUsage), "promptTokenCount") {
-		t.Fatalf("authenticated response not captured: %#v", capture)
-	}
-}
 func TestUsageCaptureConcurrent(t *testing.T) {
 	transport := &usageCaptureTransport{next: captureRoundTrip(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"usageMetadata":{"promptTokenCount":` + r.URL.Query().Get("n") + `}}`))}, nil

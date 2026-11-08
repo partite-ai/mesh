@@ -15,7 +15,7 @@ const CredentialOwnerKind credential.OwnerKind = "model_provider"
 
 // CredentialMethod is the method of a model provider's credential. Each
 // secret's role is the dotted path of its field in the provider config, such
-// as "apiKey" or "vertex.serviceAccountKey".
+// as "apiKey" or "gemini.apiKey".
 const CredentialMethod = "provider_secrets"
 
 // CredentialKey is the key of a model provider's credential.

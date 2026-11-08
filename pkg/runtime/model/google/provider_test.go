@@ -2,18 +2,13 @@ package google
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"google.golang.org/genai"
@@ -25,14 +20,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
-func TestExactlyOneBackendMustBeSet(t *testing.T) {
+func TestTheGeminiAPIKeyMustBeSet(t *testing.T) {
 	cases := map[string]*ModelProviderConfig{
-		"neither":        {},
-		"both":           {Gemini: &GeminiApiConfig{ApiKey: "k"}, Vertex: &VertexConfig{ProjectID: "p", Location: "l", ServiceAccountKey: "s"}},
-		"gemini no key":  {Gemini: &GeminiApiConfig{}},
-		"vertex no proj": {Vertex: &VertexConfig{Location: "l", ServiceAccountKey: "s"}},
-		"vertex no loc":  {Vertex: &VertexConfig{ProjectID: "p", ServiceAccountKey: "s"}},
-		"vertex no key":  {Vertex: &VertexConfig{ProjectID: "p", Location: "l"}},
+		"no gemini":     {},
+		"gemini no key": {Gemini: &GeminiApiConfig{}},
 	}
 	for name, c := range cases {
 		if err := c.Validate(); err == nil {
@@ -40,9 +31,6 @@ func TestExactlyOneBackendMustBeSet(t *testing.T) {
 		}
 	}
 	if err := (&ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: "k"}}).Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if err := (&ModelProviderConfig{Vertex: &VertexConfig{ProjectID: "p", Location: "l", ServiceAccountKey: serviceAccountKey(t)}}).Validate(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,48 +93,6 @@ func TestAWrongGoogleVectorSizeIsADimensionMismatch(t *testing.T) {
 	}
 }
 
-// serviceAccountKey is a well-formed service account document with a key
-// made for the test. DetectDefault parses the private key when it builds
-// the token source, so the key must be a real RSA key.
-func serviceAccountKey(t *testing.T) string {
-	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	doc, err := json.Marshal(map[string]string{
-		"type":           "service_account",
-		"project_id":     "p",
-		"private_key_id": "k1",
-		"private_key":    string(pemKey),
-		"client_email":   "sa@p.iam.gserviceaccount.com",
-		"client_id":      "1",
-		"token_uri":      "https://oauth2.googleapis.com/token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(doc)
-}
-
-func TestAServiceAccountKeyMustParse(t *testing.T) {
-	vertex := func(key string) *ModelProviderConfig {
-		return &ModelProviderConfig{Vertex: &VertexConfig{ProjectID: "p", Location: "l", ServiceAccountKey: key}}
-	}
-	if err := vertex("not json").Validate(); err == nil {
-		t.Fatal("a key that is not JSON validated")
-	} else if !strings.Contains(err.Error(), "vertex.serviceAccountKey") {
-		t.Fatalf("the error does not name the field: %v", err)
-	}
-	if err := vertex(`{"project_id":"p"}`).Validate(); err == nil {
-		t.Fatal("a key with no credential type validated")
-	}
-	if err := vertex(serviceAccountKey(t)).Validate(); err != nil {
-		t.Fatalf("a well-formed key did not validate: %v", err)
-	}
-}
-
 // Google answers an invalid key with a 400 or a 401. isRejection reads both
 // as a rejection.
 func TestProbesAgainstTheRealAPI(t *testing.T) {
@@ -191,14 +137,14 @@ func TestTheChatListingDropsAnIDWithAMarker(t *testing.T) {
 		"gemini-3.5-transcribe",
 		"lyria-3-pro-preview",
 	} {
-		if _, kept := providerModel(chatModel(id), chatAction, false); kept {
+		if _, kept := providerModel(chatModel(id), chatAction); kept {
 			t.Errorf("%s is kept", id)
 		}
 	}
 }
 
 func TestTheChatListingKeepsAChatModel(t *testing.T) {
-	got, kept := providerModel(chatModel("gemini-2.5-pro"), chatAction, false)
+	got, kept := providerModel(chatModel("gemini-2.5-pro"), chatAction)
 	if !kept || got.ID != "gemini-2.5-pro" || got.DisplayName != "gemini-2.5-pro" {
 		t.Fatalf("got %+v kept=%v", got, kept)
 	}
@@ -206,14 +152,14 @@ func TestTheChatListingKeepsAChatModel(t *testing.T) {
 
 func TestTheEmbeddingListingAppliesNoMarker(t *testing.T) {
 	m := &genai.Model{Name: "models/gemini-embedding-image-001", SupportedActions: []string{embedAction}}
-	if _, kept := providerModel(m, embedAction, false); !kept {
+	if _, kept := providerModel(m, embedAction); !kept {
 		t.Fatal("an embedding model with a marker in its id is dropped")
 	}
 }
 
 func TestAModelWithoutTheActionIsLeftOut(t *testing.T) {
 	m := &genai.Model{Name: "models/gemini-embedding-001", SupportedActions: []string{embedAction}}
-	if _, kept := providerModel(m, chatAction, false); kept {
+	if _, kept := providerModel(m, chatAction); kept {
 		t.Fatal("an embedding model is in the chat listing")
 	}
 }
@@ -221,7 +167,7 @@ func TestAModelWithoutTheActionIsLeftOut(t *testing.T) {
 func TestTheBackendDefaultsBecomeDefaults(t *testing.T) {
 	m := chatModel("gemini-3.1-pro")
 	m.Temperature, m.TopP, m.TopK = 1, 0.95, 64
-	got, _ := providerModel(m, chatAction, false)
+	got, _ := providerModel(m, chatAction)
 	want := model.ProfileConfig{
 		Temperature: optional.Of(1.0),
 		TopP:        optional.Of(0.95),
@@ -238,7 +184,7 @@ func TestTheBackendDefaultsBecomeDefaults(t *testing.T) {
 func TestAModelWithNoTopKDropsTopK(t *testing.T) {
 	m := chatModel("gemini-3.1-pro")
 	m.TopK = 0
-	got, _ := providerModel(m, chatAction, false)
+	got, _ := providerModel(m, chatAction)
 	if slices.Contains(got.SupportedParameters, model.ParameterTopK) || len(got.SupportedParameters) != len(supportedParameters)-1 {
 		t.Fatalf("supported %v, want the provider list less topK", got.SupportedParameters)
 	}
@@ -250,7 +196,7 @@ func TestAModelWithNoTopKDropsTopK(t *testing.T) {
 func TestGemini35AndLaterListNoSamplingParametersOrThinkingBudget(t *testing.T) {
 	m := chatModel("gemini-3.8-flash")
 	m.Temperature, m.TopP, m.TopK = 1, 0.95, 64
-	got, _ := providerModel(m, chatAction, false)
+	got, _ := providerModel(m, chatAction)
 	want := []model.Parameter{model.ParameterMaxTokens, model.ParameterReasoningEffort, model.ParameterThinkingDisplay}
 	if !slices.Equal(got.SupportedParameters, want) {
 		t.Fatalf("supported %v, want %v", got.SupportedParameters, want)
@@ -261,7 +207,7 @@ func TestGemini35AndLaterListNoSamplingParametersOrThinkingBudget(t *testing.T) 
 }
 
 func TestGeminiBefore3ListsNoReasoningEffort(t *testing.T) {
-	got, _ := providerModel(chatModel("gemini-2.5-pro"), chatAction, false)
+	got, _ := providerModel(chatModel("gemini-2.5-pro"), chatAction)
 	if slices.Contains(got.SupportedParameters, model.ParameterReasoningEffort) || !slices.Contains(got.SupportedParameters, model.ParameterThinkingBudgetTokens) {
 		t.Fatalf("supported %v, want thinkingBudgetTokens and no reasoningEffort", got.SupportedParameters)
 	}
@@ -271,7 +217,7 @@ func TestGeminiBefore3ListsNoReasoningEffort(t *testing.T) {
 // what the profile check rejects.
 func TestEveryListedParameterIsAccepted(t *testing.T) {
 	for _, id := range []string{"gemini-2.5-pro", "gemini-3-flash-preview", "gemini-3.1-pro", "gemini-3.8-flash"} {
-		got, _ := providerModel(chatModel(id), chatAction, false)
+		got, _ := providerModel(chatModel(id), chatAction)
 		listed := got.SupportedParameters
 		if listed == nil {
 			listed = supportedParameters
@@ -302,27 +248,20 @@ func TestEveryListedParameterIsAccepted(t *testing.T) {
 func TestOnlyAThinkingModelListsThinkingDisplays(t *testing.T) {
 	thinking := chatModel("gemini-3.8-flash")
 	thinking.Thinking = true
-	got, _ := providerModel(thinking, chatAction, false)
+	got, _ := providerModel(thinking, chatAction)
 	if !slices.Equal(got.ThinkingDisplays, acceptedThinkingDisplays) {
 		t.Fatalf("thinking model displays %v, want %v", got.ThinkingDisplays, acceptedThinkingDisplays)
 	}
-	got, _ = providerModel(chatModel("gemini-2.0-flash"), chatAction, false)
+	got, _ = providerModel(chatModel("gemini-2.0-flash"), chatAction)
 	if got.ThinkingDisplays == nil || len(got.ThinkingDisplays) != 0 {
 		t.Fatalf("model without thinking displays %#v, want an empty list", got.ThinkingDisplays)
-	}
-}
-
-func TestAVertexModelLeavesTheThinkingDisplaysToTheCatalog(t *testing.T) {
-	got, ok := providerModel(vertexModel("gemini-3.8-flash"), chatAction, true)
-	if !ok || got.ThinkingDisplays != nil {
-		t.Fatalf("ok %v, displays %#v; want nil", ok, got.ThinkingDisplays)
 	}
 }
 
 func TestMaxTemperatureBecomesTheTemperatureBound(t *testing.T) {
 	m := chatModel("gemini-2.5-pro")
 	m.MaxTemperature = 2
-	got, _ := providerModel(m, chatAction, false)
+	got, _ := providerModel(m, chatAction)
 	want := map[model.Parameter]catalog.Bounds{model.ParameterTemperature: {Min: 0, Max: 2, Step: 0.01}}
 	if !reflect.DeepEqual(got.Bounds, want) {
 		t.Fatalf("bounds %v, want %v", got.Bounds, want)
@@ -332,56 +271,8 @@ func TestMaxTemperatureBecomesTheTemperatureBound(t *testing.T) {
 func TestAnEmbeddingModelReturnsNoDefaultsAndNoBounds(t *testing.T) {
 	m := &genai.Model{Name: "models/gemini-embedding-001", SupportedActions: []string{embedAction},
 		Temperature: 1, TopP: 0.95, MaxTemperature: 2}
-	got, _ := providerModel(m, embedAction, false)
+	got, _ := providerModel(m, embedAction)
 	if !reflect.DeepEqual(got.Defaults, model.ProfileConfig{}) || got.Bounds != nil || got.SupportedParameters != nil {
 		t.Fatalf("got %+v, want only the id and name", got)
-	}
-}
-
-func vertexModel(id string) *genai.Model {
-	return &genai.Model{Name: "publishers/google/models/" + id, DisplayName: id}
-}
-
-func TestTheVertexListingStripsThePublisherPath(t *testing.T) {
-	got, kept := providerModel(vertexModel("gemini-2.5-pro"), chatAction, true)
-	if !kept || got.ID != "gemini-2.5-pro" {
-		t.Fatalf("got %+v kept=%v", got, kept)
-	}
-}
-
-func TestTheVertexListingClassifiesByID(t *testing.T) {
-	for _, tc := range []struct {
-		id     string
-		action string
-		kept   bool
-	}{
-		{"gemini-2.5-pro", chatAction, true},
-		{"gemini-2.5-pro", embedAction, false},
-		{"gemini-embedding-001", chatAction, false},
-		{"gemini-embedding-001", embedAction, true},
-		{"text-embedding-005", chatAction, false},
-		{"text-embedding-005", embedAction, true},
-		{"imagen-4.0-generate-001", chatAction, false},
-		{"imagen-4.0-generate-001", embedAction, false},
-		{"gemini-2.5-flash-image", chatAction, false},
-	} {
-		if _, kept := providerModel(vertexModel(tc.id), tc.action, true); kept != tc.kept {
-			t.Errorf("%s in the %s listing: kept=%v, want %v", tc.id, tc.action, kept, tc.kept)
-		}
-	}
-}
-
-func TestAVertexChatModelKeepsTheProviderRules(t *testing.T) {
-	got, _ := providerModel(vertexModel("gemini-3.1-pro"), chatAction, true)
-	if got.SupportedParameters != nil || got.Bounds != nil || !reflect.DeepEqual(got.Defaults, model.ProfileConfig{}) {
-		t.Fatalf("got %+v, want only the id and name", got)
-	}
-}
-
-func TestAVertexChatModelListsNoParameterItsVersionRejects(t *testing.T) {
-	got, _ := providerModel(vertexModel("gemini-3.8-flash"), chatAction, true)
-	want := []model.Parameter{model.ParameterMaxTokens, model.ParameterReasoningEffort, model.ParameterThinkingDisplay}
-	if !slices.Equal(got.SupportedParameters, want) {
-		t.Fatalf("supported %v, want %v", got.SupportedParameters, want)
 	}
 }

@@ -97,7 +97,7 @@ type Provider[PC ProviderConfig] interface {
 	SupportedParameters() []model.Parameter
 
 	// SecretFields lists the JSON paths in PC that hold secrets, such as
-	// "apiKey" or "vertex.serviceAccountKey".
+	// "apiKey" or "gemini.apiKey".
 	SecretFields() []string
 
 	// ValidateProfile applies the provider's rules beyond the

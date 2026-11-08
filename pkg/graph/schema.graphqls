@@ -1140,17 +1140,10 @@ type ModelProviderConfigOpenAI {
 
 type ModelProviderConfigGoogleGenAI {
   gemini: ModelProviderConfigGoogleGenAIGeminiApi
-  vertex: ModelProviderConfigGoogleGenAIVertex
 }
 
 type ModelProviderConfigGoogleGenAIGeminiApi {
   apiKeySet: Boolean!
-}
-
-type ModelProviderConfigGoogleGenAIVertex {
-  serviceAccountKeySet: Boolean!
-  projectID: String!
-  location: String!
 }
 
 type ModelProviderConfigOpenAICompatible {
@@ -2831,17 +2824,10 @@ input ModelProviderConfigInputOpenAI {
 
 input ModelProviderConfigInputGoogleGenAI {
   gemini: ModelProviderConfigInputGoogleGenAIGeminiApi
-  vertex: ModelProviderConfigInputGoogleGenAIVertex
 }
 
 input ModelProviderConfigInputGoogleGenAIGeminiApi {
   apiKey: String!
-}
-
-input ModelProviderConfigInputGoogleGenAIVertex {
-  serviceAccountKey: String!
-  projectID: String!
-  location: String!
 }
 
 input ModelProviderConfigInputOpenAICompatible {

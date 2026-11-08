@@ -1150,17 +1150,10 @@ type ComplexityRoot struct {
 
 	ModelProviderConfigGoogleGenAI struct {
 		Gemini func(childComplexity int) int
-		Vertex func(childComplexity int) int
 	}
 
 	ModelProviderConfigGoogleGenAIGeminiApi struct {
 		APIKeySet func(childComplexity int) int
-	}
-
-	ModelProviderConfigGoogleGenAIVertex struct {
-		Location             func(childComplexity int) int
-		ProjectID            func(childComplexity int) int
-		ServiceAccountKeySet func(childComplexity int) int
 	}
 
 	ModelProviderConfigOpenAI struct {
@@ -6548,40 +6541,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelProviderConfigGoogleGenAI.Gemini(childComplexity), true
 
-	case "ModelProviderConfigGoogleGenAI.vertex":
-		if e.ComplexityRoot.ModelProviderConfigGoogleGenAI.Vertex == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProviderConfigGoogleGenAI.Vertex(childComplexity), true
-
 	case "ModelProviderConfigGoogleGenAIGeminiApi.apiKeySet":
 		if e.ComplexityRoot.ModelProviderConfigGoogleGenAIGeminiApi.APIKeySet == nil {
 			break
 		}
 
 		return e.ComplexityRoot.ModelProviderConfigGoogleGenAIGeminiApi.APIKeySet(childComplexity), true
-
-	case "ModelProviderConfigGoogleGenAIVertex.location":
-		if e.ComplexityRoot.ModelProviderConfigGoogleGenAIVertex.Location == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProviderConfigGoogleGenAIVertex.Location(childComplexity), true
-
-	case "ModelProviderConfigGoogleGenAIVertex.projectID":
-		if e.ComplexityRoot.ModelProviderConfigGoogleGenAIVertex.ProjectID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProviderConfigGoogleGenAIVertex.ProjectID(childComplexity), true
-
-	case "ModelProviderConfigGoogleGenAIVertex.serviceAccountKeySet":
-		if e.ComplexityRoot.ModelProviderConfigGoogleGenAIVertex.ServiceAccountKeySet == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ModelProviderConfigGoogleGenAIVertex.ServiceAccountKeySet(childComplexity), true
 
 	case "ModelProviderConfigOpenAI.apiKeySet":
 		if e.ComplexityRoot.ModelProviderConfigOpenAI.APIKeySet == nil {
@@ -10819,7 +10784,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputModelProviderConfigInputFireworks,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAI,
 		ec.unmarshalInputModelProviderConfigInputGoogleGenAIGeminiApi,
-		ec.unmarshalInputModelProviderConfigInputGoogleGenAIVertex,
 		ec.unmarshalInputModelProviderConfigInputOpenAI,
 		ec.unmarshalInputModelProviderConfigInputOpenAICompatible,
 		ec.unmarshalInputModelProviderCredentials,
@@ -12111,17 +12075,10 @@ type ModelProviderConfigOpenAI {
 
 type ModelProviderConfigGoogleGenAI {
   gemini: ModelProviderConfigGoogleGenAIGeminiApi
-  vertex: ModelProviderConfigGoogleGenAIVertex
 }
 
 type ModelProviderConfigGoogleGenAIGeminiApi {
   apiKeySet: Boolean!
-}
-
-type ModelProviderConfigGoogleGenAIVertex {
-  serviceAccountKeySet: Boolean!
-  projectID: String!
-  location: String!
 }
 
 type ModelProviderConfigOpenAICompatible {
@@ -13802,17 +13759,10 @@ input ModelProviderConfigInputOpenAI {
 
 input ModelProviderConfigInputGoogleGenAI {
   gemini: ModelProviderConfigInputGoogleGenAIGeminiApi
-  vertex: ModelProviderConfigInputGoogleGenAIVertex
 }
 
 input ModelProviderConfigInputGoogleGenAIGeminiApi {
   apiKey: String!
-}
-
-input ModelProviderConfigInputGoogleGenAIVertex {
-  serviceAccountKey: String!
-  projectID: String!
-  location: String!
 }
 
 input ModelProviderConfigInputOpenAICompatible {
@@ -18750,18 +18700,6 @@ func (ec *executionContext) childFields_ModelProviderConfigGoogleGenAIGeminiApi(
 		return ec.fieldContext_ModelProviderConfigGoogleGenAIGeminiApi_apiKeySet(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ModelProviderConfigGoogleGenAIGeminiApi", field.Name)
-}
-
-func (ec *executionContext) childFields_ModelProviderConfigGoogleGenAIVertex(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "serviceAccountKeySet":
-		return ec.fieldContext_ModelProviderConfigGoogleGenAIVertex_serviceAccountKeySet(ctx, field)
-	case "projectID":
-		return ec.fieldContext_ModelProviderConfigGoogleGenAIVertex_projectID(ctx, field)
-	case "location":
-		return ec.fieldContext_ModelProviderConfigGoogleGenAIVertex_location(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type ModelProviderConfigGoogleGenAIVertex", field.Name)
 }
 
 func (ec *executionContext) childFields_ModelProviderConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

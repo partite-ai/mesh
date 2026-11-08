@@ -30,8 +30,27 @@ type AnthropicModel struct {
 
 // opts is empty in the binary; tests pass option.WithBaseURL.
 func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions, opts ...option.RequestOption) *AnthropicModel {
-	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(provider.ApiKey)}, opts...)...)
-	return NewModel(client, RulesFor(profile.Model), profile, options)
+	return NewModel(newClient(provider.ApiKey, opts...), RulesFor(profile.Model), profile, options)
+}
+
+// httpClient matches the SDK's default client, which WithoutEnvironmentDefaults
+// leaves out: a server that never sends response headers fails the request.
+var httpClient = func() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = 10 * time.Minute
+	return &http.Client{Transport: t}
+}()
+
+// newClient returns a client that sends apiKey. anthropic.NewClient otherwise
+// reads the base URL, credentials, profiles and extra headers from the
+// environment of the process. Those belong to whoever runs the binary, not to
+// the configured provider.
+func newClient(apiKey string, opts ...option.RequestOption) anthropic.Client {
+	return anthropic.NewClient(append([]option.RequestOption{
+		option.WithoutEnvironmentDefaults(),
+		option.WithHTTPClient(httpClient),
+		option.WithAPIKey(apiKey),
+	}, opts...)...)
 }
 
 // NewModel returns a model that sends the profile's requests with client and

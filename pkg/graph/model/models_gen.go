@@ -1334,19 +1334,12 @@ func (ModelProviderConfigFireworks) IsModelProviderConfig() {}
 
 type ModelProviderConfigGoogleGenAi struct {
 	Gemini *ModelProviderConfigGoogleGenAIGeminiAPI `json:"gemini,omitempty"`
-	Vertex *ModelProviderConfigGoogleGenAIVertex    `json:"vertex,omitempty"`
 }
 
 func (ModelProviderConfigGoogleGenAi) IsModelProviderConfig() {}
 
 type ModelProviderConfigGoogleGenAIGeminiAPI struct {
 	APIKeySet bool `json:"apiKeySet"`
-}
-
-type ModelProviderConfigGoogleGenAIVertex struct {
-	ServiceAccountKeySet bool   `json:"serviceAccountKeySet"`
-	ProjectID            string `json:"projectID"`
-	Location             string `json:"location"`
 }
 
 type ModelProviderConfigInput struct {
@@ -1389,17 +1382,10 @@ type ModelProviderConfigInputFireworks struct {
 
 type ModelProviderConfigInputGoogleGenAi struct {
 	Gemini graphql.Omittable[*ModelProviderConfigInputGoogleGenAIGeminiAPI] `json:"gemini,omitempty"`
-	Vertex graphql.Omittable[*ModelProviderConfigInputGoogleGenAIVertex]    `json:"vertex,omitempty"`
 }
 
 type ModelProviderConfigInputGoogleGenAIGeminiAPI struct {
 	APIKey string `json:"apiKey"`
-}
-
-type ModelProviderConfigInputGoogleGenAIVertex struct {
-	ServiceAccountKey string `json:"serviceAccountKey"`
-	ProjectID         string `json:"projectID"`
-	Location          string `json:"location"`
 }
 
 type ModelProviderConfigInputOpenAi struct {

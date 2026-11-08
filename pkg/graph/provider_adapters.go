@@ -174,13 +174,6 @@ func (a googleAdapter) providerConfigFromInput(in *model.ModelProviderConfigInpu
 	if g := googleInput.Gemini.Value(); g != nil {
 		conf.Gemini = &google.GeminiApiConfig{ApiKey: g.APIKey}
 	}
-	if v := googleInput.Vertex.Value(); v != nil {
-		conf.Vertex = &google.VertexConfig{
-			ProjectID:         v.ProjectID,
-			Location:          v.Location,
-			ServiceAccountKey: v.ServiceAccountKey,
-		}
-	}
 	return encodeProviderConfig(conf)
 }
 
@@ -192,13 +185,6 @@ func (googleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func
 	out := &model.ModelProviderConfigGoogleGenAi{}
 	if conf.Gemini != nil {
 		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: secretSet("gemini.apiKey")}
-	}
-	if conf.Vertex != nil {
-		out.Vertex = &model.ModelProviderConfigGoogleGenAIVertex{
-			ProjectID:            conf.Vertex.ProjectID,
-			Location:             conf.Vertex.Location,
-			ServiceAccountKeySet: secretSet("vertex.serviceAccountKey"),
-		}
 	}
 	return out, nil
 }

@@ -152,7 +152,7 @@ func thinkingDisplaysListed(info anthropic.ModelInfo) []model.ThinkingDisplay {
 // thinkingDisplaysListed. The API's max_tokens field is the model's output
 // limit, not a default, so ListModels does not read it.
 func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	client := anthropic.NewClient(append([]option.RequestOption{option.WithAPIKey(c.ApiKey)}, p.opts()...)...)
+	client := newClient(c.ApiKey, p.opts()...)
 	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 	for pager.Next() {

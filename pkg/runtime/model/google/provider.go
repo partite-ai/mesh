@@ -55,7 +55,7 @@ var acceptedThinkingDisplays = []model.ThinkingDisplay{thinkingDisplaySummarized
 func (googleProvider) Type() model.ProviderType               { return model.ProviderTypeGoogleGenAI }
 func (googleProvider) SupportedParameters() []model.Parameter { return supportedParameters }
 func (googleProvider) SecretFields() []string {
-	return []string{"gemini.apiKey", "vertex.serviceAccountKey"}
+	return []string{"gemini.apiKey"}
 }
 
 // ValidateProfile holds the thinking settings and the sampling parameters to
@@ -149,10 +149,6 @@ const (
 	embedAction = "embedContent"
 )
 
-// vertexNamePrefix starts the name of each model in the Vertex AI listing
-// of Google base models. The profile holds the id after it.
-const vertexNamePrefix = "publishers/google/models/"
-
 // nonChatMarkers mark models that list generateContent but do not answer a
 // chat request with text: speech, image, live audio, transcription, and
 // music models. The chat listing drops an id that contains one of them.
@@ -162,7 +158,7 @@ const vertexNamePrefix = "publishers/google/models/"
 // gemini-3.8-live, gemini-3.5-transcribe, and lyria-3-pro-preview.
 var nonChatMarkers = []string{"tts", "image", "native-audio", "live", "transcribe", "lyria"}
 
-// list reads every model of the backend and keeps those that providerModel
+// list reads every model of the Gemini API and keeps those that providerModel
 // keeps for the action.
 func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provider.ProviderModel, error) {
 	client, err := newClient(ctx, c)
@@ -174,26 +170,19 @@ func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provide
 		if err != nil {
 			return nil, fmt.Errorf("list Google models: %w", err)
 		}
-		if info, kept := providerModel(m, action, c.Vertex != nil); kept {
+		if info, kept := providerModel(m, action); kept {
 			out = append(out, info)
 		}
 	}
 	return out, nil
 }
 
-// providerModel maps one Models API entry. vertex is true when the provider
-// uses Vertex AI. It returns false when the listing for action leaves the
-// model out: the model does not support the action, or it is a chat
-// listing and the id has a marker from nonChatMarkers. The Gemini API
-// names models "models/<id>" and Vertex AI names them
-// "publishers/google/models/<id>"; the profile holds "<id>".
+// providerModel maps one Models API entry. It returns false when the listing
+// for action leaves the model out: the model does not support the action, or
+// it is a chat listing and the id has a marker from nonChatMarkers. The Gemini
+// API names models "models/<id>"; the profile holds "<id>".
 //
-// The SDK sets no supported actions and no sampling fields on a Vertex AI
-// model, so vertexHasAction decides the role, and a Vertex AI model gets
-// the provider list less what its version rejects, no defaults, and no
-// bounds.
-//
-// For a chat model on the Gemini API it also reads three documented fields
+// For a chat model it also reads three documented fields
 // of the Model resource (ai.google.dev/api/models, read 2026-09-29):
 //   - temperature, topP, and topK are "default to be used by the backend
 //     while making the call to the model". The SDK fields are not pointers
@@ -208,18 +197,10 @@ func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provide
 //   - thinking says "Whether the model supports thinking features". The
 //     API writes proto JSON, which leaves out a false bool, so a model
 //     without it does not think and accepts no thinkingDisplay.
-func providerModel(m *genai.Model, action string, vertex bool) (provider.ProviderModel, bool) {
-	var id string
-	if vertex {
-		id = strings.TrimPrefix(m.Name, vertexNamePrefix)
-		if !vertexHasAction(id, action) {
-			return provider.ProviderModel{}, false
-		}
-	} else {
-		id = strings.TrimPrefix(m.Name, "models/")
-		if !slices.Contains(m.SupportedActions, action) {
-			return provider.ProviderModel{}, false
-		}
+func providerModel(m *genai.Model, action string) (provider.ProviderModel, bool) {
+	id := strings.TrimPrefix(m.Name, "models/")
+	if !slices.Contains(m.SupportedActions, action) {
+		return provider.ProviderModel{}, false
 	}
 	if action == chatAction && slices.ContainsFunc(nonChatMarkers, func(marker string) bool {
 		return strings.Contains(id, marker)
@@ -235,16 +216,13 @@ func providerModel(m *genai.Model, action string, vertex bool) (provider.Provide
 		return info, true
 	}
 	rejected := rejectedParameters(id)
-	if m.TopK == 0 && !vertex {
+	if m.TopK == 0 {
 		rejected = append(rejected, model.ParameterTopK)
 	}
 	if len(rejected) > 0 {
 		info.SupportedParameters = slices.DeleteFunc(slices.Clone(supportedParameters), func(p model.Parameter) bool {
 			return slices.Contains(rejected, p)
 		})
-	}
-	if vertex {
-		return info, true
 	}
 	info.ThinkingDisplays = []model.ThinkingDisplay{}
 	if m.Thinking {
@@ -266,20 +244,6 @@ func providerModel(m *genai.Model, action string, vertex bool) (provider.Provide
 		}
 	}
 	return info, true
-}
-
-// vertexHasAction says whether a Vertex AI model supports the action. The
-// Vertex AI listing reports no actions, so the id decides: a chat model
-// has the prefix "gemini-" and no "embedding", and an embedding model has
-// "embedding". The prefix leaves out the other Google publisher models,
-// for example Imagen and Veo. Nobody has run this rule against a live
-// Vertex AI listing; if the listing shows other ids, change the rule.
-func vertexHasAction(id, action string) bool {
-	embedding := strings.Contains(id, "embedding")
-	if action == chatAction {
-		return strings.HasPrefix(id, "gemini-") && !embedding
-	}
-	return embedding
 }
 
 // widen returns the float64 with the same shortest decimal form as v. A

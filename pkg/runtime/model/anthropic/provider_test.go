@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
+
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -26,6 +29,38 @@ func TestAnEmptyKeyDoesNotValidate(t *testing.T) {
 	}
 	if err := (&ModelProviderConfig{ApiKey: "k"}).Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The ANTHROPIC_* variables belong to whoever runs the binary. A provider's
+// requests go to the Anthropic API with only its own key.
+func TestTheClientIgnoresTheEnvironment(t *testing.T) {
+	t.Setenv("ANTHROPIC_BASE_URL", "http://operator.example")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "operator-token")
+	t.Setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Operator: yes")
+
+	var sent *http.Request
+	stop := errors.New("stop")
+	client := newClient("tenant-key", option.WithMaxRetries(0),
+		option.WithMiddleware(func(r *http.Request, _ option.MiddlewareNext) (*http.Response, error) {
+			sent = r
+			return nil, stop
+		}))
+	if _, err := client.Models.List(t.Context(), anthropic.ModelListParams{}); !errors.Is(err, stop) {
+		t.Fatalf("List() = %v, want the middleware's error", err)
+	}
+
+	if sent.URL.Host != "api.anthropic.com" {
+		t.Errorf("host = %q, want api.anthropic.com", sent.URL.Host)
+	}
+	if got := sent.Header.Get("X-Api-Key"); got != "tenant-key" {
+		t.Errorf("X-Api-Key = %q, want tenant-key", got)
+	}
+	if got := sent.Header.Get("Authorization"); got != "" {
+		t.Errorf("Authorization = %q, want none", got)
+	}
+	if got := sent.Header.Get("X-Operator"); got != "" {
+		t.Errorf("X-Operator = %q, want none", got)
 	}
 }
 

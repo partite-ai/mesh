@@ -22071,38 +22071,6 @@ func (ec *executionContext) fieldContext_ModelProviderConfigGoogleGenAI_gemini(_
 	return fc, nil
 }
 
-func (ec *executionContext) _ModelProviderConfigGoogleGenAI_vertex(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigGoogleGenAi) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProviderConfigGoogleGenAI_vertex(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Vertex, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.ModelProviderConfigGoogleGenAIVertex) graphql.Marshaler {
-			return ec.marshalOModelProviderConfigGoogleGenAIVertex2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigGoogleGenAIVertex(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProviderConfigGoogleGenAI_vertex(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "ModelProviderConfigGoogleGenAI",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_ModelProviderConfigGoogleGenAIVertex(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _ModelProviderConfigGoogleGenAIGeminiApi_apiKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigGoogleGenAIGeminiAPI) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -22124,75 +22092,6 @@ func (ec *executionContext) _ModelProviderConfigGoogleGenAIGeminiApi_apiKeySet(c
 }
 func (ec *executionContext) fieldContext_ModelProviderConfigGoogleGenAIGeminiApi_apiKeySet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ModelProviderConfigGoogleGenAIGeminiApi", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProviderConfigGoogleGenAIVertex_serviceAccountKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigGoogleGenAIVertex) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProviderConfigGoogleGenAIVertex_serviceAccountKeySet(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ServiceAccountKeySet, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProviderConfigGoogleGenAIVertex_serviceAccountKeySet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProviderConfigGoogleGenAIVertex", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProviderConfigGoogleGenAIVertex_projectID(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigGoogleGenAIVertex) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProviderConfigGoogleGenAIVertex_projectID(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ProjectID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProviderConfigGoogleGenAIVertex_projectID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProviderConfigGoogleGenAIVertex", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _ModelProviderConfigGoogleGenAIVertex_location(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigGoogleGenAIVertex) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ModelProviderConfigGoogleGenAIVertex_location(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Location, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_ModelProviderConfigGoogleGenAIVertex_location(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ModelProviderConfigGoogleGenAIVertex", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _ModelProviderConfigOpenAI_apiKeySet(ctx context.Context, field graphql.CollectedField, obj *model.ModelProviderConfigOpenAi) (ret graphql.Marshaler) {
@@ -39796,7 +39695,7 @@ func (ec *executionContext) unmarshalInputModelProviderConfigInputGoogleGenAI(ct
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"gemini", "vertex"}
+	fieldsInOrder := [...]string{"gemini"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -39810,13 +39709,6 @@ func (ec *executionContext) unmarshalInputModelProviderConfigInputGoogleGenAI(ct
 				return it, err
 			}
 			it.Gemini = graphql.OmittableOf(data)
-		case "vertex":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("vertex"))
-			data, err := ec.unmarshalOModelProviderConfigInputGoogleGenAIVertex2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputGoogleGenAIVertex(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Vertex = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -39847,50 +39739,6 @@ func (ec *executionContext) unmarshalInputModelProviderConfigInputGoogleGenAIGem
 				return it, err
 			}
 			it.APIKey = data
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputModelProviderConfigInputGoogleGenAIVertex(ctx context.Context, obj any) (model.ModelProviderConfigInputGoogleGenAIVertex, error) {
-	var it model.ModelProviderConfigInputGoogleGenAIVertex
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"serviceAccountKey", "projectID", "location"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "serviceAccountKey":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("serviceAccountKey"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ServiceAccountKey = data
-		case "projectID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("projectID"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ProjectID = data
-		case "location":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("location"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Location = data
 		}
 	}
 	return it, nil
@@ -54989,8 +54837,6 @@ func (ec *executionContext) _ModelProviderConfigGoogleGenAI(ctx context.Context,
 			out.Values[i] = graphql.MarshalString("ModelProviderConfigGoogleGenAI")
 		case "gemini":
 			out.Values[i] = ec._ModelProviderConfigGoogleGenAI_gemini(ctx, field, obj)
-		case "vertex":
-			out.Values[i] = ec._ModelProviderConfigGoogleGenAI_vertex(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -55027,55 +54873,6 @@ func (ec *executionContext) _ModelProviderConfigGoogleGenAIGeminiApi(ctx context
 			out.Values[i] = graphql.MarshalString("ModelProviderConfigGoogleGenAIGeminiApi")
 		case "apiKeySet":
 			out.Values[i] = ec._ModelProviderConfigGoogleGenAIGeminiApi_apiKeySet(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
-
-	for label, dfs := range deferred {
-		ec.ProcessDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
-var modelProviderConfigGoogleGenAIVertexImplementors = []string{"ModelProviderConfigGoogleGenAIVertex"}
-
-func (ec *executionContext) _ModelProviderConfigGoogleGenAIVertex(ctx context.Context, sel ast.SelectionSet, obj *model.ModelProviderConfigGoogleGenAIVertex) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, modelProviderConfigGoogleGenAIVertexImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("ModelProviderConfigGoogleGenAIVertex")
-		case "serviceAccountKeySet":
-			out.Values[i] = ec._ModelProviderConfigGoogleGenAIVertex_serviceAccountKeySet(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "projectID":
-			out.Values[i] = ec._ModelProviderConfigGoogleGenAIVertex_projectID(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "location":
-			out.Values[i] = ec._ModelProviderConfigGoogleGenAIVertex_location(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -69978,13 +69775,6 @@ func (ec *executionContext) marshalOModelProviderConfigGoogleGenAIGeminiApi2ᚖg
 	return ec._ModelProviderConfigGoogleGenAIGeminiApi(ctx, sel, v)
 }
 
-func (ec *executionContext) marshalOModelProviderConfigGoogleGenAIVertex2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigGoogleGenAIVertex(ctx context.Context, sel ast.SelectionSet, v *model.ModelProviderConfigGoogleGenAIVertex) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	return ec._ModelProviderConfigGoogleGenAIVertex(ctx, sel, v)
-}
-
 func (ec *executionContext) unmarshalOModelProviderConfigInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInput(ctx context.Context, v any) (*model.ModelProviderConfigInput, error) {
 	if v == nil {
 		return nil, nil
@@ -70054,14 +69844,6 @@ func (ec *executionContext) unmarshalOModelProviderConfigInputGoogleGenAIGeminiA
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputModelProviderConfigInputGoogleGenAIGeminiApi(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalOModelProviderConfigInputGoogleGenAIVertex2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐModelProviderConfigInputGoogleGenAIVertex(ctx context.Context, v any) (*model.ModelProviderConfigInputGoogleGenAIVertex, error) {
-	if v == nil {
-		return nil, nil
-	}
-	res, err := ec.unmarshalInputModelProviderConfigInputGoogleGenAIVertex(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 

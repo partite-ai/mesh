@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"net/http"
 
-	"cloud.google.com/go/auth/credentials"
 	"google.golang.org/genai"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 )
 
-// GoogleEmbedder turns text into vectors through the Gemini API or Vertex AI.
+// GoogleEmbedder turns text into vectors through the Gemini API.
 type GoogleEmbedder struct {
 	client *genai.Client
 	conf   *model.EmbeddingProfileConfig
@@ -102,38 +101,17 @@ func translateEmbeddingError(err error) error {
 	return err
 }
 
-// newClient returns the client of a provider, for the backend its configuration
-// names.
+// newClient returns a Gemini API client for the provider.
 func newClient(ctx context.Context, provider *ModelProviderConfig) (*genai.Client, error) {
-	switch {
-	case provider.Gemini != nil:
-		client, err := genai.NewClient(ctx, &genai.ClientConfig{
-			Backend: genai.BackendGeminiAPI,
-			APIKey:  provider.Gemini.ApiKey,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Gemini client: %w", err)
-		}
-		return client, nil
-	case provider.Vertex != nil:
-		creds, err := credentials.DetectDefault(&credentials.DetectOptions{
-			Scopes:          []string{"https://www.googleapis.com/auth/cloud-platform"},
-			CredentialsJSON: []byte(provider.Vertex.ServiceAccountKey),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to detect credentials: %w", err)
-		}
-		client, err := genai.NewClient(ctx, &genai.ClientConfig{
-			Backend:     genai.BackendVertexAI,
-			Project:     provider.Vertex.ProjectID,
-			Location:    provider.Vertex.Location,
-			Credentials: creds,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Vertex client: %w", err)
-		}
-		return client, nil
-	default:
-		return nil, fmt.Errorf("no valid Google model provider configuration found")
+	if provider.Gemini == nil {
+		return nil, fmt.Errorf("no Gemini API configuration found")
 	}
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
+		Backend: genai.BackendGeminiAPI,
+		APIKey:  provider.Gemini.ApiKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Gemini client: %w", err)
+	}
+	return client, nil
 }

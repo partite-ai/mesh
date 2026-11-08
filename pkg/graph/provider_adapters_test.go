@@ -72,8 +72,6 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 			&model.ModelProviderConfigOpenAICompatible{URL: "http://x/v1", APITokenSet: true}},
 		{rtmodel.ProviderTypeGoogleGenAI, &model.ModelProviderConfigInput{GoogleGenAi: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAi{Gemini: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAIGeminiAPI{APIKey: "g"})})}, `{"gemini":{"apiKey":"g"}}`,
 			&model.ModelProviderConfigGoogleGenAi{Gemini: &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: true}}},
-		{rtmodel.ProviderTypeGoogleGenAI, &model.ModelProviderConfigInput{GoogleGenAi: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAi{Vertex: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAIVertex{ProjectID: "p", Location: "l", ServiceAccountKey: "k"})})}, `{"vertex":{"projectId":"p","location":"l","serviceAccountKey":"k"}}`,
-			&model.ModelProviderConfigGoogleGenAi{Vertex: &model.ModelProviderConfigGoogleGenAIVertex{ProjectID: "p", Location: "l", ServiceAccountKeySet: true}}},
 		{rtmodel.ProviderTypeFireworks, &model.ModelProviderConfigInput{Fireworks: graphql.OmittableOf(&model.ModelProviderConfigInputFireworks{APIKey: "f", AccountID: graphql.OmittableOf(ptr("acme"))})}, `{"apiKey":"f","accountId":"acme"}`,
 			&model.ModelProviderConfigFireworks{APIKeySet: true, AccountID: &acme}},
 		{rtmodel.ProviderTypeCerebras, &model.ModelProviderConfigInput{Cerebras: graphql.OmittableOf(&model.ModelProviderConfigInputCerebras{APIKey: "c"})}, `{"apiKey":"c"}`,
