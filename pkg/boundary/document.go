@@ -18,6 +18,13 @@ import (
 // evaluation slow.
 const costLimit = 100_000
 
+// maxRules and maxModifications bound how many expressions a check runs for
+// one boundary, since each may cost up to costLimit.
+const (
+	maxRules         = 1000
+	maxModifications = 1000
+)
+
 // Effect is what a rule does when it applies. A boundary only takes away: a
 // rule refuses an action, or makes a tool call wait for the user to approve
 // it.
@@ -127,6 +134,7 @@ type Rule struct {
 
 type expression struct {
 	source  string
+	env     *cel.Env
 	checked *cel.Ast
 	program cel.Program
 }
@@ -193,10 +201,23 @@ func (e *DefinitionError) Error() string {
 // Compile compiles a boundary's definition. One that isn't a valid boundary
 // gets a *DefinitionError listing every problem found.
 func Compile(id string, doc *Definition) (*Boundary, error) {
-
 	var problems []string
 	if doc.Name == "" {
 		problems = append(problems, "name is required")
+	}
+	tooLarge := false
+	if len(doc.Rules) > maxRules {
+		problems = append(problems, fmt.Sprintf("has %d rules; the limit is %d", len(doc.Rules), maxRules))
+		tooLarge = true
+	}
+	if len(doc.Modifications) > maxModifications {
+		problems = append(problems, fmt.Sprintf("has %d modifications; the limit is %d", len(doc.Modifications), maxModifications))
+		tooLarge = true
+	}
+	// A boundary over the limits isn't compiled, so its size can't make
+	// saving it slow either.
+	if tooLarge {
+		return nil, &DefinitionError{Problems: problems}
 	}
 
 	boundary := &Boundary{ID: id, Name: doc.Name, Description: doc.Description, ReportOnly: doc.ReportOnly}
@@ -403,7 +424,7 @@ func compile(env *cel.Env, source string) (*expression, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expression{source: source, checked: checked, program: program}, nil
+	return &expression{source: source, env: env, checked: checked, program: program}, nil
 }
 
 // compileTagValue type-checks an expression that gives a tag's values: a
@@ -425,7 +446,7 @@ func compileTagValue(env *cel.Env, source string) (*expression, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expression{source: source, checked: checked, program: program}, nil
+	return &expression{source: source, env: env, checked: checked, program: program}, nil
 }
 
 // compileValue type-checks an expression that gives any JSON value and plans
@@ -442,7 +463,7 @@ func compileValue(env *cel.Env, source string) (*expression, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expression{source: source, checked: checked, program: program}, nil
+	return &expression{source: source, env: env, checked: checked, program: program}, nil
 }
 
 // oneLine keeps the errors of CEL's issue report, which also quotes the

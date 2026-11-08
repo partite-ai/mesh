@@ -461,6 +461,11 @@ func withTags(v any, tags Tags) any {
 // run evaluates the expression with vars. A variable that is a nil pointer,
 // such as the route of a conversation that names a mesh version directly, is
 // null.
+//
+// It first estimates the most the expression can cost with these variables,
+// and refuses one over the limit without running it. CEL checks its cost
+// limit after each function returns, so a function such as replace could
+// otherwise build a result far over the limit first.
 func (e *expression) run(vars map[string]any) (ref.Val, error) {
 	bound := make(map[string]any, len(vars))
 	for name, value := range vars {
@@ -468,6 +473,13 @@ func (e *expression) run(vars map[string]any) (ref.Val, error) {
 			value = types.NullValue
 		}
 		bound[name] = value
+	}
+	estimate, err := e.env.EstimateCost(e.checked, inputCost{vars: bound})
+	if err != nil {
+		return nil, err
+	}
+	if estimate.Max > costLimit {
+		return nil, fmt.Errorf("could cost up to %d with these values, more than the limit of %d", estimate.Max, costLimit)
 	}
 	out, _, err := e.program.Eval(bound)
 	return out, err
