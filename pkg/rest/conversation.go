@@ -70,19 +70,20 @@ func NewConversationAPI(
 		router:         recordDecisions(decisions, mux),
 	}
 
-	mux.HandleFunc("POST /conversations", a.handleCreateConversation)
+	// The routes that read a body read it before they open a transaction.
+	mux.Handle("POST /conversations", bufferRequestBody(http.HandlerFunc(a.handleCreateConversation)))
 	mux.Handle("GET /conversations/{conversation_id}", a.txHandler(a.handleGetConversation, true))
 	mux.Handle("GET /conversations/{conversation_id}/intents", a.txHandler(a.handleGetIntents, true))
 
-	mux.HandleFunc("POST /conversations/{conversation_id}/requests", a.handleCreateRequest)
+	mux.Handle("POST /conversations/{conversation_id}/requests", bufferRequestBody(http.HandlerFunc(a.handleCreateRequest)))
 	mux.Handle("GET /conversations/{conversation_id}/requests", a.txHandler(a.handleListRequests, true))
 	mux.HandleFunc("GET /conversations/{conversation_id}/requests/{request_id}", a.handleGetRequest)
 	mux.HandleFunc("GET /conversations/{conversation_id}/requests/{request_id}/events", a.handleGetRequestEvents)
 	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/cancel", a.txHandler(a.handleCancelRequest, false))
-	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete", a.txHandler(a.handleCompleteTask, false))
+	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/complete", bufferRequestBody(a.txHandler(a.handleCompleteTask, false)))
 	mux.Handle("POST /conversations/{conversation_id}/requests/{request_id}/tasks/{task_id}/cancel", a.txHandler(a.handleCancelTask, false))
 
-	mux.Handle("POST /conversations/{conversation_id}/resources", a.txHandler(a.handleAddResources, false))
+	mux.Handle("POST /conversations/{conversation_id}/resources", bufferRequestBody(a.txHandler(a.handleAddResources, false)))
 	mux.Handle("GET /conversations/{conversation_id}/resources", a.txHandler(a.handleListResources, true))
 	mux.Handle("GET /conversations/{conversation_id}/resources/{handle}/content", a.txHandler(a.handleGetResourceContent, true))
 	return a

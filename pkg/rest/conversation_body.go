@@ -39,6 +39,48 @@ func bodyReadProblem(err error, limit int64, message string) response {
 	return parameterErrorResponse{"requestBody", message}
 }
 
+// bufferRequestBody reads a request's body before next runs. A handler that
+// opens a transaction then does not hold it while a slow client sends the
+// body.
+//
+// A multipart body is parsed into r.MultipartForm, which keeps files over
+// maxMultipartMemory in temporary files. They are removed once next returns:
+// the server removes only the files of a form parsed onto the request it gave
+// the handler, and handlers parse onto copies made with WithContext. Any other
+// body is read into memory, up to maxJSONBodyBytes.
+func bufferRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "multipart/form-data" {
+			r.Body = http.MaxBytesReader(w, r.Body, maxMultipartBodyBytes)
+			if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
+				log.LogAttrs(r.Context(), slog.LevelInfo, "error parsing multipart form", slog.Any("error", err))
+				bodyReadProblem(err, maxMultipartBodyBytes, "the multipart body could not be read").WriteResponse(w)
+				return
+			}
+			defer func() {
+				if err := r.MultipartForm.RemoveAll(); err != nil {
+					log.LogAttrs(r.Context(), slog.LevelWarn, "error removing uploaded files", slog.Any("error", err))
+				}
+			}()
+			// The parser stops at the closing boundary. Whatever follows it is
+			// read now too, so nothing of the body is left for the handler's
+			// transaction to wait on.
+			if _, err := io.Copy(io.Discard, r.Body); err != nil {
+				bodyReadProblem(err, maxMultipartBodyBytes, "the multipart body could not be read").WriteResponse(w)
+				return
+			}
+		} else {
+			data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
+			if err != nil {
+				bodyReadProblem(err, maxJSONBodyBytes, "the body could not be read").WriteResponse(w)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(data))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // createConversationBody is the body of POST /conversations.
 type createConversationBody struct {
 	Mesh    *conversationMesh         `json:"mesh"`
