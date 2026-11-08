@@ -51,7 +51,7 @@ func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *p
 		}
 	}
 
-	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog))
+	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle ping: NewParticle: %w", err)
 	}

@@ -107,7 +107,7 @@ func (c *preparedCall) kv() kvpkg.Store {
 func (c *preparedCall) run(ctx context.Context, credStore creds.Store, kvStore kvpkg.Store) (out []byte, failure error, err error) {
 	s := c.service
 
-	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, c.mounts, prt.WithLog(forwardParticleLog))
+	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, c.mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle call tool: NewParticle: %w", err)
 	}

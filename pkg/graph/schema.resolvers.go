@@ -4184,7 +4184,7 @@ func (r *mutationResolver) BeginParticleOAuthExchange(ctx context.Context, input
 	}
 	oauth2 := method.OAuth2
 
-	starter := particle.NewOAuthExchangeStarter(r.oauthExchangeStore)
+	starter := particle.NewOAuthExchangeStarter(r.oauthExchangeStore, r.oauthHTTPClient)
 	clientSecret := ""
 	if v := input.ClientSecret.Value(); v != nil {
 		clientSecret = *v

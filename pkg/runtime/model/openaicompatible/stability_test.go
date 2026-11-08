@@ -17,6 +17,6 @@ func TestPromptBytesAreStable(t *testing.T) {
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
 
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m := NewChatModel(srv.URL+"/v1", "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	modeltest.CheckPromptBytesAreStable(t, m, rec, "messages")
 }

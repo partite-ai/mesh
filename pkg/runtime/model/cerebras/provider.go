@@ -45,9 +45,9 @@ func (cerebrasProvider) ValidateProfile(profile *model.ProfileConfig) error {
 }
 
 func (p cerebrasProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return openaicompatible.NewChatModel(p.base, c.ApiKey, false, profile, options), nil
+	return openaicompatible.NewChatModel(p.base, c.ApiKey, nil, false, profile, options), nil
 }
 
 func (p cerebrasProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return openaicompatible.ListChatModels(ctx, p.base, c.ApiKey)
+	return openaicompatible.ListChatModels(ctx, p.base, c.ApiKey, nil)
 }

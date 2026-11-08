@@ -17,7 +17,7 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 	}))
 	defer srv.Close()
 	recorder := &modeltest.UsageRecorder{}
-	m := NewChatModel(srv.URL, "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{ProviderType: model.ProviderTypeFireworks, CostProvider: recorder})
+	m := NewChatModel(srv.URL, "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{ProviderType: model.ProviderTypeFireworks, CostProvider: recorder})
 	ctx := recorder.Context(t.Context())
 	parts, err := m.HandleRequest(ctx, model.NewRequest())
 	if err == nil {
@@ -31,6 +31,6 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 
 func TestUnavailableBeforeResponse(t *testing.T) {
 	modeltest.CheckUnavailableBeforeResponse(t, func(url string, recorder *modeltest.UsageRecorder) model.Model {
-		return NewChatModel(url, "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{ProviderType: model.ProviderTypeFireworks, CostProvider: recorder})
+		return NewChatModel(url, "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{ProviderType: model.ProviderTypeFireworks, CostProvider: recorder})
 	})
 }

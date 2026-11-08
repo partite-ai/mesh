@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -74,8 +75,9 @@ type Registry struct {
 	embedders map[model.ProviderType]*registeredEmbedder
 
 	// catalog is what UseCatalog set. The zero Table changes nothing.
-	catalog      catalog.Table
-	costProvider model.CostProvider
+	catalog        catalog.Table
+	costProvider   model.CostProvider
+	endpointClient *http.Client
 }
 
 func NewRegistry() *Registry {
@@ -104,6 +106,17 @@ func (r *Registry) UseCostProvider(p model.CostProvider) {
 	r.costProvider = p
 }
 
+// UseEndpointClient sets the client for providers whose config names the
+// endpoint they call. Whoever configures the provider chooses that endpoint,
+// so a deployment shared by several users passes one that keeps requests
+// away from internal addresses. Nil, the default, leaves each provider its
+// own client. Call it before the registry serves its first request.
+func (r *Registry) UseEndpointClient(client *http.Client) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.endpointClient = client
+}
+
 func (r *Registry) table() catalog.Table {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -123,14 +136,23 @@ func (r *Registry) ProviderRow(t model.ProviderType) (catalog.Entry, error) {
 
 // decode reads one provider_config row into PC. PC is a pointer type and
 // conf starts nil; json.Unmarshal allocates the struct behind it. JSON null
-// would leave it nil, so empty input is rejected first.
-func decode[PC ProviderConfig](raw json.RawMessage) (PC, error) {
+// would leave it nil, so empty input is rejected first. A config that names
+// its endpoint gets r's endpoint client.
+func decode[PC ProviderConfig](r *Registry, raw json.RawMessage) (PC, error) {
 	var conf PC
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return conf, ErrEmptyProviderConfig
 	}
 	if err := json.Unmarshal(raw, &conf); err != nil {
 		return conf, fmt.Errorf("read provider config: %w", err)
+	}
+	if endpoint, ok := any(conf).(EndpointConfig); ok {
+		r.mu.RLock()
+		client := r.endpointClient
+		r.mu.RUnlock()
+		if client != nil {
+			endpoint.UseHTTPClient(client)
+		}
 	}
 	return conf, nil
 }
@@ -148,21 +170,21 @@ func RegisterIn[PC ProviderConfig](r *Registry, p Provider[PC]) {
 		secrets:         p.SecretFields(),
 		validateProfile: p.ValidateProfile,
 		validateConfig: func(raw json.RawMessage) error {
-			conf, err := decode[PC](raw)
+			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return err
 			}
 			return conf.Validate()
 		},
 		newModel: func(ctx context.Context, raw json.RawMessage, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-			conf, err := decode[PC](raw)
+			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
 			return p.NewModel(ctx, conf, profile, options)
 		},
 		listModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
-			conf, err := decode[PC](raw)
+			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
@@ -186,14 +208,14 @@ func RegisterEmbeddingIn[PC ProviderConfig](r *Registry, p EmbeddingProvider[PC]
 	r.embedders[t] = &registeredEmbedder{
 		parameters: p.SupportedEmbeddingParameters(),
 		newEmbedder: func(ctx context.Context, raw json.RawMessage, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
-			conf, err := decode[PC](raw)
+			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
 			return p.NewEmbedder(ctx, conf, profile)
 		},
 		listEmbeddingModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
-			conf, err := decode[PC](raw)
+			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}

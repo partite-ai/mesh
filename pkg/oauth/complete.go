@@ -3,6 +3,7 @@ package oauth
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"golang.org/x/oauth2"
 )
@@ -14,8 +15,10 @@ import (
 //
 // Used by both the HTTP callback handler (`/oauth/callback` route) and any
 // other caller that has the code + state values from a provider redirect.
+// httpClient makes the token request.
 func CompleteAuthorizationCodeExchange(
 	ctx context.Context,
+	httpClient *http.Client,
 	store ExchangeStore,
 	code, state, errText, errorDescription, iss string,
 ) error {
@@ -54,9 +57,9 @@ func CompleteAuthorizationCodeExchange(
 		opts = append(opts, oauth2.SetAuthURLParam("resource", exch.Resource))
 	}
 
-	token, err := cfg.Exchange(ctx, code, opts...)
+	token, err := cfg.Exchange(context.WithValue(ctx, oauth2.HTTPClient, httpClient), code, opts...)
 	if err != nil {
-		return fmt.Errorf("exchange code for token: %w", err)
+		return fmt.Errorf("exchange code for token: %w", WithoutResponseBody(err))
 	}
 	return store.Complete(ctx, state, token)
 }

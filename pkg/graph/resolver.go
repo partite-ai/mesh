@@ -3,6 +3,7 @@ package graph
 import (
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -67,6 +68,7 @@ type Resolver struct {
 	mcpConnectionStore                              mcp.ConnectionStore
 	gateway                                         *mcp.Gateway
 	mcpRoundTripper                                 http.RoundTripper
+	oauthHTTPClient                                 *http.Client
 	oauthClient                                     *mcp.OAuthClient
 	installedParticleQueries                        configuration.InstalledParticleQueries
 	particleArtifactQueries                         configuration.ParticleArtifactQueries
@@ -220,6 +222,7 @@ func NewResolver(
 		gateway:                          gateway,
 		db:                               db,
 		mcpRoundTripper:                  mcpRoundTripper,
+		oauthHTTPClient:                  &http.Client{Transport: mcpRoundTripper, Timeout: 30 * time.Second},
 		routeQueries:                     routeQueries,
 		installedParticleQueries:         installedParticleQueries,
 		webhookHandlerArtifactQueries:    webhookHandlerArtifactQueries,

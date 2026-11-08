@@ -15,8 +15,9 @@ import (
 // `state` is sufficient to look up the pending exchange regardless of which
 // subsystem started it.
 type CallbackHandler struct {
-	store ExchangeStore
-	db    *tx.DB
+	store      ExchangeStore
+	db         *tx.DB
+	httpClient *http.Client
 }
 
 // NewCallbackHandler returns an http.Handler that consumes provider
@@ -31,8 +32,12 @@ type CallbackHandler struct {
 // hit the DB for other tx-bound work (currently they don't, but the previous
 // MCP-specific handler did, and keeping the tx ctx makes downstream changes
 // safer).
-func NewCallbackHandler(store ExchangeStore, db *tx.DB) http.Handler {
-	return &CallbackHandler{store: store, db: db}
+//
+// httpClient makes the token request. The provider that started the flow
+// names the token endpoint, so it needs the same limits as other calls to
+// addresses that users choose.
+func NewCallbackHandler(store ExchangeStore, db *tx.DB, httpClient *http.Client) http.Handler {
+	return &CallbackHandler{store: store, db: db, httpClient: httpClient}
 }
 
 func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +57,7 @@ func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer done()
 
-	if err := CompleteAuthorizationCodeExchange(ctx, h.store, code, state, errorMsg, errorDescription, iss); err != nil {
+	if err := CompleteAuthorizationCodeExchange(ctx, h.httpClient, h.store, code, state, errorMsg, errorDescription, iss); err != nil {
 		log.Error(r.Context(), "oauth callback: failed to complete authentication", "error", err)
 		failed = true
 	}

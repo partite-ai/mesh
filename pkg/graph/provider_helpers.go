@@ -118,6 +118,10 @@ func providerEmbeddingParameters(registry *provider.Registry, providerType rtmod
 	return embeddingParametersToGraphQL(params), nil
 }
 
+// maxProbeMessage bounds the characters of a probe's message. The message
+// can repeat the body of the provider's error response, which can be long.
+const maxProbeMessage = 1000
+
 // probeResultFromError converts an error from ProbeModel or ProbeEmbedder to a
 // ProfileProbeResult. A validation error is REJECTED, the same as a
 // rejection from the provider's API.
@@ -126,6 +130,9 @@ func probeResultFromError(err error) *model.ProfileProbeResult {
 		return &model.ProfileProbeResult{Outcome: model.ProbeOutcomeAccepted}
 	}
 	message := err.Error()
+	if runes := []rune(message); len(runes) > maxProbeMessage {
+		message = string(runes[:maxProbeMessage]) + "…"
+	}
 	outcome := model.ProbeOutcomeRejected
 	if errors.Is(err, provider.ErrProbeUnverified) {
 		outcome = model.ProbeOutcomeUnverified

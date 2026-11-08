@@ -12,7 +12,10 @@ import (
 // through and accepts any reasoning effort string.
 type genericProvider struct{}
 
-var _ provider.Provider[*ModelProviderConfig] = genericProvider{}
+var (
+	_ provider.Provider[*ModelProviderConfig] = genericProvider{}
+	_ provider.EndpointConfig                 = (*ModelProviderConfig)(nil)
+)
 
 func init() {
 	provider.Register(genericProvider{})
@@ -24,9 +27,9 @@ func (genericProvider) SecretFields() []string                     { return []st
 func (genericProvider) ValidateProfile(*model.ProfileConfig) error { return nil }
 
 func (genericProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return NewChatModel(c.URL, c.token(), true, profile, options), nil
+	return NewChatModel(c.URL, c.token(), c.httpClient, true, profile, options), nil
 }
 
 func (genericProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return ListChatModels(ctx, c.URL, c.token())
+	return ListChatModels(ctx, c.URL, c.token(), c.httpClient)
 }

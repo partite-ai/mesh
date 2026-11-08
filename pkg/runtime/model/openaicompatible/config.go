@@ -3,6 +3,7 @@ package openaicompatible
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/partite-ai/optional"
@@ -13,6 +14,13 @@ import (
 type ModelProviderConfig struct {
 	URL      string                    `json:"url"`
 	ApiToken optional.Optional[string] `json:"apiToken"`
+
+	// httpClient makes the requests to URL. Nil uses the SDK's client.
+	httpClient *http.Client
+}
+
+func (c *ModelProviderConfig) UseHTTPClient(client *http.Client) {
+	c.httpClient = client
 }
 
 func (c *ModelProviderConfig) Validate() error {

@@ -44,5 +44,5 @@ func (fireworksProvider) ValidateProfile(profile *model.ProfileConfig) error {
 }
 
 func (p fireworksProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return openaicompatible.NewChatModel(p.inferenceBase, c.ApiKey, true, profile, options), nil
+	return openaicompatible.NewChatModel(p.inferenceBase, c.ApiKey, nil, true, profile, options), nil
 }

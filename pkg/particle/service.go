@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/credential"
@@ -63,6 +64,7 @@ type Service struct {
 	loader Loader
 
 	toolCallTimeout time.Duration
+	transport       http.RoundTripper
 }
 
 // ServiceConfig configures Service construction.
@@ -94,6 +96,13 @@ type ServiceConfig struct {
 	//
 	// Zero disables metering.
 	ToolCallTimeout time.Duration
+
+	// Transport makes the particles' outbound HTTP requests, after the
+	// manifest's allowed hosts are checked. Nil uses http.DefaultTransport.
+	// The particle's uploader writes the manifest, so a deployment shared
+	// by several users passes one that keeps requests away from internal
+	// addresses.
+	Transport http.RoundTripper
 }
 
 func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
@@ -140,7 +149,15 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 		installedParticleMounts: cfg.InstalledParticleMountsResolver,
 		loader:                  cfg.Loader,
 		toolCallTimeout:         cfg.ToolCallTimeout,
+		transport:               cfg.Transport,
 	}, nil
+}
+
+// particleHTTPClient builds the client a particle's HTTP requests go through.
+// It checks each redirect against the manifest's allowed hosts, as the
+// runtime's own client does.
+func (s *Service) particleHTTPClient(policy *prt.HTTPPolicy) prt.HTTPDoer {
+	return &http.Client{Transport: s.transport, CheckRedirect: policy.CheckRedirect}
 }
 
 // Close releases the runtime and credentials manager. The Engine is not

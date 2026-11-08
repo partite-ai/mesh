@@ -3,6 +3,7 @@ package particle
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -19,11 +20,14 @@ import (
 // URL, token URL, and (for device flow) device authorization URL directly,
 // and the user supplies the client_id and client_secret.
 type OAuthExchangeStarter struct {
-	store oauth.ExchangeStore
+	store      oauth.ExchangeStore
+	httpClient *http.Client
 }
 
-func NewOAuthExchangeStarter(store oauth.ExchangeStore) *OAuthExchangeStarter {
-	return &OAuthExchangeStarter{store: store}
+// NewOAuthExchangeStarter returns a starter whose device flows make their
+// requests with httpClient.
+func NewOAuthExchangeStarter(store oauth.ExchangeStore, httpClient *http.Client) *OAuthExchangeStarter {
+	return &OAuthExchangeStarter{store: store, httpClient: httpClient}
 }
 
 // AuthCodeMethodConfig is the bridge between a manifest's OAuth2 method
@@ -89,7 +93,7 @@ type DeviceMethodConfig struct {
 }
 
 func (s *OAuthExchangeStarter) BeginDeviceExchange(ctx context.Context, cfg DeviceMethodConfig) (*oauth.DeviceAuthInfo, error) {
-	return oauth.BeginDeviceAuthorization(ctx, s.store, &oauth.DeviceAuthRequest{
+	return oauth.BeginDeviceAuthorization(ctx, s.httpClient, s.store, &oauth.DeviceAuthRequest{
 		TokenURL:      cfg.TokenURL,
 		DeviceAuthURL: cfg.DeviceAuthURL,
 		ClientID:      cfg.ClientID,
@@ -108,10 +112,10 @@ type ClientCredentialsRequest struct {
 	Scopes       []string
 }
 
-// FetchClientCredentialsToken performs the grant immediately and returns the
-// resulting token, which shows the client's credentials work. The credential
-// service mints a new token when this one expires.
-func FetchClientCredentialsToken(ctx context.Context, req ClientCredentialsRequest) (*oauth2.Token, error) {
+// FetchClientCredentialsToken performs the grant immediately with httpClient
+// and returns the resulting token, which shows the client's credentials work.
+// The credential service mints a new token when this one expires.
+func FetchClientCredentialsToken(ctx context.Context, httpClient *http.Client, req ClientCredentialsRequest) (*oauth2.Token, error) {
 	if req.TokenURL == "" {
 		return nil, fmt.Errorf("particle oauth: TokenURL is required")
 	}
@@ -124,9 +128,9 @@ func FetchClientCredentialsToken(ctx context.Context, req ClientCredentialsReque
 		TokenURL:     req.TokenURL,
 		Scopes:       req.Scopes,
 	}
-	tok, err := cfg.Token(ctx)
+	tok, err := cfg.Token(context.WithValue(ctx, oauth2.HTTPClient, httpClient))
 	if err != nil {
-		return nil, fmt.Errorf("client credentials grant: %w", err)
+		return nil, fmt.Errorf("client credentials grant: %w", oauth.WithoutResponseBody(err))
 	}
 	return tok, nil
 }

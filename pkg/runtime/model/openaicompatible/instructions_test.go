@@ -19,7 +19,7 @@ func TestInstructionsAreOneSystemMessageAtTheStart(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m := NewChatModel(srv.URL+"/v1", "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	_, err := m.HandleRequest(context.Background(), model.NewRequest(
 		model.NewIdentityPart("You are Ada."),
 		model.NewSystemInstructionsPart("rules", "Be brief."),

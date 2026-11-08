@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -320,7 +321,7 @@ func resolveParticleCredential(
 		p.secrets = []credentials.Secret{{Role: credentials.SecretRoleValue, Value: []byte(raw.Value)}}
 		return p, true, nil
 	case in.Oauth2ClientCredentials.Value() != nil:
-		return resolveParticleClientCredentials(ctx, manifest, in.CredentialName, in.Method, in.Oauth2ClientCredentials.Value())
+		return resolveParticleClientCredentials(ctx, r.oauthHTTPClient, manifest, in.CredentialName, in.Method, in.Oauth2ClientCredentials.Value())
 	case in.Oauth2ExchangeID.Value() != nil:
 		return resolveParticleOAuth2Exchange(ctx, r, manifest, in.CredentialName, in.Method, *in.Oauth2ExchangeID.Value())
 	}
@@ -344,6 +345,7 @@ func particleMethodFromManifest(manifest prt.Manifest, credentialName, methodNam
 
 func resolveParticleClientCredentials(
 	ctx context.Context,
+	httpClient *http.Client,
 	manifest prt.Manifest,
 	credentialName, methodName string,
 	in *model.OAuth2ClientCredentialsParticleCredentialInput,
@@ -359,7 +361,7 @@ func resolveParticleClientCredentials(
 	if tokenURL == "" {
 		return parsedParticleCredential{}, false, fmt.Errorf("tokenUrl is required: manifest declares none for method %q and input did not supply one", methodName)
 	}
-	token, err := particle.FetchClientCredentialsToken(ctx, particle.ClientCredentialsRequest{
+	token, err := particle.FetchClientCredentialsToken(ctx, httpClient, particle.ClientCredentialsRequest{
 		TokenURL:     tokenURL,
 		ClientID:     in.ClientID,
 		ClientSecret: in.ClientSecret,

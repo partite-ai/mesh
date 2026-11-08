@@ -51,7 +51,7 @@ func TestListChatModelsReadsTheModelsRouteWithTheToken(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := ListChatModels(context.Background(), srv.URL+"/v1", "tok")
+	got, err := ListChatModels(context.Background(), srv.URL+"/v1", "tok", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestAMissingModelsRouteIsMarkedAndCarriesNoStatus(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"no such route","type":"invalid_request_error"}}`))
 	}))
 	defer srv.Close()
-	_, err := ListChatModels(context.Background(), srv.URL, "")
+	_, err := ListChatModels(context.Background(), srv.URL, "", nil)
 	if !errors.Is(err, provider.ErrNoModelListing) {
 		t.Fatalf("got %v", err)
 	}
@@ -91,7 +91,7 @@ func TestARefusedListingIsNotMarkedAsAMissingRoute(t *testing.T) {
 		http.Error(w, "bad token", http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	_, err := ListChatModels(context.Background(), srv.URL, "tok")
+	_, err := ListChatModels(context.Background(), srv.URL, "tok", nil)
 	if err == nil || errors.Is(err, provider.ErrNoModelListing) {
 		t.Fatalf("got %v", err)
 	}
@@ -118,13 +118,13 @@ func TestEnvironmentCredentialsDoNotReachTheEndpoint(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if _, err := ListChatModels(context.Background(), srv.URL+"/v1", ""); err != nil {
+	if _, err := ListChatModels(context.Background(), srv.URL+"/v1", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListChatModels(context.Background(), srv.URL+"/v1", "tok"); err != nil {
+	if _, err := ListChatModels(context.Background(), srv.URL+"/v1", "tok", nil); err != nil {
 		t.Fatal(err)
 	}
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m := NewChatModel(srv.URL+"/v1", "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if _, err := m.HandleRequest(context.Background(), model.NewRequest()); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestTopKGoesOutAsTheExtensionFieldOnlyWhenAsked(t *testing.T) {
 	defer srv.Close()
 	profile := &model.ProfileConfig{Model: "m", TopK: optional.Of(7)}
 	for _, send := range []bool{true, false} {
-		m := NewChatModel(srv.URL, "", send, profile, model.ModelOptions{})
+		m := NewChatModel(srv.URL, "", nil, send, profile, model.ModelOptions{})
 		if _, err := m.HandleRequest(context.Background(), model.NewRequest()); err != nil {
 			t.Fatal(err)
 		}
@@ -180,5 +180,36 @@ func TestTopKGoesOutAsTheExtensionFieldOnlyWhenAsked(t *testing.T) {
 	}
 	if _, ok := bodies[1]["top_k"]; ok {
 		t.Fatal("top_k present when sendTopK is false")
+	}
+}
+
+// modelsTransport answers every request with a model list, in memory, and
+// counts the requests.
+type modelsTransport struct {
+	requests int
+}
+
+func (m *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	m.requests++
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/json")
+	_, _ = recorder.WriteString(`{"object":"list","data":[{"id":"m1","object":"model"}]}`)
+	return recorder.Result(), nil
+}
+
+// The user chooses the URL, so requests to it go through the client the
+// registry was given, which can keep them away from internal addresses.
+func TestTheRegistryEndpointClientMakesTheRequests(t *testing.T) {
+	r := provider.NewRegistry()
+	provider.RegisterIn(r, genericProvider{})
+	transport := &modelsTransport{}
+	r.UseEndpointClient(&http.Client{Transport: transport})
+
+	listed, err := r.ListModels(context.Background(), model.ProviderTypeOpenAICompatible, json.RawMessage(`{"url":"https://models.example.com/v1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != "m1" || transport.requests != 1 {
+		t.Errorf("listed %+v after %d requests through the client, want m1 after 1", listed, transport.requests)
 	}
 }

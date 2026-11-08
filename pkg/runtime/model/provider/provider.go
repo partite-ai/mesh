@@ -4,6 +4,7 @@ package provider
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
@@ -14,6 +15,14 @@ import (
 type ProviderConfig interface {
 	// Validate rejects a configuration that cannot reach the provider's API.
 	Validate() error
+}
+
+// EndpointConfig is a provider config that names the endpoint its provider
+// calls, such as an OpenAI-compatible URL. The registry gives it the client
+// that UseEndpointClient set, to make every request to that endpoint.
+type EndpointConfig interface {
+	ProviderConfig
+	UseHTTPClient(client *http.Client)
 }
 
 // ProviderModel is one model a provider serves, as the provider's API lists

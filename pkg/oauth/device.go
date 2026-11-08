@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -53,8 +54,11 @@ type DeviceAuthInfo struct {
 // The poller writes to the ExchangeStore via Complete or Fail when it
 // resolves. Subsequent calls to ExchangeStore.Status / Consume will see the
 // outcome.
+//
+// httpClient makes every request to the provider, the polls included.
 func BeginDeviceAuthorization(
 	ctx context.Context,
+	httpClient *http.Client,
 	store ExchangeStore,
 	req *DeviceAuthRequest,
 ) (*DeviceAuthInfo, error) {
@@ -75,9 +79,9 @@ func BeginDeviceAuthorization(
 		Scopes: req.Scopes,
 	}
 
-	resp, err := cfg.DeviceAuth(ctx)
+	resp, err := cfg.DeviceAuth(context.WithValue(ctx, oauth2.HTTPClient, httpClient))
 	if err != nil {
-		return nil, fmt.Errorf("device authorization request: %w", err)
+		return nil, fmt.Errorf("device authorization request: %w", WithoutResponseBody(err))
 	}
 
 	exchangeID, err := store.Store(ctx, &Exchange{
@@ -94,7 +98,7 @@ func BeginDeviceAuthorization(
 	// terminate the in-flight flow (the user may take minutes to authorize
 	// on another device). The expiry-bounded oauth2 deadline is enforced
 	// inside DeviceAccessToken from da.Expiry.
-	go pollDeviceAccessToken(cfg, store, exchangeID, resp)
+	go pollDeviceAccessToken(httpClient, cfg, store, exchangeID, resp)
 
 	return &DeviceAuthInfo{
 		ExchangeID:              exchangeID,
@@ -106,11 +110,11 @@ func BeginDeviceAuthorization(
 	}, nil
 }
 
-func pollDeviceAccessToken(cfg *oauth2.Config, store ExchangeStore, exchangeID string, resp *oauth2.DeviceAuthResponse) {
+func pollDeviceAccessToken(httpClient *http.Client, cfg *oauth2.Config, store ExchangeStore, exchangeID string, resp *oauth2.DeviceAuthResponse) {
 	ctx := context.Background()
-	token, err := cfg.DeviceAccessToken(ctx, resp)
+	token, err := cfg.DeviceAccessToken(context.WithValue(ctx, oauth2.HTTPClient, httpClient), resp)
 	if err != nil {
-		_ = store.Fail(ctx, exchangeID, err.Error())
+		_ = store.Fail(ctx, exchangeID, WithoutResponseBody(err).Error())
 		return
 	}
 	_ = store.Complete(ctx, exchangeID, token)

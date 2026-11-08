@@ -78,7 +78,7 @@ type accountModelsPage struct {
 func (p fireworksProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
 	out, err := p.listAccount(ctx, c.ApiKey, publicAccount, servedPublicly)
 	if err != nil {
-		fallback, fallbackErr := openaicompatible.ListChatModels(ctx, p.inferenceBase, c.ApiKey)
+		fallback, fallbackErr := openaicompatible.ListChatModels(ctx, p.inferenceBase, c.ApiKey, nil)
 		if fallbackErr != nil {
 			return nil, fmt.Errorf("documented route: %w; inference route: %w", err, fallbackErr)
 		}

@@ -24,9 +24,10 @@ var ChatParameters = []model.Parameter{
 }
 
 // ListChatModels calls GET {baseURL}/models and returns one entry per id. The
-// display name is the id; the protocol carries no other name.
-func ListChatModels(ctx context.Context, baseURL, apiKey string) ([]provider.ProviderModel, error) {
-	client := openai.NewClient(clientOptions(baseURL, apiKey)...)
+// display name is the id; the protocol carries no other name. A nil
+// httpClient uses the SDK's client.
+func ListChatModels(ctx context.Context, baseURL, apiKey string, httpClient *http.Client) ([]provider.ProviderModel, error) {
+	client := openai.NewClient(clientOptions(baseURL, apiKey, httpClient)...)
 
 	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx)

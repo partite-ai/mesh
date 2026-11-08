@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 func statusError(code int) error {
@@ -134,5 +136,14 @@ func TestTheListingQueriesRefuseABadCredentialsInput(t *testing.T) {
 	}
 	if _, err := (&queryResolver{r}).ModelProviderEmbeddingModels(context.Background(), model.ModelProviderCredentials{}); err == nil {
 		t.Fatal("an empty credentials input listed embedding models")
+	}
+}
+
+// A probe's message can repeat a provider's error response, so it is cut at
+// maxProbeMessage characters.
+func TestALongProbeMessageIsCut(t *testing.T) {
+	got := probeResultFromError(fmt.Errorf("%w: %s", provider.ErrProbeFailed, strings.Repeat("é", 5000)))
+	if got.Message == nil || len([]rune(*got.Message)) != maxProbeMessage+1 || !strings.HasSuffix(*got.Message, "…") {
+		t.Errorf("message of %d characters, want %d and an ellipsis", len([]rune(*got.Message)), maxProbeMessage+1)
 	}
 }

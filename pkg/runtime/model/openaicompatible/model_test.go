@@ -25,7 +25,7 @@ func TestABrokenReplyIsTransient(t *testing.T) {
 				w.Write([]byte(body))
 			}))
 			defer srv.Close()
-			m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+			m := NewChatModel(srv.URL+"/v1", "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 			_, err := m.HandleRequest(context.Background(), model.NewRequest())
 			var merr model.ModelError
 			if !errors.As(err, &merr) || !merr.IsTransient() {
@@ -44,7 +44,7 @@ func TestARefusalIsNotTransient(t *testing.T) {
 			w.WriteHeader(status)
 			w.Write([]byte(`{"error":{"message":"no","type":"invalid_request_error"}}`))
 		}))
-		m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+		m := NewChatModel(srv.URL+"/v1", "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 		_, err := m.HandleRequest(context.Background(), model.NewRequest())
 		srv.Close()
 		var merr model.ModelError
@@ -63,7 +63,7 @@ func TestARejectionWithoutAnErrorFieldKeepsItsReason(t *testing.T) {
 		w.Write([]byte(`{"message":"the tools are wrong","type":"invalid_request_error"}`))
 	}))
 	defer srv.Close()
-	m := NewChatModel(srv.URL+"/v1", "", false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m := NewChatModel(srv.URL+"/v1", "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	_, err := m.HandleRequest(context.Background(), model.NewRequest())
 	if err == nil || !strings.Contains(err.Error(), "the tools are wrong") {
 		t.Fatalf("err = %v, want one with the reason", err)

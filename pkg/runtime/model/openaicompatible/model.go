@@ -31,12 +31,12 @@ type OpenAIModel struct {
 }
 
 // NewChatModel returns a model over the chat completions protocol at baseURL.
-// An empty apiKey sends no Authorization header. sendTopK controls whether a
-// set TopK goes out as the top_k extension field, which not every service
-// accepts.
-func NewChatModel(baseURL, apiKey string, sendTopK bool, profile *model.ProfileConfig, options model.ModelOptions) model.Model {
+// An empty apiKey sends no Authorization header, and a nil httpClient uses the
+// SDK's client. sendTopK controls whether a set TopK goes out as the top_k
+// extension field, which not every service accepts.
+func NewChatModel(baseURL, apiKey string, httpClient *http.Client, sendTopK bool, profile *model.ProfileConfig, options model.ModelOptions) model.Model {
 	return &OpenAIModel{
-		client:   openai.NewClient(clientOptions(baseURL, apiKey)...),
+		client:   openai.NewClient(clientOptions(baseURL, apiKey, httpClient)...),
 		conf:     profile,
 		sendTopK: sendTopK,
 		options:  options,
@@ -49,7 +49,7 @@ func NewChatModel(baseURL, apiKey string, sendTopK bool, profile *model.ProfileC
 // OpenAI account, not to a user-configured endpoint. The options run after the
 // defaults, so they delete the headers the defaults set and replace the base
 // URL. An empty apiKey sends no Authorization header.
-func clientOptions(baseURL, apiKey string) []option.RequestOption {
+func clientOptions(baseURL, apiKey string, httpClient *http.Client) []option.RequestOption {
 	opts := []option.RequestOption{
 		option.WithHeaderDel("Authorization"),
 		option.WithHeaderDel("OpenAI-Organization"),
@@ -58,6 +58,9 @@ func clientOptions(baseURL, apiKey string) []option.RequestOption {
 	}
 	if apiKey != "" {
 		opts = append(opts, option.WithAPIKey(apiKey))
+	}
+	if httpClient != nil {
+		opts = append(opts, option.WithHTTPClient(httpClient))
 	}
 	return opts
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -149,7 +150,7 @@ func TestOAuth_AuthorizationCodeFlow(t *testing.T) {
 	}
 
 	// Provider redirects back to mesh's /oauth/callback with state=exchangeID, code=...
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 
@@ -198,7 +199,7 @@ func TestOAuth_AuthorizationCodeFlow_ProviderError(t *testing.T) {
 	}
 
 	// User denied — provider redirects back with error params, no code.
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "", exchangeID, "access_denied", "user denied", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "", exchangeID, "access_denied", "user denied", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 	done, errMsg, err := store.Status(ctx, exchangeID)
@@ -225,7 +226,7 @@ func TestOAuth_DeviceFlow(t *testing.T) {
 	store := oauth.NewMemExchangeStore()
 	defer store.Close()
 
-	info, err := oauth.BeginDeviceAuthorization(ctx, store, &oauth.DeviceAuthRequest{
+	info, err := oauth.BeginDeviceAuthorization(ctx, http.DefaultClient, store, &oauth.DeviceAuthRequest{
 		TokenURL:      provider.srv.URL + "/token",
 		DeviceAuthURL: provider.srv.URL + "/device",
 		ClientID:      "test-client",
@@ -330,10 +331,10 @@ func TestOAuth_SingleCallbackPath(t *testing.T) {
 	}
 
 	// Each provider redirect carries its own state token.
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idMCP, "", "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", idMCP, "", "", ""); err != nil {
 		t.Fatalf("complete mcp: %v", err)
 	}
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", idPart, "", "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", idPart, "", "", ""); err != nil {
 		t.Fatalf("complete particle: %v", err)
 	}
 
@@ -399,7 +400,7 @@ func TestOAuth_IssuerValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", tc.iss)
+			err = oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", exchangeID, "", "", tc.iss)
 			if tc.wantCompleted {
 				if err != nil {
 					t.Fatalf("expected the exchange to proceed, got %v", err)
@@ -441,7 +442,7 @@ func TestOAuth_IssuerValidatedBeforeErrorResponse(t *testing.T) {
 	}
 
 	err = oauth.CompleteAuthorizationCodeExchange(
-		ctx, store, "", exchangeID, "access_denied", "attacker supplied description", "https://evil.example.com")
+		ctx, http.DefaultClient, store, "", exchangeID, "access_denied", "attacker supplied description", "https://evil.example.com")
 	if err == nil {
 		t.Fatal("expected rejection of an error response from the wrong issuer")
 	}
@@ -479,7 +480,7 @@ func TestOAuth_AuthorizationCodeWithClientSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 
@@ -528,7 +529,7 @@ func TestOAuth_AuthorizationCodeWithoutClientSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 
@@ -602,7 +603,7 @@ func TestOAuth_AuthorizationCodeHonoursAdvertisedAuthMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := oauth.CompleteAuthorizationCodeExchange(ctx, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 
@@ -617,5 +618,90 @@ func TestOAuth_AuthorizationCodeHonoursAdvertisedAuthMethod(t *testing.T) {
 	}
 	if clientInfo.TokenEndpointAuthMethod != "client_secret_post" {
 		t.Errorf("client info auth method = %q, want it carried forward for refreshes", clientInfo.TokenEndpointAuthMethod)
+	}
+}
+
+// countingTransport serves requests with a handler, in memory, and counts
+// them.
+type countingTransport struct {
+	handler  http.Handler
+	requests atomic.Int32
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.requests.Add(1)
+	recorder := httptest.NewRecorder()
+	c.handler.ServeHTTP(recorder, r)
+	return recorder.Result(), nil
+}
+
+// The token endpoints are named by whoever configures a flow, so every
+// request goes through the client the caller gives, which can keep them away
+// from internal addresses.
+func TestOAuth_RequestsUseTheGivenClient(t *testing.T) {
+	// The provider's server listens on a real socket, so it starts outside the
+	// bubble; the client reaches its handler in memory.
+	provider := newFakeProvider(t, 2)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		store := oauth.NewMemExchangeStore()
+		defer store.Close()
+
+		codeTransport := &countingTransport{handler: provider.srv.Config.Handler}
+		exchangeID, err := store.Store(ctx, &oauth.Exchange{CodeVerifier: "v", TokenURL: provider.srv.URL + "/token", ClientID: "c"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := oauth.CompleteAuthorizationCodeExchange(ctx, &http.Client{Transport: codeTransport}, store, "test-auth-code", exchangeID, "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if n := codeTransport.requests.Load(); n != 1 {
+			t.Errorf("code exchange made %d requests through the client, want 1", n)
+		}
+
+		deviceTransport := &countingTransport{handler: provider.srv.Config.Handler}
+		info, err := oauth.BeginDeviceAuthorization(ctx, &http.Client{Transport: deviceTransport}, store, &oauth.DeviceAuthRequest{
+			TokenURL: provider.srv.URL + "/token", DeviceAuthURL: provider.srv.URL + "/device", ClientID: "c",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		done, errMsg, err := store.Status(ctx, info.ExchangeID)
+		if err != nil || !done || errMsg != "" {
+			t.Fatalf("device flow: done %v, error %q, %v; want it complete", done, errMsg, err)
+		}
+		if n := deviceTransport.requests.Load(); n != 1+provider.devicePolls.Load() {
+			t.Errorf("device flow made %d requests through the client, want the authorization request and %d polls", n, provider.devicePolls.Load())
+		}
+	})
+}
+
+// A response that isn't an OAuth error, such as a page from an internal
+// service, stays out of the error.
+func TestOAuth_AnErrorLeavesOutTheResponseBody(t *testing.T) {
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "internal admin page: db password hunter2", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{CodeVerifier: "v", TokenURL: srv.URL, ClientID: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "code", exchangeID, "", "", "")
+	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "500") {
+		t.Errorf("code exchange: err = %v, want the status without the body", err)
+	}
+
+	_, err = oauth.BeginDeviceAuthorization(ctx, http.DefaultClient, store, &oauth.DeviceAuthRequest{
+		TokenURL: srv.URL, DeviceAuthURL: srv.URL, ClientID: "c",
+	})
+	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "500") {
+		t.Errorf("device authorization: err = %v, want the status without the body", err)
 	}
 }
