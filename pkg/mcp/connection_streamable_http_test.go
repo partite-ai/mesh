@@ -1,7 +1,10 @@
 package mcp
 
 import (
+	"compress/gzip"
 	"context"
+	stderrors "errors"
+	"io"
 
 	"encoding/json"
 	"fmt"
@@ -47,6 +50,8 @@ type fakeMCPServer struct {
 	toolsListCount int
 	// badToolResult makes tools/call return an unrecognized content type.
 	badToolResult bool
+	// oversizeToolList makes tools/list answer with more than maxResponseBody.
+	oversizeToolList bool
 }
 
 type recordedRequest struct {
@@ -143,6 +148,9 @@ func (f *fakeMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.toolsListCount++
 		f.mu.Unlock()
 		result = `{"tools":[{"name":"echo","title":"Echo","description":"echoes","inputSchema":{"type":"object"}}]}`
+		if f.oversizeToolList {
+			result = `{"tools":[{"name":"echo","description":"` + strings.Repeat("x", maxResponseBody) + `","inputSchema":{"type":"object"}}]}`
+		}
 	case "tools/call":
 		if f.badToolResult {
 			result = `{"content":[{"type":"text","text":"keep me"},{"type":"something_new","x":1}]}`
@@ -719,5 +727,76 @@ func TestUnauthorizedWithoutChallengeIsStillAnAuthorizationProblem(t *testing.T)
 	var unauthorized *UnauthorizedError
 	if err := conn.Test(context.Background()); !errors.As(err, &unauthorized) {
 		t.Errorf("a 401 should surface an *UnauthorizedError, got %v", err)
+	}
+}
+
+// A server can answer with a body of any size, and gzip makes a large one
+// cheap to send. A body that is not an event stream fails to read once it
+// passes maxResponseBody.
+func TestAResponseBodyOverTheLimitFailsToRead(t *testing.T) {
+	oversize := strings.Repeat("x", maxResponseBody+1)
+	for name, handler := range map[string]http.HandlerFunc{
+		"plain": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, oversize)
+		},
+		"gzip": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Encoding", "gzip")
+			zw := gzip.NewWriter(w)
+			_, _ = io.WriteString(zw, oversize)
+			_ = zw.Close()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
+			client := &http.Client{Transport: &responseLimitRoundTripper{}}
+			resp, err := client.Get(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			_, err = io.ReadAll(resp.Body)
+			var tooLarge *http.MaxBytesError
+			if !stderrors.As(err, &tooLarge) {
+				t.Errorf("err = %v, want the read to fail at the limit", err)
+			}
+		})
+	}
+}
+
+// An event stream stays open for the session and the SDK bounds each event,
+// so its body is not cut.
+func TestAnEventStreamIsNotCut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		_, _ = io.WriteString(w, strings.Repeat("x", maxResponseBody+1))
+	}))
+	defer srv.Close()
+	client := &http.Client{Transport: &responseLimitRoundTripper{}}
+	resp, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || len(body) != maxResponseBody+1 {
+		t.Errorf("read %d bytes, %v; want the whole stream", len(body), err)
+	}
+}
+
+// The limit is on every connection: a server that answers a tool listing with
+// more than maxResponseBody fails the listing.
+func TestAnOversizeToolListFails(t *testing.T) {
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25", oversizeToolList: true}
+	conn, _ := newTestConnection(t, server)
+
+	session, err := openTransport(context.Background(), conn, nil)
+	if err != nil {
+		t.Fatalf("openTransport: %v", err)
+	}
+	if tools, err := session.getTools(context.Background()); err == nil {
+		t.Fatalf("listed %d tools from an oversize answer", len(tools))
 	}
 }

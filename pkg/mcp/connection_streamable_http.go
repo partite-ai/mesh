@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -219,7 +220,7 @@ func (c *streamableHTTPConnection) Test(ctx context.Context) error {
 func (c *streamableHTTPConnection) newTransport(ctx context.Context, _ *transportRequest) (ConnectionTransport, error) {
 	// The recorder lets a failed handshake report the HTTP status, which the SDK
 	// surfaces only as status text.
-	status := &statusRecordingRoundTripper{inner: c.httpClient.Transport}
+	status := &statusRecordingRoundTripper{inner: &responseLimitRoundTripper{inner: c.httpClient.Transport}}
 	httpClient := &http.Client{
 		Transport:     status,
 		CheckRedirect: c.httpClient.CheckRedirect,
@@ -286,6 +287,34 @@ func describeHandshakeFailure(err error, offeredBearerChallenge bool) error {
 
 // statusRecordingRoundTripper remembers the first failing HTTP status so a
 // handshake error can explain it.
+// maxResponseBody bounds the body of a server's response that is not an event
+// stream. The SDK reads such a body whole, and the transport undoes gzip, so
+// without a bound a server could make the process hold any amount. An event
+// stream stays open for the session, and the SDK bounds each of its events
+// instead.
+const maxResponseBody = 16 << 20
+
+// responseLimitRoundTripper fails the read of a response body that is not an
+// event stream once it passes maxResponseBody.
+type responseLimitRoundTripper struct {
+	inner http.RoundTripper
+}
+
+func (t *responseLimitRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	inner := t.inner
+	if inner == nil {
+		inner = http.DefaultTransport
+	}
+	resp, err := inner.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "text/event-stream" {
+		resp.Body = http.MaxBytesReader(nil, resp.Body, maxResponseBody)
+	}
+	return resp, nil
+}
+
 type statusRecordingRoundTripper struct {
 	inner http.RoundTripper
 	// code is the first failing status, and sawResponse records whether the
