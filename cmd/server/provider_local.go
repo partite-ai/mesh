@@ -378,6 +378,8 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	gqlSrv.AddTransport(transport.MultipartForm{})
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 	gqlSrv.Use(extension.Introspection{})
+	gqlSrv.SetParserTokenLimit(graph.MaxQueryTokens)
+	gqlSrv.Use(extension.FixedComplexityLimit(graph.MaxQueryComplexity))
 
 	gqlSrv.SetErrorPresenter(func(ctx context.Context, err error) *gqlerror.Error {
 		gqe := graphql.DefaultErrorPresenter(ctx, err)
@@ -405,6 +407,9 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		return next(ctx)
 	})
 
+	// A root field waits for a slot before it opens its transaction.
+	gqlSrv.Use(graph.ConcurrentRootFieldLimit{Limit: graph.MaxConcurrentRootFields})
+
 	// Transaction per operation
 	gqlSrv.AroundRootFields(func(ctx context.Context, next graphql.RootResolver) graphql.Marshaler {
 		ctx, commit, done, err := p.db.TransactionCtx(ctx, &tx.Opts{
@@ -429,7 +434,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	})
 
 	mux.Handle("GET /graphql", baseurl.BaseURLMiddleware(gqlSrv))
-	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(gqlSrv))
+	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(graph.LimitRequestBody(gqlSrv)))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
 

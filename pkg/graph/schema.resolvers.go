@@ -5999,6 +5999,9 @@ func (r *queryResolver) ModelSet(ctx context.Context, id common.EntityID[configu
 
 // Traces is the resolver for the traces field.
 func (r *queryResolver) Traces(ctx context.Context, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) (*model.TraceConnection, error) {
+	if err := CheckPageSize(first); err != nil {
+		return nil, err
+	}
 	var queryOpt optional.Optional[string]
 	if query != nil {
 		queryOpt = optional.Of(*query)
@@ -6517,6 +6520,9 @@ func (r *queryResolver) MemoryStoreByName(ctx context.Context, name string) (*co
 
 // MemoryDocuments is the resolver for the memoryDocuments field.
 func (r *queryResolver) MemoryDocuments(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryDocumentOrderBy, order model.Order, query *string, conversationID *string, tag *model.MemoryTagInput) (*model.MemoryDocumentConnection, error) {
+	if err := CheckPageSize(first); err != nil {
+		return nil, err
+	}
 	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
 	if err != nil {
 		return nil, err
@@ -6686,6 +6692,9 @@ func (r *queryResolver) MemoryRecall(ctx context.Context, memoryStoreID common.E
 
 // MemoryDocumentChunks is the resolver for the memoryDocumentChunks field.
 func (r *queryResolver) MemoryDocumentChunks(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], documentID string, first int, after *string) (*model.MemoryChunkConnection, error) {
+	if err := CheckPageSize(first); err != nil {
+		return nil, err
+	}
 	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
 	if err != nil {
 		return nil, err
@@ -6720,6 +6729,9 @@ func (r *queryResolver) MemoryDocumentChunks(ctx context.Context, memoryStoreID 
 
 // MemoryFacts is the resolver for the memoryFacts field.
 func (r *queryResolver) MemoryFacts(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryFactOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, origin *model.MemoryOrigin, state *model.MemoryFactState, documentID *string, conversationID *string) (*model.MemoryFactConnection, error) {
+	if err := CheckPageSize(first); err != nil {
+		return nil, err
+	}
 	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
 	if err != nil {
 		return nil, err
@@ -6776,6 +6788,9 @@ func (r *queryResolver) MemoryFacts(ctx context.Context, memoryStoreID common.En
 
 // MemoryObservations is the resolver for the memoryObservations field.
 func (r *queryResolver) MemoryObservations(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], first int, after *string, orderBy model.MemoryObservationOrderBy, order model.Order, query *string, tag *model.MemoryTagInput, class *model.MemoryClass, factID *string) (*model.MemoryObservationConnection, error) {
+	if err := CheckPageSize(first); err != nil {
+		return nil, err
+	}
 	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
 	if err != nil {
 		return nil, err

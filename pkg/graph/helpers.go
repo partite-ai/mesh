@@ -132,6 +132,9 @@ type PaginatedConnection[E any] struct {
 }
 
 func PaginatedQuery[T, C, E any](ctx context.Context, adapter PaginatedQueryAdapter[T, C, E], count int, cursor *C) (*PaginatedConnection[E], error) {
+	if err := CheckPageSize(count); err != nil {
+		return nil, err
+	}
 	fields := graphql.CollectAllFields(ctx)
 
 	var conn PaginatedConnection[E]
