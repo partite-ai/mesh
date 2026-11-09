@@ -1058,6 +1058,8 @@ type WebhookHandler
   ) {
   type: WebhookHandlerType!
   config: JSON
+  "The names of the handler's secrets. Their values are never returned."
+  secretNames: [String!]!
   code: WebhookHandlerCode!
 }
 
@@ -2692,6 +2694,11 @@ input WebhookHandlerCreateInput {
   "A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT."
   code: Upload!
   config: JSON
+  """
+  Values the handler reads with secrets.get, such as a signing key, as a map
+  of name to string. They are stored apart from config and never returned.
+  """
+  secrets: JSON
 }
 
 input WebhookHandlerUpdateInput {
@@ -2699,6 +2706,8 @@ input WebhookHandlerUpdateInput {
   "Required when type changes."
   code: Upload
   config: JSON
+  "Replaces all of the handler's secrets. Null removes them."
+  secrets: JSON
 }
 
 input NewWebhookDestination {

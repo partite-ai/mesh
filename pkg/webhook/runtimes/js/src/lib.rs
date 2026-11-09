@@ -1,5 +1,6 @@
 // The javascript webhook runtime: QuickJS through rquickjs, with the
-// globals in prelude.js and the request and config objects in request.rs.
+// globals in prelude.js and the request, config and secrets objects in
+// request.rs.
 //
 // The host reuses an instance by copying its starting memory back after
 // each request, so the runtime must not hold a WASI handle between calls.
@@ -160,8 +161,9 @@ fn call_handle<'js>(
 ) -> rquickjs::Result<Result<(), handler::HandleError>> {
     let handle = handle.restore(ctx)?;
     let request = Class::instance(ctx.clone(), request::JsRequest::new(request))?;
+    let secrets = Class::instance(ctx.clone(), request::JsSecrets::new(config.clone()))?;
     let config = Class::instance(ctx.clone(), request::JsConfig::new(config))?;
-    let mut result: Value = handle.call((request, config))?;
+    let mut result: Value = handle.call((request, config, secrets))?;
     if let Some(promise) = result.as_promise() {
         result = match promise.finish::<Value>() {
             Err(rquickjs::Error::WouldBlock) => {

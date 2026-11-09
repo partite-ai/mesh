@@ -1777,9 +1777,10 @@ type ComplexityRoot struct {
 	}
 
 	WebhookHandler struct {
-		Code   func(childComplexity int) int
-		Config func(childComplexity int) int
-		Type   func(childComplexity int) int
+		Code        func(childComplexity int) int
+		Config      func(childComplexity int) int
+		SecretNames func(childComplexity int) int
+		Type        func(childComplexity int) int
 	}
 
 	WebhookHandlerCode struct {
@@ -10551,6 +10552,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.WebhookHandler.Config(childComplexity), true
 
+	case "WebhookHandler.secretNames":
+		if e.ComplexityRoot.WebhookHandler.SecretNames == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandler.SecretNames(childComplexity), true
+
 	case "WebhookHandler.type":
 		if e.ComplexityRoot.WebhookHandler.Type == nil {
 			break
@@ -11993,6 +12001,8 @@ type WebhookHandler
   ) {
   type: WebhookHandlerType!
   config: JSON
+  "The names of the handler's secrets. Their values are never returned."
+  secretNames: [String!]!
   code: WebhookHandlerCode!
 }
 
@@ -13627,6 +13637,11 @@ input WebhookHandlerCreateInput {
   "A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT."
   code: Upload!
   config: JSON
+  """
+  Values the handler reads with secrets.get, such as a signing key, as a map
+  of name to string. They are stored apart from config and never returned.
+  """
+  secrets: JSON
 }
 
 input WebhookHandlerUpdateInput {
@@ -13634,6 +13649,8 @@ input WebhookHandlerUpdateInput {
   "Required when type changes."
   code: Upload
   config: JSON
+  "Replaces all of the handler's secrets. Null removes them."
+  secrets: JSON
 }
 
 input NewWebhookDestination {
@@ -19546,6 +19563,8 @@ func (ec *executionContext) childFields_WebhookHandler(ctx context.Context, fiel
 		return ec.fieldContext_WebhookHandler_type(ctx, field)
 	case "config":
 		return ec.fieldContext_WebhookHandler_config(ctx, field)
+	case "secretNames":
+		return ec.fieldContext_WebhookHandler_secretNames(ctx, field)
 	case "code":
 		return ec.fieldContext_WebhookHandler_code(ctx, field)
 	}

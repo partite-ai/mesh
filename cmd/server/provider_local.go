@@ -330,6 +330,7 @@ func (p *localConfigProvider) WebhookDestinationResolver() rest.WebhookDestinati
 		destinationQueries: webhookDestinationQueries,
 		handlerQueries:     webhookHandlerQueries,
 		artifactQueries:    configuration.NewWebhookHandlerArtifactQueries(p.db),
+		credentials:        p.credentials,
 		webhookRuntime:     p.webhookRuntime,
 	}
 	return webhookResolver

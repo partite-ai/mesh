@@ -93,7 +93,8 @@ func (f *Factory) NewInstance(ctx context.Context, impl Handler, deps *Deps, opt
 		fnVerifySignature: host.WrapExportedFunc(deps.Types.ExportedFunc("[method]request.verify-signature")),
 	}
 	state_.typesConfigFwdFns = &typesConfigFwdFns{
-		fnGet: host.WrapExportedFunc(deps.Types.ExportedFunc("[method]config.get")),
+		fnGet:    host.WrapExportedFunc(deps.Types.ExportedFunc("[method]config.get")),
+		fnSecret: host.WrapExportedFunc(deps.Types.ExportedFunc("[method]config.secret")),
 	}
 
 	opts = append(opts, host.WithUserState(state_))
@@ -1965,7 +1966,8 @@ func (f *typesRequestForwarder) VerifySignature(ctx context.Context, algorithm t
 // resolved against the lender instance at NewInstance time. Shared by
 // every typesConfigForwarder constructed under this importer instance.
 type typesConfigFwdFns struct {
-	fnGet *host.ExportedFunc
+	fnGet    *host.ExportedFunc
+	fnSecret *host.ExportedFunc
 }
 
 // typesConfigForwarder satisfies types.Config by forwarding each method to the lender
@@ -1999,6 +2001,38 @@ func (f *typesConfigForwarder) Get(ctx context.Context, key string) (types.Optio
 		)
 		if callErr_ != nil {
 			return types.OptionString{}, callErr_
+		}
+	}
+	return resVal_, nil
+}
+
+func (f *typesConfigForwarder) Secret(ctx context.Context, name string) (types.OptionString, error) {
+	var resVal_ types.OptionString
+	var resErr_ error
+	arg0_ := name
+	{
+		callErr_ := f.fns.fnSecret.CallRaw(ctx, f.caller,
+			func(caller, callee *host.CallContext, stack []uint64) {
+				stack[0] = uint64(f.rh.HandleID())
+				if err_ := lowerFlatString(ctx, caller, callee, f.caller, f.fns.fnSecret.ParamType(1), stack[1:3], arg0_); err_ != nil {
+					resErr_ = err_
+					return
+				}
+			},
+			func(caller, callee *host.CallContext, stack []uint64) {
+				if v_, err_ := liftMemTypesOptionString(ctx, caller, callee, f.caller, f.fns.fnSecret.ResultType(0), uint32(stack[0])); err_ != nil {
+					resErr_ = err_
+					return
+				} else {
+					resVal_ = v_
+				}
+			},
+		)
+		if callErr_ != nil {
+			return types.OptionString{}, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
+		}
+		if resErr_ != nil {
+			return types.OptionString{}, resErr_
 		}
 	}
 	return resVal_, nil

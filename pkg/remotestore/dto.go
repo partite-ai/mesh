@@ -358,6 +358,9 @@ type APIKeyInfo struct {
 }
 
 type WebhookInfo struct {
+	// DestinationID is the destination's ID, which its handler's secrets are
+	// kept under. The destination is fetched by its external ID.
+	DestinationID    string                    `json:"destination_id"`
 	MeshID           string                    `json:"mesh_id"`
 	MeshVersionLabel optional.Optional[string] `json:"mesh_version_label"`
 	RouteID          optional.Optional[string] `json:"route_id"`

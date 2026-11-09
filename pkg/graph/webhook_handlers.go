@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -37,25 +38,48 @@ func webhookHandlerTypeToGraphQL(handlerType configuration.WebhookHandlerType) (
 	}
 }
 
-// webhookHandlerConfigFromGraphQL converts the JSON config input to a map
-// of strings. A nil input gives an empty map.
-func webhookHandlerConfigFromGraphQL(config any) (map[string]string, error) {
-	if config == nil {
+// webhookHandlerValuesFromGraphQL converts a JSON input of the handler, its
+// config or its secrets, to a map of strings. A nil input gives an empty map.
+func webhookHandlerValuesFromGraphQL(field string, values any) (map[string]string, error) {
+	if values == nil {
 		return map[string]string{}, nil
 	}
-	inConfig, ok := config.(map[string]any)
+	inValues, ok := values.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("webhook handler config must be a map of string to string")
+		return nil, fmt.Errorf("webhook handler %s must be a map of string to string", field)
 	}
-	handlerConfig := make(map[string]string, len(inConfig))
-	for k, v := range inConfig {
+	handlerValues := make(map[string]string, len(inValues))
+	for k, v := range inValues {
 		strVal, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("webhook handler config values must be strings")
+			return nil, fmt.Errorf("webhook handler %s values must be strings", field)
 		}
-		handlerConfig[k] = strVal
+		handlerValues[k] = strVal
 	}
-	return handlerConfig, nil
+	return handlerValues, nil
+}
+
+// storeWebhookHandlerSecrets replaces the secrets of a destination's handler.
+func (r *Resolver) storeWebhookHandlerSecrets(ctx context.Context, destinationID configuration.WebhookDestinationID, secrets map[string]string) error {
+	key := webhook.SecretsCredentialKey(destinationID.ExternalRepresentation())
+	if err := r.credentials.Delete(ctx, key); err != nil {
+		return err
+	}
+	if len(secrets) == 0 {
+		return nil
+	}
+	stored := make(map[credential.SecretRole][]byte, len(secrets))
+	for name, value := range secrets {
+		if name == "" {
+			return fmt.Errorf("webhook handler secret names must not be empty")
+		}
+		stored[credential.SecretRole(name)] = []byte(value)
+	}
+	err := r.credentials.Put(ctx, key, &credential.Credential{Method: webhook.SecretsCredentialMethod, Secrets: stored})
+	if err != nil {
+		return fmt.Errorf("failed to store the webhook handler's secrets: %w", err)
+	}
+	return nil
 }
 
 // createWebhookHandlerArtifact reads uploaded handler code, checks that it
@@ -104,6 +128,9 @@ func (r *Resolver) deleteWebhookDestination(ctx context.Context, destinationID c
 	if err := r.webhookDestinationQueries.DeleteWebhookDestination(ctx, destinationID); err != nil {
 		return err
 	}
+	if err := r.credentials.Delete(ctx, webhook.SecretsCredentialKey(destinationID.ExternalRepresentation())); err != nil {
+		return err
+	}
 	if handler == nil {
 		return nil
 	}
@@ -115,7 +142,11 @@ func (r *Resolver) createWebhookHandler(ctx context.Context, destinationID confi
 	if err != nil {
 		return err
 	}
-	handlerConfig, err := webhookHandlerConfigFromGraphQL(input.Config.Value())
+	handlerConfig, err := webhookHandlerValuesFromGraphQL("config", input.Config.Value())
+	if err != nil {
+		return err
+	}
+	secrets, err := webhookHandlerValuesFromGraphQL("secrets", input.Secrets.Value())
 	if err != nil {
 		return err
 	}
@@ -133,7 +164,7 @@ func (r *Resolver) createWebhookHandler(ctx context.Context, destinationID confi
 		log.Error(ctx, "failed to create webhook handler", "webhookDestinationID", destinationID, "error", err)
 		return err
 	}
-	return nil
+	return r.storeWebhookHandlerSecrets(ctx, destinationID, secrets)
 }
 
 // updateWebhookHandler applies input to the destination's handler. A nil
@@ -156,6 +187,9 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 			log.Error(ctx, "failed to delete webhook handler", "webhookDestinationID", destinationID, "error", err)
 			return err
 		}
+		if err := r.storeWebhookHandlerSecrets(ctx, destinationID, nil); err != nil {
+			return err
+		}
 		return r.webhookHandlerArtifactQueries.DeleteWebhookHandlerArtifact(ctx, oldHandler.ArtifactID)
 	}
 
@@ -172,9 +206,10 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 			return fmt.Errorf("webhook handler code is required when creating a new handler")
 		}
 		return r.createWebhookHandler(ctx, destinationID, &model.WebhookHandlerCreateInput{
-			Type:   *input.Type.Value(),
-			Code:   *code,
-			Config: input.Config,
+			Type:    *input.Type.Value(),
+			Code:    *code,
+			Config:  input.Config,
+			Secrets: input.Secrets,
 		})
 	}
 
@@ -194,11 +229,19 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 
 	var handlerConfig optional.Optional[map[string]string]
 	if input.Config.IsSet() {
-		c, err := webhookHandlerConfigFromGraphQL(input.Config.Value())
+		c, err := webhookHandlerValuesFromGraphQL("config", input.Config.Value())
 		if err != nil {
 			return err
 		}
 		handlerConfig = optional.Of(c)
+	}
+	var secrets optional.Optional[map[string]string]
+	if input.Secrets.IsSet() {
+		s, err := webhookHandlerValuesFromGraphQL("secrets", input.Secrets.Value())
+		if err != nil {
+			return err
+		}
+		secrets = optional.Of(s)
 	}
 
 	var artifactID optional.Optional[configuration.WebhookHandlerArtifactID]
@@ -218,6 +261,11 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 	if err != nil {
 		log.Error(ctx, "failed to update webhook handler", "webhookDestinationID", destinationID, "error", err)
 		return err
+	}
+	if secrets.IsSet() {
+		if err := r.storeWebhookHandlerSecrets(ctx, destinationID, secrets.Value()); err != nil {
+			return err
+		}
 	}
 
 	if artifactID.HasValue() {

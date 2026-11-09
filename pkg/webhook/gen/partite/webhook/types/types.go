@@ -171,6 +171,9 @@ func NewRequestHandleFrom(rh wacogo.ResourceHandle, impl Request) *RequestHandle
 // produce a handle that crosses component boundaries.
 type Config interface {
 	Get(ctx context.Context, key string) (OptionString, error)
+	// The handler's secret of that name. Secrets are stored apart from
+	// config, and are never read back through the configuration API.
+	Secret(ctx context.Context, name string) (OptionString, error)
 }
 
 // ConfigHandle is a Go-side reference to a config resource. It embeds

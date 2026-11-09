@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -116,6 +117,7 @@ type webhookDestinationResolver struct {
 	destinationQueries configuration.WebhookDestinationQueries
 	handlerQueries     configuration.WebhookHandlerQueries
 	artifactQueries    configuration.WebhookHandlerArtifactQueries
+	credentials        credential.Service
 	webhookRuntime     *webhook.Runtime
 }
 
@@ -146,11 +148,16 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to get webhook handler artifact: %w", err)
 		}
+		secrets, err := webhook.ReadSecrets(txctx, r.credentials, webhookDestination.ID.ExternalRepresentation())
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to read webhook handler secrets: %w", err)
+		}
 		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
 			Type:       webhookHandler.Type,
 			Code:       artifact.ArtifactBytes,
 			CodeSHA256: artifact.ArtifactSHA256,
 			Config:     webhookHandler.Config,
+			Secrets:    secrets,
 		})
 	}
 

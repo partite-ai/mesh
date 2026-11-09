@@ -492,7 +492,8 @@ type WebhookDestinationResolver interface {
 }
 type WebhookHandlerResolver interface {
 	Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error)
-	Config(ctx context.Context, obj *configuration.WebhookHandler) (any, error)
+	Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error)
+	SecretNames(ctx context.Context, obj *configuration.WebhookHandler) ([]string, error)
 	Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error)
 }
 type WebhookHandlerCodeResolver interface {
@@ -36698,6 +36699,29 @@ func (ec *executionContext) fieldContext_WebhookHandler_config(_ context.Context
 	return graphql.NewScalarFieldContext("WebhookHandler", field, true, true, errors.New("field of type JSON does not have child fields"))
 }
 
+func (ec *executionContext) _WebhookHandler_secretNames(ctx context.Context, field graphql.CollectedField, obj *configuration.WebhookHandler) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WebhookHandler_secretNames(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.WebhookHandler().SecretNames(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WebhookHandler_secretNames(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WebhookHandler", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _WebhookHandler_code(ctx context.Context, field graphql.CollectedField, obj *configuration.WebhookHandler) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -44007,7 +44031,7 @@ func (ec *executionContext) unmarshalInputWebhookHandlerCreateInput(ctx context.
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"type", "code", "config"}
+	fieldsInOrder := [...]string{"type", "code", "config", "secrets"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -44035,6 +44059,13 @@ func (ec *executionContext) unmarshalInputWebhookHandlerCreateInput(ctx context.
 				return it, err
 			}
 			it.Config = graphql.OmittableOf(data)
+		case "secrets":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("secrets"))
+			data, err := ec.unmarshalOJSON2interface(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Secrets = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -44051,7 +44082,7 @@ func (ec *executionContext) unmarshalInputWebhookHandlerUpdateInput(ctx context.
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"type", "code", "config"}
+	fieldsInOrder := [...]string{"type", "code", "config", "secrets"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -44079,6 +44110,13 @@ func (ec *executionContext) unmarshalInputWebhookHandlerUpdateInput(ctx context.
 				return it, err
 			}
 			it.Config = graphql.OmittableOf(data)
+		case "secrets":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("secrets"))
+			data, err := ec.unmarshalOJSON2interface(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Secrets = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -61838,6 +61876,42 @@ func (ec *executionContext) _WebhookHandler(ctx context.Context, sel ast.Selecti
 					}
 				}()
 				res = ec._WebhookHandler_config(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "secretNames":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._WebhookHandler_secretNames(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
 				return res
 			}
 

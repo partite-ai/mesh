@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/remotestore"
@@ -22,18 +23,20 @@ type WebhookDestinationResolver struct {
 	rsc            *remoteStoreClient
 	db             *tx.DB
 	cache          BlobCache
+	credentials    credential.Service
 	webhookRuntime *webhook.Runtime
 }
 
 // NewWebhookDestinationResolver returns a resolver that reads webhook
 // destinations from the cloud. A webhook's conversation and request are
 // written to db, the mesh's own database. Handler code is fetched through
-// cache, which may be nil.
+// cache, which may be nil. Handler secrets are read through credentials.
 func NewWebhookDestinationResolver(
 	serverURL *url.URL,
 	apiToken string,
 	db *tx.DB,
 	cache BlobCache,
+	credentials credential.Service,
 	webhookRuntime *webhook.Runtime,
 ) *WebhookDestinationResolver {
 	return &WebhookDestinationResolver{
@@ -43,6 +46,7 @@ func NewWebhookDestinationResolver(
 		},
 		db:             db,
 		cache:          cache,
+		credentials:    credentials,
 		webhookRuntime: webhookRuntime,
 	}
 }
@@ -70,11 +74,16 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		if err != nil {
 			return nil, nil, fmt.Errorf("fetch webhook handler code: %w", err)
 		}
+		secrets, err := webhook.ReadSecrets(ctx, r.credentials, webhookInfo.DestinationID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read webhook handler secrets: %w", err)
+		}
 		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
 			Type:       configuration.WebhookHandlerType(webhookInfo.HandlerType),
 			Code:       code,
 			CodeSHA256: webhook.CodeSHA256(code),
 			Config:     webhookInfo.HandlerConfig,
+			Secrets:    secrets,
 		})
 	} else {
 		handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)

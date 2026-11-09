@@ -18,21 +18,25 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-// githubStyleJS checks a GitHub style signature and wraps the payload in
-// the input the mesh expects.
+// githubStyleJS checks a GitHub style signature with the key in its secrets,
+// and wraps the payload in the input the mesh expects, with a value from its
+// config.
 const githubStyleJS = `
-export function handle(request, config) {
+export function handle(request, config, secrets) {
   const header = request.header("X-Hub-Signature-256") ?? "";
   if (!header.startsWith("sha256=")) {
     return { status: 401, message: "missing signature" };
   }
   const expected = hexToBytes(header.slice(7));
-  const key = new TextEncoder().encode(config.get("secret"));
+  const key = new TextEncoder().encode(secrets.get("secret"));
   if (!request.verifyHmac("sha256", key, [{ tag: "body" }], expected)) {
     return { status: 401, message: "bad signature" };
   }
   const event = JSON.parse(new TextDecoder().decode(request.body()));
-  const input = { action: event.action, method: request.method(), url: request.url() };
+  const input = {
+    action: event.action, method: request.method(), url: request.url(),
+    source: config.get("source"), secretInConfig: config.get("secret") !== undefined,
+  };
   request.setBody(new TextEncoder().encode(JSON.stringify(input)));
 }
 
@@ -90,7 +94,8 @@ func TestJavaScriptHandler(t *testing.T) {
 		Type:       configuration.WebhookHandlerTypeJavaScript,
 		Code:       code,
 		CodeSHA256: CodeSHA256(code),
-		Config:     map[string]string{"secret": "s3cret"},
+		Config:     map[string]string{"source": "github"},
+		Secrets:    map[string]string{"secret": "s3cret"},
 	})
 
 	body := `{"action":"opened"}`
@@ -108,6 +113,9 @@ func TestJavaScriptHandler(t *testing.T) {
 			"action": serializable.VString("opened"),
 			"method": serializable.VString("POST"),
 			"url":    serializable.VString("https://hooks.example.com/webhooks/abc?x=1"),
+			"source": serializable.VString("github"),
+			// A secret is not config.
+			"secretInConfig": serializable.VBool(false),
 		}
 		for key, value := range want {
 			if got, _ := inputMap.Get(key); got != value {

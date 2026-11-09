@@ -18,3 +18,9 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# Proc macros are built with this profile. Release strips debug info by
+# default, and the stripped macro library is one rustc then fails to load
+# ("can't find crate for rquickjs_macro").
+[profile.release.build-override]
+strip = "none"

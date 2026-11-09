@@ -45,6 +45,9 @@ interface types {
 
   resource config {
     get: func(key: string) -> option<string>;
+    // The handler's secret of that name. Secrets are stored apart from
+    // config, and are never read back through the configuration API.
+    secret: func(name: string) -> option<string>;
   }
 
   enum log-stream {

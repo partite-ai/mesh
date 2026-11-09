@@ -49,6 +49,8 @@ type HandlerCode struct {
 	Code       []byte
 	CodeSHA256 string
 	Config     map[string]string
+	// Secrets are the handler's secrets, by name.
+	Secrets map[string]string
 }
 
 // RuntimeOptions configures NewRuntime.

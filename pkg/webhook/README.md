@@ -8,7 +8,7 @@ destination's mesh input.
 There are two handler types. Both implement the `webhook-handler` world in
 [wit/webhook.wit](wit/webhook.wit).
 
-- `javascript`: an ES module that exports `handle(request, config)`.
+- `javascript`: an ES module that exports `handle(request, config, secrets)`.
 - `wasm-component`: a component that implements `webhook-handler` directly.
 
 `handle` returns nothing to accept the request, or `{status, message}` to
@@ -38,7 +38,13 @@ instead. Instances are created on first use, and an instance unused for
 `WEBHOOK_HANDLER_IDLE_TIMEOUT` (default 1m) is closed, so a server with no
 JavaScript handler traffic holds none.
 
-## The request and config objects
+A handler has config and secrets, both maps of name to string. Config is
+for settings, such as which events to accept, and is read back through the
+configuration API. Secrets are for values such as a signing key. They are
+stored as credentials, and the configuration API returns only their names,
+never their values. A component reads a secret with `config.secret(name)`.
+
+## The request, config and secrets objects
 
 | | |
 |---|---|
@@ -51,6 +57,7 @@ JavaScript handler traffic holds none.
 | `request.verifyHmac(alg, key, signedData, expected)` | `alg` is `sha1`, `sha256` or `sha512`. |
 | `request.verifySignature(alg, publicKey, signedData, signature)` | `alg` is `ed25519`, `ecdsa-p256-sha256`, `rsa-pkcs1-sha256` or `rsa-pss-sha256`. |
 | `config.get(key)` | The handler's config value, or `undefined`. |
+| `secrets.get(name)` | The handler's secret, or `undefined`. |
 
 `signedData` is the list of pieces the sender signed, in order. Each piece is
 `{ tag: "bytes", val: Uint8Array }` or `{ tag: "body" }`, the request body.
@@ -68,10 +75,10 @@ modules, no timers and no `fetch`.
 ## Example: GitHub
 
 ```js
-export function handle(request, config) {
+export function handle(request, config, secrets) {
   const header = request.header("X-Hub-Signature-256") ?? "";
   const expected = Buffer.from(header.slice(7), "hex");
-  const key = new TextEncoder().encode(config.get("secret"));
+  const key = new TextEncoder().encode(secrets.get("secret"));
   if (!request.verifyHmac("sha256", key, [{ tag: "body" }], expected)) {
     return { status: 401, message: "bad signature" };
   }

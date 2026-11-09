@@ -102,6 +102,11 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Results: []host.ResultDecl{{Name: "", Type: host.Option{Inner: host.String}}},
 	}, wrapConfigGet(f_))
 
+	b_.AddFunction("[method]config.secret", &host.FuncType{
+		Params:  []host.Param{{Name: "self", Type: f_.configRT.Borrow()}, {Name: "name", Type: host.String}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Option{Inner: host.String}}},
+	}, wrapConfigSecret(f_))
+
 	comp_, err_ := b_.Build(ctx)
 	if err_ != nil {
 		return nil, err_
@@ -1560,6 +1565,39 @@ func wrapConfigGet(f *Factory) host.Func {
 		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 12)
 		if rerr_ != nil {
 			return fmt.Errorf("wacogo/witgen: [method]config.get: realloc failed: %w", rerr_)
+		}
+		if err_ := fromGoMemOptionString(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapConfigSecret(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		fnType_ := cc.Instance().ExportedFunc("[method]config.secret").Type()
+		_ = fnType_
+		selfObj_, ok_ := h.LookupResource(host.ExternHandle(uint32(stack[0])))
+		if !ok_ {
+			return fmt.Errorf("wacogo/witgen: [method]config.secret: missing rep")
+		}
+		self_ := selfObj_.(Config)
+		var name string
+		{
+			v_, err_ := toGoFlatString(ctx, cc, h, fnType_.Params[1].Type, stack[1:3])
+			if err_ != nil {
+				return err_
+			}
+			name = v_
+		}
+		result_, implErr_ := self_.Secret(ctx, name)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]config.secret: impl returned error: %w", implErr_)
+		}
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 12)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: [method]config.secret: realloc failed: %w", rerr_)
 		}
 		if err_ := fromGoMemOptionString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_

@@ -2513,6 +2513,9 @@ type WebhookHandlerCreateInput struct {
 	// A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT.
 	Code   graphql.Upload         `json:"code"`
 	Config graphql.Omittable[any] `json:"config,omitempty"`
+	// Values the handler reads with secrets.get, such as a signing key, as a map
+	// of name to string. They are stored apart from config and never returned.
+	Secrets graphql.Omittable[any] `json:"secrets,omitempty"`
 }
 
 type WebhookHandlerUpdateInput struct {
@@ -2520,6 +2523,8 @@ type WebhookHandlerUpdateInput struct {
 	// Required when type changes.
 	Code   graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
 	Config graphql.Omittable[any]             `json:"config,omitempty"`
+	// Replaces all of the handler's secrets. Null removes them.
+	Secrets graphql.Omittable[any] `json:"secrets,omitempty"`
 }
 
 type WorkspaceEdge struct {

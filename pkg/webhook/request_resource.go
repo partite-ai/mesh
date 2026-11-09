@@ -179,11 +179,20 @@ func parsePublicKey(publicKey []byte) (any, error) {
 
 // configResource backs the config resource a handler receives.
 type configResource struct {
-	values map[string]string
+	values  map[string]string
+	secrets map[string]string
 }
 
 func (c *configResource) Get(ctx context.Context, key string) (types.OptionString, error) {
 	value, ok := c.values[key]
+	if !ok {
+		return types.NoneString(), nil
+	}
+	return types.SomeString(value), nil
+}
+
+func (c *configResource) Secret(ctx context.Context, name string) (types.OptionString, error) {
+	value, ok := c.secrets[name]
 	if !ok {
 		return types.NoneString(), nil
 	}

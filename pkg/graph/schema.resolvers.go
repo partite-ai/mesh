@@ -53,6 +53,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	trace1 "github.com/partite-ai/mesh/pkg/trace"
+	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mnemonic"
 	"github.com/partite-ai/mnemonic/page"
 	"github.com/partite-ai/modelg"
@@ -7526,6 +7527,23 @@ func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.We
 // Config is the resolver for the config field.
 func (r *webhookHandlerResolver) Config(ctx context.Context, obj *configuration.WebhookHandler) (interface{}, error) {
 	return obj.Config, nil
+}
+
+// SecretNames is the resolver for the secretNames field.
+func (r *webhookHandlerResolver) SecretNames(ctx context.Context, obj *configuration.WebhookHandler) ([]string, error) {
+	described, err := r.credentials.Describe(ctx, webhook.SecretsCredentialKey(obj.WebhookDestinationID.ExternalRepresentation()))
+	if errors.Is(err, credential.ErrNotFound) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return log.Check[[]string](nil, err).LogError(ctx, "failed to read webhook handler secrets", "webhookHandlerID", obj.ID)
+	}
+	names := make([]string, 0, len(described.Roles))
+	for _, role := range described.Roles {
+		names = append(names, string(role))
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // Code is the resolver for the code field.

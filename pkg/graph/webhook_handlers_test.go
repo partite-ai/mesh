@@ -252,3 +252,115 @@ func TestWebhookHandlerCode(t *testing.T) {
 		})
 	}
 }
+
+// A handler's secrets are stored as a credential of its destination, apart
+// from its config. Only their names are read back. Omitting them on an update
+// keeps them, null removes them, and they go with the handler or the
+// destination.
+func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
+	r := webhookHandlerTestResolver(t)
+	meshID := routeTestMesh(t, r, r.db, "hooks")
+	m := r.Mutation()
+
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	secretsOf := func(dest *configuration.WebhookDestination) map[string]string {
+		t.Helper()
+		secrets, err := webhook.ReadSecrets(ctx, r.credentials, dest.ID.ExternalRepresentation())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return secrets
+	}
+	readBack := func(dest *configuration.WebhookDestination) (any, []string) {
+		t.Helper()
+		handler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, dest.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := r.WebhookHandler().Config(ctx, handler)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := r.WebhookHandler().SecretNames(ctx, handler)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return config, names
+	}
+	update := func(dest *configuration.WebhookDestination, input *model.WebhookHandlerUpdateInput) {
+		t.Helper()
+		if _, err := m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{Handler: graphql.OmittableOf(input)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dest, err := m.CreateWebhookDestination(ctx, model.NewWebhookDestination{
+		Name:      "github",
+		MeshID:    meshID,
+		InputName: "event",
+		Handler: graphql.OmittableOf(&model.WebhookHandlerCreateInput{
+			Type:    model.WebhookHandlerTypeJavascript,
+			Code:    *scriptUpload(`export function handle() {}`),
+			Config:  graphql.OmittableOf[any](map[string]any{"region": "eu"}),
+			Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k1", "api_token": "t1"}),
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, names := readBack(dest)
+	if got := config.(map[string]string); len(got) != 1 || got["region"] != "eu" {
+		t.Errorf("config = %v, want only region", got)
+	}
+	if strings.Join(names, ",") != "api_token,signing_key" {
+		t.Errorf("secret names = %v", names)
+	}
+	if got := secretsOf(dest); got["signing_key"] != "k1" || got["api_token"] != "t1" {
+		t.Errorf("secrets = %v", got)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{Config: graphql.OmittableOf[any](map[string]any{"region": "us"})})
+	if got := secretsOf(dest); len(got) != 2 {
+		t.Errorf("secrets = %v after an update that left them out, want both kept", got)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k2"})})
+	if got := secretsOf(dest); len(got) != 1 || got["signing_key"] != "k2" {
+		t.Errorf("secrets = %v, want only the new signing key", got)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](nil)})
+	if _, names := readBack(dest); len(names) != 0 {
+		t.Errorf("secret names = %v after null, want none", names)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k3"})})
+	if _, err := m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+		Handler: graphql.OmittableOf[*model.WebhookHandlerUpdateInput](nil),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := secretsOf(dest); len(got) != 0 {
+		t.Errorf("secrets = %v after the handler was removed", got)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{
+		Type:    graphql.OmittableOf(ptr(model.WebhookHandlerTypeJavascript)),
+		Code:    graphql.OmittableOf(scriptUpload(`export function handle() {}`)),
+		Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k4"}),
+	})
+	if got := secretsOf(dest); got["signing_key"] != "k4" {
+		t.Errorf("secrets = %v on a handler added by an update", got)
+	}
+	if _, err := m.DeleteWebhookDestinations(ctx, []configuration.WebhookDestinationID{dest.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := secretsOf(dest); len(got) != 0 {
+		t.Errorf("secrets = %v after the destination was deleted", got)
+	}
+}

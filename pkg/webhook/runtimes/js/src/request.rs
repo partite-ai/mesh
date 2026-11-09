@@ -1,6 +1,7 @@
-// The request and config objects a handler gets. Each wraps the host
+// The request, config and secrets objects a handler gets. Each wraps a host
 // resource handle, which handle drops when the script's handle function
-// returns.
+// returns. Secrets are read through the config resource, but a script gets
+// them as an object of their own.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -150,6 +151,29 @@ impl JsConfig {
         match self.config.borrow().as_ref() {
             Some(config) => Ok(config.get(&key)),
             None => Err(Exception::throw_message(&ctx, "config used after handle returned")),
+        }
+    }
+}
+
+#[derive(Trace, JsLifetime)]
+#[rquickjs::class(rename = "Secrets")]
+pub struct JsSecrets {
+    #[qjs(skip_trace)]
+    config: Rc<RefCell<Option<types::Config>>>,
+}
+
+impl JsSecrets {
+    pub fn new(config: Rc<RefCell<Option<types::Config>>>) -> Self {
+        Self { config }
+    }
+}
+
+#[rquickjs::methods]
+impl JsSecrets {
+    pub fn get(&self, ctx: Ctx<'_>, name: String) -> rquickjs::Result<Option<String>> {
+        match self.config.borrow().as_ref() {
+            Some(config) => Ok(config.secret(&name)),
+            None => Err(Exception::throw_message(&ctx, "secrets used after handle returned")),
         }
     }
 }

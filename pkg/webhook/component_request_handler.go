@@ -132,7 +132,7 @@ var errHandlerFailed = errors.New("webhook handler failed")
 func (rh *ComponentRequestHandler) handle(ctx context.Context, hi *handlerInstance, req *requestResource) (*handler.Rejection, error) {
 	result, err := hi.handler.Handle(ctx,
 		types.NewRequestHandleIn(hi.typesInst, req),
-		types.NewConfigHandleIn(hi.typesInst, &configResource{values: rh.code.Config}),
+		types.NewConfigHandleIn(hi.typesInst, &configResource{values: rh.code.Config, secrets: rh.code.Secrets}),
 	)
 	if err != nil {
 		return nil, err

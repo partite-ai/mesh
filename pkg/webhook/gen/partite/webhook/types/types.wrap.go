@@ -25,6 +25,7 @@ type typesWrapper struct {
 	fnRequestVerifyHmac      *host.ExportedFunc
 	fnRequestVerifySignature *host.ExportedFunc
 	fnConfigGet              *host.ExportedFunc
+	fnConfigSecret           *host.ExportedFunc
 }
 
 // WrapInstance returns a Types that forwards method calls to
@@ -42,6 +43,7 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 	w_.fnRequestVerifyHmac = host.WrapExportedFunc(callee.ExportedFunc("[method]request.verify-hmac"))
 	w_.fnRequestVerifySignature = host.WrapExportedFunc(callee.ExportedFunc("[method]request.verify-signature"))
 	w_.fnConfigGet = host.WrapExportedFunc(callee.ExportedFunc("[method]config.get"))
+	w_.fnConfigSecret = host.WrapExportedFunc(callee.ExportedFunc("[method]config.secret"))
 	return w_
 }
 func (w *typesWrapper) Log(ctx context.Context, destination LogStream, message string) error {
