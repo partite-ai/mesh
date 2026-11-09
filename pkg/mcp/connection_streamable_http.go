@@ -174,6 +174,19 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 	default:
 		client = &http.Client{Transport: cfg.RoundTripper}
 	}
+	// Credentials and configured headers are added under the client, so they
+	// go along on every redirect. A redirect is followed only on the
+	// endpoint's host, and never from https to http.
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after %d redirects", len(via))
+		}
+		endpoint := via[0].URL
+		if req.URL.Host != endpoint.Host || (endpoint.Scheme == "https" && req.URL.Scheme != "https") {
+			return fmt.Errorf("the server redirected to %s, away from its endpoint", req.URL.Redacted())
+		}
+		return nil
+	}
 
 	return &streamableHTTPConnection{
 		id:                        cfg.ID,

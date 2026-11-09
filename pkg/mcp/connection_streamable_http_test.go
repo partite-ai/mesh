@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -798,5 +799,57 @@ func TestAnOversizeToolListFails(t *testing.T) {
 	}
 	if tools, err := session.getTools(context.Background()); err == nil {
 		t.Fatalf("listed %d tools from an oversize answer", len(tools))
+	}
+}
+
+// A connection follows a redirect on its endpoint's host, with its
+// credentials, and refuses one to another host, so its credentials never reach
+// it.
+func TestAConnectionFollowsRedirectsOnlyOnItsEndpointsHost(t *testing.T) {
+	var elsewhereReached atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhereReached.Store(true)
+	}))
+	t.Cleanup(elsewhere.Close)
+
+	server := &fakeMCPServer{negotiatedVersion: "2025-11-25"}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", server)
+	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/mcp", http.StatusPermanentRedirect)
+	})
+	mux.HandleFunc("/elsewhere", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/mcp", http.StatusTemporaryRedirect)
+	})
+	httpServer := httptest.NewServer(mux)
+	t.Cleanup(httpServer.Close)
+
+	connect := func(path string) error {
+		endpoint, err := url.Parse(httpServer.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewStreamableHTTPConnection(StreamableHTTPConfig{
+			ID:           "test-connection",
+			Endpoint:     endpoint,
+			AuthFlow:     AuthFlowHeader,
+			HeaderName:   "X-API-Key",
+			HeaderValue:  "secret",
+			RoundTripper: http.DefaultTransport,
+		}).Test(context.Background())
+	}
+
+	if err := connect("/moved"); err != nil {
+		t.Fatalf("Test through a redirect on the endpoint's host: %v", err)
+	}
+	if initialize, _ := server.requestFor("initialize"); initialize.headers.Get("X-API-Key") != "secret" {
+		t.Errorf("the server got the key %q", initialize.headers.Get("X-API-Key"))
+	}
+
+	if err := connect("/elsewhere"); err == nil || !strings.Contains(err.Error(), "away from its endpoint") {
+		t.Errorf("Test through a redirect to another host: %v", err)
+	}
+	if elsewhereReached.Load() {
+		t.Error("the other host was sent a request")
 	}
 }
