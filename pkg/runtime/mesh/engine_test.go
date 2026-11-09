@@ -1025,3 +1025,25 @@ func TestAHookCanRefuseARequestAsItStarts(t *testing.T) {
 		t.Errorf("an admitted request scheduled %d steps, want 1", len(dispatcher.tokens))
 	}
 }
+
+// An agent with two tools of one name is misconfigured, and its request fails
+// before the model is called.
+func TestARequestFailsWhenTwoToolsHaveOneName(t *testing.T) {
+	ctx := context.Background()
+	fail := toolDef("fail")
+	fail.Name = "echo"
+	e := newEngineWith(t, 0, 0, 0, func(b *mesh.Builder, _ agentcontext.Provider) {
+		oneAgent(b, staticTools{toolDef("echo"), fail})
+	},
+		respond(answer("done")),
+	)
+	id := e.request(ctx)
+	e.runner.Drain(ctx)
+
+	if got := e.convo.errorOf(id); !strings.Contains(got, `more than one tool named \"echo\"`) {
+		t.Errorf("the request failed with %q", got)
+	}
+	if e.model.Calls() != 0 {
+		t.Errorf("the model was called %d times", e.model.Calls())
+	}
+}

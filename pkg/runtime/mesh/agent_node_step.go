@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	merrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -179,7 +180,21 @@ func (s *agentStep) perform(ctx context.Context) error {
 		return err
 	}
 
+	responseTools := n.responseTools(s.cp.ResponseLinks)
 	tools := append(toolDefs, n.linkTools()...)
+	// A model calls a tool by its name alone, so two tools of one name are a
+	// mistake in the agent's configuration.
+	toolNames := make(map[string]bool, len(tools)+len(responseTools))
+	for _, def := range slices.Concat(tools, responseTools) {
+		if toolNames[def.Name] {
+			return merrors.Enhanced(
+				fmt.Errorf("the agent has more than one tool named %q", def.Name),
+			).WithUserMessage(
+				fmt.Sprintf("The agent has more than one tool named %q", def.Name),
+			).WithCategory(merrors.ErrorCategoryValidation)
+		}
+		toolNames[def.Name] = true
+	}
 	offered := s.history.offeredTools
 	if !s.history.started() {
 		offered = make([]string, len(tools))
@@ -207,7 +222,7 @@ func (s *agentStep) perform(ctx context.Context) error {
 	s.prompt = n.config.buildPrompt(ctx, &promptInput{
 		History:              state,
 		Tools:                tools,
-		ResponseTools:        n.responseTools(s.cp.ResponseLinks),
+		ResponseTools:        responseTools,
 		Resources:            s.resources,
 		SendProgressMessages: n.sendMessagesToUser,
 	})
