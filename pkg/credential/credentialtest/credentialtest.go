@@ -37,6 +37,7 @@ func Run(t *testing.T, open Open) {
 		{"an owner's credentials are listed by name", testList},
 		{"a credential is deleted alone or with its owner", testDelete},
 		{"a current access token is handed out as stored", testCurrentToken},
+		{"an OAuth grant's tokens are not read as secrets", testTokensAreNotSecrets},
 		{"an expiring access token is renewed and the new refresh token kept", testRenewal},
 		{"a rejected access token is renewed", testRejected},
 		{"a rejection of an old token is ignored", testStaleRejection},
@@ -244,6 +245,18 @@ func testCurrentToken(t *testing.T, c *check) {
 	}
 	if d.OAuth == nil || d.OAuth.ClientID != "client" || !d.HasSecret(credential.SecretRoleRefreshToken) {
 		t.Errorf("description = %+v", d)
+	}
+}
+
+func testTokensAreNotSecrets(t *testing.T, c *check) {
+	c.put(oauthKey, authorized(time.Hour))
+	for _, role := range []credential.SecretRole{credential.SecretRoleAccessToken, credential.SecretRoleRefreshToken} {
+		if value, err := c.service.Secret(c.ctx, oauthKey, role); err == nil {
+			t.Errorf("Secret %s = %q, want an error", role, value)
+		}
+	}
+	if got := c.secret(oauthKey, credential.SecretRoleClientSecret); got != "shh" {
+		t.Errorf("client secret = %q", got)
 	}
 }
 

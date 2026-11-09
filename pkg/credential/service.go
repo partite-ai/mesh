@@ -35,8 +35,11 @@ func (s *StoreService) List(ctx context.Context, owner Owner) ([]*Description, e
 }
 
 func (s *StoreService) Secret(ctx context.Context, key Key, role SecretRole) ([]byte, error) {
-	if role == SecretRoleAccessToken {
+	switch role {
+	case SecretRoleAccessToken:
 		return nil, errors.New("an access token is read with AccessToken")
+	case SecretRoleRefreshToken:
+		return nil, errors.New("a refresh token is never read; it only renews the access token")
 	}
 	return s.store.Secret(ctx, key, role)
 }
