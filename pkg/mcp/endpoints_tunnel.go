@@ -375,14 +375,30 @@ func (s *McpTunnelEndpoints) handleCreateSession(w http.ResponseWriter, r *http.
 
 	// The new session is registered before the previous one is removed, so there
 	// is no moment when the engine believes nothing is there.
-	token, err := s.sessionStore.CreateSession(r.Context(), key, session)
+	previous := s.previousSession(r.Context(), key, declaration.PreviousSessionToken)
+	var replacedSessionID string
+	if previous != nil {
+		replacedSessionID = previous.ID
+	}
+	token, err := s.sessionStore.CreateSession(r.Context(), key, session, replacedSessionID)
+	if errors.Is(err, ErrTooManyRelaySessions) {
+		log.Info(r.Context(), "refusing a relay session over the limit",
+			"connectionID", key.ConnectionID,
+			"subscriptionID", key.SubscriptionID)
+		http.Error(w, "too many relay sessions", http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		log.Error(r.Context(), "failed to create a relay session", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 
-	s.replacePreviousSession(r.Context(), key, declaration.PreviousSessionToken)
+	if previous != nil {
+		if err := s.sessionStore.EndSession(r.Context(), previous.ID); err != nil {
+			log.Info(r.Context(), "could not remove a replaced relay session", "error", err)
+		}
+	}
 
 	log.Info(r.Context(), "relay session created",
 		"connectionID", key.ConnectionID,
@@ -397,26 +413,24 @@ func (s *McpTunnelEndpoints) handleCreateSession(w http.ResponseWriter, r *http.
 	})
 }
 
-// replacePreviousSession removes the session a relay is replacing.
+// previousSession returns the session a relay is replacing, or nil.
 //
-// It is opportunistic rather than guaranteed: a session nothing hands up expires
-// on its own. Handing up a token created with a different key is ignored in
-// silence, so doing it tells the caller nothing.
-func (s *McpTunnelEndpoints) replacePreviousSession(ctx context.Context, key *TunnelKey, token string) {
+// Replacing is opportunistic rather than guaranteed: a session nothing hands up
+// expires on its own. A token created with a different key is ignored in
+// silence, so handing one up tells the caller nothing.
+func (s *McpTunnelEndpoints) previousSession(ctx context.Context, key *TunnelKey, token string) *RelaySession {
 	if token == "" {
-		return
+		return nil
 	}
 	id, secret, err := ParseRelaySessionToken(token)
 	if err != nil {
-		return
+		return nil
 	}
 	previous, err := s.sessionStore.ResolveSession(ctx, id, secret)
 	if err != nil || previous.TunnelKeyID != key.ID {
-		return
+		return nil
 	}
-	if err := s.sessionStore.EndSession(ctx, previous.ID); err != nil {
-		log.Info(ctx, "could not remove a replaced relay session", "error", err)
-	}
+	return previous
 }
 
 // handleDeleteSession ends a session immediately, which is what a relay does on

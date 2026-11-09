@@ -38,7 +38,7 @@ func (s *fixedSessionStore) PeekDeclaration(context.Context, string, string) (*m
 	return nil, nil
 }
 
-func (s *fixedSessionStore) CreateSession(context.Context, *mcp.TunnelKey, *mcp.RelaySession) (string, error) {
+func (s *fixedSessionStore) CreateSession(context.Context, *mcp.TunnelKey, *mcp.RelaySession, string) (string, error) {
 	return "", mcp.ErrRelaySessionGone
 }
 

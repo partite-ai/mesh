@@ -579,6 +579,39 @@ func TestTunnelEndpointsReplaceALiveSession(t *testing.T) {
 	}
 }
 
+// A subscription holds at most MaxLiveRelaySessions live sessions, and a relay
+// over the limit is refused with 429. A relay replacing one of its own sessions
+// still gets in, because the session it replaces is not counted.
+func TestTunnelEndpointsCapTheLiveSessionsOfASubscription(t *testing.T) {
+	f := newTunnelEndpoints(t)
+	var last string
+	for range MaxLiveRelaySessions {
+		last = f.createSession(t, declaration)
+	}
+
+	resp := f.postSession(t, declaration)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("a session over the limit returned %d, want 429", resp.StatusCode)
+	}
+
+	replacement := f.createSession(t, fmt.Sprintf(
+		`{"tools":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]},"previous_session_token":%q}`, last))
+
+	attached, err := f.sessions.LiveSessions(context.Background(), "conn-1", "sub-1")
+	if err != nil {
+		t.Fatalf("LiveSessions: %v", err)
+	}
+	if len(attached) != MaxLiveRelaySessions {
+		t.Fatalf("%d live sessions after the replacement, want %d", len(attached), MaxLiveRelaySessions)
+	}
+	resp = f.poll(t, replacement)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("the replacement cannot poll: %d", resp.StatusCode)
+	}
+}
+
 // Closing a session takes the relay's declaration down with it, which is what
 // stops a clean shutdown looking like a relay that is merely quiet.
 func TestTunnelEndpointsCloseASession(t *testing.T) {

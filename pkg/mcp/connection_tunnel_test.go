@@ -157,7 +157,7 @@ func (s *fakeSessionStore) LiveSessions(_ context.Context, _, subscriptionID str
 	return []*RelaySession{declared}, nil
 }
 
-func (s *fakeSessionStore) CreateSession(context.Context, *TunnelKey, *RelaySession) (string, error) {
+func (s *fakeSessionStore) CreateSession(context.Context, *TunnelKey, *RelaySession, string) (string, error) {
 	return "", errors.New("not used")
 }
 

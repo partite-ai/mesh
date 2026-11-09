@@ -48,7 +48,7 @@ func (s *attachedStore) PeekDeclaration(context.Context, string, string) (*Relay
 	return nil, nil
 }
 
-func (s *attachedStore) CreateSession(context.Context, *TunnelKey, *RelaySession) (string, error) {
+func (s *attachedStore) CreateSession(context.Context, *TunnelKey, *RelaySession, string) (string, error) {
 	return "", errors.New("not used")
 }
 

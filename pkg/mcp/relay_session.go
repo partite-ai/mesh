@@ -98,7 +98,12 @@ type RelaySessionStore interface {
 	//
 	// The caller fills in what the relay declared and what was observed about it;
 	// the store fills in the id, what the key resolved to, and the time.
-	CreateSession(ctx context.Context, key *TunnelKey, session *RelaySession) (token string, err error)
+	//
+	// It reports ErrTooManyRelaySessions when the subscription already has
+	// MaxLiveRelaySessions live sessions. The session replacedSessionID names,
+	// which the caller ends once this one exists, is not counted; it is empty
+	// when the relay replaces nothing.
+	CreateSession(ctx context.Context, key *TunnelKey, session *RelaySession, replacedSessionID string) (token string, err error)
 
 	// ResolveSession authenticates a presented token and marks the session used,
 	// which postpones its expiry. It reports ErrRelaySessionGone for anything it
@@ -132,6 +137,13 @@ type RelaySessionStore interface {
 	// that is here and cannot serve a call.
 	LiveSessions(ctx context.Context, connectionID, subscriptionID string) ([]*RelaySession, error)
 }
+
+// MaxLiveRelaySessions is the most live sessions one subscription may have.
+const MaxLiveRelaySessions = 64
+
+// ErrTooManyRelaySessions reports a subscription that already has
+// MaxLiveRelaySessions live sessions.
+var ErrTooManyRelaySessions = errors.New("the subscription has too many relay sessions")
 
 // ErrRelaySessionGone reports a session token the engine will not accept, because
 // it is wrong, or because the session it named has ended.
@@ -209,7 +221,7 @@ func NewMemRelaySessionStore(idleTimeout time.Duration) *MemRelaySessionStore {
 	return s
 }
 
-func (s *MemRelaySessionStore) CreateSession(_ context.Context, key *TunnelKey, session *RelaySession) (string, error) {
+func (s *MemRelaySessionStore) CreateSession(_ context.Context, key *TunnelKey, session *RelaySession, replacedSessionID string) (string, error) {
 	id, err := randomHex(16)
 	if err != nil {
 		return "", err
@@ -235,6 +247,17 @@ func (s *MemRelaySessionStore) CreateSession(_ context.Context, key *TunnelKey, 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	live := 0
+	now := time.Now()
+	for liveID, other := range s.live[sk] {
+		if liveID != replacedSessionID && other.deadline.After(now) {
+			live++
+		}
+	}
+	if live >= MaxLiveRelaySessions {
+		return "", ErrTooManyRelaySessions
+	}
 
 	s.sessions[id] = held
 	if _, ok := s.live[sk]; !ok {
