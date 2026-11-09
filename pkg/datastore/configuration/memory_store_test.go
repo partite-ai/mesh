@@ -232,7 +232,8 @@ func TestMemoryStoreAndScopeRoundTrip(t *testing.T) {
 
 	// Removing a store takes its scopes with it.
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, stores.DeleteMemoryStore(ctx, store.ID)
+		_, err := stores.DeleteMemoryStore(ctx, store.ID)
+		return struct{}{}, err
 	}); err != nil {
 		t.Fatalf("DeleteMemoryStore: %v", err)
 	}

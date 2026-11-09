@@ -922,7 +922,7 @@ type memoryStoreQueries interface {
 	GetMemoryStoreForMesh(ctx context.Context, meshID MeshID) (*MemoryStore, error)
 	FindAllMemoryStores(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn]) (common.PagedRowSet[MemoryStore, string], error)
 	FindAllMemoryStoresCount(ctx context.Context, query optional.Optional[string]) (int, error)
-	DeleteMemoryStore(ctx context.Context, id MemoryStoreID) error
+	DeleteMemoryStore(ctx context.Context, id MemoryStoreID) (*MemoryStore, error)
 }
 
 // A MemoryStoreScopeKind is how a scope divides the content that it selects.

@@ -4883,9 +4883,11 @@ func (r *mutationResolver) UpdateMemoryStore(ctx context.Context, id common.Enti
 
 // DeleteMemoryStores is the resolver for the deleteMemoryStores field.
 func (r *mutationResolver) DeleteMemoryStores(ctx context.Context, memoryStoreIDs []common.EntityID[configuration.MemoryStore]) (*model.DeleteResults, error) {
-	results := make([]string, len(memoryStoreIDs))
-	for i, id := range memoryStoreIDs {
-		if err := r.memoryStoreQueries.DeleteMemoryStore(ctx, id); err != nil {
+	results := make([]string, 0, len(memoryStoreIDs))
+	for _, id := range memoryStoreIDs {
+		if _, err := r.memoryStoreQueries.DeleteMemoryStore(ctx, id); errors.Is(err, sql.ErrNoRows) {
+			continue
+		} else if err != nil {
 			log.Error(ctx, "failed to delete memory store", "memoryStoreID", id, "error", err)
 			return nil, err
 		}
@@ -4895,7 +4897,7 @@ func (r *mutationResolver) DeleteMemoryStores(ctx context.Context, memoryStoreID
 				return nil, err
 			}
 		}
-		results[i] = id.ExternalRepresentation()
+		results = append(results, id.ExternalRepresentation())
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }

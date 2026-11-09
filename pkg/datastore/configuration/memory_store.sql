@@ -63,7 +63,7 @@ WHERE id = :id
 RETURNING *;
 
 -- name: DeleteMemoryStore
-DELETE FROM memory_store WHERE id = :id;
+DELETE FROM memory_store WHERE id = :id RETURNING *;
 
 -- name: GetMemoryStore
 SELECT * FROM memory_store WHERE id = :id;

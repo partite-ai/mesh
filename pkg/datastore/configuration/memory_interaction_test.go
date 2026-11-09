@@ -206,7 +206,8 @@ func TestAMeshHoldsOneMemoryStore(t *testing.T) {
 
 	// Removing the store leaves the mesh standing with no memory.
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, stores.DeleteMemoryStore(ctx, secondID)
+		_, err := stores.DeleteMemoryStore(ctx, secondID)
+		return struct{}{}, err
 	}); err != nil {
 		t.Fatalf("DeleteMemoryStore: %v", err)
 	}
