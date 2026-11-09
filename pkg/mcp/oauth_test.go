@@ -402,6 +402,48 @@ func TestInitiateUsesClientIDMetadataDocumentWhenSupported(t *testing.T) {
 	}
 }
 
+// The metadata document is one client shared by everyone, so its authorization
+// requests ask the server to show its consent screen every time, including when
+// a connection is authorized again with the client it stored. A client of one
+// connection is not asked to.
+func TestInitiateAsksForConsentOnlyForTheSharedClient(t *testing.T) {
+	const metadataURL = "https://mesh.example.com/mcp/auth/client-metadata"
+	for name, test := range map[string]struct {
+		clientID optional.Optional[string]
+		want     string
+	}{
+		"metadata document":                    {want: "consent"},
+		"metadata document stored on a reauth": {clientID: optional.Of(metadataURL), want: "consent"},
+		"configured client":                    {clientID: optional.Of("configured-client")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, endpoint := initiateFixture(t, func(as *fakeAuthServer) {
+				as.cimdSupport = true
+			})
+			authURL, _, _ := initiate(t, endpoint, metadataURL, test.clientID)
+			parsed, err := url.Parse(authURL)
+			if err != nil {
+				t.Fatalf("parse authorization URL: %v", err)
+			}
+			if got := parsed.Query().Get("prompt"); got != test.want {
+				t.Errorf("prompt = %q, want %q", got, test.want)
+			}
+		})
+	}
+
+	t.Run("registered client", func(t *testing.T) {
+		_, endpoint := initiateFixture(t, nil)
+		authURL, _, _ := initiate(t, endpoint, metadataURL, optional.Optional[string]{})
+		parsed, err := url.Parse(authURL)
+		if err != nil {
+			t.Fatalf("parse authorization URL: %v", err)
+		}
+		if got := parsed.Query().Get("prompt"); got != "" {
+			t.Errorf("prompt = %q, want none", got)
+		}
+	})
+}
+
 // A server that does not advertise support must not be sent a URL as a client
 // id; registration is used instead.
 func TestInitiateFallsBackToRegistrationWithoutCIMDSupport(t *testing.T) {

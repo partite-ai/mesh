@@ -185,6 +185,9 @@ func (c *OAuthClient) InitiateOAuth2Authorization(ctx context.Context, targetURL
 		// RFC 8707: bind the issued token to this MCP server as its audience.
 		options = append(options, oauth2.SetAuthURLParam("resource", exchange.Resource))
 	}
+	if c.options.ClientIDMetadataURL != "" && exchange.ClientID == c.options.ClientIDMetadataURL {
+		options = append(options, oauth2.SetAuthURLParam("prompt", "consent"))
+	}
 
 	authURL := oauthConfig.AuthCodeURL(exchangeID, options...)
 	return authURL, exchangeID, nil
