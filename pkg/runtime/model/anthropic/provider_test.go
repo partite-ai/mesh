@@ -1,10 +1,12 @@
 package anthropic
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -292,5 +295,35 @@ func TestSupportedParametersReturnsACopy(t *testing.T) {
 	first[0] = "changed"
 	if second := SupportedParameters(); second[0] != model.ParameterMaxTokens {
 		t.Fatalf("the result shares storage with the package list: %v", second)
+	}
+}
+
+// A request the API refuses is logged by its shape, never by what the
+// conversation says.
+func TestARefusedRequestIsLoggedWithoutItsContent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}`)
+	}))
+	defer srv.Close()
+	p := anthropicProvider{baseURL: srv.URL}
+	profile := &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16)}
+	m, err := p.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, profile, model.ModelOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var logs bytes.Buffer
+	ctx := log.WithLogger(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)))
+	_, err = m.HandleRequest(ctx, model.NewRequest(model.NewUserMessagePart(serializable.VString("my account number is 1234"))))
+	if err == nil {
+		t.Fatal("HandleRequest succeeded, want the API's refusal")
+	}
+	if strings.Contains(logs.String(), "1234") {
+		t.Errorf("the log has the conversation in it:\n%s", logs.String())
+	}
+	if !strings.Contains(logs.String(), "messages=1") {
+		t.Errorf("the log does not say how many messages were sent:\n%s", logs.String())
 	}
 }

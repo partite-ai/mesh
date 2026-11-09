@@ -171,8 +171,8 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		}
 
 		if strings.Contains(err.Error(), "invalid_request_error") {
-			json, _ := req.MarshalJSON()
-			log.Error(ctx, "Anthropic invalid request error", "error", err, "request_json", string(json))
+			log.Error(ctx, "Anthropic invalid request error", "error", err, "model", m.conf.Model,
+				"messages", len(req.Messages), "system_blocks", len(req.System), "tools", len(req.Tools))
 		}
 		return nil, fmt.Errorf("error streaming response: %w", err)
 	}
