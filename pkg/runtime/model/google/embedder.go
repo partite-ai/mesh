@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/genai"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 )
 
@@ -107,8 +108,9 @@ func newClient(ctx context.Context, provider *ModelProviderConfig) (*genai.Clien
 		return nil, fmt.Errorf("no Gemini API configuration found")
 	}
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		Backend: genai.BackendGeminiAPI,
-		APIKey:  provider.Gemini.ApiKey,
+		Backend:    genai.BackendGeminiAPI,
+		APIKey:     provider.Gemini.ApiKey,
+		HTTPClient: &http.Client{Transport: httptransport.Shared},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Gemini client: %w", err)

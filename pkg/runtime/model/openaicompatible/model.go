@@ -17,6 +17,7 @@ import (
 	"github.com/openai/openai-go/shared"
 	"github.com/tiktoken-go/tokenizer"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -59,9 +60,10 @@ func clientOptions(baseURL, apiKey string, httpClient *http.Client) []option.Req
 	if apiKey != "" {
 		opts = append(opts, option.WithAPIKey(apiKey))
 	}
-	if httpClient != nil {
-		opts = append(opts, option.WithHTTPClient(httpClient))
+	if httpClient == nil {
+		httpClient = &http.Client{Transport: httptransport.Shared}
 	}
+	opts = append(opts, option.WithHTTPClient(httpClient))
 	return opts
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/mcp"
 )
 
@@ -34,7 +35,7 @@ func NewMcpConnectionStore(
 ) *McpConnectionStore {
 	mcpConnectionQueries := configuration.NewMcpConnectionQueries(db)
 	if roundTripper == nil {
-		roundTripper = http.DefaultTransport
+		roundTripper = httptransport.Shared
 	}
 	return &McpConnectionStore{
 		mcpConnectionQueries: mcpConnectionQueries,

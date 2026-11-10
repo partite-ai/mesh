@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
@@ -132,7 +133,7 @@ func (p fireworksProvider) fetchPage(ctx context.Context, apiKey, account, pageT
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: httptransport.Shared}).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("list Fireworks models: %w", err)
 	}

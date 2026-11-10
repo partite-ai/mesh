@@ -17,6 +17,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
@@ -145,7 +146,7 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 	if cfg.RoundTripper == nil {
 		// The auth round trippers wrap this one unconditionally, so leaving it nil
 		// would fail on the first request rather than here.
-		cfg.RoundTripper = http.DefaultTransport
+		cfg.RoundTripper = httptransport.Shared
 	}
 
 	// Configured headers go underneath authentication, so a request already
@@ -316,7 +317,7 @@ type responseLimitRoundTripper struct {
 func (t *responseLimitRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	inner := t.inner
 	if inner == nil {
-		inner = http.DefaultTransport
+		inner = httptransport.Shared
 	}
 	resp, err := inner.RoundTrip(req)
 	if err != nil {
@@ -343,7 +344,7 @@ type statusRecordingRoundTripper struct {
 func (t *statusRecordingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	inner := t.inner
 	if inner == nil {
-		inner = http.DefaultTransport
+		inner = httptransport.Shared
 	}
 	resp, err := inner.RoundTrip(req)
 	if err == nil {

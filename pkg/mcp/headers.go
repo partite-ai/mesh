@@ -1,6 +1,10 @@
 package mcp
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/partite-ai/mesh/pkg/httptransport"
+)
 
 // HTTPHeader is one header sent on every request an HTTP connection makes. These
 // are part of a connection's configuration — a tenant id, an API version, a
@@ -24,7 +28,7 @@ type staticHeaderTransport struct {
 func (t *staticHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	roundTripper := t.roundTripper
 	if roundTripper == nil {
-		roundTripper = http.DefaultTransport
+		roundTripper = httptransport.Shared
 	}
 	if len(t.headers) == 0 {
 		return roundTripper.RoundTrip(req)

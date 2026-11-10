@@ -20,22 +20,20 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/smithy-go/auth/bearer"
+	"github.com/partite-ai/mesh/pkg/httptransport"
 )
 
 // sharedAWSHTTPClient gives all AWS clients one connection pool.
-var sharedAWSHTTPClient = awshttp.NewBuildableClient()
+var sharedAWSHTTPClient = awshttp.NewBuildableClient().WithTransportOptions(httptransport.PingHTTP2)
 
 // sharedClaudeHTTPClient gives all Claude clients one connection pool. It has
 // the settings of the default client of the Anthropic SDK.
 var sharedClaudeHTTPClient = newClaudeHTTPClient()
 
 func newClaudeHTTPClient() *http.Client {
-	if t, ok := http.DefaultTransport.(*http.Transport); ok {
-		t = t.Clone()
-		t.ResponseHeaderTimeout = 10 * time.Minute
-		return &http.Client{Transport: t}
-	}
-	return &http.Client{Transport: http.DefaultTransport}
+	t := httptransport.New()
+	t.ResponseHeaderTimeout = 10 * time.Minute
+	return &http.Client{Transport: t}
 }
 
 type bedrockProvider struct {

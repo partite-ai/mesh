@@ -3,12 +3,14 @@ package openai
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
@@ -114,6 +116,7 @@ func (p openAIProvider) clientOptions(apiKey string) []option.RequestOption {
 		option.WithHeaderDel("OpenAI-Project"),
 		baseURL,
 		option.WithAPIKey(apiKey),
+		option.WithHTTPClient(&http.Client{Transport: httptransport.Shared}),
 	}
 }
 

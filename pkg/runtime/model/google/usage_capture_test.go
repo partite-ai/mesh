@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"google.golang.org/genai"
 )
 
@@ -92,7 +93,7 @@ func TestUsageCaptureBodyForwarding(t *testing.T) {
 	if copied == httpClient || copied.Timeout != httpClient.Timeout || copied.Jar != jar || copied.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
 		t.Fatal("HTTP client settings changed")
 	}
-	if copied.Transport.(*usageCaptureTransport).next != http.DefaultTransport || httpClient.Transport != nil {
+	if copied.Transport.(*usageCaptureTransport).next != httptransport.Shared || httpClient.Transport != nil {
 		t.Fatal("default/original transport changed")
 	}
 }

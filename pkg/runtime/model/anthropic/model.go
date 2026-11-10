@@ -14,6 +14,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/packages/param"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -36,7 +37,7 @@ func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, optio
 // httpClient matches the SDK's default client, which WithoutEnvironmentDefaults
 // leaves out: a server that never sends response headers fails the request.
 var httpClient = func() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := httptransport.New()
 	t.ResponseHeaderTimeout = 10 * time.Minute
 	return &http.Client{Transport: t}
 }()

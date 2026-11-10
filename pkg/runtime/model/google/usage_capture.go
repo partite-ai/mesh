@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/runtime/model/internal/usagejson"
 	"google.golang.org/genai"
 )
@@ -26,7 +27,7 @@ type usageCaptureTransport struct{ next http.RoundTripper }
 func (t *usageCaptureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	next := t.next
 	if next == nil {
-		next = http.DefaultTransport
+		next = httptransport.Shared
 	}
 	resp, err := next.RoundTrip(req)
 	if err != nil || resp == nil {
@@ -123,7 +124,7 @@ func wrapUsageClient(ctx context.Context, client *genai.Client) (*genai.Client, 
 	}
 	next := copied.Transport
 	if next == nil {
-		next = http.DefaultTransport
+		next = httptransport.Shared
 	}
 	copied.Transport = &usageCaptureTransport{next: next}
 	config.HTTPClient = &copied
