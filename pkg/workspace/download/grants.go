@@ -87,6 +87,8 @@ func OpenGrant(ctx context.Context, db *tx.DB, registry *workspace.Registry, gra
 		if err != nil {
 			return nil, err
 		}
+		// The file stays usable once the store is closed.
+		defer wsFS.Close()
 
 		return wsFS.Open(grant.Path)
 	})

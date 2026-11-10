@@ -45,6 +45,10 @@ func (s *storeFS) Stat(name string) (fs.FileInfo, error) {
 	return s.root.Stat(name)
 }
 
+func (s *storeFS) Close() error {
+	return s.root.Close()
+}
+
 // storeDir is an open directory file. It carries both the open *os.File
 // (for fs.File + fs.ReadDirFile satisfaction) and an *os.Root scoped to
 // the directory (for dirfd-relative *At operations).

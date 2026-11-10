@@ -25,9 +25,12 @@ type PreparedCall struct {
 	installedID ID
 	loaded      *Loaded
 	kvStore     kvpkg.Store
-	mounts      map[string]fs.FS
-	toolName    string
-	argsJSON    []byte
+	// mounts are the workspaces the particle's files are in, by mount name.
+	// Run opens them for the call and closes them after it.
+	mounts   map[string]*workspace.Workspace
+	access   workspace.AccessContext
+	toolName string
+	argsJSON []byte
 }
 
 // PrepareCall loads what a call to a particle's tool needs: the particle's
@@ -61,6 +64,7 @@ func (s *Service) PrepareCall(
 		loaded:      loaded,
 		kvStore:     kvStore,
 		mounts:      mounts,
+		access:      access,
 		toolName:    toolName,
 		argsJSON:    argsJSON,
 	}, nil
@@ -81,7 +85,20 @@ func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure 
 	credStore := NewCredentialStore(s.credentials, c.installedID)
 	kvStore := &kvInOwnTransactions{db: db, store: c.kvStore}
 
-	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, c.mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
+	var mounts map[string]fs.FS
+	if len(c.mounts) > 0 {
+		mounts = make(map[string]fs.FS, len(c.mounts))
+	}
+	for name, wsp := range c.mounts {
+		fsys, err := wsp.FS(ctx, c.access)
+		if err != nil {
+			return nil, nil, fmt.Errorf("particle call tool: mount %q workspace %q: %w", name, wsp.Name, err)
+		}
+		defer fsys.Close()
+		mounts[name] = fsys
+	}
+
+	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle call tool: NewParticle: %w", err)
 	}
@@ -111,14 +128,14 @@ func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure 
 }
 
 // resolveWorkspace looks up the install's mount wiring and returns the
-// kv.Store + mount map ready for runtime.NewParticle. The KV side is
+// kv.Store for runtime.NewParticle and the workspaces to mount. The KV side is
 // gated on the manifest: when KV is granted, the install must have a
 // binding and the executor errors if it doesn't; when KV is not granted,
 // the install must NOT have a binding (validation rejects that earlier)
 // and the executor passes an ephemeral in-memory KV that the runtime
 // expects but the wasm guest can't reach (the runtime wires the denied
 // trap based on the manifest).
-func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest *prt.Manifest, access workspace.AccessContext) (kvStore kvpkg.Store, mounts map[string]fs.FS, err error) {
+func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest *prt.Manifest, access workspace.AccessContext) (kvStore kvpkg.Store, mounts map[string]*workspace.Workspace, err error) {
 	ipm, err := s.installedParticleMounts.Resolve(ctx, installedID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("installed particle mounts %v: %w", installedID, err)
@@ -149,13 +166,9 @@ func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest
 	if len(ipm.Mounts) == 0 {
 		return kvStore, nil, nil
 	}
-	mounts = make(map[string]fs.FS, len(ipm.Mounts))
+	mounts = make(map[string]*workspace.Workspace, len(ipm.Mounts))
 	for _, m := range ipm.Mounts {
-		fsys, err := m.Workspace.FS(ctx, access)
-		if err != nil {
-			return nil, nil, fmt.Errorf("mount %q workspace %q: %w", m.MountName, m.Workspace.Name, err)
-		}
-		mounts[m.MountName] = fsys
+		mounts[m.MountName] = m.Workspace
 	}
 	return kvStore, mounts, nil
 }

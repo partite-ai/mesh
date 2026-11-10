@@ -45,7 +45,7 @@ func (b *Backend) Close() error {
 }
 
 // Open implements filestore.Backend.
-func (b *Backend) Open(ctx context.Context, desc filestore.Description) (fs.FS, error) {
+func (b *Backend) Open(ctx context.Context, desc filestore.Description) (filestore.FS, error) {
 	if err := desc.Validate(); err != nil {
 		return nil, err
 	}

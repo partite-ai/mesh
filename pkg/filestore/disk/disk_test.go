@@ -295,3 +295,42 @@ func TestStoreDir_SymlinkEscapeRejected(t *testing.T) {
 		t.Fatal("expected OpenAt through escaping symlink to fail")
 	}
 }
+
+// openFDs is the number of file descriptors the process has open.
+func openFDs(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Skipf("cannot count open file descriptors: %v", err)
+	}
+	return len(entries)
+}
+
+// A closed store, and the files and folders opened from it and closed, hold no
+// file descriptors.
+func TestAClosedStoreHoldsNoDescriptors(t *testing.T) {
+	b, _ := newBackend(t)
+	desc := filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal}
+	use := func() {
+		fsys, err := b.Open(t.Context(), desc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, err := fsys.Open(".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir.Close()
+		if err := fsys.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use()
+	before := openFDs(t)
+	for range 100 {
+		use()
+	}
+	if after := openFDs(t); after > before {
+		t.Errorf("%d file descriptors open after 100 uses, %d before", after, before)
+	}
+}

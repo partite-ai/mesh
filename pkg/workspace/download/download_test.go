@@ -423,7 +423,7 @@ type fakeBackend struct {
 	lastOpts filestore.DownloadLinkOptions
 }
 
-func (b *fakeBackend) Open(ctx context.Context, desc filestore.Description) (fs.FS, error) {
+func (b *fakeBackend) Open(ctx context.Context, desc filestore.Description) (filestore.FS, error) {
 	return &linkingFS{backend: b, FS: fstest.MapFS{"notes.txt": &fstest.MapFile{Data: []byte(fileBody)}}}, nil
 }
 
@@ -436,6 +436,8 @@ type linkingFS struct {
 	fs.FS
 	backend *fakeBackend
 }
+
+func (f *linkingFS) Close() error { return nil }
 
 func (f *linkingFS) Open(name string) (fs.File, error) {
 	inner, err := f.FS.Open(name)

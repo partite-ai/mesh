@@ -4051,11 +4051,13 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 	if err != nil {
 		return nil, err
 	}
+	defer wsFS.Close()
 
 	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
 	if err != nil {
 		return nil, err
 	}
+	defer dir.Close()
 
 	oa, ok := dir.(filestore.OpenAter)
 	if !ok {
@@ -4114,11 +4116,13 @@ func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.
 	if err != nil {
 		return nil, err
 	}
+	defer wsFS.Close()
 
 	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
 	if err != nil {
 		return nil, err
 	}
+	defer dir.Close()
 
 	md, ok := dir.(filestore.MkdirAter)
 	if !ok {
@@ -4157,6 +4161,7 @@ func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.En
 	if err != nil {
 		return nil, err
 	}
+	defer wsFS.Close()
 
 	dir, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open containing folder")
 	if err != nil {
@@ -5782,11 +5787,13 @@ func (r *queryResolver) WorkspaceFiles(ctx context.Context, workspaceID common.E
 	if err != nil {
 		return nil, err
 	}
+	defer wsFS.Close()
 
 	f, err := log.Check(wsFS.Open(folder)).LogError(ctx, "failed to open directory")
 	if err != nil {
 		return nil, err
 	}
+	defer f.Close()
 
 	afterStr := ""
 	if after != nil {

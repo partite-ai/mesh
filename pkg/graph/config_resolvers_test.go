@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -242,6 +244,57 @@ func TestWorkspaceFilesWithNoTransactionOpen(t *testing.T) {
 	_, err = m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/plain.txt", "x")
 	if err == nil || !strings.Contains(err.Error(), "not a folder") {
 		t.Errorf("DeleteWorkspaceFile() = %v, want a refusal", err)
+	}
+}
+
+// The workspace file fields leave no file descriptors open.
+func TestWorkspaceFilesLeaveNoDescriptorsOpen(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	backend, err := disk.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.workspaceRegistry = workspace.NewRegistry(r.workspaceQueries, conversation.NewWorkspaceKVQueries(txDB), backend)
+	m := r.Mutation()
+	ws, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Workspace, error) {
+		return r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "files", Scope: configuration.WorkspaceScopeGlobal})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	use := func(i int) {
+		t.Helper()
+		name := fmt.Sprintf("file-%d.txt", i)
+		if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", name, graphql.Upload{File: strings.NewReader("hi"), Filename: name, Size: 2}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.CreateWorkspaceFolder(ctx, ws.ID, nil, "/", fmt.Sprintf("folder-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Query().WorkspaceFiles(ctx, ws.ID, nil, "/", nil, 10, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first round opens the database connections the rest reuse.
+	use(0)
+	entries, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Skipf("cannot count open file descriptors: %v", err)
+	}
+	before := len(entries)
+	for i := 1; i <= 20; i++ {
+		use(i)
+	}
+	entries, err = os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := len(entries); after > before {
+		t.Errorf("%d file descriptors open after 20 rounds, %d before", after, before)
 	}
 }
 

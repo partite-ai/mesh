@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strconv"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -80,8 +79,8 @@ func (d *Workspace) KV(access AccessContext) (kvpkg.Store, error) {
 }
 
 // FS opens the on-disk root for this workspace + access context via the
-// injected filestore.Backend.
-func (d *Workspace) FS(ctx context.Context, access AccessContext) (fs.FS, error) {
+// injected filestore.Backend. The caller closes it.
+func (d *Workspace) FS(ctx context.Context, access AccessContext) (filestore.FS, error) {
 	if err := d.validateAccess(access); err != nil {
 		return nil, err
 	}

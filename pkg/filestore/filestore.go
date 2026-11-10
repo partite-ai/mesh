@@ -3,6 +3,7 @@ package filestore
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 )
 
@@ -40,6 +41,13 @@ func (d Description) Validate() error {
 	return nil
 }
 
+// FS is an open store's files. Close releases the store; files and folders
+// opened from it stay usable until they are closed themselves.
+type FS interface {
+	fs.FS
+	io.Closer
+}
+
 // Backend is the pluggable filestore implementation. Open validates
 // desc, ensures the backing directory tree exists, and returns an
 // fs.FS rooted at it. The fs.File obtained by calling Open(".") on
@@ -56,7 +64,7 @@ func (d Description) Validate() error {
 // RemoveConversation deletes the stores of every conversation-scoped
 // workspace for one conversation. A missing path is not an error.
 type Backend interface {
-	Open(ctx context.Context, desc Description) (fs.FS, error)
+	Open(ctx context.Context, desc Description) (FS, error)
 	Remove(ctx context.Context, desc Description) error
 	RemoveConversation(ctx context.Context, conversationID string) error
 }

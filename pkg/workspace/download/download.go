@@ -81,6 +81,7 @@ func (i *Issuer) Issue(ctx context.Context, wsp *workspace.Workspace, access wor
 	if err != nil {
 		return Link{}, err
 	}
+	defer wsFS.Close()
 
 	f, err := wsFS.Open(filePath)
 	if err != nil {
