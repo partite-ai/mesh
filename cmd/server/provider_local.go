@@ -378,8 +378,10 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		}),
 	)
 
+	// There is no GET transport. Without auth, a page on another site can make
+	// a browser send a GET with no Origin header, which RefuseOtherSites cannot
+	// tell from a request of this machine's own.
 	gqlSrv.AddTransport(transport.Options{})
-	gqlSrv.AddTransport(transport.GET{})
 	gqlSrv.AddTransport(transport.POST{})
 	gqlSrv.AddTransport(transport.MultipartForm{})
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
@@ -418,7 +420,6 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	gqlSrv.AroundRootFields(graph.RootFieldTransactions(p.db))
 
-	mux.Handle("GET /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(graph.LimitRequestBody(gqlSrv)))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
