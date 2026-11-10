@@ -119,6 +119,7 @@ type webhookDestinationResolver struct {
 	artifactQueries    configuration.WebhookHandlerArtifactQueries
 	credentials        credential.Service
 	webhookRuntime     *webhook.Runtime
+	webhookLimiter     webhook.Limiter
 }
 
 func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Context, externalID string) (rest.WebhookDestinationExecutor, webhook.RequestHandler, error) {
@@ -158,7 +159,7 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			CodeSHA256: artifact.ArtifactSHA256,
 			Config:     webhookHandler.Config,
 			Secrets:    secrets,
-		})
+		}, r.webhookLimiter)
 	}
 
 	return func(ctx context.Context, fn func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {

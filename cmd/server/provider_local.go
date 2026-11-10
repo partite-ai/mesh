@@ -89,6 +89,7 @@ type localConfigProvider struct {
 	oauthExchangeStore *oauth.MemExchangeStore
 	particleService    *particle.Service
 	webhookRuntime     *webhook.Runtime
+	webhookLimiter     webhook.Limiter
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
 	memoryService      *memory.Service
@@ -107,6 +108,7 @@ func newLocalConfigProvider(
 	engine *wacogo.Engine,
 	particleToolCallTimeout time.Duration,
 	webhookRuntime *webhook.Runtime,
+	webhookLimiter webhook.Limiter,
 	workspaceRegistry *workspace.Registry,
 	filestoreBackend filestore.Backend,
 	downloadLinkTTL time.Duration,
@@ -153,7 +155,7 @@ func newLocalConfigProvider(
 		}
 	}()
 
-	held, err := memorySettings.openMemory(ctx, confruntime.NewMemoryConfiguration(db, credentials))
+	memoryService, err := memorySettings.openMemory(ctx, confruntime.NewMemoryConfiguration(db, credentials))
 	if err != nil {
 		return nil, err
 	}
@@ -166,9 +168,10 @@ func newLocalConfigProvider(
 		closeCredentials:  closeCredentials,
 		particleService:   particleService,
 		webhookRuntime:    webhookRuntime,
+		webhookLimiter:    webhookLimiter,
 		workspaceRegistry: workspaceRegistry,
 		downloadLinkTTL:   downloadLinkTTL,
-		memoryService:     held,
+		memoryService:     memoryService,
 		publicBaseURL:     publicBaseURL,
 	}, nil
 }
@@ -332,6 +335,7 @@ func (p *localConfigProvider) WebhookDestinationResolver() rest.WebhookDestinati
 		artifactQueries:    configuration.NewWebhookHandlerArtifactQueries(p.db),
 		credentials:        p.credentials,
 		webhookRuntime:     p.webhookRuntime,
+		webhookLimiter:     p.webhookLimiter,
 	}
 	return webhookResolver
 }

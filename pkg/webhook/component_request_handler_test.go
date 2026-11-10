@@ -96,7 +96,7 @@ func TestJavaScriptHandler(t *testing.T) {
 		CodeSHA256: CodeSHA256(code),
 		Config:     map[string]string{"source": "github"},
 		Secrets:    map[string]string{"secret": "s3cret"},
-	})
+	}, NewMemoryBudget(1024))
 
 	body := `{"action":"opened"}`
 
@@ -145,7 +145,7 @@ func TestJavaScriptHandlerThrows(t *testing.T) {
 		Type:       configuration.WebhookHandlerTypeJavaScript,
 		Code:       code,
 		CodeSHA256: CodeSHA256(code),
-	})
+	}, NewMemoryBudget(1024))
 	rec, input := serve(t, rh, `{}`, nil)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
@@ -201,7 +201,7 @@ export function handle(request) {
   }));
   console.log("logged", { ok: true });
 }`
-	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, Code: []byte(code), CodeSHA256: CodeSHA256([]byte(code))})
+	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, Code: []byte(code), CodeSHA256: CodeSHA256([]byte(code))}, NewMemoryBudget(1024))
 	rec, input := serve(t, rh, `{}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
@@ -271,7 +271,7 @@ func TestWasmComponentHandler(t *testing.T) {
 		Code:       code,
 		CodeSHA256: CodeSHA256(code),
 		Config:     map[string]string{"token": "t1"},
-	})
+	}, NewMemoryBudget(1024))
 
 	rec, input := serve(t, rh, `{"a":1}`, http.Header{"X-Token": {"t1"}})
 	if rec.Code != http.StatusOK {

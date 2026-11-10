@@ -43,6 +43,9 @@ type scriptRuntime struct {
 	startingMemory []byte
 	// openInstances counts instances that are idle or in use.
 	openInstances int
+	// memoryBytes is the memory of one instance, once one was made. Every
+	// instance has the same memory, which cannot grow.
+	memoryBytes int64
 	// idle holds instances waiting for a request, least recently used
 	// first.
 	idle []*scriptInstance
@@ -57,6 +60,17 @@ type scriptInstance struct {
 	uses   int
 	// lastUsed is when the instance last went back to the pool.
 	lastUsed time.Time
+}
+
+// instanceBytes is the memory of one instance, or fallback before any instance
+// was made.
+func (sr *scriptRuntime) instanceBytes(fallback int64) int64 {
+	sr.mu.Lock()
+	defer sr.mu.Unlock()
+	if sr.memoryBytes == 0 {
+		return fallback
+	}
+	return sr.memoryBytes
 }
 
 // acquire returns an idle instance, or a new one when none is idle.
@@ -161,6 +175,7 @@ func (sr *scriptRuntime) newInstance(ctx context.Context) (*scriptInstance, erro
 	if sr.startingMemory == nil {
 		sr.startingMemory = bytes.Clone(memory.buf)
 	}
+	sr.memoryBytes = int64(len(memory.buf))
 	sr.openInstances++
 	same := bytes.Equal(sr.startingMemory, memory.buf)
 	sr.mu.Unlock()

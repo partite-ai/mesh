@@ -25,6 +25,7 @@ type WebhookDestinationResolver struct {
 	cache          BlobCache
 	credentials    credential.Service
 	webhookRuntime *webhook.Runtime
+	webhookLimiter webhook.Limiter
 }
 
 // NewWebhookDestinationResolver returns a resolver that reads webhook
@@ -39,6 +40,7 @@ func NewWebhookDestinationResolver(
 	blobCache BlobCache,
 	credentials credential.Service,
 	webhookRuntime *webhook.Runtime,
+	webhookLimiter webhook.Limiter,
 ) *WebhookDestinationResolver {
 	return &WebhookDestinationResolver{
 		rsc: &remoteStoreClient{
@@ -50,6 +52,7 @@ func NewWebhookDestinationResolver(
 		cache:          blobCache,
 		credentials:    credentials,
 		webhookRuntime: webhookRuntime,
+		webhookLimiter: webhookLimiter,
 	}
 }
 
@@ -86,7 +89,7 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			CodeSHA256: webhook.CodeSHA256(code),
 			Config:     webhookInfo.HandlerConfig,
 			Secrets:    secrets,
-		})
+		}, r.webhookLimiter)
 	} else {
 		handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)
 	}

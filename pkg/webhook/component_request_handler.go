@@ -25,6 +25,7 @@ import (
 type ComponentRequestHandler struct {
 	runtime *Runtime
 	code    *HandlerCode
+	limiter Limiter
 }
 
 func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request *http.Request, invokeWebhook func(serializable.Value) (conversation.Conversation, conversation.RequestID, error)) {
@@ -45,6 +46,13 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 		header: request.Header.Clone(),
 		body:   body,
 	}
+
+	release, err := rh.limiter.Acquire(ctx, rh.runtime.instanceBytes(rh.code.Type))
+	if err != nil {
+		writeLimited(w, err)
+		return
+	}
+	defer release()
 
 	rejection, err := rh.run(ctx, req)
 	if err != nil {
@@ -77,6 +85,17 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 
 	w.Header().Set("Content-Type", "text/plain")
 	w.WriteHeader(http.StatusOK)
+}
+
+// writeLimited answers a request whose call the limiter refused. Both answers
+// ask the sender to try again shortly.
+func writeLimited(w http.ResponseWriter, err error) {
+	w.Header().Set("Retry-After", "1")
+	if errors.Is(err, ErrTooManyRequests) {
+		http.Error(w, "Too many webhook requests", http.StatusTooManyRequests)
+		return
+	}
+	http.Error(w, "The webhook cannot be processed right now", http.StatusServiceUnavailable)
 }
 
 // run calls the handler. It returns a rejection when the handler rejected

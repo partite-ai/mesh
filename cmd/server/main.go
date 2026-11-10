@@ -77,6 +77,11 @@ type config struct {
 	// wasm-component handler. JavaScript handlers get the fixed heap their
 	// runtime is built with.
 	WebhookHandlerMemoryLimitMB int `env:"WEBHOOK_HANDLER_MEMORY_LIMIT_MB" default:"64"`
+	// WebhookHandlerMemoryBudgetMB is how much memory the webhook handlers
+	// running at once may have between them: a component's memory limit
+	// each, and a JavaScript handler's fixed heap. A request that finds no
+	// room waits a moment, and is then answered 503.
+	WebhookHandlerMemoryBudgetMB int `env:"WEBHOOK_HANDLER_MEMORY_BUDGET_MB" default:"1024"`
 	// WebhookHandlerIdleInstances is how many JavaScript handler instances
 	// are kept warm for reuse.
 	WebhookHandlerIdleInstances int `env:"WEBHOOK_HANDLER_IDLE_INSTANCES" default:"4"`
@@ -342,6 +347,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("webhook runtime: %w", err)
 	}
 	defer webhookRuntime.Close(ctx)
+	webhookLimiter := webhook.NewMemoryBudget(conf.WebhookHandlerMemoryBudgetMB)
 
 	workspaceReg := workspace.NewRegistry(
 		configuration.NewWorkspaceQueries(txDB),
@@ -360,11 +366,11 @@ func run(ctx context.Context) error {
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
-			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, workspaceReg, filestoreBackend,
+			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, workspaceReg, filestoreBackend,
 			conf.DownloadLinkTTL, memorySettings, publicBaseURL)
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
-			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
+			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
 			memorySettings, conf.CloudConfigCacheTTL, conf.CloudConfigStaleWhileRevalidate, conf.CloudConfigCacheDir)
 	}
 	if err != nil {

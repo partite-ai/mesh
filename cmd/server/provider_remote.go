@@ -51,6 +51,7 @@ type remoteConfigProvider struct {
 	// webhookRuntime runs webhook handlers. Their code is fetched through
 	// blobCache, which may be nil.
 	webhookRuntime *webhook.Runtime
+	webhookLimiter webhook.Limiter
 	blobCache      remoteruntime.BlobCache
 }
 
@@ -69,6 +70,7 @@ func newRemoteConfigProvider(
 	engine *wacogo.Engine,
 	particleToolCallTimeout time.Duration,
 	webhookRuntime *webhook.Runtime,
+	webhookLimiter webhook.Limiter,
 	filestoreBackend filestore.Backend,
 	memorySettings memorySettings,
 	configCacheTTL time.Duration,
@@ -133,7 +135,7 @@ func newRemoteConfigProvider(
 		}
 	}()
 
-	held, err := memorySettings.openMemory(ctx,
+	memoryService, err := memorySettings.openMemory(ctx,
 		remoteruntime.NewMemoryConfiguration(serverURL, apiToken, configCache, credentials))
 	if err != nil {
 		return nil, err
@@ -147,8 +149,9 @@ func newRemoteConfigProvider(
 		boundarySource:  remoteruntime.NewBoundarySource(serverURL, apiToken, configCache),
 		particleService: particleService,
 		particleLoader:  particleLoader,
-		memoryService:   held,
+		memoryService:   memoryService,
 		webhookRuntime:  webhookRuntime,
+		webhookLimiter:  webhookLimiter,
 		blobCache:       blobCache,
 	}, nil
 }
@@ -234,6 +237,7 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 		p.blobCache,
 		p.credentials,
 		p.webhookRuntime,
+		p.webhookLimiter,
 	)
 }
 

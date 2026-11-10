@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -75,6 +76,9 @@ type Runtime struct {
 	engine       *wacogo.Engine
 	typesFactory *types.Factory
 	callTimeout  time.Duration
+	// memoryLimitBytes is the most memory one instance may have. It has no
+	// limit when MemoryLimitMB is zero, and is then math.MaxInt64.
+	memoryLimitBytes int64
 
 	js *scriptRuntime
 
@@ -114,7 +118,11 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		engine:             engine,
 		typesFactory:       typesFactory,
 		callTimeout:        opts.CallTimeout,
+		memoryLimitBytes:   math.MaxInt64,
 		uploadedComponents: uploadedComponents,
+	}
+	if opts.MemoryLimitMB > 0 {
+		rt.memoryLimitBytes = int64(opts.MemoryLimitMB) * 1024 * 1024
 	}
 	rt.js = &scriptRuntime{
 		runtime:   rt,
@@ -155,8 +163,19 @@ func (rt *Runtime) sweepIdleInstances(timeout time.Duration) {
 }
 
 // NewRequestHandler returns a RequestHandler that runs code on each request.
-func (rt *Runtime) NewRequestHandler(code *HandlerCode) RequestHandler {
-	return &ComponentRequestHandler{runtime: rt, code: code}
+// limiter decides whether a request's call may run.
+func (rt *Runtime) NewRequestHandler(code *HandlerCode, limiter Limiter) RequestHandler {
+	return &ComponentRequestHandler{runtime: rt, code: code, limiter: limiter}
+}
+
+// instanceBytes is the memory one instance of a handler of handlerType may
+// have: the memory of the javascript runtime, and the memory limit for a
+// component.
+func (rt *Runtime) instanceBytes(handlerType configuration.WebhookHandlerType) int64 {
+	if sr := rt.scriptRuntime(handlerType); sr != nil {
+		return sr.instanceBytes(rt.memoryLimitBytes)
+	}
+	return rt.memoryLimitBytes
 }
 
 // ValidateHandlerCode checks that code can run: a script must load, and a
