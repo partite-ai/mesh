@@ -38,6 +38,14 @@ func InitConnection(fns ...func(*sqlite.Conn) error) func(*sqlite.Conn) error {
 		return nil
 	}
 }
+
+// A search uses at most searchMaxWords words, within its first searchMaxChars
+// characters, and ignores the rest.
+const (
+	searchMaxChars = 200
+	searchMaxWords = 8
+)
+
 func RegisterCustomFunctions(conn *sqlite.Conn) error {
 	if err := conn.CreateFunction(
 		"NOW",
@@ -120,7 +128,14 @@ func RegisterCustomFunctions(conn *sqlite.Conn) error {
 					return sqlite.Value{}, fmt.Errorf("expected text argument, got %s", args[0].Type())
 				}
 
+				// A search uses its first searchMaxWords words, within its
+				// first searchMaxChars characters, as on Postgres.
 				s := args[0].Text()
+				if runes := []rune(s); len(runes) > searchMaxChars {
+					s = string(runes[:searchMaxChars])
+				}
+				words := strings.Fields(s)
+				s = strings.Join(words[:min(len(words), searchMaxWords)], " ")
 				s = strings.ReplaceAll(s, "\"", "\"\"")
 				return sqlite.TextValue(fmt.Sprintf("\"%s\" *", s)), nil
 			},
