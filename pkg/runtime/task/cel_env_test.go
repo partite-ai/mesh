@@ -2,6 +2,7 @@ package task
 
 import (
 	"iter"
+	"sync/atomic"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -162,5 +163,42 @@ func TestCELEnvNumbers(t *testing.T) {
 	}
 	if got := evalCEL(t, schema, "count + 1", vars); got != int64(3) {
 		t.Errorf("count + 1 = %v, want 3", got)
+	}
+}
+
+// runningList is a list that counts its Items sequences still running.
+type runningList struct {
+	mockList
+	running *atomic.Int32
+}
+
+func (l runningList) Items(err *error) iter.Seq2[int, serializable.Value] {
+	return func(yield func(int, serializable.Value) bool) {
+		l.running.Add(1)
+		defer l.running.Add(-1)
+		l.mockList.Items(err)(yield)
+	}
+}
+
+func (l runningList) Encode(enc serializable.Encoder) {
+	enc.List(l)
+}
+
+// An expression that stops iterating over a list early, as exists() does once
+// it has its answer, leaves nothing reading the list.
+func TestCELListIterationThatStopsEarlyFinishes(t *testing.T) {
+	schema := &serializable.TMap{Properties: serializable.TProperties{
+		{Name: "input", Type: &serializable.TList{Items: &serializable.TString{}}},
+	}}
+	var running atomic.Int32
+	list := runningList{
+		mockList: mockList{values: []serializable.Value{serializable.VString("a"), serializable.VString("b"), serializable.VString("c")}},
+		running:  &running,
+	}
+	if got := evalCEL(t, schema, `input.exists(x, x == "a")`, map[string]any{"input": list}); got != true {
+		t.Fatalf("exists = %v, want true", got)
+	}
+	if n := running.Load(); n != 0 {
+		t.Errorf("%d reads of the list are still running", n)
 	}
 }

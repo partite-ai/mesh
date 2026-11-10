@@ -2,7 +2,6 @@ package task
 
 import (
 	"fmt"
-	"iter"
 	"reflect"
 
 	"github.com/google/cel-go/common/types"
@@ -98,8 +97,11 @@ func (lv *listValue) Iterator() traits.Iterator {
 	li := &listIterator{
 		Val:     lv,
 		adapter: lv.adapter,
+		items:   make([]serializable.Value, 0, lv.value.LengthHint()),
 	}
-	li.next, _ = iter.Pull2(lv.value.Items(&li.err))
+	for _, v := range lv.value.Items(&li.err) {
+		li.items = append(li.items, v)
+	}
 	return li
 }
 
@@ -111,39 +113,36 @@ func (lv *listValue) Size() ref.Val {
 	return types.Int(n)
 }
 
+// listIterator iterates over the values of a list, read when the iteration
+// started. CEL stops iterating without saying so, as exists() does once it has
+// its answer, so a sequence pulled one value at a time would never finish.
 type listIterator struct {
 	ref.Val
 
 	adapter types.Adapter
-	next    func() (int, serializable.Value, bool)
+	items   []serializable.Value
 
-	err    error
-	hasVal bool
-	val    ref.Val
+	// err is the error reading the list stopped at, reported after items.
+	err error
 }
 
 func (li *listIterator) HasNext() ref.Val {
-	if li.hasVal {
+	if len(li.items) > 0 {
 		return types.True
 	}
-	_, v, ok := li.next()
-	if !ok {
-		if li.err != nil {
-			return types.NewErr("%s", li.err.Error())
-		}
-		return types.False
+	if li.err != nil {
+		return types.NewErr("%s", li.err.Error())
 	}
-	li.hasVal = true
-	li.val = li.adapter.NativeToValue(v)
-	return types.True
+	return types.False
 }
 
 func (li *listIterator) Next() ref.Val {
 	n := li.HasNext()
 	switch n {
 	case types.True:
-		li.hasVal = false
-		return li.val
+		v := li.items[0]
+		li.items = li.items[1:]
+		return li.adapter.NativeToValue(v)
 	case types.False:
 		return nil
 	default:
