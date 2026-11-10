@@ -106,8 +106,8 @@ func (p *ConnectionPool) transport(ctx context.Context, connection Connection, r
 	if err != nil {
 		return nil, nil, err
 	}
-	p.keep(key, transport)
-	return transport, func() {}, nil
+	transport, release := p.keep(key, transport)
+	return transport, release, nil
 }
 
 // take returns the open transport for a key, if there is a usable one.
@@ -132,22 +132,31 @@ func (p *ConnectionPool) take(key string) ConnectionTransport {
 	return entry.transport
 }
 
-func (p *ConnectionPool) keep(key string, transport ConnectionTransport) {
+// keep pools a transport just opened for key, and returns the transport the
+// caller uses and the function that finishes with it.
+//
+// Another caller may have opened one first. Then the caller uses that one and
+// this one is closed, so a key never holds two. A closed pool keeps nothing,
+// and the caller's own transport is closed when it is released.
+func (p *ConnectionPool) keep(key string, transport ConnectionTransport) (ConnectionTransport, func()) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		_ = transport.close(context.Background())
-		return
+		return transport, func() { _ = transport.close(context.Background()) }
 	}
-	// Another caller may have opened one first; keep whichever is already there
-	// and let this one go, so a key never holds two.
-	if existing, ok := p.open[key]; ok && existing.transport.alive() {
+	existing, ok := p.open[key]
+	if ok && existing.transport.alive() {
+		existing.lastUsed = time.Now()
 		p.mu.Unlock()
 		_ = transport.close(context.Background())
-		return
+		return existing.transport, func() {}
 	}
 	p.open[key] = &pooledTransport{transport: transport, lastUsed: time.Now()}
 	p.mu.Unlock()
+	if ok {
+		_ = existing.transport.close(context.Background())
+	}
+	return transport, func() {}
 }
 
 func (p *ConnectionPool) reapIdle() {

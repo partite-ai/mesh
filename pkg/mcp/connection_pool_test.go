@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,5 +189,82 @@ func TestPoolKeyChangesWithTheCredentials(t *testing.T) {
 	}
 	if stored("one") != stored("one") {
 		t.Error("the same settings gave different pool keys")
+	}
+}
+
+// racingConnection holds its first open until release is closed, so a second
+// caller opens and pools a transport while the first is still opening.
+type racingConnection struct {
+	stubConnection
+	mu      sync.Mutex
+	opens   int
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c *racingConnection) newTransport(ctx context.Context, req *transportRequest) (ConnectionTransport, error) {
+	c.mu.Lock()
+	c.opens++
+	first := c.opens == 1
+	c.mu.Unlock()
+	if first {
+		close(c.entered)
+		<-c.release
+	}
+	return &stubSession{}, nil
+}
+
+// Two callers that open the same cold connection at once both get the one
+// transport the pool keeps, and it is open.
+func TestPoolCallersThatOpenAtOnceShareTheKeptTransport(t *testing.T) {
+	pool := NewConnectionPool(time.Minute)
+	defer pool.Close()
+	connection := &racingConnection{stubConnection: stubConnection{key: "conn-1"}, entered: make(chan struct{}), release: make(chan struct{})}
+	ctx := context.Background()
+
+	firstDone := make(chan ConnectionTransport, 1)
+	go func() {
+		transport, release, err := pool.transport(ctx, connection, &transportRequest{})
+		if err != nil {
+			t.Errorf("first: %v", err)
+		}
+		release()
+		firstDone <- transport
+	}()
+	<-connection.entered
+
+	second, release, err := pool.transport(ctx, connection, &transportRequest{})
+	if err != nil {
+		t.Fatalf("second: %v", err)
+	}
+	release()
+	close(connection.release)
+	first := <-firstDone
+
+	if first != second {
+		t.Error("the callers got different transports, want the one the pool kept")
+	}
+	if !first.alive() || !second.alive() {
+		t.Error("a caller got a closed transport")
+	}
+}
+
+// A transport opened after the pool closed is the caller's own, open until it
+// is released.
+func TestPoolThatClosedHandsOutTransportsOpenUntilReleased(t *testing.T) {
+	pool := NewConnectionPool(time.Minute)
+	pool.Close()
+	connection := &stubConnection{key: "conn-1"}
+
+	transport, release, err := pool.transport(context.Background(), connection, &transportRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !transport.alive() {
+		t.Fatal("the transport is closed before it was used")
+	}
+	release()
+	if transport.alive() {
+		t.Error("the transport is open after it was released")
 	}
 }
