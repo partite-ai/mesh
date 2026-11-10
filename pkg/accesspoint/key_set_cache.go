@@ -30,7 +30,18 @@ const keySetRetryAfter = time.Minute
 // can be reached, so a key the issuer removed is not trusted forever.
 const keySetMaxStaleAge = 24 * time.Hour
 
-// keySetCache holds the key sets issuers publish at their JWKS URLs.
+// keySetMaxBodySize is the largest key set fetched. Issuers publish a few
+// keys, a few KB even with their certificates.
+const keySetMaxBodySize = 128 * 1024
+
+// keySetCacheSize is how many URLs' key sets are kept. Storing another drops
+// the one stored longest ago.
+const keySetCacheSize = 1000
+
+// keySetCache holds the key sets issuers publish at their JWKS URLs. A set
+// that is used is fetched again at least hourly, which stores it again; one
+// stored keySetMaxStaleAge ago is no longer used, and is dropped the next time
+// any set is stored.
 type keySetCache struct {
 	httpClient *http.Client
 
@@ -51,6 +62,8 @@ type keySetEntry struct {
 	// failed.
 	failedAt time.Time
 	err      error
+
+	storedAt time.Time
 }
 
 // usable returns the entry's set while it is younger than keySetMaxStaleAge,
@@ -87,7 +100,7 @@ func (c *keySetCache) keySet(ctx context.Context, url, kid string, now time.Time
 	// The fetch is shared, so one caller going away must not fail it for the
 	// others. The HTTP client's timeout bounds it.
 	fetched, err, _ := c.fetches.Do(url, func() (any, error) {
-		return jwk.Fetch(context.WithoutCancel(ctx), url, jwk.WithHTTPClient(c.httpClient))
+		return jwk.Fetch(context.WithoutCancel(ctx), url, jwk.WithHTTPClient(c.httpClient), jwk.WithMaxFetchBodySize(keySetMaxBodySize))
 	})
 
 	c.mu.Lock()
@@ -95,10 +108,32 @@ func (c *keySetCache) keySet(ctx context.Context, url, kid string, now time.Time
 	entry = c.entries[url]
 	if err != nil {
 		entry.failedAt, entry.err = now, fmt.Errorf("%w: fetch %s: %v", ErrIssuerUnreachable, url, err)
-		c.entries[url] = entry
+		c.store(url, entry, now)
 		return entry.usable(now)
 	}
 	entry = keySetEntry{set: fetched.(jwk.Set), fetchedAt: now}
-	c.entries[url] = entry
+	c.store(url, entry, now)
 	return entry.set, nil
+}
+
+// store keeps entry for url, drops the entries stored keySetMaxStaleAge ago
+// or more, and then the ones stored longest ago until no more than
+// keySetCacheSize are left. c.mu must be held.
+func (c *keySetCache) store(url string, entry keySetEntry, now time.Time) {
+	entry.storedAt = now
+	c.entries[url] = entry
+	for u, e := range c.entries {
+		if now.Sub(e.storedAt) >= keySetMaxStaleAge {
+			delete(c.entries, u)
+		}
+	}
+	for len(c.entries) > keySetCacheSize {
+		oldest := url
+		for u, e := range c.entries {
+			if e.storedAt.Before(c.entries[oldest].storedAt) {
+				oldest = u
+			}
+		}
+		delete(c.entries, oldest)
+	}
 }

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -124,4 +126,63 @@ func TestKeySetCacheSharesAFetch(t *testing.T) {
 			t.Errorf("fetches = %d, want 1", got)
 		}
 	})
+}
+
+// oversizedIssuer serves a key set larger than keySetMaxBodySize.
+type oversizedIssuer struct{}
+
+func (oversizedIssuer) RoundTrip(r *http.Request) (*http.Response, error) {
+	body := `{"keys":[],"padding":"` + strings.Repeat("x", keySetMaxBodySize) + `"}`
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// A key set larger than keySetMaxBodySize is refused.
+func TestKeySetCacheRefusesAnOversizedSet(t *testing.T) {
+	cache := newKeySetCache(&http.Client{Transport: oversizedIssuer{}})
+	if _, err := cache.keySet(context.Background(), stubURL, "k1", epoch); !errors.Is(err, ErrIssuerUnreachable) {
+		t.Errorf("keySet = %v, want ErrIssuerUnreachable", err)
+	}
+}
+
+// A key set nobody has used for keySetMaxStaleAge is dropped once another is
+// stored.
+func TestKeySetCacheDropsSetsNotUsedForADay(t *testing.T) {
+	_, public := rsaKeys(t, "k1")
+	cache := newKeySetCache(&http.Client{Transport: &issuerStub{set: public}})
+	ctx := context.Background()
+	if _, err := cache.keySet(ctx, "https://unused.example/jwks", "k1", epoch); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := cache.keySet(ctx, stubURL, "k1", epoch.Add(keySetMaxStaleAge-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.entries["https://unused.example/jwks"]; !ok {
+		t.Fatal("a set was dropped before a day had passed")
+	}
+	if _, err := cache.keySet(ctx, "https://another.example/jwks", "k1", epoch.Add(keySetMaxStaleAge)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.entries["https://unused.example/jwks"]; ok {
+		t.Error("a set nobody used for a day is still kept")
+	}
+}
+
+// The cache keeps keySetCacheSize sets at most, and drops the one stored
+// longest ago to make room.
+func TestKeySetCacheKeepsAtMostItsSize(t *testing.T) {
+	_, public := rsaKeys(t, "k1")
+	cache := newKeySetCache(&http.Client{Transport: &issuerStub{set: public}})
+	ctx := context.Background()
+	for i := range keySetCacheSize + 1 {
+		if _, err := cache.keySet(ctx, fmt.Sprintf("https://idp%d.example/jwks", i), "k1", epoch.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(cache.entries) != keySetCacheSize {
+		t.Errorf("the cache holds %d sets, want %d", len(cache.entries), keySetCacheSize)
+	}
+	if _, ok := cache.entries["https://idp0.example/jwks"]; ok {
+		t.Error("the set stored longest ago is still kept")
+	}
 }
