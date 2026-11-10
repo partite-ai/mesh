@@ -106,6 +106,28 @@ func NewMeshProvider(
 }
 
 func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+	meshVersionInfo, err := m.referencedVersion(ctx, meshID, meshOrdinal, meshVersionLabel, routeID)
+	if err != nil {
+		return "", nil, "", err
+	}
+	m2, err := m.createMeshFromVersion(ctx, meshVersionInfo, nil)
+	if err != nil {
+		return "", nil, "", fmt.Errorf("error creating mesh from version: %w", err)
+	}
+	return mesh.ID(meshVersionInfo.MeshID), m2, mesh.VersionID(meshVersionInfo.MeshVersionID), nil
+}
+
+func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
+	meshVersionInfo, err := m.referencedVersion(ctx, meshID, meshOrdinal, meshVersionLabel, routeID)
+	if err != nil {
+		return "", "", err
+	}
+	return mesh.ID(meshVersionInfo.MeshID), mesh.VersionID(meshVersionInfo.MeshVersionID), nil
+}
+
+// referencedVersion fetches the mesh version a mesh ID with an ordinal, a
+// label or neither (the draft), or a route names.
+func (m *MeshProvider) referencedVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*remotestore.MeshVersionInfo, error) {
 	query := make(url.Values)
 	if meshID.HasValue() {
 		query.Set("mesh_id", string(meshID.Value()))
@@ -118,7 +140,7 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mes
 	} else if routeID.HasValue() {
 		query.Set("route_id", string(routeID.Value()))
 	} else {
-		return "", nil, "", fmt.Errorf("invalid request, mesh_id or route_id are required.")
+		return nil, fmt.Errorf("invalid request, mesh_id or route_id are required.")
 	}
 
 	var meshVersionInfo remotestore.MeshVersionInfo
@@ -132,21 +154,16 @@ func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mes
 	if errors.As(err, &status) {
 		switch status.code {
 		case http.StatusNotFound:
-			return "", nil, "", fmt.Errorf("mesh version not found: %w", sql.ErrNoRows)
+			return nil, fmt.Errorf("mesh version not found: %w", sql.ErrNoRows)
 		case http.StatusBadRequest:
-			return "", nil, "", errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid mesh reference")
+			return nil, errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid mesh reference")
 		}
 	}
 	if err != nil {
-		return "", nil, "", fmt.Errorf("error fetching mesh version: %w", err)
+		return nil, fmt.Errorf("error fetching mesh version: %w", err)
 	}
 
-	m2, err := m.createMeshFromVersion(ctx, &meshVersionInfo, nil)
-	if err != nil {
-		return "", nil, "", fmt.Errorf("error creating mesh from version: %w", err)
-	}
-
-	return mesh.ID(meshVersionInfo.MeshID), m2, mesh.VersionID(meshVersionInfo.MeshVersionID), nil
+	return &meshVersionInfo, nil
 }
 
 // GetMeshVersion builds a mesh version for queueing requests. Its agents run

@@ -26,6 +26,11 @@ func (meshesFromIDs) GetMesh(ctx context.Context, meshID optional.Optional[mesh.
 	return "", nil, "", err
 }
 
+func (meshesFromIDs) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
+	_, err := common.ParseID[convdb.Conversation](string(meshID.Value()))
+	return "", "", err
+}
+
 func (meshesFromIDs) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
 	return nil, nil
 }

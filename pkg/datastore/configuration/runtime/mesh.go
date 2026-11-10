@@ -186,55 +186,72 @@ func NewMeshProvider(
 }
 
 func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+	resolvedVersion, err := m.referencedVersion(ctx, meshIDStr, meshOrdinal, meshVersionLabel, routeIDStr)
+	if err != nil {
+		return "", nil, "", err
+	}
+	m2, err := m.createMeshFromVersion(ctx, resolvedVersion, nil)
+	if err != nil {
+		return "", nil, "", err
+	}
+	return mesh.ID(resolvedVersion.MeshID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+}
+
+func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
+	resolvedVersion, err := m.referencedVersion(ctx, meshIDStr, meshOrdinal, meshVersionLabel, routeIDStr)
+	if err != nil {
+		return "", "", err
+	}
+	return mesh.ID(resolvedVersion.MeshID.ExternalRepresentation()), mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+}
+
+// referencedVersion reads the mesh version a mesh ID with an ordinal, a label
+// or neither (the draft), or a route names.
+func (m *MeshProvider) referencedVersion(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (*configuration.MeshVersion, error) {
 	var resolvedVersion *configuration.MeshVersion
 	if meshIDStr.HasValue() {
 		meshID, err := common.ParseID[configuration.Mesh](string(meshIDStr.Value()))
 		if err != nil {
-			return "", nil, "", fmt.Errorf("invalid mesh_id %q: %w", meshIDStr.Value(), err)
+			return nil, fmt.Errorf("invalid mesh_id %q: %w", meshIDStr.Value(), err)
 		}
 		if meshOrdinal.HasValue() {
 			version, err := m.meshVersionQueries.GetMeshVersionByOrdinal(ctx, meshID, meshOrdinal.Value())
 			if err != nil {
-				return "", nil, "", err
+				return nil, err
 			}
 
 			resolvedVersion = version
 		} else if meshVersionLabel.HasValue() {
 			version, err := m.meshVersionQueries.GetMeshVersionByLabel(ctx, meshID, meshVersionLabel.Value())
 			if err != nil {
-				return "", nil, "", err
+				return nil, err
 			}
 
 			resolvedVersion = version
 		} else {
 			version, err := m.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
 			if err != nil {
-				return "", nil, "", err
+				return nil, err
 			}
 			resolvedVersion = version
 		}
 	} else if routeIDStr.HasValue() {
 		routeID, err := common.ParseID[configuration.Route](string(routeIDStr.Value()))
 		if err != nil {
-			return "", nil, "", fmt.Errorf("invalid route_id %q: %w", routeIDStr.Value(), err)
+			return nil, fmt.Errorf("invalid route_id %q: %w", routeIDStr.Value(), err)
 		}
 
 		version, err := m.routeProvider.GetRouteVersion(ctx, routeID)
 		if err != nil {
-			return "", nil, "", err
+			return nil, err
 		}
 
 		resolvedVersion = version
 	} else {
-		return "", nil, "", fmt.Errorf("invalid request, mesh_id or route_id are required.")
+		return nil, fmt.Errorf("invalid request, mesh_id or route_id are required.")
 	}
 
-	m2, err := m.createMeshFromVersion(ctx, resolvedVersion, nil)
-	if err != nil {
-		return "", nil, "", err
-	}
-
-	return mesh.ID(resolvedVersion.MeshID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+	return resolvedVersion, nil
 }
 
 // GetMeshVersion builds a mesh version for queueing requests. Its agents run

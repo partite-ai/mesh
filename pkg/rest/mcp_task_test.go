@@ -1,0 +1,122 @@
+package rest
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
+)
+
+// meshBuildCounter is a MeshProvider whose meshes have the ID the path names
+// and version v1, and that counts how often it builds one.
+type meshBuildCounter struct {
+	builds atomic.Int32
+}
+
+func (c *meshBuildCounter) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+	c.builds.Add(1)
+	return meshID.Value(), nil, "v1", nil
+}
+
+func (c *meshBuildCounter) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
+	return meshID.Value(), "v1", nil
+}
+
+func (c *meshBuildCounter) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+	c.builds.Add(1)
+	return nil, nil
+}
+
+// postMCP sends one MCP request to the draft of meshID, as a client of the
+// 2026-07-28 protocol with the Tasks extension sends it, and returns the
+// result, or the error message.
+func postMCP(t *testing.T, api *MCPAPI, meshID, method string, params map[string]any) (map[string]any, string) {
+	t.Helper()
+	params["_meta"] = map[string]any{
+		"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{"extensions": map[string]any{mcpTasksExtension: map[string]any{}}},
+		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "test", "version": "1"},
+	}
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/"+meshID+"/draft", strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	r.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+	r.Header.Set("Mcp-Method", method)
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r)
+
+	raw := w.Body.String()
+	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/event-stream") {
+		scanner := bufio.NewScanner(strings.NewReader(raw))
+		for scanner.Scan() {
+			if data, ok := strings.CutPrefix(scanner.Text(), "data: "); ok {
+				raw = data
+			}
+		}
+	}
+	var reply struct {
+		Result map[string]any `json:"result"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(raw), &reply); err != nil {
+		t.Fatalf("%s: HTTP %d: %s", method, w.Code, w.Body.String())
+	}
+	if reply.Error != nil {
+		return nil, reply.Error.Message
+	}
+	return reply.Result, ""
+}
+
+// Polling and cancelling a task builds no mesh, and a task is found only
+// through the mesh its conversation belongs to.
+func TestMCPTaskMethodsBuildNoMesh(t *testing.T) {
+	ctx := context.Background()
+	store, db := setupConversationStore(t)
+	taskID, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) (string, error) {
+		convo, err := store.NewConversation(ctx, "mesh-1", "v1")
+		if err != nil {
+			return "", err
+		}
+		request, err := store.AddRequest(ctx, convo.InternalID, serializable.NewMap(serializable.ObjectProperty{Key: "question", Value: serializable.VString("hi")}), nil)
+		if err != nil {
+			return "", err
+		}
+		return convo.ID() + "." + request.ID.ExternalRepresentation(), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meshes := &meshBuildCounter{}
+	api := NewMCPAPI(db, meshes, store, nil, nil)
+
+	if task, msg := postMCP(t, api, "mesh-1", "tasks/get", map[string]any{"taskId": taskID}); task["status"] != "working" {
+		t.Errorf("tasks/get = %v %s, want a working task", task, msg)
+	}
+	if _, msg := postMCP(t, api, "mesh-2", "tasks/get", map[string]any{"taskId": taskID}); msg != "task not found" {
+		t.Errorf("tasks/get through another mesh = %q, want task not found", msg)
+	}
+	if _, msg := postMCP(t, api, "mesh-1", "tasks/cancel", map[string]any{"taskId": taskID}); msg != "" {
+		t.Errorf("tasks/cancel = %s", msg)
+	}
+	if task, msg := postMCP(t, api, "mesh-1", "tasks/get", map[string]any{"taskId": taskID}); task["status"] != "cancelled" {
+		t.Errorf("tasks/get after cancelling = %v %s, want a cancelled task", task, msg)
+	}
+	if builds := meshes.builds.Load(); builds != 0 {
+		t.Errorf("built the mesh %d times, want none", builds)
+	}
+}

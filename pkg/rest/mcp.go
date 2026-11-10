@@ -96,17 +96,16 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		resp.WriteResponse(w)
 		return
 	}
-	type resolved struct {
-		server *mcpMeshServer
-		resp   response
-	}
-	res, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (resolved, error) {
+	res, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (mcpResolved, error) {
+		if !mcpMethodNeedsTools(r) {
+			return a.resolveWithoutTools(ctx, target, settings)
+		}
 		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return resolved{resp: notFoundResponse{"mesh version or route not found"}}, nil
+			return mcpResolved{resp: notFoundResponse{"mesh version or route not found"}}, nil
 		}
 		if err != nil {
-			return resolved{}, err
+			return mcpResolved{}, err
 		}
 		caller := boundary.CallerFromContext(r.Context())
 		boundaryTarget := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
@@ -121,15 +120,15 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if settings.ExternalID.HasValue() {
 			convo, err := a.convoStore.GetByExternalID(ctx, settings.ExternalID.Value())
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return resolved{}, err
+				return mcpResolved{}, err
 			}
 			if err == nil {
 				if convo.MeshID != resolvedMeshID {
-					return resolved{resp: errorResponse{errMCPConversationOfOtherMesh}}, nil
+					return mcpResolved{resp: errorResponse{errMCPConversationOfOtherMesh}}, nil
 				}
 				m, err = a.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
 				if err != nil {
-					return resolved{}, err
+					return mcpResolved{}, err
 				}
 				meshVersionID = convo.MeshVersionID
 				boundaryTarget = conversationTarget(convo)
@@ -139,7 +138,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		convoOpts, resp := settings.options(ctx, a.channelQueries, headerNotificationChannel)
 		if resp != nil {
-			return resolved{resp: resp}, nil
+			return mcpResolved{resp: resp}, nil
 		}
 		if boundaryTarget.routeID != "" {
 			convoOpts = append(convoOpts, runtime.WithRoute(boundaryTarget.routeID))
@@ -153,7 +152,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 					return boundary.CheckConversationCreate(boundaries, caller, mesh, route, boundaryConversation)
 				})
 			if resp != nil {
-				return resolved{resp: resp}, nil
+				return mcpResolved{resp: resp}, nil
 			}
 			convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
 		}
@@ -165,9 +164,9 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		// listed for that request.
 		listed, err := a.boundaries.listedIntents(ctx, boundaryTarget, caller, boundaryConversation, boundary.NewRequest(requestTags), names)
 		if err != nil {
-			return resolved{}, err
+			return mcpResolved{}, err
 		}
-		return resolved{server: &mcpMeshServer{
+		return mcpResolved{server: &mcpMeshServer{
 			api:           a,
 			meshID:        resolvedMeshID,
 			mesh:          m,
@@ -197,11 +196,66 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}).ServeHTTP(w, r)
 }
 
+// mcpResolved is the server for an HTTP request, or the response that refuses
+// it.
+type mcpResolved struct {
+	server *mcpMeshServer
+	resp   response
+}
+
+// mcpMethodNeedsTools reports whether the MCP method of r lists or calls tools,
+// which are the only methods that need the mesh built. The method is read from
+// the Mcp-Method header, which the SDK checks against the body for the
+// protocol versions that require it. A request without the header is taken to
+// need them.
+func mcpMethodNeedsTools(r *http.Request) bool {
+	switch r.Header.Get("Mcp-Method") {
+	case "":
+		return true
+	case "tools/list", "tools/call":
+		return true
+	}
+	return false
+}
+
+// resolveWithoutTools resolves the mesh version of a request whose method
+// needs no tools, such as polling a task, without building the mesh. A
+// server for it lists no tools, so no conversation can be created through it
+// and no boundary is checked.
+func (a *MCPAPI) resolveWithoutTools(ctx context.Context, target pathTarget, settings *newConversationSettings) (mcpResolved, error) {
+	meshID, meshVersionID, err := a.meshProvider.ResolveMeshVersion(ctx, target.meshID, target.ordinal, target.label, target.routeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mcpResolved{resp: notFoundResponse{"mesh version or route not found"}}, nil
+	}
+	if err != nil {
+		return mcpResolved{}, err
+	}
+	if settings.ExternalID.HasValue() {
+		convo, err := a.convoStore.GetByExternalID(ctx, settings.ExternalID.Value())
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return mcpResolved{}, err
+		}
+		if err == nil {
+			if convo.MeshID != meshID {
+				return mcpResolved{resp: errorResponse{errMCPConversationOfOtherMesh}}, nil
+			}
+			meshVersionID = convo.MeshVersionID
+		}
+	}
+	return mcpResolved{server: &mcpMeshServer{
+		api:           a,
+		meshID:        meshID,
+		meshVersionID: meshVersionID,
+		externalID:    settings.ExternalID,
+	}}, nil
+}
+
 // mcpMeshServer answers the MCP requests of one HTTP request, for the mesh
 // version the HTTP request resolved.
 type mcpMeshServer struct {
-	api           *MCPAPI
-	meshID        mesh.ID
+	api    *MCPAPI
+	meshID mesh.ID
+	// mesh is nil when the request's method needs no tools.
 	mesh          *mesh.Mesh
 	meshVersionID mesh.VersionID
 	// listed are the intents the caller's boundaries may allow, which are
@@ -225,7 +279,10 @@ func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
 		},
 	})
 
-	intents := s.mesh.Intents()
+	var intents []*mesh.IntentDescription
+	if s.mesh != nil {
+		intents = s.mesh.Intents()
+	}
 	slices.SortFunc(intents, func(a, b *mesh.IntentDescription) int { return strings.Compare(a.Name, b.Name) })
 	for _, intent := range intents {
 		if !slices.Contains(s.listed, intent.Name) {
@@ -487,7 +544,7 @@ func (s *mcpMeshServer) continueToolCall(ctx context.Context, req *sdk.CallToolR
 		ask         optional.Optional[conversation.RequestOutput]
 	}
 	res, err := tx.DoTx(ctx, s.api.db, &tx.Opts{}, func(ctx context.Context) (continued, error) {
-		toolRequest, m, _, err := s.loadToolRequest(ctx, conversationID, requestID)
+		toolRequest, _, err := s.loadToolRequest(ctx, conversationID, requestID)
 		if err != nil {
 			return continued{}, err
 		}
@@ -501,6 +558,10 @@ func (s *mcpMeshServer) continueToolCall(ctx context.Context, req *sdk.CallToolR
 		answer, ok := req.Params.InputResponses[meshTaskIDStr]
 		if !ok {
 			return continued{toolRequest: toolRequest, ask: optional.Of(meshTask)}, nil
+		}
+		m, err := s.api.meshProvider.GetMeshVersion(ctx, toolRequest.convo.MeshVersionID)
+		if err != nil {
+			return continued{}, err
 		}
 		return continued{toolRequest: toolRequest}, answerMeshTask(ctx, m, toolRequest, meshTask, answer)
 	})
@@ -581,30 +642,23 @@ func (s *mcpMeshServer) cancelToolRequest(ctx context.Context, toolRequest mcpTo
 var errMCPTaskNotFound = &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "task not found"}
 
 // loadToolRequest finds the request of a tool call, which must be in a
-// conversation of this mesh, and the conversation's mesh version.
-func (s *mcpMeshServer) loadToolRequest(ctx context.Context, conversationID, requestID string) (mcpToolRequest, *mesh.Mesh, *convdb.ConversationRequest, error) {
+// conversation of this mesh.
+func (s *mcpMeshServer) loadToolRequest(ctx context.Context, conversationID, requestID string) (mcpToolRequest, *convdb.ConversationRequest, error) {
 	convo, err := s.api.convoStore.Get(ctx, conversationID)
 	if errors.Is(err, sql.ErrNoRows) || mcpInvalidID(err) || (err == nil && (convo == nil || convo.MeshID != s.meshID)) {
-		return mcpToolRequest{}, nil, nil, errMCPTaskNotFound
+		return mcpToolRequest{}, nil, errMCPTaskNotFound
 	}
 	if err != nil {
-		return mcpToolRequest{}, nil, nil, err
+		return mcpToolRequest{}, nil, err
 	}
-	requests, err := convo.GetRequests(ctx)
+	request, err := convo.GetRequest(ctx, conversation.RequestID(requestID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return mcpToolRequest{}, nil, errMCPTaskNotFound
+	}
 	if err != nil {
-		return mcpToolRequest{}, nil, nil, err
+		return mcpToolRequest{}, nil, err
 	}
-	i := slices.IndexFunc(requests, func(req *convdb.ConversationRequest) bool {
-		return req.ID.ExternalRepresentation() == requestID
-	})
-	if i < 0 {
-		return mcpToolRequest{}, nil, nil, errMCPTaskNotFound
-	}
-	m, err := s.api.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
-	if err != nil {
-		return mcpToolRequest{}, nil, nil, err
-	}
-	return mcpToolRequest{convo: convo, requestID: conversation.RequestID(requestID)}, m, requests[i], nil
+	return mcpToolRequest{convo: convo, requestID: conversation.RequestID(requestID)}, request, nil
 }
 
 func mcpInvalidID(err error) bool {
@@ -703,7 +757,7 @@ func (s *mcpMeshServer) handleGetTask(ctx context.Context, ss *sdk.ServerSession
 		outputs     []conversation.RequestOutput
 	}
 	l, err := tx.DoTx(ctx, s.api.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (loaded, error) {
-		toolRequest, _, request, err := s.loadToolRequest(ctx, conversationID, requestID)
+		toolRequest, request, err := s.loadToolRequest(ctx, conversationID, requestID)
 		if err != nil {
 			return loaded{}, err
 		}
@@ -758,7 +812,11 @@ func (s *mcpMeshServer) handleUpdateTask(ctx context.Context, ss *sdk.ServerSess
 		return nil, errMCPTaskNotFound
 	}
 	_, err := tx.DoTx(ctx, s.api.db, &tx.Opts{}, func(ctx context.Context) (struct{}, error) {
-		toolRequest, m, _, err := s.loadToolRequest(ctx, conversationID, requestID)
+		toolRequest, _, err := s.loadToolRequest(ctx, conversationID, requestID)
+		if err != nil {
+			return struct{}{}, err
+		}
+		m, err := s.api.meshProvider.GetMeshVersion(ctx, toolRequest.convo.MeshVersionID)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -794,7 +852,7 @@ func (s *mcpMeshServer) handleCancelTask(ctx context.Context, ss *sdk.ServerSess
 		return nil, errMCPTaskNotFound
 	}
 	_, err := tx.DoTx(ctx, s.api.db, &tx.Opts{}, func(ctx context.Context) (struct{}, error) {
-		toolRequest, _, _, err := s.loadToolRequest(ctx, conversationID, requestID)
+		toolRequest, _, err := s.loadToolRequest(ctx, conversationID, requestID)
 		if err != nil {
 			return struct{}{}, err
 		}
