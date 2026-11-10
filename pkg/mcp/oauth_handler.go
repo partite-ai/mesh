@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 
@@ -12,6 +13,12 @@ import (
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 )
+
+// tokenTimeout bounds getting or renewing a token for the transport. The
+// transport asks with its own context, which is never cancelled, so without it
+// a renewal waiting on the database or the authorization server would wait
+// forever, and hold the transport's lock while it does.
+const tokenTimeout = 30 * time.Second
 
 // storedTokenHandler supplies access tokens to the MCP transport. Authorization
 // happens out of band, through the connection configuration API, so this
@@ -36,6 +43,8 @@ func newStoredTokenHandler(tokens OAuthTokens) *storedTokenHandler {
 }
 
 func (h *storedTokenHandler) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
+	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
+	defer cancel()
 	token, err := h.tokens.AccessToken(ctx)
 	if err != nil {
 		return nil, err
@@ -53,6 +62,8 @@ func (h *storedTokenHandler) Authorize(ctx context.Context, req *http.Request, r
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
+	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
+	defer cancel()
 
 	h.mu.Lock()
 	sent := h.sent

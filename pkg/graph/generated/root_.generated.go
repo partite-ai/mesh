@@ -587,7 +587,6 @@ type ComplexityRoot struct {
 	McpConnection struct {
 		AgentUsageCount func(childComplexity int) int
 		CreatedAt       func(childComplexity int) int
-		CurrentTools    func(childComplexity int) int
 		HTTPTransport   func(childComplexity int) int
 		ID              func(childComplexity int) int
 		Name            func(childComplexity int) int
@@ -4012,13 +4011,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.McpConnection.CreatedAt(childComplexity), true
-
-	case "McpConnection.currentTools":
-		if e.ComplexityRoot.McpConnection.CurrentTools == nil {
-			break
-		}
-
-		return e.ComplexityRoot.McpConnection.CurrentTools(childComplexity), true
 
 	case "McpConnection.httpTransport":
 		if e.ComplexityRoot.McpConnection.HTTPTransport == nil {
@@ -11663,7 +11655,6 @@ type McpConnection
   httpTransport: HttpMcpTransport
   tunnelTransport: TunnelMcpTransport
 
-  currentTools: [McpConnectionTool!]!
   agentUsageCount: Int!
 
   createdAt: Time!
@@ -17650,8 +17641,6 @@ func (ec *executionContext) childFields_McpConnection(ctx context.Context, field
 		return ec.fieldContext_McpConnection_httpTransport(ctx, field)
 	case "tunnelTransport":
 		return ec.fieldContext_McpConnection_tunnelTransport(ctx, field)
-	case "currentTools":
-		return ec.fieldContext_McpConnection_currentTools(ctx, field)
 	case "agentUsageCount":
 		return ec.fieldContext_McpConnection_agentUsageCount(ctx, field)
 	case "createdAt":

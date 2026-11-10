@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -175,4 +176,34 @@ func TestAuthorizeRenewsAnUnexpiredToken(t *testing.T) {
 	if n := endpoint.requests.Load(); n != 1 {
 		t.Errorf("the token endpoint was called %d times, want 1", n)
 	}
+}
+
+// stuckTokens are tokens whose renewal waits until it is given up on, as one
+// waiting for a database connection that never frees would.
+type stuckTokens struct{}
+
+func (stuckTokens) AccessToken(ctx context.Context) (*oauth2.Token, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (stuckTokens) Rejected(ctx context.Context, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// The transport asks for a token with a context that is never cancelled. A
+// renewal that is stuck still ends, so the transport does not wait forever.
+func TestAStuckRenewalEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		handler := newStoredTokenHandler(stuckTokens{})
+		if _, err := handler.TokenSource(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("TokenSource: err = %v, want the deadline", err)
+		}
+
+		handler.sent = "refused-token"
+		if err := handler.Authorize(context.Background(), nil, nil); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Authorize: err = %v, want the deadline", err)
+		}
+	})
 }

@@ -719,7 +719,6 @@ type McpConnection
   httpTransport: HttpMcpTransport
   tunnelTransport: TunnelMcpTransport
 
-  currentTools: [McpConnectionTool!]!
   agentUsageCount: Int!
 
   createdAt: Time!

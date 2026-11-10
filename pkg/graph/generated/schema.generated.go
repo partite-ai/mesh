@@ -129,7 +129,6 @@ type McpConnectionResolver interface {
 	Transport(ctx context.Context, obj *configuration.McpConnection) (model.McpTransport, error)
 	HTTPTransport(ctx context.Context, obj *configuration.McpConnection) (*model.HTTPMcpTransport, error)
 	TunnelTransport(ctx context.Context, obj *configuration.McpConnection) (*model.TunnelMcpTransport, error)
-	CurrentTools(ctx context.Context, obj *configuration.McpConnection) ([]*model.McpConnectionTool, error)
 	AgentUsageCount(ctx context.Context, obj *configuration.McpConnection) (int, error)
 }
 type McpConnectionAgentAssociationResolver interface {
@@ -13040,38 +13039,6 @@ func (ec *executionContext) fieldContext_McpConnection_tunnelTransport(_ context
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_TunnelMcpTransport(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _McpConnection_currentTools(ctx context.Context, field graphql.CollectedField, obj *configuration.McpConnection) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_McpConnection_currentTools(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.McpConnection().CurrentTools(ctx, obj)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.McpConnectionTool) graphql.Marshaler {
-			return ec.marshalNMcpConnectionTool2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMcpConnectionToolᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_McpConnection_currentTools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "McpConnection",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_McpConnectionTool(ctx, field)
 		},
 	}
 	return fc, nil
@@ -49659,42 +49626,6 @@ func (ec *executionContext) _McpConnection(ctx context.Context, sel ast.Selectio
 					}
 				}()
 				res = ec._McpConnection_tunnelTransport(ctx, field, obj)
-				return res
-			}
-
-			if field.Deferrable != nil {
-				dfs, ok := deferred[field.Deferrable.Label]
-				di := 0
-				if ok {
-					dfs.AddField(field)
-					di = len(dfs.Values) - 1
-				} else {
-					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
-					deferred[field.Deferrable.Label] = dfs
-				}
-				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
-					return innerFunc(ctx, dfs)
-				})
-
-				// don't run the out.Concurrently() call below
-				out.Values[i] = graphql.Null
-				continue
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "currentTools":
-			field := field
-
-			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._McpConnection_currentTools(ctx, field, obj)
-				if res == graphql.Null {
-					atomic.AddUint32(&fs.Invalids, 1)
-				}
 				return res
 			}
 

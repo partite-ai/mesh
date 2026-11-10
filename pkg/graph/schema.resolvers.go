@@ -605,17 +605,6 @@ func (r *mcpConnectionResolver) TunnelTransport(ctx context.Context, obj *config
 	return &model.TunnelMcpTransport{Subscriptions: subscriptions}, nil
 }
 
-// CurrentTools is the resolver for the currentTools field.
-func (r *mcpConnectionResolver) CurrentTools(ctx context.Context, obj *configuration.McpConnection) ([]*model.McpConnectionTool, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	toolDefs, err := r.gateway.GetTools(timeoutCtx, obj.ID.ExternalRepresentation())
-	if err != nil {
-		return nil, err
-	}
-	return mcpToolModels(toolDefs), nil
-}
-
 // AgentUsageCount is the resolver for the agentUsageCount field.
 func (r *mcpConnectionResolver) AgentUsageCount(ctx context.Context, obj *configuration.McpConnection) (int, error) {
 	return log.Check(
@@ -7340,3 +7329,208 @@ type webhookDestinationResolver struct{ *Resolver }
 type webhookHandlerResolver struct{ *Resolver }
 type webhookHandlerCodeResolver struct{ *Resolver }
 type workspaceResolver struct{ *Resolver }
+
+// !!! WARNING !!!
+// The code below was going to be deleted when updating resolvers. It has been copied here so you have
+// one last chance to move it out of harms way if you want. There are two reasons this happens:
+//  - When renaming or deleting a resolver the old code will be put in here. You can safely delete
+//    it when you're done.
+//  - You have helper methods in this file. Move them out to keep these resolver files clean.
+/*
+	func (r *clientTaskDefinitionResolver) AgentUsageCount(ctx context.Context, obj *configuration.TaskDefinition) (int, error) {
+	return log.Check(
+		r.taskDefinitionQueries.GetTaskDefinitionAgentCount(ctx, obj.ID),
+	).LogError(ctx, "failed to get task definition agent count")
+}
+func (r *clientTaskUIFormResolver) Type(ctx context.Context, obj *configuration.TaskDefinitionUIForm) (model.ClientTaskUIFormType, error) {
+	return model.ClientTaskUIFormType(strings.ToUpper(obj.Type)), nil
+}
+func (r *embeddingProfileResolver) Configuration(ctx context.Context, obj *configuration.EmbeddingProfile) (*model.EmbeddingProfileConfig, error) {
+	var conf model1.EmbeddingProfileConfig
+	if err := json.Unmarshal(obj.ProfileConfig, &conf); err != nil {
+		log.Error(ctx, "failed to read embedding profile config", "embeddingProfileID", obj.ID, "error", err)
+		return nil, fmt.Errorf("failed to read embedding profile config")
+	}
+	return embeddingConfigToGraphQL(&conf), nil
+}
+func (r *embeddingProfileResolver) Provider(ctx context.Context, obj *configuration.EmbeddingProfile) (*configuration.ModelProvider, error) {
+	return log.Check(
+		r.modelProviderQueries.GetModelProvider(ctx, obj.ProviderID),
+	).LogError(ctx, "failed to get the provider of an embedding profile", "embeddingProfileID", obj.ID)
+}
+func (r *embeddingProfileSummaryResolver) ProviderType(ctx context.Context, obj *configuration.EmbeddingProfileSummary) (model.ModelProviderType, error) {
+	return graphQLProviderType(obj.ProviderType)
+}
+func (r *inputResolver) MeshVersion(ctx context.Context, obj *configuration.Input) (*configuration.MeshVersion, error) {
+	return log.Check(
+		r.meshVersionQueries.GetMeshVersion(ctx, obj.MeshVersionID),
+	).LogError(ctx, "failed to get mesh version")
+}
+func (r *inputResolver) AgentVersion(ctx context.Context, obj *configuration.Input) (*configuration.AgentVersion, error) {
+	return log.Check(
+		r.agentVersionQueries.GetAgentVersion(ctx, obj.AgentVersionID),
+	).LogError(ctx, "failed to get agent version")
+}
+func (r *inputResolver) InputResponses(ctx context.Context, obj *configuration.Input) ([]*configuration.InputResponse, error) {
+	return log.Check(
+		r.inputResponseQueries.FindResponsesForInput(ctx, obj.ID),
+	).LogError(ctx, "failed to get input responses")
+}
+func (r *inputResponseSnapshotResolver) MessageType(ctx context.Context, obj *trace1.InputResponseSnapshot) (serializable.Type, error) {
+	return obj.MessageType.TMap, nil
+}
+func (r *installedParticleResolver) ActiveArtifact(ctx context.Context, obj *configuration.InstalledParticle) (*configuration.ParticleArtifact, error) {
+	return r.particleArtifactQueries.GetParticleArtifact(ctx, obj.ActiveArtifactID)
+}
+func (r *installedParticleResolver) CredentialsConfigured(ctx context.Context, obj *configuration.InstalledParticle) (bool, error) {
+	artifact, err := r.particleArtifactQueries.GetParticleArtifact(ctx, obj.ActiveArtifactID)
+	if err != nil {
+		return false, err
+	}
+	manifest, err := prt.ParseManifest(bytes.NewReader(artifact.ManifestJSON))
+	if err != nil {
+		return false, err
+	}
+	if len(manifest.Credentials) == 0 {
+		return true, nil
+	}
+	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(obj.ID))
+	if err != nil {
+		return false, err
+	}
+	have := make(map[string]bool, len(configured))
+	for _, c := range configured {
+		have[c.Key.Name] = true
+	}
+	for name, d := range manifest.Credentials {
+		if d.Required && !have[name] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+func (r *installedParticleResolver) Credentials(ctx context.Context, obj *configuration.InstalledParticle) ([]*model.InstalledParticleCredential, error) {
+	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(obj.ID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.InstalledParticleCredential, 0, len(configured))
+	for _, c := range configured {
+		out = append(out, &model.InstalledParticleCredential{Name: c.Key.Name, Method: c.Method})
+	}
+	slices.SortFunc(out, func(a, b *model.InstalledParticleCredential) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+func (r *installedParticleResolver) ReplacementRequirements(ctx context.Context, obj *configuration.InstalledParticle, artifactID common.EntityID[configuration.ParticleArtifact]) (*model.ParticleReplacementRequirements, error) {
+	return computeParticleReplacementRequirements(ctx, r, obj, artifactID)
+}
+func (r *installedParticleResolver) AgentUsageCount(ctx context.Context, obj *configuration.InstalledParticle) (int, error) {
+	return log.Check(
+		r.installedParticleQueries.GetInstalledParticleAgentCount(ctx, obj.ID),
+	).LogError(ctx, "failed to get agent usage count")
+}
+func (r *installedParticleResolver) KvWorkspace(ctx context.Context, obj *configuration.InstalledParticle) (*configuration.Workspace, error) {
+	if !obj.KvWorkspaceID.HasValue() {
+		return nil, nil
+	}
+	return log.Check(
+		r.workspaceQueries.GetWorkspace(ctx, obj.KvWorkspaceID.Value()),
+	).LogError(ctx, "failed to get kv workspace for installed particle")
+}
+func (r *installedParticleResolver) Mounts(ctx context.Context, obj *configuration.InstalledParticle) ([]*configuration.InstalledParticleMount, error) {
+	return log.Check(
+		r.installedParticleMountQueries.FindInstalledParticleMountsForInstall(ctx, obj.ID),
+	).LogError(ctx, "failed to find installed particle mounts")
+}
+func (r *installedParticleMountResolver) Workspace(ctx context.Context, obj *configuration.InstalledParticleMount) (*configuration.Workspace, error) {
+	return log.Check(
+		r.workspaceQueries.GetWorkspace(ctx, obj.WorkspaceID),
+	).LogError(ctx, "failed to get workspace for installed particle mount")
+}
+func (r *linkResolver) MeshVersion(ctx context.Context, obj *configuration.Link) (*configuration.MeshVersion, error) {
+	return log.Check(
+		r.meshVersionQueries.GetMeshVersion(ctx, obj.MeshVersionID),
+	).LogError(ctx, "failed to get mesh version")
+}
+func (r *linkResolver) FromAgentVersion(ctx context.Context, obj *configuration.Link) (*configuration.AgentVersion, error) {
+	return log.Check(
+		r.agentVersionQueries.GetAgentVersion(ctx, obj.FromAgentVersionID),
+	).LogError(ctx, "failed to get from agent version")
+}
+func (r *linkResolver) ToAgentVersion(ctx context.Context, obj *configuration.Link) (*configuration.AgentVersion, error) {
+	return log.Check(
+		r.agentVersionQueries.GetAgentVersion(ctx, obj.ToAgentVersionID),
+	).LogError(ctx, "failed to get to agent version")
+}
+func (r *linkResolver) LinkResponses(ctx context.Context, obj *configuration.Link) ([]*configuration.LinkResponse, error) {
+	return log.Check(
+		r.linkResponseQueries.FindResponsesForLink(ctx, obj.ID),
+	).LogError(ctx, "failed to get link responses")
+}
+func (r *linkResponseSnapshotResolver) MessageType(ctx context.Context, obj *trace1.LinkResponseSnapshot) (serializable.Type, error) {
+	return obj.MessageType.TMap, nil
+}
+func (r *mcpConnectionResolver) Transport(ctx context.Context, obj *configuration.McpConnection) (model.McpTransport, error) {
+	switch obj.Transport.(type) {
+	case *configuration.McpConnectionTransportHTTP:
+		return model.McpTransportHTTP, nil
+	case *configuration.McpConnectionTransportTunnel:
+		return model.McpTransportTunnel, nil
+	default:
+		return model.McpTransport(""), fmt.Errorf("unknown transport type: %T", obj.Transport)
+	}
+}
+func (r *mcpConnectionResolver) HTTPTransport(ctx context.Context, obj *configuration.McpConnection) (*model.HTTPMcpTransport, error) {
+	if transport, ok := obj.Transport.(*configuration.McpConnectionTransportHTTP); ok {
+		var authFlow model.McpAuthFlow
+
+		switch transport.AuthenticationType {
+		case configuration.McpConnectionAuthenticationTypeNone:
+			authFlow = model.McpAuthFlowNone
+		case configuration.McpConnectionAuthenticationTypeOAuthAuthorizationCode:
+			authFlow = model.McpAuthFlowOauth2AuthorizationCode
+		case configuration.McpConnectionAuthenticationTypeOAuthClientCredentials:
+			authFlow = model.McpAuthFlowOauth2ClientCredentials
+		case configuration.McpConnectionAuthenticationTypeBasic:
+			authFlow = model.McpAuthFlowBasic
+		case configuration.McpConnectionAuthenticationTypeHeaders:
+			authFlow = model.McpAuthFlowHeader
+		}
+
+		headers := make([]*model.McpConnectionHTTPHeader, 0, len(transport.Headers))
+		for _, header := range transport.Headers {
+			headers = append(headers, &model.McpConnectionHTTPHeader{
+				Name:  header.Name,
+				Value: header.Value,
+			})
+		}
+
+		return &model.HTTPMcpTransport{
+			URL:      transport.URL,
+			AuthFlow: authFlow,
+			Headers:  headers,
+		}, nil
+	}
+	return nil, nil
+}
+func (r *mcpConnectionResolver) TunnelTransport(ctx context.Context, obj *configuration.McpConnection) (*model.TunnelMcpTransport, error) {
+	if _, ok := obj.Transport.(*configuration.McpConnectionTransportTunnel); !ok {
+		return nil, nil
+	}
+
+	subscriptions, err := r.subscriptionsForConnection(ctx, obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &model.TunnelMcpTransport{Subscriptions: subscriptions}, nil
+}
+func (r *mcpConnectionResolver) CurrentTools(ctx context.Context, obj *configuration.McpConnection) ([]*model.McpConnectionTool, error) {
+	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	toolDefs, err := r.gateway.GetTools(timeoutCtx, obj.ID.ExternalRepresentation())
+	if err != nil {
+		return nil, err
+	}
+	return mcpToolModels(toolDefs), nil
+}
+*/
