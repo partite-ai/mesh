@@ -112,12 +112,16 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 	}()
 
 	if sr := rh.runtime.scriptRuntime(rh.code.Type); sr != nil {
+		script, err := rh.runtime.script(ctx, rh.code)
+		if err != nil {
+			return nil, err
+		}
 		inst, err := sr.acquire(ctx)
 		if err != nil {
 			return nil, err
 		}
 		inst.output.set(output)
-		rejection, err := rh.runScript(ctx, inst, req)
+		rejection, err := rh.runScript(ctx, inst, script, req)
 		sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected) || errors.Is(err, errHandlerFailed))
 		return rejection, err
 	}
@@ -137,8 +141,8 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 	return rh.handle(ctx, hi, req)
 }
 
-func (rh *ComponentRequestHandler) runScript(ctx context.Context, inst *scriptInstance, req *requestResource) (*handler.Rejection, error) {
-	if err := inst.loadScript(ctx, rh.code.Code); err != nil {
+func (rh *ComponentRequestHandler) runScript(ctx context.Context, inst *scriptInstance, script []byte, req *requestResource) (*handler.Rejection, error) {
+	if err := inst.loadScript(ctx, script); err != nil {
 		return nil, err
 	}
 	return rh.handle(ctx, inst.handlerInstance, req)

@@ -4,7 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/partite-ai/mesh/pkg/runtime/conversation"
+	"github.com/partite-ai/mesh/pkg/serializable"
 
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/remotestore"
@@ -63,5 +69,60 @@ func TestAWebhookHandlersSecretsAreReadUnderItsDestinationsID(t *testing.T) {
 	}
 	if len(credentials.keys) != 1 || credentials.keys[0] != webhook.SecretsCredentialKey("cwhd_1") {
 		t.Errorf("read credentials %v, want the secrets of cwhd_1", credentials.keys)
+	}
+}
+
+// A handler's code is downloaded when a request first needs it, and once for
+// every resolution of the destination after that.
+func TestAWebhookHandlersCodeIsDownloadedOnce(t *testing.T) {
+	ctx := context.Background()
+	code := []byte(`export function handle(request) {}`)
+	webhookRuntime, err := webhook.NewRuntime(ctx, webhook.RuntimeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { webhookRuntime.Close(ctx) })
+
+	var downloads atomic.Int32
+	r := &WebhookDestinationResolver{
+		credentials:    credential.NewStoreService(credential.NewMemoryStore(), nil),
+		webhookRuntime: webhookRuntime,
+		webhookLimiter: webhook.NewMemoryBudget(1024),
+		rsc: clientAgainst(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/remotestore/configuration/webhook_handler_artifacts/cwha_1/bytes" {
+				downloads.Add(1)
+				w.Write(code)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(remotestore.WebhookInfo{
+				DestinationID:         "cwhd_1",
+				MeshID:                "cmsh_1",
+				InputName:             "ask",
+				HandlerType:           "javascript",
+				HandlerArtifactID:     "cwha_1",
+				HandlerArtifactSHA256: webhook.CodeSHA256(code),
+			})
+		}),
+	}
+
+	for i := range 2 {
+		_, handler, err := r.ResolveWebhookDestination(ctx, "external-1")
+		if err != nil {
+			t.Fatalf("ResolveWebhookDestination: %v", err)
+		}
+		if i == 0 && downloads.Load() != 0 {
+			t.Fatalf("resolving the destination downloaded the code")
+		}
+		rec := httptest.NewRecorder()
+		handler.HandleRequest(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`)),
+			func(serializable.Value) (conversation.Conversation, conversation.RequestID, error) {
+				return nil, "req-1", nil
+			})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+	if got := downloads.Load(); got != 1 {
+		t.Errorf("the code was downloaded %d times, want once", got)
 	}
 }

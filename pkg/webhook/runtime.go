@@ -35,6 +35,10 @@ const (
 	// handlers stay in memory.
 	uploadedComponentCacheSize = 64
 
+	// scriptCacheSize is how many javascript handler scripts stay in memory.
+	// A script is at most WebhookHandlerMaxScriptSizeBytes.
+	scriptCacheSize = 256
+
 	// maxHandlerOutputBytes caps how much stdout and stderr from one handler
 	// call is kept for logging.
 	maxHandlerOutputBytes = 16 * 1024
@@ -47,8 +51,10 @@ const (
 // type, or a component for the wasm-component type.
 type HandlerCode struct {
 	Type       configuration.WebhookHandlerType
-	Code       []byte
 	CodeSHA256 string
+	// LoadCode reads the code, whose digest is CodeSHA256. The runtime calls
+	// it only when it has no copy of that code already.
+	LoadCode func(ctx context.Context) ([]byte, error)
 	Config     map[string]string
 	// Secrets are the handler's secrets, by name.
 	Secrets map[string]string
@@ -83,6 +89,8 @@ type Runtime struct {
 	js *scriptRuntime
 
 	uploadedComponents *lru.Cache[string, *wacogo.Component]
+	// scripts are javascript handler scripts, by their digest.
+	scripts *lru.Cache[string, []byte]
 
 	// stopIdleSweep and idleSweepDone stop the goroutine that closes unused
 	// script instances. Both are nil when there is no idle timeout.
@@ -114,12 +122,18 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		engine.Close(ctx)
 		return nil, err
 	}
+	scripts, err := lru.New[string, []byte](scriptCacheSize)
+	if err != nil {
+		engine.Close(ctx)
+		return nil, err
+	}
 	rt := &Runtime{
 		engine:             engine,
 		typesFactory:       typesFactory,
 		callTimeout:        opts.CallTimeout,
 		memoryLimitBytes:   math.MaxInt64,
 		uploadedComponents: uploadedComponents,
+		scripts:            scripts,
 	}
 	if opts.MemoryLimitMB > 0 {
 		rt.memoryLimitBytes = int64(opts.MemoryLimitMB) * 1024 * 1024
@@ -196,7 +210,10 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 	if handlerType != configuration.WebhookHandlerTypeWasmComponent {
 		return fmt.Errorf("unsupported webhook handler type: %s", handlerType)
 	}
-	comp, err := rt.uploadedComponent(ctx, &HandlerCode{Code: code, CodeSHA256: CodeSHA256(code)})
+	comp, err := rt.uploadedComponent(ctx, &HandlerCode{
+		CodeSHA256: CodeSHA256(code),
+		LoadCode:   func(context.Context) ([]byte, error) { return code, nil },
+	})
 	if err != nil {
 		return err
 	}
@@ -300,12 +317,41 @@ func (rt *Runtime) uploadedComponent(ctx context.Context, code *HandlerCode) (*w
 	if comp, ok := rt.uploadedComponents.Get(code.CodeSHA256); ok {
 		return comp, nil
 	}
-	comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(code.Code))
+	data, err := loadCode(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("load webhook handler component: %w", err)
 	}
 	rt.uploadedComponents.Add(code.CodeSHA256, comp)
 	return comp, nil
+}
+
+// script returns the script of a javascript handler.
+func (rt *Runtime) script(ctx context.Context, code *HandlerCode) ([]byte, error) {
+	if script, ok := rt.scripts.Get(code.CodeSHA256); ok {
+		return script, nil
+	}
+	script, err := loadCode(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	rt.scripts.Add(code.CodeSHA256, script)
+	return script, nil
+}
+
+// loadCode reads the code of a handler, and checks it against its digest.
+func loadCode(ctx context.Context, code *HandlerCode) ([]byte, error) {
+	data, err := code.LoadCode(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read webhook handler code: %w", err)
+	}
+	if CodeSHA256(data) != code.CodeSHA256 {
+		return nil, errors.New("webhook handler code does not match its digest")
+	}
+	return data, nil
 }
 
 // typesHost implements the types interface's functions. The request and

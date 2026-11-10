@@ -64,6 +64,11 @@ func newTestRuntime(t *testing.T) *Runtime {
 	return rt
 }
 
+// codeLoader returns a HandlerCode.LoadCode that reads code.
+func codeLoader(code []byte) func(context.Context) ([]byte, error) {
+	return func(context.Context) ([]byte, error) { return code, nil }
+}
+
 func sign(secret, body string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(body))
@@ -92,7 +97,7 @@ func TestJavaScriptHandler(t *testing.T) {
 	code := []byte(githubStyleJS)
 	rh := rt.NewRequestHandler(&HandlerCode{
 		Type:       configuration.WebhookHandlerTypeJavaScript,
-		Code:       code,
+		LoadCode:   codeLoader(code),
 		CodeSHA256: CodeSHA256(code),
 		Config:     map[string]string{"source": "github"},
 		Secrets:    map[string]string{"secret": "s3cret"},
@@ -143,7 +148,7 @@ func TestJavaScriptHandlerThrows(t *testing.T) {
 	code := []byte(`export function handle() { throw new Error("boom"); }`)
 	rh := rt.NewRequestHandler(&HandlerCode{
 		Type:       configuration.WebhookHandlerTypeJavaScript,
-		Code:       code,
+		LoadCode:   codeLoader(code),
 		CodeSHA256: CodeSHA256(code),
 	}, NewMemoryBudget(1024))
 	rec, input := serve(t, rh, `{}`, nil)
@@ -201,7 +206,7 @@ export function handle(request) {
   }));
   console.log("logged", { ok: true });
 }`
-	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, Code: []byte(code), CodeSHA256: CodeSHA256([]byte(code))}, NewMemoryBudget(1024))
+	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, LoadCode: codeLoader([]byte(code)), CodeSHA256: CodeSHA256([]byte(code))}, NewMemoryBudget(1024))
 	rec, input := serve(t, rh, `{}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
@@ -268,7 +273,7 @@ func TestWasmComponentHandler(t *testing.T) {
 	}
 	rh := rt.NewRequestHandler(&HandlerCode{
 		Type:       configuration.WebhookHandlerTypeWasmComponent,
-		Code:       code,
+		LoadCode:   codeLoader(code),
 		CodeSHA256: CodeSHA256(code),
 		Config:     map[string]string{"token": "t1"},
 	}, NewMemoryBudget(1024))

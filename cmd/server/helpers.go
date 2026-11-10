@@ -145,7 +145,7 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			return nil, nil, fmt.Errorf("failed to get webhook handler: %w", err)
 		}
 	} else {
-		artifact, err := r.artifactQueries.GetWebhookHandlerArtifact(txctx, webhookHandler.ArtifactID)
+		artifact, err := r.artifactQueries.GetWebhookHandlerArtifactWithoutBytes(txctx, webhookHandler.ArtifactID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to get webhook handler artifact: %w", err)
 		}
@@ -155,10 +155,18 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		}
 		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
 			Type:       webhookHandler.Type,
-			Code:       artifact.ArtifactBytes,
 			CodeSHA256: artifact.ArtifactSHA256,
-			Config:     webhookHandler.Config,
-			Secrets:    secrets,
+			LoadCode: func(ctx context.Context) ([]byte, error) {
+				withBytes, err := tx.DoTx(ctx, r.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*configuration.WebhookHandlerArtifact, error) {
+					return r.artifactQueries.GetWebhookHandlerArtifact(ctx, artifact.ID)
+				})
+				if err != nil {
+					return nil, err
+				}
+				return withBytes.ArtifactBytes, nil
+			},
+			Config:  webhookHandler.Config,
+			Secrets: secrets,
 		}, r.webhookLimiter)
 	}
 

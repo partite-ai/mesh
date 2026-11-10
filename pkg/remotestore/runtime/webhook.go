@@ -73,22 +73,19 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 
 	var handler webhook.RequestHandler
 	if webhookInfo.HandlerArtifactID != "" {
-		code, err := fetchArtifactBytes(ctx, r.rsc, r.cache,
-			fmt.Sprintf("/webhook_handler_artifacts/%s/bytes", url.PathEscape(webhookInfo.HandlerArtifactID)),
-			webhookInfo.HandlerArtifactSHA256)
-		if err != nil {
-			return nil, nil, fmt.Errorf("fetch webhook handler code: %w", err)
-		}
+		codePath := fmt.Sprintf("/webhook_handler_artifacts/%s/bytes", url.PathEscape(webhookInfo.HandlerArtifactID))
 		secrets, err := webhook.ReadSecrets(ctx, r.credentials, webhookInfo.DestinationID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("read webhook handler secrets: %w", err)
 		}
 		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
 			Type:       configuration.WebhookHandlerType(webhookInfo.HandlerType),
-			Code:       code,
-			CodeSHA256: webhook.CodeSHA256(code),
-			Config:     webhookInfo.HandlerConfig,
-			Secrets:    secrets,
+			CodeSHA256: webhookInfo.HandlerArtifactSHA256,
+			LoadCode: func(ctx context.Context) ([]byte, error) {
+				return fetchArtifactBytes(ctx, r.rsc, r.cache, codePath, webhookInfo.HandlerArtifactSHA256)
+			},
+			Config:  webhookInfo.HandlerConfig,
+			Secrets: secrets,
 		}, r.webhookLimiter)
 	} else {
 		handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)
