@@ -2,9 +2,10 @@
 INSERT INTO trace (
     conversation_id,
     snapshot_id,
-    created_at
+    created_at,
+    last_activity_at
 )
-VALUES (:conversation_id, :snapshot_id, NOW()) RETURNING *;
+VALUES (:conversation_id, :snapshot_id, NOW(), NOW()) RETURNING *;
 
 -- name: FindAllTracesCount
 SELECT COUNT(*) FROM trace
@@ -98,10 +99,6 @@ WHERE
 -- A trace is idle when it was started before :idle_since and no request was
 -- added to it since.
 SELECT * FROM trace
-WHERE created_at < :idle_since
-AND NOT EXISTS (
-    SELECT 1 FROM trace_request
-    WHERE trace_request.trace_id = trace.id AND trace_request.created_at >= :idle_since
-)
-ORDER BY id
+WHERE last_activity_at < :idle_since
+ORDER BY last_activity_at
 LIMIT :limit;

@@ -39,6 +39,10 @@ type Trace struct {
 	ConversationID string          `modelg:"immutable"`
 	SnapshotID     TraceSnapshotID `modelg:"immutable"`
 	CreatedAt      time.Time       `modelg:"computed"`
+
+	// LastActivityAt is when the trace was started, or a request was last
+	// added to it.
+	LastActivityAt time.Time `modelg:"computed"`
 }
 
 // TraceCreateParams defines parameters for creating a new trace

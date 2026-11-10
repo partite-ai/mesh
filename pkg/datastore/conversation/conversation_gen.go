@@ -31,6 +31,8 @@ func init() {
 
 		"id", "Id",
 
+		"last_activity_at", "Last Activity At",
+
 		"last_resource_number", "Last Resource Number",
 
 		"last_turn_sequence", "Last Turn Sequence",

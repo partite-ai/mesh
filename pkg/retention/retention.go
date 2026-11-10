@@ -1,6 +1,7 @@
 // Package retention deletes conversations and traces that have not been used
-// for longer than they are kept, and removes what deleted conversations leave
-// behind: their workspace data, and assets no resource is held in.
+// for longer than they are kept, removes the workspace data deleted
+// conversations leave behind, and deletes assets no resource named within a
+// day of being stored.
 package retention
 
 import (
@@ -27,14 +28,14 @@ const (
 	drainRetryAfter  = 2 * time.Minute
 	drainMaxAttempts = 20
 
-	// unusedAssetGrace is how long an asset may go with no resource held in it
-	// before it is deleted. An asset is stored before the resource that holds
-	// it is added, which a call resumed later can do well after.
-	unusedAssetGrace = 24 * time.Hour
+	// unlinkedAssetGrace is how long an asset no resource has named is kept
+	// after it is stored. An asset is stored before the resource that names it
+	// is added, which a call resumed later can do well after.
+	unlinkedAssetGrace = 24 * time.Hour
 
-	// unusedAssetBatchSize is how many assets one transaction deletes. Most
+	// unlinkedAssetBatchSize is how many assets one transaction deletes. Most
 	// assets are small images, and SQLite has one writer.
-	unusedAssetBatchSize = 100
+	unlinkedAssetBatchSize = 100
 )
 
 // DeleteConversation deletes a conversation with its requests, outputs,
@@ -48,7 +49,8 @@ func DeleteConversation(ctx context.Context, conversations convdb.ConversationQu
 }
 
 // Worker deletes idle conversations and traces, removes the workspace data of
-// deleted conversations, and deletes assets no resource is held in. A retention
+// deleted conversations, and deletes assets no resource named within a day of
+// being stored. A retention
 // of zero keeps that kind forever.
 type Worker struct {
 	db             *tx.DB
@@ -110,7 +112,7 @@ func (w *Worker) RunOnce(ctx context.Context) {
 		w.deleteIdleConversations(ctx, time.Now().Add(-w.conversationRetention))
 	}
 	w.drainPendingDeletes(ctx)
-	w.deleteUnusedAssets(ctx, time.Now().Add(-unusedAssetGrace))
+	w.deleteUnlinkedAssets(ctx, time.Now().Add(-unlinkedAssetGrace))
 	if w.traceRetention > 0 {
 		w.deleteIdleTraces(ctx, time.Now().Add(-w.traceRetention))
 	}
@@ -179,23 +181,23 @@ func (w *Worker) deleteIdleTraces(ctx context.Context, idleSince time.Time) {
 	}
 }
 
-func (w *Worker) deleteUnusedAssets(ctx context.Context, storedBefore time.Time) {
+func (w *Worker) deleteUnlinkedAssets(ctx context.Context, storedBefore time.Time) {
 	for ctx.Err() == nil {
 		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int64, error) {
-			result, err := w.assets.DeleteUnusedAssets(ctx, storedBefore, unusedAssetBatchSize)
+			result, err := w.assets.DeleteUnlinkedAssets(ctx, storedBefore, unlinkedAssetBatchSize)
 			if err != nil {
 				return 0, err
 			}
 			return result.RowsAffected()
 		})
 		if err != nil {
-			log.Error(ctx, "retention: failed to delete unused assets", "error", err)
+			log.Error(ctx, "retention: failed to delete unlinked assets", "error", err)
 			return
 		}
 		if deleted > 0 {
-			log.Info(ctx, "retention: deleted unused assets", "count", deleted)
+			log.Info(ctx, "retention: deleted unlinked assets", "count", deleted)
 		}
-		if deleted < unusedAssetBatchSize {
+		if deleted < unlinkedAssetBatchSize {
 			return
 		}
 	}

@@ -207,3 +207,86 @@ func TestWorkspaceKVRowsGetTheirIDs(t *testing.T) {
 		}
 	}
 }
+
+// Assets stored before links were tracked are listed as unlinked when no
+// resource names them.
+func TestAssetsNoResourceNamesAreListedUnlinked(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(t.TempDir(), "test.db"))+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261110000001); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO conversation (id, mesh_id, mesh_version_id, created_at, updated_at) VALUES (1, '1', '10', '2026-01-01', '2026-01-01')`,
+		`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, created_at) VALUES (1, 1, 'a.png', 1, x'00', '2026-01-01'), (2, 1, 'b.png', 1, x'00', '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'file', 1, '', '', '', '', '', '2026-01-01')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("seed: %s: %v", stmt, err)
+		}
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	var unlinked string
+	if err := db.QueryRow(`SELECT group_concat(asset_id) FROM conversation_asset_unlinked`).Scan(&unlinked); err != nil {
+		t.Fatal(err)
+	}
+	if unlinked != "2" {
+		t.Errorf("unlinked assets = %q, want 2", unlinked)
+	}
+}
+
+// A conversation stored before activity was recorded gets the time of the
+// latest thing added to it: a request, an output of a request, or itself.
+func TestConversationsGetTheirLastActivity(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(t.TempDir(), "test.db"))+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261110000002); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO conversation (id, mesh_id, mesh_version_id, created_at, updated_at) VALUES
+			(1, '1', '10', '2026-01-01 00:00:00', '2026-01-01'),
+			(2, '1', '10', '2026-01-01 00:00:00', '2026-01-01'),
+			(3, '1', '10', '2026-01-01 00:00:00', '2026-01-01')`,
+		`INSERT INTO conversation_request (id, conversation_id, request, status, tags, created_at, updated_at) VALUES
+			(1, 1, '""', 'complete', '[]', '2026-02-01 00:00:00', '2026-02-01'),
+			(2, 2, '""', 'complete', '[]', '2026-01-15 00:00:00', '2026-01-15')`,
+		`INSERT INTO conversation_request_output (request_id, item_type, data, created_at) VALUES
+			(1, 'response', '""', '2026-01-20 00:00:00'),
+			(2, 'response', '""', '2026-03-01 00:00:00')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("seed: %s: %v", stmt, err)
+		}
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[int]string{1: "2026-02-01T00:00:00Z", 2: "2026-03-01T00:00:00Z", 3: "2026-01-01T00:00:00Z"} {
+		var got string
+		if err := db.QueryRow(`SELECT last_activity_at FROM conversation WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("conversation %d: last activity %q, want %q", id, got, want)
+		}
+	}
+}

@@ -176,7 +176,7 @@ func (q *generatedAssetQueries) DeleteAsset(ctx context.Context, id AssetID) err
 
 }
 
-func (q *generatedAssetQueries) DeleteUnusedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error) {
+func (q *generatedAssetQueries) DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -190,14 +190,11 @@ func (q *generatedAssetQueries) DeleteUnusedAssets(ctx context.Context, storedBe
 
 	sqlText__ += "DELETE FROM conversation_asset "
 	sqlText__ += "WHERE id IN ( "
-	sqlText__ += "SELECT id FROM conversation_asset "
-	sqlText__ += "WHERE created_at < "
+	sqlText__ += "SELECT conversation_asset_unlinked.asset_id FROM conversation_asset_unlinked "
+	sqlText__ += "JOIN conversation_asset ON conversation_asset.id = conversation_asset_unlinked.asset_id "
+	sqlText__ += "WHERE conversation_asset.created_at < "
 	sqlText__ += vars__.CreatePlaceholder("stored_before", storedBefore)
 	sqlText__ += " "
-	sqlText__ += "AND NOT EXISTS ( "
-	sqlText__ += "SELECT 1 FROM conversation_resource "
-	sqlText__ += "WHERE conversation_resource.asset_id = conversation_asset.id "
-	sqlText__ += ") "
 	sqlText__ += "LIMIT "
 	sqlText__ += vars__.CreatePlaceholder("limit", limit)
 	sqlText__ += " "

@@ -129,30 +129,87 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	})
 }
 
-// An asset is deleted once no resource is held in it and it is old enough:
-// the asset of a deleted conversation's resource, and one no resource was ever
-// held in. A recent asset no resource holds, and one a live conversation's
-// resource is held in, are kept.
-func TestWorkerDeletesUnusedAssets(t *testing.T) {
+// An asset is deleted as soon as no resource names it, when the conversations
+// whose resources named it are deleted, however recently it was stored. One no
+// resource has named is deleted a day after it was stored. An asset a live
+// conversation's resource names is kept, even if a deleted conversation's
+// resource named it too.
+func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	db, fsBackend, _ := setup(t)
 	ctx := context.Background()
 
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	active := createConversation(t, db, twoDaysAgo, time.Now())
-	ofIdle := createAsset(t, db, idle, twoDaysAgo)
-	ofActive := createAsset(t, db, active, twoDaysAgo)
-	neverReferenced := createAsset(t, db, nil, twoDaysAgo)
-	recent := createAsset(t, db, nil, time.Now())
+	ofIdle := createAsset(t, db, twoDaysAgo, idle)
+	recentOfIdle := createAsset(t, db, time.Now(), idle)
+	ofActive := createAsset(t, db, twoDaysAgo, active)
+	ofBoth := createAsset(t, db, twoDaysAgo, idle, active)
+	neverLinked := createAsset(t, db, twoDaysAgo)
+	recentNeverLinked := createAsset(t, db, time.Now())
 
 	retention.NewWorker(db, fsBackend, 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		assets := convdb.NewAssetQueries(db)
-		for id, want := range map[convdb.AssetID]bool{ofIdle: false, ofActive: true, neverReferenced: false, recent: true} {
+		for id, want := range map[convdb.AssetID]bool{
+			ofIdle:            false,
+			recentOfIdle:      false,
+			ofActive:          true,
+			ofBoth:            true,
+			neverLinked:       false,
+			recentNeverLinked: true,
+		} {
 			_, err := assets.GetAssetInfo(ctx, id)
 			if errors.Is(err, sql.ErrNoRows) == want {
 				t.Errorf("asset %d: kept = %v, want %v (err = %v)", id, !want, want, err)
 			}
+		}
+		return nil
+	})
+}
+
+// A conversation idle for two days is kept once a request is added to it, or
+// an output of a request it has, and so is a trace once a request is added.
+func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
+	db, fsBackend, _ := setup(t)
+	ctx := context.Background()
+
+	requested := createConversation(t, db, twoDaysAgo, twoDaysAgo)
+	answered := createConversation(t, db, twoDaysAgo, twoDaysAgo)
+	traced := createTrace(t, db, createConversation(t, db, twoDaysAgo, time.Now()), "snapshot", twoDaysAgo)
+	inTx(t, db, func(ctx context.Context) error {
+		if _, err := convdb.NewConversationRequestQueries(db).CreateConversationRequest(ctx, &convdb.ConversationRequestCreateParams{
+			ConversationID: requested.ID,
+			Request:        serializable.VString("again"),
+			Status:         convdb.ConversationRequestComplete,
+		}); err != nil {
+			return err
+		}
+		requests, err := convdb.NewConversationRequestQueries(db).FindConversationRequestsByConversationID(ctx, answered.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := convdb.NewConversationRequestOutputQueries(db).CreateConversationRequestOutput(ctx, answered.ID, requests[0].ID,
+			conversation.RequestOutputTypeResponse, serializable.VString("later"), nil, optional.Nil[convdb.ConversationRequestOutputID]()); err != nil {
+			return err
+		}
+		_, err = tracedb.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &tracedb.TraceRequestCreateParams{
+			TraceID:               traced.ID,
+			ConversationRequestID: conversation.RequestID("again"),
+		})
+		return err
+	})
+
+	retention.NewWorker(db, fsBackend, 24*time.Hour, 24*time.Hour).RunOnce(ctx)
+
+	inTx(t, db, func(ctx context.Context) error {
+		for name, c := range map[string]*convdb.Conversation{"requested": requested, "answered": answered} {
+			if _, err := convdb.NewConversationQueries(db).GetConversation(ctx, c.ID); err != nil {
+				t.Errorf("%s conversation: %v", name, err)
+			}
+		}
+		if _, err := tracedb.NewTraceQueries(db).FindTraceByID(ctx, traced.ID); err != nil {
+			t.Errorf("traced trace: %v", err)
 		}
 		return nil
 	})
@@ -254,7 +311,9 @@ func createConversation(t *testing.T, db *tx.DB, startedAt time.Time, lastActivi
 		if err != nil {
 			return err
 		}
-		if _, err := db.Exec(ctx, "UPDATE conversation SET created_at = ? WHERE id = ?", startedAt, int64(created.ID)); err != nil {
+		// The request and output moved last_activity_at to now; it goes back
+		// with them.
+		if _, err := db.Exec(ctx, "UPDATE conversation SET created_at = ?, last_activity_at = ? WHERE id = ?", startedAt, lastActivityAt, int64(created.ID)); err != nil {
 			return err
 		}
 		if _, err := db.Exec(ctx, "UPDATE conversation_request SET created_at = ? WHERE id = ?", lastActivityAt, int64(request.ID)); err != nil {
@@ -296,7 +355,8 @@ func createTrace(t *testing.T, db *tx.DB, c *convdb.Conversation, snapshotHash s
 		if err != nil {
 			return err
 		}
-		if _, err := db.Exec(ctx, "UPDATE trace SET created_at = ? WHERE id = ?", twoDaysAgo, int64(created.ID)); err != nil {
+		// The request moved last_activity_at to now; it goes back with it.
+		if _, err := db.Exec(ctx, "UPDATE trace SET created_at = ?, last_activity_at = ? WHERE id = ?", twoDaysAgo, lastActivityAt, int64(created.ID)); err != nil {
 			return err
 		}
 		_, err = db.Exec(ctx, "UPDATE trace_request SET created_at = ? WHERE id = ?", lastActivityAt, int64(request.ID))
@@ -324,9 +384,9 @@ func addWorkspaceData(t *testing.T, db *tx.DB, fsBackend filestore.Backend, c *c
 	}
 }
 
-// createAsset stores an asset at storedAt, with a file of c held in it if c is
-// set.
-func createAsset(t *testing.T, db *tx.DB, c *convdb.Conversation, storedAt time.Time) convdb.AssetID {
+// createAsset stores an asset at storedAt, with a file in each of conversations
+// that names it.
+func createAsset(t *testing.T, db *tx.DB, storedAt time.Time, conversations ...*convdb.Conversation) convdb.AssetID {
 	t.Helper()
 	var id convdb.AssetID
 	inTx(t, db, func(ctx context.Context) error {
@@ -336,7 +396,7 @@ func createAsset(t *testing.T, db *tx.DB, c *convdb.Conversation, storedAt time.
 			return err
 		}
 		id = created.ID
-		if c != nil {
+		for _, c := range conversations {
 			if _, err := convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
 				ConversationID: c.ID,
 				Handle:         fmt.Sprintf("r%d", id),

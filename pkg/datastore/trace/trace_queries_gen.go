@@ -55,7 +55,8 @@ func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCr
 	sqlText__ += "INSERT INTO trace ( "
 	sqlText__ += "conversation_id, "
 	sqlText__ += "snapshot_id, "
-	sqlText__ += "created_at "
+	sqlText__ += "created_at, "
+	sqlText__ += "last_activity_at "
 	sqlText__ += ") "
 	sqlText__ += "VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("conversation_id", params.ConversationID)
@@ -63,7 +64,7 @@ func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCr
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("snapshot_id", converters.EntityIDValuer(params.SnapshotID))
 	sqlText__ += " "
-	sqlText__ += ", NOW()) RETURNING *; "
+	sqlText__ += ", NOW(), NOW()) RETURNING *; "
 
 	var result__ Trace
 
@@ -110,6 +111,9 @@ func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCr
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
+
+				case "last_activity_at":
+					targets__[i__] = &result__.LastActivityAt
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
@@ -365,6 +369,9 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 			case "created_at":
 				targets__[i__] = &result__.Row.CreatedAt
 
+			case "last_activity_at":
+				targets__[i__] = &result__.Row.LastActivityAt
+
 			case "row":
 				targets__[i__] = &result__.Row
 
@@ -563,16 +570,10 @@ func (q *generatedTraceQueries) FindIdleTraces(ctx context.Context, idleSince ti
 	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM trace "
-	sqlText__ += "WHERE created_at < "
+	sqlText__ += "WHERE last_activity_at < "
 	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
 	sqlText__ += " "
-	sqlText__ += "AND NOT EXISTS ( "
-	sqlText__ += "SELECT 1 FROM trace_request "
-	sqlText__ += "WHERE trace_request.trace_id = trace.id AND trace_request.created_at >= "
-	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
-	sqlText__ += " "
-	sqlText__ += ") "
-	sqlText__ += "ORDER BY id "
+	sqlText__ += "ORDER BY last_activity_at "
 	sqlText__ += "LIMIT "
 	sqlText__ += vars__.CreatePlaceholder("limit", limit)
 	sqlText__ += " "
@@ -624,6 +625,9 @@ func (q *generatedTraceQueries) FindIdleTraces(ctx context.Context, idleSince ti
 
 			case "created_at":
 				targets__[i__] = &result__.CreatedAt
+
+			case "last_activity_at":
+				targets__[i__] = &result__.LastActivityAt
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {
@@ -718,6 +722,9 @@ func (q *generatedTraceQueries) FindTraceByConversationID(ctx context.Context, c
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
 
+				case "last_activity_at":
+					targets__[i__] = &result__.LastActivityAt
+
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
 						return &result__, fmt.Errorf("unexpected column %s", colName__)
@@ -810,6 +817,9 @@ func (q *generatedTraceQueries) FindTraceByID(ctx context.Context, traceID Trace
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
+
+				case "last_activity_at":
+					targets__[i__] = &result__.LastActivityAt
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {

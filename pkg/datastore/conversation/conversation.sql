@@ -1,8 +1,8 @@
 -- name: CreateConversation
 INSERT INTO
-    conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, owner_access_point_id, owner_issuer, owner_subject, route_id, created_at, updated_at)
+    conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, owner_access_point_id, owner_issuer, owner_subject, route_id, created_at, updated_at, last_activity_at)
 VALUES
-    (:mesh_id, :mesh_version_id, :external_id, :tags, :notification_channel_id, :tracing_enabled, :owner_access_point_id, :owner_issuer, :owner_subject, :route_id, NOW(), NOW()) RETURNING *;
+    (:mesh_id, :mesh_version_id, :external_id, :tags, :notification_channel_id, :tracing_enabled, :owner_access_point_id, :owner_issuer, :owner_subject, :route_id, NOW(), NOW(), NOW()) RETURNING *;
 
 -- name: GetConversation
 SELECT * FROM conversation WHERE id = :id;
@@ -23,22 +23,11 @@ WHERE id = :id
 RETURNING last_resource_number;
 
 -- name: FindIdleConversations
--- A conversation is idle when it was started before :idle_since and nothing
--- was added to it since: no request, and no output of a request.
+-- A conversation is idle when nothing was added to it since :idle_since: it
+-- was started before then, and no request or output of a request came after.
 SELECT * FROM conversation
-WHERE created_at < :idle_since
-AND NOT EXISTS (
-    SELECT 1 FROM conversation_request
-    WHERE conversation_request.conversation_id = conversation.id
-    AND conversation_request.created_at >= :idle_since
-)
-AND NOT EXISTS (
-    SELECT 1 FROM conversation_request
-    JOIN conversation_request_output ON conversation_request_output.request_id = conversation_request.id
-    WHERE conversation_request.conversation_id = conversation.id
-    AND conversation_request_output.created_at >= :idle_since
-)
-ORDER BY id
+WHERE last_activity_at < :idle_since
+ORDER BY last_activity_at
 LIMIT :limit;
 
 -- name: DeleteConversation

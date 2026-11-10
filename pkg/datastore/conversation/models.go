@@ -92,6 +92,10 @@ type Conversation struct {
 
 	CreatedAt time.Time `modelg:"computed"`
 	UpdatedAt time.Time `modelg:"computed"`
+
+	// LastActivityAt is when the conversation was started, or a request or an
+	// output of a request was last added to it.
+	LastActivityAt time.Time `modelg:"computed"`
 }
 
 type conversationQueries interface {
@@ -456,7 +460,7 @@ type assetQueries interface {
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
 	GetAssetData(ctx context.Context, id AssetID) ([]byte, error)
 	DeleteAsset(ctx context.Context, id AssetID) error
-	DeleteUnusedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error)
+	DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error)
 }
 
 // WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes

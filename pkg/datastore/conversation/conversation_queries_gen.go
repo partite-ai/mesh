@@ -50,7 +50,7 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
-	sqlText__ += "conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, owner_access_point_id, owner_issuer, owner_subject, route_id, created_at, updated_at) "
+	sqlText__ += "conversation(mesh_id, mesh_version_id, external_id, tags, notification_channel_id, tracing_enabled, owner_access_point_id, owner_issuer, owner_subject, route_id, created_at, updated_at, last_activity_at) "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", params.MeshID)
@@ -94,7 +94,7 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 		return basicValuer{src: src__}
 	}))
 	sqlText__ += " "
-	sqlText__ += ", NOW(), NOW()) RETURNING *; "
+	sqlText__ += ", NOW(), NOW(), NOW()) RETURNING *; "
 
 	var result__ Conversation
 
@@ -199,6 +199,9 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 				case "updated_at":
 					targets__[i__] = &result__.UpdatedAt
 
+				case "last_activity_at":
+					targets__[i__] = &result__.LastActivityAt
+
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
 						return &result__, fmt.Errorf("unexpected column %s", colName__)
@@ -262,25 +265,10 @@ func (q *generatedConversationQueries) FindIdleConversations(ctx context.Context
 	_ = collectErr__
 
 	sqlText__ += "SELECT * FROM conversation "
-	sqlText__ += "WHERE created_at < "
+	sqlText__ += "WHERE last_activity_at < "
 	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
 	sqlText__ += " "
-	sqlText__ += "AND NOT EXISTS ( "
-	sqlText__ += "SELECT 1 FROM conversation_request "
-	sqlText__ += "WHERE conversation_request.conversation_id = conversation.id "
-	sqlText__ += "AND conversation_request.created_at >= "
-	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
-	sqlText__ += " "
-	sqlText__ += ") "
-	sqlText__ += "AND NOT EXISTS ( "
-	sqlText__ += "SELECT 1 FROM conversation_request "
-	sqlText__ += "JOIN conversation_request_output ON conversation_request_output.request_id = conversation_request.id "
-	sqlText__ += "WHERE conversation_request.conversation_id = conversation.id "
-	sqlText__ += "AND conversation_request_output.created_at >= "
-	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
-	sqlText__ += " "
-	sqlText__ += ") "
-	sqlText__ += "ORDER BY id "
+	sqlText__ += "ORDER BY last_activity_at "
 	sqlText__ += "LIMIT "
 	sqlText__ += vars__.CreatePlaceholder("limit", limit)
 	sqlText__ += " "
@@ -389,6 +377,9 @@ func (q *generatedConversationQueries) FindIdleConversations(ctx context.Context
 
 			case "updated_at":
 				targets__[i__] = &result__.UpdatedAt
+
+			case "last_activity_at":
+				targets__[i__] = &result__.LastActivityAt
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {
@@ -535,6 +526,9 @@ func (q *generatedConversationQueries) GetConversation(ctx context.Context, id C
 				case "updated_at":
 					targets__[i__] = &result__.UpdatedAt
 
+				case "last_activity_at":
+					targets__[i__] = &result__.LastActivityAt
+
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
 						return &result__, fmt.Errorf("unexpected column %s", colName__)
@@ -679,6 +673,9 @@ func (q *generatedConversationQueries) GetConversationByExternalID(ctx context.C
 
 				case "updated_at":
 					targets__[i__] = &result__.UpdatedAt
+
+				case "last_activity_at":
+					targets__[i__] = &result__.LastActivityAt
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
