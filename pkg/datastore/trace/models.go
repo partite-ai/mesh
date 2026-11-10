@@ -138,6 +138,7 @@ type traceHopQueries interface {
 	FindRootHopByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) (*TraceHop, error)
 	FindInputHopID(ctx context.Context, traceRequestID TraceRequestID) (*string, error)
 	FetchRootHopsByTraceRequestIDs(ctx context.Context, traceRequestIDs modelg.InValues) ([]*TraceHop, error)
+	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceHop, error)
 }
 
 // TraceUser represents a "user" message in a trace hop
@@ -164,6 +165,7 @@ type TraceMessageCreateParams struct {
 type traceMessageQueries interface {
 	CreateTraceMessage(ctx context.Context, params *TraceMessageCreateParams) (*TraceMessage, error)
 	FindByHopID(ctx context.Context, hopID TraceHopID) ([]*TraceMessage, error)
+	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceMessage, error)
 }
 
 type TraceModel struct {
@@ -211,6 +213,7 @@ type TraceModelCreateParams struct {
 type traceModelQueries interface {
 	CreateTraceModel(ctx context.Context, params *TraceModelCreateParams) (*TraceModel, error)
 	FindByTraceMessageID(ctx context.Context, traceMessageID TraceMessageID) (*TraceModel, error)
+	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceModel, error)
 }
 
 type TraceHopCheckpoint struct {

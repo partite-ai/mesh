@@ -1,14 +1,8 @@
 package graph
 
 import (
-	"context"
-	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/common"
-	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 )
@@ -115,35 +109,6 @@ func traceInt(v any) int {
 func traceBool(v any) bool {
 	b, _ := v.(bool)
 	return b
-}
-
-// conversationRequestOfTrace returns the conversation request a trace
-// request records, or nil if that request is not in this database.
-//
-// A trace from a mesh in cloud configuration mode is stored in the cloud,
-// but its conversation stays on the mesh. Its ids were encoded by the mesh,
-// possibly with a different key, so they may not decode here either.
-func (r *Resolver) conversationRequestOfTrace(ctx context.Context, obj *trace.TraceRequest) (*conversation.ConversationRequest, error) {
-	tr, err := r.traceQueries.FindTraceByID(ctx, obj.TraceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find trace by ID: %w", err)
-	}
-	convoID, err := common.ParseID[conversation.Conversation](tr.ConversationID)
-	if err != nil {
-		return nil, nil
-	}
-	reqID, err := common.ParseID[conversation.ConversationRequest](string(obj.ConversationRequestID))
-	if err != nil {
-		return nil, nil
-	}
-	req, err := r.conversationRequestQueries.GetConversationRequest(ctx, convoID, reqID, conversation.LockModeNone)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to find request by conversation request ID: %w", err)
-	}
-	return req, nil
 }
 
 // reportedTraceRequestStatus is the status the mesh reported for a trace

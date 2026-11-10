@@ -12191,9 +12191,7 @@ type TraceModel
 }
 
 type TraceMessage
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceMessage"
-  ) {
+  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.TraceMessage") {
   id: TraceMessageID!
   role: TraceRole!
   isError: Boolean!
@@ -12204,7 +12202,7 @@ type TraceMessage
 }
 
 type TraceHop
-  @goModel(model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceHop") {
+  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.TraceHop") {
   id: TraceHopID!
   parentID: TraceHopID
   linkID: String!
@@ -12214,14 +12212,12 @@ type TraceHop
 }
 
 type TraceRequest
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/trace.TraceRequest"
-  ) {
+  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.TraceRequest") {
   id: TraceRequestID!
   conversationRequestID: String!
   createdAt: Time!
   status: RequestStatus
-  statusData: SerializableValue @goField(forceResolver: true)
+  statusData: SerializableValue
   hops: [TraceHop!]!
 }
 

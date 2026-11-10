@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/99designs/gqlgen/client"
+
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
-	"github.com/partite-ai/mesh/pkg/graph/model"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
@@ -46,12 +47,16 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 			ctx := context.Background()
 			txDB := setupTraceDB(t)
 			r := &Resolver{
+				db:                          txDB,
 				traceQueries:                trace.NewTraceQueries(txDB),
+				requestQueries:              trace.NewTraceRequestQueries(txDB),
 				conversationQueries:         conversation.NewConversationQueries(txDB),
 				conversationRequestQueries:  conversation.NewConversationRequestQueries(txDB),
 				conversationResourceQueries: conversation.NewConversationResourceQueries(txDB),
 			}
 
+			var tr *trace.Trace
+			var req *trace.TraceRequest
 			_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 				snap, err := trace.NewTraceSnapshotQueries(txDB).CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
 					Name:       "snapshot",
@@ -61,44 +66,45 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 				if err != nil {
 					return struct{}{}, err
 				}
-				tr, err := r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{
+				tr, err = r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{
 					ConversationID: ids.conversationID,
 					SnapshotID:     snap.ID,
 				})
 				if err != nil {
 					return struct{}{}, err
 				}
-				req, err := trace.NewTraceRequestQueries(txDB).CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
+				req, err = r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
 					TraceID:               tr.ID,
 					ConversationRequestID: convoruntime.RequestID(ids.conversationRequestID),
 				})
-				if err != nil {
-					return struct{}{}, err
-				}
+				return struct{}{}, err
+			})
+			if err != nil {
+				t.Fatalf("seed: %v", err)
+			}
 
-				status, err := r.TraceRequest().Status(ctx, req)
-				if err != nil || status == nil || *status != model.RequestStatusActive {
-					t.Errorf("Status before the request ends = %v, %v; want active", status, err)
-				}
+			status, statusData := traceRequestStatus(t, r, tr)
+			if status == nil || *status != "ACTIVE" {
+				t.Errorf("status before the request ends = %v; want ACTIVE", status)
+			}
 
-				err = trace.NewTraceRequestQueries(txDB).SetTraceRequestStatus(ctx, req.ConversationRequestID,
+			_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+				return struct{}{}, r.requestQueries.SetTraceRequestStatus(ctx, req.ConversationRequestID,
 					optional.Of(trace.TraceRequestStatusCancelled), serializable.VString("stopped"))
-				if err != nil {
-					return struct{}{}, err
-				}
-				req, err = trace.NewTraceRequestQueries(txDB).FindByID(ctx, req.ID)
-				if err != nil {
-					return struct{}{}, err
-				}
+			})
+			if err != nil {
+				t.Fatalf("cancel: %v", err)
+			}
 
-				status, err = r.TraceRequest().Status(ctx, req)
-				if err != nil || status == nil || *status != model.RequestStatusCancelled {
-					t.Errorf("Status after cancel = %v, %v; want cancelled", status, err)
-				}
-				statusData, err := r.TraceRequest().StatusData(ctx, req)
-				if err != nil || statusData != serializable.VString("stopped") {
-					t.Errorf("StatusData after cancel = %v, %v; want the cancel output", statusData, err)
-				}
+			status, statusData = traceRequestStatus(t, r, tr)
+			if status == nil || *status != "CANCELLED" {
+				t.Errorf("status after cancel = %v; want CANCELLED", status)
+			}
+			if statusData != "stopped" {
+				t.Errorf("status data after cancel = %v; want the cancel output", statusData)
+			}
+
+			_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 				resources, err := r.Trace().Resources(ctx, tr)
 				if err != nil || len(resources) != 0 {
 					t.Errorf("Resources = %v, %v; want none", resources, err)
@@ -106,10 +112,30 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 				return struct{}{}, nil
 			})
 			if err != nil {
-				t.Fatalf("seed: %v", err)
+				t.Fatal(err)
 			}
 		})
 	}
+}
+
+// traceRequestStatus reads the status and status data of the one request of
+// tr through GraphQL.
+func traceRequestStatus(t *testing.T, r *Resolver, tr *trace.Trace) (*string, any) {
+	t.Helper()
+	var resp struct {
+		Trace struct {
+			Requests []struct {
+				Status     *string
+				StatusData any
+			}
+		}
+	}
+	graphQLClient(r).MustPost(`query($id: TraceID!) { trace(id: $id) { requests { status statusData } } }`,
+		&resp, client.Var("id", tr.ID.ExternalRepresentation()))
+	if len(resp.Trace.Requests) != 1 {
+		t.Fatalf("requests = %+v, want one", resp.Trace.Requests)
+	}
+	return resp.Trace.Requests[0].Status, resp.Trace.Requests[0].StatusData
 }
 
 func setupTraceDB(t *testing.T) *tx.DB {

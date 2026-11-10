@@ -72,3 +72,11 @@ WHERE
             trace_request_id = :trace_request_id AND
             parent_id IS NULL
     );
+
+-- name: FindByTraceID
+-- Every hop of every request of a trace.
+SELECT h.*
+FROM trace_hop h
+JOIN trace_request r ON r.id = h.trace_request_id
+WHERE r.trace_id = :trace_id
+ORDER BY h.id ASC;
