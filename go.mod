@@ -27,8 +27,8 @@ require (
 	github.com/partite-ai/mnemonic v0.0.0-20261008155839-2ec6215eca3b
 	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
-	github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf
-	github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c
+	github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16
+	github.com/partite-ai/wacogo v0.0.0-20261105003651-4e0b89b31748
 	github.com/pressly/goose/v3 v3.27.3
 	github.com/rs/cors v1.11.1
 	github.com/stretchr/testify v1.11.1
