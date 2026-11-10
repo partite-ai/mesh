@@ -74,6 +74,10 @@ type RuntimeOptions struct {
 	// IdleScriptInstanceTimeout is how long an unused script instance is
 	// kept. Zero keeps idle instances until the runtime closes.
 	IdleScriptInstanceTimeout time.Duration
+	// CompilationCache keeps the code wasm compiles to, so the same module
+	// is not compiled twice. Nil compiles every module afresh. It must outlive
+	// the runtime.
+	CompilationCache wazero.CompilationCache
 }
 
 // Runtime runs webhook handlers. It owns its wacogo engine, so webhook
@@ -109,6 +113,9 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if opts.MemoryLimitMB > 0 {
 		const bytesPerPage = 64 * 1024
 		wasmConfig = wasmConfig.WithMemoryLimitPages(uint32(opts.MemoryLimitMB * 1024 * 1024 / bytesPerPage))
+	}
+	if opts.CompilationCache != nil {
+		wasmConfig = wasmConfig.WithCompilationCache(opts.CompilationCache)
 	}
 	engine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(wasmConfig))
 

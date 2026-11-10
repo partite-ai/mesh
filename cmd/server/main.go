@@ -10,10 +10,12 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/codingconcepts/env"
+	"github.com/tetratelabs/wazero"
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
@@ -62,14 +64,18 @@ type config struct {
 	CredentialsDBUrl    string `env:"CREDENTIALS_DB_URL" default:""`
 	// CredentialKeyProvider is where the key that seals stored credentials is
 	// kept: keychain, the operating system's, or none, to store them unsealed.
-	CredentialKeyProvider    string        `env:"CREDENTIAL_KEY_PROVIDER" default:"keychain"`
-	MemoryDBUrl              string        `env:"MEMORY_DB_URL" default:""`
-	MemoryExtractWorkers     int           `env:"MEMORY_EXTRACT_WORKERS" default:"4"`
-	MemoryConsolidateWorkers int           `env:"MEMORY_CONSOLIDATE_WORKERS" default:"2"`
-	MemoryEmbedWorkers       int           `env:"MEMORY_EMBED_WORKERS" default:"8"`
-	ParticleBlobCacheDir     string        `env:"PARTICLE_BLOB_CACHE_DIR" default:""`
-	ParticleMemoryLimitMB    int           `env:"PARTICLE_MEMORY_LIMIT_MB" default:"16"`
-	ParticleToolCallTimeout  time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
+	CredentialKeyProvider    string `env:"CREDENTIAL_KEY_PROVIDER" default:"keychain"`
+	MemoryDBUrl              string `env:"MEMORY_DB_URL" default:""`
+	MemoryExtractWorkers     int    `env:"MEMORY_EXTRACT_WORKERS" default:"4"`
+	MemoryConsolidateWorkers int    `env:"MEMORY_CONSOLIDATE_WORKERS" default:"2"`
+	MemoryEmbedWorkers       int    `env:"MEMORY_EMBED_WORKERS" default:"8"`
+	ParticleBlobCacheDir     string `env:"PARTICLE_BLOB_CACHE_DIR" default:""`
+	// WasmCompilationCacheDir is where the code particles and webhook
+	// handlers compile to is kept between runs, in the default data directory
+	// when empty.
+	WasmCompilationCacheDir string        `env:"WASM_COMPILATION_CACHE_DIR" default:""`
+	ParticleMemoryLimitMB   int           `env:"PARTICLE_MEMORY_LIMIT_MB" default:"16"`
+	ParticleToolCallTimeout time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
 	// WebhookHandlerCallTimeout bounds one webhook handler call, including
 	// loading its script.
 	WebhookHandlerCallTimeout time.Duration `env:"WEBHOOK_HANDLER_CALL_TIMEOUT" default:"10s"`
@@ -334,7 +340,33 @@ func run(ctx context.Context) error {
 	if conf.ParticleToolCallTimeout > 0 {
 		wasmOpts.CloseOnContextDone = true
 	}
-	wacogoEngine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(prtruntime.NewWasmConfig(wasmOpts)))
+
+	// Compiled wasm is kept on disk, so a restart doesn't compile every module
+	// again. A cache holds one engine, made with the features of the first
+	// runtime to use it, so particles and webhook handlers, which enable
+	// different features, each have their own. A cache whose directory can't
+	// be used keeps compiled code in memory instead.
+	wasmCacheDir := conf.WasmCompilationCacheDir
+	if wasmCacheDir == "" {
+		if wasmCacheDir, err = defaultDataDir("wasm"); err != nil {
+			return err
+		}
+	}
+	openCompilationCache := func(name string) wazero.CompilationCache {
+		dir := filepath.Join(wasmCacheDir, name)
+		cache, err := wazero.NewCompilationCacheWithDir(dir)
+		if err != nil {
+			log.Warn(ctx, "wasm compilation cache directory unavailable; keeping compiled code in memory", "dir", dir, "error", err)
+			return wazero.NewCompilationCache()
+		}
+		return cache
+	}
+	particleCompilationCache := openCompilationCache("particles")
+	defer particleCompilationCache.Close(ctx)
+	webhookCompilationCache := openCompilationCache("webhooks")
+	defer webhookCompilationCache.Close(ctx)
+
+	wacogoEngine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(prtruntime.NewWasmConfig(wasmOpts).WithCompilationCache(particleCompilationCache)))
 	defer wacogoEngine.Close(ctx)
 
 	webhookRuntime, err := webhook.NewRuntime(ctx, webhook.RuntimeOptions{
@@ -342,6 +374,7 @@ func run(ctx context.Context) error {
 		MemoryLimitMB:             conf.WebhookHandlerMemoryLimitMB,
 		IdleScriptInstances:       conf.WebhookHandlerIdleInstances,
 		IdleScriptInstanceTimeout: conf.WebhookHandlerIdleTimeout,
+		CompilationCache:          webhookCompilationCache,
 	})
 	if err != nil {
 		return fmt.Errorf("webhook runtime: %w", err)
