@@ -6,6 +6,8 @@ package handler
 import (
 	"context"
 	"fmt"
+	"math"
+	"unsafe"
 
 	types "github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
 	"github.com/partite-ai/wacogo"
@@ -307,6 +309,10 @@ func toGoFlatListTypesSignedSegment(ctx context.Context, cc *host.CallContext, h
 	_ = lstT_
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
+	lb_ := uint64(ln_) * 12
+	if uint64(ptr_)+lb_ > uint64(cc.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: toGoFlatListTypesSignedSegment: list out of bounds")
+	}
 	out_ := make([]types.SignedSegment, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
 		if tmp_, err_ := toGoMemTypesSignedSegment(ctx, cc, h, lstT_.Elem, ptr_+i_*12); err_ != nil {
@@ -332,6 +338,10 @@ func toGoMemListTypesSignedSegment(ctx context.Context, cc *host.CallContext, h 
 		return nil, fmt.Errorf("wacogo/witgen: toGoMemListTypesSignedSegment: list len: bad memory read")
 	} else {
 		ln_ = tmp_
+	}
+	lb_ := uint64(ln_) * 12
+	if uint64(lptr_)+lb_ > uint64(cc.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: toGoMemListTypesSignedSegment: list out of bounds")
 	}
 	out_ := make([]types.SignedSegment, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
@@ -385,6 +395,13 @@ func liftFlatListTypesSignedSegment(ctx context.Context, caller, callee *host.Ca
 	_ = lstT_
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
+	lb_ := uint64(ln_) * 12
+	if uint64(ptr_)+lb_ > uint64(callee.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: liftFlatListTypesSignedSegment: list out of bounds")
+	}
+	if err_ := callee.ChargeLift(uint64(ln_) * uint64(unsafe.Sizeof(*new(types.SignedSegment))+unsafe.Sizeof(types.SignedSegmentBytes{}))); err_ != nil {
+		return nil, err_
+	}
 	out_ := make([]types.SignedSegment, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
 		if tmp_, err_ := liftMemTypesSignedSegment(ctx, caller, callee, h, lstT_.Elem, ptr_+i_*12); err_ != nil {
@@ -410,6 +427,13 @@ func liftMemListTypesSignedSegment(ctx context.Context, caller, callee *host.Cal
 		return nil, fmt.Errorf("wacogo/witgen: liftMemListTypesSignedSegment: list len: bad memory read")
 	} else {
 		ln_ = tmp_
+	}
+	lb_ := uint64(ln_) * 12
+	if uint64(lptr_)+lb_ > uint64(callee.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListTypesSignedSegment: list out of bounds")
+	}
+	if err_ := callee.ChargeLift(uint64(ln_) * uint64(unsafe.Sizeof(*new(types.SignedSegment))+unsafe.Sizeof(types.SignedSegmentBytes{}))); err_ != nil {
+		return nil, err_
 	}
 	out_ := make([]types.SignedSegment, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
@@ -467,6 +491,10 @@ func toGoFlatListTypesTupleStringString(ctx context.Context, cc *host.CallContex
 	_ = lstT_
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
+	lb_ := uint64(ln_) * 16
+	if uint64(ptr_)+lb_ > uint64(cc.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: toGoFlatListTypesTupleStringString: list out of bounds")
+	}
 	out_ := make([]types.TupleStringString, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
 		if tmp_, err_ := toGoMemTypesTupleStringString(ctx, cc, h, lstT_.Elem, ptr_+i_*16); err_ != nil {
@@ -492,6 +520,10 @@ func toGoMemListTypesTupleStringString(ctx context.Context, cc *host.CallContext
 		return nil, fmt.Errorf("wacogo/witgen: toGoMemListTypesTupleStringString: list len: bad memory read")
 	} else {
 		ln_ = tmp_
+	}
+	lb_ := uint64(ln_) * 16
+	if uint64(lptr_)+lb_ > uint64(cc.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: toGoMemListTypesTupleStringString: list out of bounds")
 	}
 	out_ := make([]types.TupleStringString, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
@@ -545,6 +577,13 @@ func liftFlatListTypesTupleStringString(ctx context.Context, caller, callee *hos
 	_ = lstT_
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
+	lb_ := uint64(ln_) * 16
+	if uint64(ptr_)+lb_ > uint64(callee.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: liftFlatListTypesTupleStringString: list out of bounds")
+	}
+	if err_ := callee.ChargeLift(uint64(ln_) * uint64(unsafe.Sizeof(*new(types.TupleStringString)))); err_ != nil {
+		return nil, err_
+	}
 	out_ := make([]types.TupleStringString, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
 		if tmp_, err_ := liftMemTypesTupleStringString(ctx, caller, callee, h, lstT_.Elem, ptr_+i_*16); err_ != nil {
@@ -570,6 +609,13 @@ func liftMemListTypesTupleStringString(ctx context.Context, caller, callee *host
 		return nil, fmt.Errorf("wacogo/witgen: liftMemListTypesTupleStringString: list len: bad memory read")
 	} else {
 		ln_ = tmp_
+	}
+	lb_ := uint64(ln_) * 16
+	if uint64(lptr_)+lb_ > uint64(callee.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListTypesTupleStringString: list out of bounds")
+	}
+	if err_ := callee.ChargeLift(uint64(ln_) * uint64(unsafe.Sizeof(*new(types.TupleStringString)))); err_ != nil {
+		return nil, err_
 	}
 	out_ := make([]types.TupleStringString, ln_)
 	for i_ := uint32(0); i_ < ln_; i_++ {
@@ -627,14 +673,20 @@ func toGoFlatListU8(ctx context.Context, cc *host.CallContext, h *host.Component
 	_ = lstT_
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
-	out_ := make([]uint8, ln_)
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if tmp_, ok_ := cc.Memory().ReadByte(ptr_ + i_*1); !ok_ {
-			return nil, fmt.Errorf("wacogo/witgen: toGoFlatListU8: elem: bad memory read")
-		} else {
-			out_[i_] = tmp_
-		}
+	lb_ := uint64(ln_) * 1
+	if uint64(ptr_)+lb_ > uint64(cc.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: toGoFlatListU8: list out of bounds")
 	}
+	out_ := make([]uint8, ln_)
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return nil, fmt.Errorf("wacogo/witgen: toGoFlatListU8: elem: bad memory read")
+	}
+	buf_, ok_ := cc.Memory().Read(ptr_, uint32(n_))
+	if !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: toGoFlatListU8: elem: bad memory read")
+	}
+	copy(out_, buf_)
 	return out_, nil
 }
 
@@ -653,14 +705,20 @@ func toGoMemListU8(ctx context.Context, cc *host.CallContext, h *host.ComponentI
 	} else {
 		ln_ = tmp_
 	}
-	out_ := make([]uint8, ln_)
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if tmp_, ok_ := cc.Memory().ReadByte(lptr_ + i_*1); !ok_ {
-			return nil, fmt.Errorf("wacogo/witgen: toGoMemListU8: list elem: bad memory read")
-		} else {
-			out_[i_] = tmp_
-		}
+	lb_ := uint64(ln_) * 1
+	if uint64(lptr_)+lb_ > uint64(cc.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: toGoMemListU8: list out of bounds")
 	}
+	out_ := make([]uint8, ln_)
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return nil, fmt.Errorf("wacogo/witgen: toGoMemListU8: list elem: bad memory read")
+	}
+	buf_, ok_ := cc.Memory().Read(lptr_, uint32(n_))
+	if !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: toGoMemListU8: list elem: bad memory read")
+	}
+	copy(out_, buf_)
 	return out_, nil
 }
 
@@ -670,11 +728,15 @@ func fromGoFlatListU8(ctx context.Context, cc *host.CallContext, h *host.Compone
 	if err_ != nil {
 		return fmt.Errorf("wacogo/witgen: fromGoFlatListU8: realloc failed: %w", err_)
 	}
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if ok_ := cc.Memory().WriteByte(ptr_+i_*1, v[i_]); !ok_ {
-			return fmt.Errorf("wacogo/witgen: fromGoFlatListU8: list elem: bad memory write")
-		}
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return fmt.Errorf("wacogo/witgen: fromGoFlatListU8: list elem: bad memory write")
 	}
+	buf_, ok_ := cc.Memory().Read(ptr_, uint32(n_))
+	if !ok_ {
+		return fmt.Errorf("wacogo/witgen: fromGoFlatListU8: list elem: bad memory write")
+	}
+	copy(buf_, v)
 	stack[0] = uint64(ptr_)
 	stack[1] = uint64(ln_)
 	return nil
@@ -686,11 +748,15 @@ func fromGoMemListU8(ctx context.Context, cc *host.CallContext, h *host.Componen
 	if err_ != nil {
 		return fmt.Errorf("wacogo/witgen: fromGoMemListU8: realloc failed: %w", err_)
 	}
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if ok_ := cc.Memory().WriteByte(lptr_+i_*1, v[i_]); !ok_ {
-			return fmt.Errorf("wacogo/witgen: fromGoMemListU8: list elem: bad memory write")
-		}
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListU8: list elem: bad memory write")
 	}
+	buf_, ok_ := cc.Memory().Read(lptr_, uint32(n_))
+	if !ok_ {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListU8: list elem: bad memory write")
+	}
+	copy(buf_, v)
 	if ok_ := cc.Memory().WriteUint32Le(ptr, lptr_); !ok_ {
 		return fmt.Errorf("wacogo/witgen: fromGoMemListU8: list ptr: bad memory write")
 	}
@@ -705,14 +771,23 @@ func liftFlatListU8(ctx context.Context, caller, callee *host.CallContext, h *ho
 	_ = lstT_
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
-	out_ := make([]uint8, ln_)
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if tmp_, ok_ := callee.Memory().ReadByte(ptr_ + i_*1); !ok_ {
-			return nil, fmt.Errorf("wacogo/witgen: liftFlatListU8: elem: bad memory read")
-		} else {
-			out_[i_] = tmp_
-		}
+	lb_ := uint64(ln_) * 1
+	if uint64(ptr_)+lb_ > uint64(callee.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: liftFlatListU8: list out of bounds")
 	}
+	if err_ := callee.ChargeLift(uint64(ln_) * uint64(unsafe.Sizeof(*new(uint8)))); err_ != nil {
+		return nil, err_
+	}
+	out_ := make([]uint8, ln_)
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return nil, fmt.Errorf("wacogo/witgen: liftFlatListU8: elem: bad memory read")
+	}
+	buf_, ok_ := callee.Memory().Read(ptr_, uint32(n_))
+	if !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftFlatListU8: elem: bad memory read")
+	}
+	copy(out_, buf_)
 	return out_, nil
 }
 
@@ -731,14 +806,23 @@ func liftMemListU8(ctx context.Context, caller, callee *host.CallContext, h *hos
 	} else {
 		ln_ = tmp_
 	}
-	out_ := make([]uint8, ln_)
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if tmp_, ok_ := callee.Memory().ReadByte(lptr_ + i_*1); !ok_ {
-			return nil, fmt.Errorf("wacogo/witgen: liftMemListU8: list elem: bad memory read")
-		} else {
-			out_[i_] = tmp_
-		}
+	lb_ := uint64(ln_) * 1
+	if uint64(lptr_)+lb_ > uint64(callee.Memory().Size()) {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListU8: list out of bounds")
 	}
+	if err_ := callee.ChargeLift(uint64(ln_) * uint64(unsafe.Sizeof(*new(uint8)))); err_ != nil {
+		return nil, err_
+	}
+	out_ := make([]uint8, ln_)
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListU8: list elem: bad memory read")
+	}
+	buf_, ok_ := callee.Memory().Read(lptr_, uint32(n_))
+	if !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListU8: list elem: bad memory read")
+	}
+	copy(out_, buf_)
 	return out_, nil
 }
 
@@ -750,11 +834,15 @@ func lowerFlatListU8(ctx context.Context, caller, callee *host.CallContext, h *h
 	if err_ != nil {
 		return fmt.Errorf("wacogo/witgen: lowerFlatListU8: realloc failed: %w", err_)
 	}
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if ok_ := callee.Memory().WriteByte(ptr_+i_*1, v[i_]); !ok_ {
-			return fmt.Errorf("wacogo/witgen: lowerFlatListU8: list elem: bad memory write")
-		}
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return fmt.Errorf("wacogo/witgen: lowerFlatListU8: list elem: bad memory write")
 	}
+	buf_, ok_ := callee.Memory().Read(ptr_, uint32(n_))
+	if !ok_ {
+		return fmt.Errorf("wacogo/witgen: lowerFlatListU8: list elem: bad memory write")
+	}
+	copy(buf_, v)
 	stack[0] = uint64(ptr_)
 	stack[1] = uint64(ln_)
 	return nil
@@ -768,11 +856,15 @@ func lowerMemListU8(ctx context.Context, caller, callee *host.CallContext, h *ho
 	if err_ != nil {
 		return fmt.Errorf("wacogo/witgen: lowerMemListU8: realloc failed: %w", err_)
 	}
-	for i_ := uint32(0); i_ < ln_; i_++ {
-		if ok_ := callee.Memory().WriteByte(lptr_+i_*1, v[i_]); !ok_ {
-			return fmt.Errorf("wacogo/witgen: lowerMemListU8: list elem: bad memory write")
-		}
+	n_ := uint64(ln_) * 1
+	if n_ > math.MaxUint32 {
+		return fmt.Errorf("wacogo/witgen: lowerMemListU8: list elem: bad memory write")
 	}
+	buf_, ok_ := callee.Memory().Read(lptr_, uint32(n_))
+	if !ok_ {
+		return fmt.Errorf("wacogo/witgen: lowerMemListU8: list elem: bad memory write")
+	}
+	copy(buf_, v)
 	if ok_ := callee.Memory().WriteUint32Le(ptr, lptr_); !ok_ {
 		return fmt.Errorf("wacogo/witgen: lowerMemListU8: list ptr: bad memory write")
 	}
@@ -1107,6 +1199,9 @@ func fromGoMemString(ctx context.Context, cc *host.CallContext, h *host.Componen
 func liftFlatString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (string, error) {
 	ptr_ := uint32(stack[0])
 	ln_ := uint32(stack[1])
+	if err_ := callee.ChargeLift(uint64(ln_)); err_ != nil {
+		return "", err_
+	}
 	bs_, ok_ := callee.Memory().Read(ptr_, ln_)
 	if !ok_ {
 		return "", fmt.Errorf("wacogo/witgen: liftFlatString: bad memory read")
@@ -1126,6 +1221,9 @@ func liftMemString(ctx context.Context, caller, callee *host.CallContext, h *hos
 		return "", fmt.Errorf("wacogo/witgen: liftMemString: string len: bad memory read")
 	} else {
 		ln_ = tmp_
+	}
+	if err_ := callee.ChargeLift(uint64(ln_)); err_ != nil {
+		return "", err_
 	}
 	bs_, ok_ := callee.Memory().Read(sptr_, ln_)
 	if !ok_ {
@@ -1651,26 +1749,23 @@ type typesRequestForwarder struct {
 
 func (f *typesRequestForwarder) Body(ctx context.Context) ([]uint8, error) {
 	var resVal_ []uint8
-	var resErr_ error
 	{
 		callErr_ := f.fns.fnBody.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemListU8(ctx, caller, callee, f.caller, f.fns.fnBody.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return nil, resErr_
+			return nil, callErr_
 		}
 	}
 	return resVal_, nil
@@ -1678,31 +1773,27 @@ func (f *typesRequestForwarder) Body(ctx context.Context) ([]uint8, error) {
 
 func (f *typesRequestForwarder) Header(ctx context.Context, name string) (types.OptionString, error) {
 	var resVal_ types.OptionString
-	var resErr_ error
 	arg0_ := name
 	{
 		callErr_ := f.fns.fnHeader.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
 				if err_ := lowerFlatString(ctx, caller, callee, f.caller, f.fns.fnHeader.ParamType(1), stack[1:3], arg0_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemTypesOptionString(ctx, caller, callee, f.caller, f.fns.fnHeader.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return types.OptionString{}, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return types.OptionString{}, resErr_
+			return types.OptionString{}, callErr_
 		}
 	}
 	return resVal_, nil
@@ -1710,26 +1801,23 @@ func (f *typesRequestForwarder) Header(ctx context.Context, name string) (types.
 
 func (f *typesRequestForwarder) Headers(ctx context.Context) ([]types.TupleStringString, error) {
 	var resVal_ []types.TupleStringString
-	var resErr_ error
 	{
 		callErr_ := f.fns.fnHeaders.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemListTypesTupleStringString(ctx, caller, callee, f.caller, f.fns.fnHeaders.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return nil, resErr_
+			return nil, callErr_
 		}
 	}
 	return resVal_, nil
@@ -1737,51 +1825,45 @@ func (f *typesRequestForwarder) Headers(ctx context.Context) ([]types.TupleStrin
 
 func (f *typesRequestForwarder) Method(ctx context.Context) (string, error) {
 	var resVal_ string
-	var resErr_ error
 	{
 		callErr_ := f.fns.fnMethod.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemString(ctx, caller, callee, f.caller, f.fns.fnMethod.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return "", fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return "", resErr_
+			return "", callErr_
 		}
 	}
 	return resVal_, nil
 }
 
 func (f *typesRequestForwarder) SetBody(ctx context.Context, body []uint8) error {
-	var resErr_ error
 	arg0_ := body
 	{
 		callErr_ := f.fns.fnSetBody.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
 				if err_ := lowerFlatListU8(ctx, caller, callee, f.caller, f.fns.fnSetBody.ParamType(1), stack[1:3], arg0_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return resErr_
+			return callErr_
 		}
 	}
 	return nil
@@ -1789,26 +1871,23 @@ func (f *typesRequestForwarder) SetBody(ctx context.Context, body []uint8) error
 
 func (f *typesRequestForwarder) URL(ctx context.Context) (string, error) {
 	var resVal_ string
-	var resErr_ error
 	{
 		callErr_ := f.fns.fnURL.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemString(ctx, caller, callee, f.caller, f.fns.fnURL.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return "", fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return "", resErr_
+			return "", callErr_
 		}
 	}
 	return resVal_, nil
@@ -1816,38 +1895,33 @@ func (f *typesRequestForwarder) URL(ctx context.Context) (string, error) {
 
 func (f *typesRequestForwarder) VerifyHmac(ctx context.Context, algorithm types.HmacAlgorithm, key []uint8, signedData []types.SignedSegment, expected []uint8) (bool, error) {
 	var resVal_ bool
-	var resErr_ error
 	arg0_ := algorithm
 	arg1_ := key
 	arg2_ := signedData
 	arg3_ := expected
 	{
 		callErr_ := f.fns.fnVerifyHmac.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
 				stack[1] = uint64(arg0_)
 				if err_ := lowerFlatListU8(ctx, caller, callee, f.caller, f.fns.fnVerifyHmac.ParamType(2), stack[2:4], arg1_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
 				if err_ := lowerFlatListTypesSignedSegment(ctx, caller, callee, f.caller, f.fns.fnVerifyHmac.ParamType(3), stack[4:6], arg2_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
 				if err_ := lowerFlatListU8(ctx, caller, callee, f.caller, f.fns.fnVerifyHmac.ParamType(4), stack[6:8], arg3_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				resVal_ = stack[0] != 0
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return false, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return false, resErr_
+			return false, callErr_
 		}
 	}
 	return resVal_, nil
@@ -1855,38 +1929,33 @@ func (f *typesRequestForwarder) VerifyHmac(ctx context.Context, algorithm types.
 
 func (f *typesRequestForwarder) VerifySignature(ctx context.Context, algorithm types.SignatureAlgorithm, publicKey []uint8, signedData []types.SignedSegment, signature []uint8) (bool, error) {
 	var resVal_ bool
-	var resErr_ error
 	arg0_ := algorithm
 	arg1_ := publicKey
 	arg2_ := signedData
 	arg3_ := signature
 	{
 		callErr_ := f.fns.fnVerifySignature.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
 				stack[1] = uint64(arg0_)
 				if err_ := lowerFlatListU8(ctx, caller, callee, f.caller, f.fns.fnVerifySignature.ParamType(2), stack[2:4], arg1_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
 				if err_ := lowerFlatListTypesSignedSegment(ctx, caller, callee, f.caller, f.fns.fnVerifySignature.ParamType(3), stack[4:6], arg2_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
 				if err_ := lowerFlatListU8(ctx, caller, callee, f.caller, f.fns.fnVerifySignature.ParamType(4), stack[6:8], arg3_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				resVal_ = stack[0] != 0
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return false, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return false, resErr_
+			return false, callErr_
 		}
 	}
 	return resVal_, nil
@@ -1909,31 +1978,27 @@ type typesConfigForwarder struct {
 
 func (f *typesConfigForwarder) Get(ctx context.Context, key string) (types.OptionString, error) {
 	var resVal_ types.OptionString
-	var resErr_ error
 	arg0_ := key
 	{
 		callErr_ := f.fns.fnGet.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
 				if err_ := lowerFlatString(ctx, caller, callee, f.caller, f.fns.fnGet.ParamType(1), stack[1:3], arg0_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemTypesOptionString(ctx, caller, callee, f.caller, f.fns.fnGet.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return types.OptionString{}, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return types.OptionString{}, resErr_
+			return types.OptionString{}, callErr_
 		}
 	}
 	return resVal_, nil

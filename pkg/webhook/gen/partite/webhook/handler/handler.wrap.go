@@ -5,7 +5,6 @@ package handler
 
 import (
 	"context"
-	"fmt"
 
 	types "github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
 	"github.com/partite-ai/wacogo"
@@ -30,28 +29,24 @@ func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstan
 }
 func (w *handlerWrapper) Handle(ctx context.Context, req *types.RequestHandle, config *types.ConfigHandle) (Result_HandleError, error) {
 	var resVal_ Result_HandleError
-	var resErr_ error
 	arg0_ := req
 	arg1_ := config
 	{
 		callErr_ := w.fnHandle.CallRaw(ctx, w.callerInst,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				{
 					tr_ := w.fnHandle.ParamType(0).(wacogo.TypeOwn).ResourceType
 					callerH_, err_ := types.HandleValueFor(caller, w.callerInst, arg0_)
 					if err_ != nil {
-						resErr_ = err_
-						return
+						return err_
 					}
 					srcH_, err_ := caller.LookupOwn(tr_, callerH_)
 					if err_ != nil {
-						resErr_ = err_
-						return
+						return err_
 					}
 					dstH_, err_ := srcH_.TransferOwn(callee.TransferTarget())
 					if err_ != nil {
-						resErr_ = err_
-						return
+						return err_
 					}
 					stack[0] = uint64(dstH_.HandleID())
 					arg0_.Invalidate()
@@ -60,37 +55,32 @@ func (w *handlerWrapper) Handle(ctx context.Context, req *types.RequestHandle, c
 					tr_ := w.fnHandle.ParamType(1).(wacogo.TypeOwn).ResourceType
 					callerH_, err_ := types.HandleValueFor(caller, w.callerInst, arg1_)
 					if err_ != nil {
-						resErr_ = err_
-						return
+						return err_
 					}
 					srcH_, err_ := caller.LookupOwn(tr_, callerH_)
 					if err_ != nil {
-						resErr_ = err_
-						return
+						return err_
 					}
 					dstH_, err_ := srcH_.TransferOwn(callee.TransferTarget())
 					if err_ != nil {
-						resErr_ = err_
-						return
+						return err_
 					}
 					stack[1] = uint64(dstH_.HandleID())
 					arg1_.Invalidate()
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemResult_HandleError(ctx, caller, callee, w.callerInst, w.fnHandle.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return nil, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return nil, resErr_
+			return nil, callErr_
 		}
 	}
 	return resVal_, nil

@@ -208,10 +208,10 @@ github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d h1:geUe1S6wLkyJ+
 github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d/go.mod h1:rNMUBiIrnBSrDflP+vPKUsOvPiXMCD+iZx+CFLNAFuM=
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85 h1:xMahvnd9CfbBl7K2RpbwI4dhTTyELvhpoCii8jksG0c=
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85/go.mod h1:kzdzlKpoK3270uIXbyExLp+3yqanYYLXSN9FTQmbilY=
-github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf h1:aIyJzef2IsA/v5ipWWAa9tkYFm2cbf1H3kbBmxA8Xps=
-github.com/partite-ai/particles v1.0.0-rc.1.0.20260824195745-b4108d4340bf/go.mod h1:yDfOOxq6dB+9MGJSE/Vm62iebQxvZlX0zUEbCbtZCFo=
-github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c h1:WAxQQFk9xW0jy0cu1Ql4JaaUJTUMo0GsK5TNn5Nliiw=
-github.com/partite-ai/wacogo v0.0.0-20260617023329-3de16a61796c/go.mod h1:YTz1qE4ayxyF9Kk+raydxoXJ8RBJtIsTo3Is796dV6E=
+github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16 h1:PueGjE6aPBmG5lWp/mCCVILaOIbtCmU93hflD05RO3Q=
+github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16/go.mod h1:VY34BYhCSBO58J7xaGbeQ4UgRen5ViaMQ+xgrQ7pFNI=
+github.com/partite-ai/wacogo v0.0.0-20261105003651-4e0b89b31748 h1:eX53pd7skdtxRIer5J8ZtmRniwiECLLiS2KOmMG0ens=
+github.com/partite-ai/wacogo v0.0.0-20261105003651-4e0b89b31748/go.mod h1:+oaZU20OpuFVhWVZYx80mW92qF/CJQt5GlzPWaNx3zE=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=
 github.com/pb33f/ordered-map/v2 v2.3.1/go.mod h1:qxFQgd0PkVUtOMCkTapqotNgzRhMPL7VvaHKbd1HnmQ=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
