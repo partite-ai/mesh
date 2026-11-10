@@ -630,6 +630,11 @@ type Mesh
   labels: [String!]!
 
   """
+  The version of this mesh with exactly this label, or null if no version has it.
+  """
+  versionByLabel(label: String!): MeshVersion
+
+  """
   The memory this mesh reads and writes, or null where it holds none. The
   attachment is not versioned: every version of the mesh reads the same memory.
   """
@@ -3051,6 +3056,14 @@ type Mutation {
   ): MeshVersion!
 
   labelMeshVersion(meshVersionID: MeshVersionID!, label: String!): MeshVersion!
+  """
+  Labels the mesh's draft, which freezes it, and starts a new draft with the same configuration. Returns the frozen version. The draft is found and labeled in one transaction. If another operation replaces the draft at the same time, the mutation fails with a conflict.
+  """
+  labelMeshDraft(meshID: MeshID!, label: String!): MeshVersion!
+  """
+  Removes the label of a mesh version. The version stays frozen. If the version has no label, it is returned unchanged.
+  """
+  unlabelMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
   labelAgentVersion(
     agentVersionID: AgentVersionID!
     label: String!

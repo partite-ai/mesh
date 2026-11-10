@@ -381,6 +381,8 @@ type meshVersionQueries interface {
 	UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error)
 	deleteMeshVersion(ctx context.Context, meshVersionID MeshVersionID) error
 	labelMeshVersion(ctx context.Context, meshVersionID MeshVersionID, label string) (*MeshVersion, error)
+	labelDraftMeshVersion(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
+	UnlabelMeshVersion(ctx context.Context, meshVersionID MeshVersionID) (*MeshVersion, error)
 	createMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID, isDraft bool) (*MeshVersion, error)
 	findMeshLinks(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error)
 	copyLink(ctx context.Context, sourceLinkID LinkID, targetMeshVersionID MeshVersionID) (*Link, error)

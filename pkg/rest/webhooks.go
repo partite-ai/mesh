@@ -80,6 +80,9 @@ func (api *WebhooksAPI) handleWebhookDestinationByID(w http.ResponseWriter, r *h
 
 		requestID, err := executor(ctx, func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error) {
 			resolvedMeshID, mesh, meshVersionID, err := api.meshProvider.GetMesh(ctx, meshID, optional.Optional[int]{}, meshVersionLabel, routeID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", errors.Enhanced(err).WithCategory(errors.ErrorCategoryNotFound)
+			}
 			if err != nil {
 				log.Error(ctx, "Failed to retrieve mesh", "error", err)
 				return "", err

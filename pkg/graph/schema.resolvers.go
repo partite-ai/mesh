@@ -956,6 +956,15 @@ func (r *meshResolver) Labels(ctx context.Context, obj *configuration.Mesh) ([]s
 	).LogError(ctx, "failed to get labels for mesh", "meshID", obj.ID)
 }
 
+// VersionByLabel is the resolver for the versionByLabel field.
+func (r *meshResolver) VersionByLabel(ctx context.Context, obj *configuration.Mesh, label string) (*configuration.MeshVersion, error) {
+	version, err := r.meshVersionQueries.GetMeshVersionByLabel(ctx, obj.ID, label)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return log.Check(version, err).LogError(ctx, "failed to get mesh version by label", "meshID", obj.ID)
+}
+
 // MemoryStore is the resolver for the memoryStore field.
 func (r *meshResolver) MemoryStore(ctx context.Context, obj *configuration.Mesh) (*configuration.MemoryStore, error) {
 	if !obj.MemoryStoreID.HasValue() {
@@ -2737,6 +2746,27 @@ func (r *mutationResolver) LabelMeshVersion(ctx context.Context, meshVersionID c
 	return log.Check(
 		r.meshVersionQueries.GetMeshVersion(ctx, meshVersionID),
 	).LogError(ctx, "failed to set draft mesh version")
+}
+
+// LabelMeshDraft is the resolver for the labelMeshDraft field.
+func (r *mutationResolver) LabelMeshDraft(ctx context.Context, meshID common.EntityID[configuration.Mesh], label string) (*configuration.MeshVersion, error) {
+	version, err := r.meshVersionQueries.LabelMeshDraft(ctx, meshID, label)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, explainedNotFound(err, "mesh not found")
+	case errors.Is(err, configuration.ErrDraftChanged):
+		return nil, perrors.Enhanced(err).WithCategory(perrors.ErrorCategoryConflict).WithUserMessage("Another operation changed the mesh's draft. Try again.")
+	}
+	return log.Check(version, err).LogError(ctx, "failed to label mesh draft")
+}
+
+// UnlabelMeshVersion is the resolver for the unlabelMeshVersion field.
+func (r *mutationResolver) UnlabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error) {
+	version, err := r.meshVersionQueries.UnlabelMeshVersion(ctx, meshVersionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, explainedNotFound(err, "mesh version not found")
+	}
+	return log.Check(version, err).LogError(ctx, "failed to remove mesh version label")
 }
 
 // LabelAgentVersion is the resolver for the labelAgentVersion field.

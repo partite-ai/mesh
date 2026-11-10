@@ -66,6 +66,25 @@ WHERE
     id = :mesh_version_id
 RETURNING *;
 
+-- name: labelDraftMeshVersion
+UPDATE mesh_version
+SET
+    label = :label,
+    updated_at = NOW()
+WHERE
+    mesh_id = :mesh_id
+    AND is_draft = true
+RETURNING *;
+
+-- name: UnlabelMeshVersion
+UPDATE mesh_version
+SET
+    label = NULL,
+    updated_at = CASE WHEN label IS NULL THEN updated_at ELSE NOW() END
+WHERE
+    id = :mesh_version_id
+RETURNING *;
+
 -- name: deleteMeshVersion
 DELETE FROM 
     mesh_version
