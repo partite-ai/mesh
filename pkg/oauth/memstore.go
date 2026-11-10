@@ -10,6 +10,9 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// memExchangeLifetime is how long a MemExchangeStore keeps an exchange.
+const memExchangeLifetime = 15 * time.Minute
+
 // MemExchangeStore is an in-memory ExchangeStore with TTL cleanup. Suitable
 // for single-node mesh deployments where the OAuth flow is initiated and
 // completed by the same process.
@@ -72,7 +75,7 @@ func (s *MemExchangeStore) Store(ctx context.Context, exch *Exchange) (string, e
 	exchangeID := generateExchangeID()
 	s.store[exchangeID] = &exchangeState{
 		exch:     exch,
-		deadline: time.Now().Add(15 * time.Minute),
+		deadline: time.Now().Add(memExchangeLifetime),
 	}
 	return exchangeID, nil
 }
@@ -137,6 +140,10 @@ func (s *MemExchangeStore) Complete(ctx context.Context, exchangeID string, toke
 	exchange.token = token
 	exchange.done = true
 	return nil
+}
+
+func (s *MemExchangeStore) ExchangeLifetime() time.Duration {
+	return memExchangeLifetime
 }
 
 func (s *MemExchangeStore) Consume(ctx context.Context, exchangeID string) (*ClientInfo, *oauth2.Token, error) {

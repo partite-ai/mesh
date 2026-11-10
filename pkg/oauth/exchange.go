@@ -110,4 +110,7 @@ type ExchangeStore interface {
 	// Peek returns the same as Consume but leaves the exchange in place, so a
 	// caller can test what the exchange produced before committing to store it.
 	Peek(ctx context.Context, exchangeID string) (*ClientInfo, *oauth2.Token, error)
+
+	// ExchangeLifetime is how long the store keeps an exchange after Store.
+	ExchangeLifetime() time.Duration
 }

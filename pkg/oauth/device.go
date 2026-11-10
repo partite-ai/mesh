@@ -49,7 +49,9 @@ type DeviceAuthInfo struct {
 // BeginDeviceAuthorization performs the RFC 8628 device authorization request,
 // stores a pending Exchange (so callers can later Consume it), and starts a
 // background goroutine that polls the token endpoint until the provider
-// grants the token, denies it, or the device code expires.
+// grants the token, denies it, or the device code expires. Polling stops when
+// the store would no longer keep the exchange, whatever the provider says
+// about the device code, since a result after that has nowhere to go.
 //
 // The poller writes to the ExchangeStore via Complete or Fail when it
 // resolves. Subsequent calls to ExchangeStore.Status / Consume will see the
@@ -84,6 +86,7 @@ func BeginDeviceAuthorization(
 		return nil, fmt.Errorf("device authorization request: %w", WithoutResponseBody(err))
 	}
 
+	pollUntil := time.Now().Add(store.ExchangeLifetime())
 	exchangeID, err := store.Store(ctx, &Exchange{
 		TokenURL:     req.TokenURL,
 		ClientID:     req.ClientID,
@@ -94,10 +97,13 @@ func BeginDeviceAuthorization(
 		return nil, fmt.Errorf("store exchange: %w", err)
 	}
 
+	if resp.Expiry.IsZero() || resp.Expiry.After(pollUntil) {
+		resp.Expiry = pollUntil
+	}
+
 	// Detached context for the poller — request cancellation shouldn't
 	// terminate the in-flight flow (the user may take minutes to authorize
-	// on another device). The expiry-bounded oauth2 deadline is enforced
-	// inside DeviceAccessToken from da.Expiry.
+	// on another device). DeviceAccessToken stops polling at resp.Expiry.
 	go pollDeviceAccessToken(httpClient, cfg, store, exchangeID, resp)
 
 	return &DeviceAuthInfo{
@@ -113,6 +119,10 @@ func BeginDeviceAuthorization(
 func pollDeviceAccessToken(httpClient *http.Client, cfg *oauth2.Config, store ExchangeStore, exchangeID string, resp *oauth2.DeviceAuthResponse) {
 	ctx := context.Background()
 	token, err := cfg.DeviceAccessToken(context.WithValue(ctx, oauth2.HTTPClient, httpClient), resp)
+	if errors.Is(err, context.DeadlineExceeded) {
+		_ = store.Fail(ctx, exchangeID, "the device code expired before it was authorized")
+		return
+	}
 	if err != nil {
 		_ = store.Fail(ctx, exchangeID, WithoutResponseBody(err).Error())
 		return
