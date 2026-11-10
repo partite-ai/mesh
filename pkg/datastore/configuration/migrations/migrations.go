@@ -55,7 +55,8 @@ func newProvider(db *sql.DB, driverName string, credentialsDB *sql.DB, sealer cr
 			return moveCredentials(ctx, tx, credentialsDB, sealer)
 		},
 	}, nil)
-	return goose.NewProvider("", db, files, goose.WithStore(store), goose.WithGoMigrations(moveCredentials))
+	digestArtifacts := goose.NewGoMigration(particleArtifactsDigested, &goose.GoFunc{RunTx: digestParticleArtifacts}, nil)
+	return goose.NewProvider("", db, files, goose.WithStore(store), goose.WithGoMigrations(moveCredentials, digestArtifacts))
 }
 
 // moveCredentials moves the credentials into credentialsDB and commits them

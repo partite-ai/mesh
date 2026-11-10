@@ -3534,7 +3534,7 @@ type ParticleArtifact
 
   tools: [ParticleTool!]!
   "SHA-256 hex digest of the uploaded .particle file."
-  sha256: String!
+  sha256: String! @goField(name: "ArtifactSHA256")
   createdAt: Time!
 }
 

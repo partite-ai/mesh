@@ -53,6 +53,7 @@ func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Co
 	sqlText__ += "version, "
 	sqlText__ += "manifest_json, "
 	sqlText__ += "artifact_bytes, "
+	sqlText__ += "artifact_sha256, "
 	sqlText__ += "created_at "
 	sqlText__ += ") VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("name", params.Name)
@@ -67,8 +68,11 @@ func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Co
 	sqlText__ += vars__.CreatePlaceholder("artifact_bytes", params.ArtifactBytes)
 	sqlText__ += " "
 	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("artifact_sha256", params.ArtifactSHA256)
+	sqlText__ += " "
+	sqlText__ += ", "
 	sqlText__ += "NOW() "
-	sqlText__ += ") RETURNING id, name, version, manifest_json, created_at; "
+	sqlText__ += ") RETURNING id, name, version, manifest_json, artifact_sha256, created_at; "
 
 	var result__ ParticleArtifact
 
@@ -114,6 +118,9 @@ func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Co
 
 				case "artifact_bytes":
 					targets__[i__] = &result__.ArtifactBytes
+
+				case "artifact_sha256":
+					targets__[i__] = &result__.ArtifactSHA256
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -206,7 +213,7 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifact(ctx context.Conte
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT id, name, version, manifest_json, created_at "
+	sqlText__ += "SELECT id, name, version, manifest_json, artifact_sha256, created_at "
 	sqlText__ += "FROM particle_artifact "
 	sqlText__ += "WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -257,6 +264,9 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifact(ctx context.Conte
 
 				case "artifact_bytes":
 					targets__[i__] = &result__.ArtifactBytes
+
+				case "artifact_sha256":
+					targets__[i__] = &result__.ArtifactSHA256
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -298,7 +308,7 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifactWithBytes(ctx cont
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT id, name, version, manifest_json, artifact_bytes, created_at "
+	sqlText__ += "SELECT id, name, version, manifest_json, artifact_bytes, artifact_sha256, created_at "
 	sqlText__ += "FROM particle_artifact "
 	sqlText__ += "WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
@@ -349,6 +359,9 @@ func (q *generatedParticleArtifactQueries) GetParticleArtifactWithBytes(ctx cont
 
 				case "artifact_bytes":
 					targets__[i__] = &result__.ArtifactBytes
+
+				case "artifact_sha256":
+					targets__[i__] = &result__.ArtifactSHA256
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt

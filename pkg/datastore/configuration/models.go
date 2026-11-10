@@ -1058,7 +1058,10 @@ type ParticleArtifact struct {
 	Version       string             `modelg:"immutable"`
 	ManifestJSON  []byte             `modelg:"immutable"`
 	ArtifactBytes []byte             `modelg:"immutable"`
-	CreatedAt     time.Time          `modelg:"computed"`
+	// ArtifactSHA256 is the hex SHA-256 digest of ArtifactBytes, written when
+	// the artifact is uploaded.
+	ArtifactSHA256 string    `modelg:"immutable" db:"artifact_sha256"`
+	CreatedAt      time.Time `modelg:"computed"`
 }
 
 type particleArtifactQueries interface {

@@ -1,7 +1,11 @@
 package graph
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"reflect"
 	"strings"
 	"testing"
@@ -283,8 +287,8 @@ func TestMemoryScopeChangeKeepsItsModelProfiles(t *testing.T) {
 	}
 }
 
-// An artifact reports the SHA-256 of its file, and an install the name and
-// method of each credential configured on it, in name order.
+// An uploaded artifact keeps the SHA-256 of its file, and an install reports
+// the name and method of each credential configured on it, in name order.
 func TestParticleHashAndCredentials(t *testing.T) {
 	r, _ := configTestResolver(t)
 	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
@@ -293,18 +297,29 @@ func TestParticleHashAndCredentials(t *testing.T) {
 	}
 	defer done()
 
-	artifact, err := r.particleArtifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-		Name: "hello", Version: "1.0.0", ManifestJSON: []byte(`{}`), ArtifactBytes: []byte("abc"),
-	})
+	var file bytes.Buffer
+	zw := zip.NewWriter(&file)
+	manifest, err := zw.Create("manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := r.ParticleArtifact().Sha256(ctx, &configuration.ParticleArtifact{ID: artifact.ID})
+	if _, err := manifest.Write([]byte(`{"name":"hello","version":"1.0.0"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	uploaded, err := r.Mutation().UploadParticleArtifact(ctx, graphql.Upload{File: bytes.NewReader(file.Bytes())})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; sum != want {
-		t.Errorf("sha256 = %s, want %s", sum, want)
+	read, err := r.particleArtifactQueries.GetParticleArtifact(ctx, uploaded.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(file.Bytes())
+	if want := hex.EncodeToString(digest[:]); uploaded.ArtifactSHA256 != want || read.ArtifactSHA256 != want {
+		t.Errorf("sha256 = %s on upload, %s when read; want %s", uploaded.ArtifactSHA256, read.ArtifactSHA256, want)
 	}
 
 	install := &configuration.InstalledParticle{ID: 7}

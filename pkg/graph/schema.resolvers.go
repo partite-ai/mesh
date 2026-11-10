@@ -3595,11 +3595,13 @@ func (r *mutationResolver) UploadParticleArtifact(ctx context.Context, bytes gra
 	if err != nil {
 		return nil, err
 	}
+	sum := sha256.Sum256(data)
 	return r.particleArtifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-		Name:          manifest.Name,
-		Version:       manifest.Version,
-		ManifestJSON:  manifestBytes,
-		ArtifactBytes: data,
+		Name:           manifest.Name,
+		Version:        manifest.Version,
+		ManifestJSON:   manifestBytes,
+		ArtifactBytes:  data,
+		ArtifactSHA256: hex.EncodeToString(sum[:]),
 	})
 }
 
@@ -5017,16 +5019,6 @@ func (r *particleArtifactResolver) Tools(ctx context.Context, obj *configuration
 		})
 	}
 	return out, nil
-}
-
-// Sha256 is the resolver for the sha256 field.
-func (r *particleArtifactResolver) Sha256(ctx context.Context, obj *configuration.ParticleArtifact) (string, error) {
-	withBytes, err := r.particleArtifactQueries.GetParticleArtifactWithBytes(ctx, obj.ID)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(withBytes.ArtifactBytes)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 // AgentMeshCount is the resolver for the agentMeshCount field.

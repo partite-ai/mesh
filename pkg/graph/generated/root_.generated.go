@@ -1365,15 +1365,15 @@ type ComplexityRoot struct {
 	}
 
 	ParticleArtifact struct {
-		Capabilities func(childComplexity int) int
-		CreatedAt    func(childComplexity int) int
-		Credentials  func(childComplexity int) int
-		Description  func(childComplexity int) int
-		ID           func(childComplexity int) int
-		Name         func(childComplexity int) int
-		Sha256       func(childComplexity int) int
-		Tools        func(childComplexity int) int
-		Version      func(childComplexity int) int
+		ArtifactSHA256 func(childComplexity int) int
+		Capabilities   func(childComplexity int) int
+		CreatedAt      func(childComplexity int) int
+		Credentials    func(childComplexity int) int
+		Description    func(childComplexity int) int
+		ID             func(childComplexity int) int
+		Name           func(childComplexity int) int
+		Tools          func(childComplexity int) int
+		Version        func(childComplexity int) int
 	}
 
 	ParticleArtifactCredential struct {
@@ -8222,6 +8222,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ParticleApiKeyLocation.Scheme(childComplexity), true
 
+	case "ParticleArtifact.sha256":
+		if e.ComplexityRoot.ParticleArtifact.ArtifactSHA256 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleArtifact.ArtifactSHA256(childComplexity), true
+
 	case "ParticleArtifact.capabilities":
 		if e.ComplexityRoot.ParticleArtifact.Capabilities == nil {
 			break
@@ -8263,13 +8270,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ParticleArtifact.Name(childComplexity), true
-
-	case "ParticleArtifact.sha256":
-		if e.ComplexityRoot.ParticleArtifact.Sha256 == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ParticleArtifact.Sha256(childComplexity), true
 
 	case "ParticleArtifact.tools":
 		if e.ComplexityRoot.ParticleArtifact.Tools == nil {
@@ -14470,7 +14470,7 @@ type ParticleArtifact
 
   tools: [ParticleTool!]!
   "SHA-256 hex digest of the uploaded .particle file."
-  sha256: String!
+  sha256: String! @goField(name: "ArtifactSHA256")
   createdAt: Time!
 }
 
