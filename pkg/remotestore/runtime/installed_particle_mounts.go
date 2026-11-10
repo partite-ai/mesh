@@ -28,9 +28,9 @@ type RemoteInstalledParticleMountsResolver struct {
 // NewRemoteInstalledParticleMountsResolver constructs the resolver.
 // fsBackend may be nil for builds that don't enable the filestore, as
 // with workspace.NewRegistry.
-func NewRemoteInstalledParticleMountsResolver(serverURL *url.URL, apiToken string, fsBackend filestore.Backend, kvq conversation.WorkspaceKVQueries) *RemoteInstalledParticleMountsResolver {
+func NewRemoteInstalledParticleMountsResolver(serverURL *url.URL, apiToken string, cache *ConfigCache, fsBackend filestore.Backend, kvq conversation.WorkspaceKVQueries) *RemoteInstalledParticleMountsResolver {
 	return &RemoteInstalledParticleMountsResolver{
-		rsc:       &remoteStoreClient{baseURL: serverURL, apiToken: apiToken},
+		rsc:       &remoteStoreClient{baseURL: serverURL, apiToken: apiToken, cache: cache},
 		fsBackend: fsBackend,
 		kvq:       kvq,
 	}

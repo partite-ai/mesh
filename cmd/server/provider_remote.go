@@ -32,9 +32,10 @@ type remoteConfigProvider struct {
 	credentials credential.Service
 	serverURL   *url.URL
 	apiToken    string
-	// boundarySource fetches the boundaries that apply, for both the checks
-	// of the conversation API and the meshes conversations run, so they share
-	// one cache.
+	// configCache keeps what the cloud sent for the configuration, for every
+	// reader of it. boundarySource fetches the boundaries that apply, for both
+	// the checks of the conversation API and the meshes conversations run.
+	configCache    *remoteruntime.ConfigCache
 	boundarySource *remoteruntime.BoundarySource
 
 	// mcpConnectionStore reads connections and their subscriptions over HTTP, and
@@ -55,8 +56,10 @@ type remoteConfigProvider struct {
 
 // newRemoteConfigProvider returns the provider of a mesh configured from the
 // cloud at cloudBaseURL, which it reaches with the API key token
-// apiToken. Particle code is cached in blobCacheDir, or in the default
-// data directory when it is empty.
+// apiToken. Particle code is cached in blobCacheDir, and configuration in
+// configCacheDir, each in the default data directory when it is empty.
+// Configuration is used for configCacheTTL, and after that while it is fetched
+// again when staleWhileRevalidate is on.
 func newRemoteConfigProvider(
 	ctx context.Context,
 	cloudBaseURL string,
@@ -68,7 +71,9 @@ func newRemoteConfigProvider(
 	webhookRuntime *webhook.Runtime,
 	filestoreBackend filestore.Backend,
 	memorySettings memorySettings,
-	boundaryCacheTTL time.Duration,
+	configCacheTTL time.Duration,
+	staleWhileRevalidate bool,
+	configCacheDir string,
 ) (_ *remoteConfigProvider, err error) {
 	cloudURL, err := url.Parse(cloudBaseURL)
 	if err != nil {
@@ -92,13 +97,29 @@ func newRemoteConfigProvider(
 		blobCache = disk
 	}
 
-	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiToken, blobCache)
+	if configCacheDir == "" {
+		configCacheDir, err = defaultDataDir(filepath.Join("cloud", "configuration"))
+		if err != nil {
+			return nil, fmt.Errorf("default configuration cache dir: %w", err)
+		}
+	}
+	configCache, err := remoteruntime.NewConfigCache(configCacheTTL, staleWhileRevalidate, configCacheDir)
+	if err != nil {
+		// Keeping configuration on disk is best-effort, as for particle code.
+		log.Warn(ctx, "configuration cache directory unavailable; keeping configuration only in memory", "dir", configCacheDir, "error", err)
+		configCache, err = remoteruntime.NewConfigCache(configCacheTTL, staleWhileRevalidate, "")
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiToken, configCache, blobCache)
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:      engine,
 		Credentials: credentials,
 		// Workspace configuration lives in the cloud; the data stays on
 		// this mesh.
-		InstalledParticleMountsResolver: remoteruntime.NewRemoteInstalledParticleMountsResolver(serverURL, apiToken,
+		InstalledParticleMountsResolver: remoteruntime.NewRemoteInstalledParticleMountsResolver(serverURL, apiToken, configCache,
 			filestoreBackend, conversation.NewWorkspaceKVQueries(db)),
 		Loader:          particleLoader,
 		ToolCallTimeout: particleToolCallTimeout,
@@ -113,7 +134,7 @@ func newRemoteConfigProvider(
 	}()
 
 	held, err := memorySettings.openMemory(ctx,
-		remoteruntime.NewMemoryConfiguration(serverURL, apiToken, credentials))
+		remoteruntime.NewMemoryConfiguration(serverURL, apiToken, configCache, credentials))
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +143,8 @@ func newRemoteConfigProvider(
 		credentials:     credentials,
 		serverURL:       serverURL,
 		apiToken:        apiToken,
-		boundarySource:  remoteruntime.NewBoundarySource(serverURL, apiToken, boundaryCacheTTL),
+		configCache:     configCache,
+		boundarySource:  remoteruntime.NewBoundarySource(serverURL, apiToken, configCache),
 		particleService: particleService,
 		particleLoader:  particleLoader,
 		memoryService:   held,
@@ -139,6 +161,7 @@ func (p *remoteConfigProvider) McpConnectionStore(mcpRequestStore mcp.QueueReque
 	p.mcpConnectionStore = remoteruntime.NewMcpConnectionStore(
 		p.serverURL,
 		p.apiToken,
+		p.configCache,
 		p.credentials,
 		mcpRequestStore,
 		relaySessionStore,
@@ -165,6 +188,7 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 	return remoteruntime.NewMeshProvider(
 		p.serverURL,
 		p.apiToken,
+		p.configCache,
 		mcpGateway,
 		p.db,
 		p.credentials,
@@ -183,7 +207,7 @@ func (p *remoteConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp
 }
 
 func (p *remoteConfigProvider) AccessPointResolver() accesspoint.Resolver {
-	return remoteruntime.NewAccessPointResolver(p.serverURL, p.apiToken)
+	return remoteruntime.NewAccessPointResolver(p.serverURL, p.apiToken, p.configCache)
 }
 
 func (p *remoteConfigProvider) BoundarySource() rest.BoundarySource {
@@ -205,6 +229,7 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 	return remoteruntime.NewWebhookDestinationResolver(
 		p.serverURL,
 		p.apiToken,
+		p.configCache,
 		p.db,
 		p.blobCache,
 		p.credentials,

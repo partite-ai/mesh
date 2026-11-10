@@ -4,11 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"sync"
-	"time"
 
 	"github.com/partite-ai/mesh/pkg/boundary"
-	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 )
 
@@ -17,33 +14,14 @@ import (
 type BoundarySource struct {
 	rsc      *remoteStoreClient
 	compiled *boundary.Cache
-	// ttl bounds how stale cached boundaries may be, so a change reaches this
-	// node within ttl while a busy mesh costs one round trip per ttl rather
-	// than per check. Zero fetches them for every check.
-	ttl time.Duration
-
-	mu       sync.Mutex
-	resolved map[resolvedKey]resolvedTarget
 }
 
-type resolvedKey struct {
-	meshVersionID, routeID, accessPointID string
-}
-
-type resolvedTarget struct {
-	mesh            boundary.Mesh
-	route           *boundary.Route
-	accessPointTags []*common.Tag
-	boundaries      []*boundary.Boundary
-	at              time.Time
-}
-
-func NewBoundarySource(serverURL *url.URL, apiToken string, ttl time.Duration) *BoundarySource {
+// NewBoundarySource returns a source that keeps the boundary targets it
+// fetched in cache.
+func NewBoundarySource(serverURL *url.URL, apiToken string, cache *ConfigCache) *BoundarySource {
 	return &BoundarySource{
-		rsc:      &remoteStoreClient{baseURL: serverURL, apiToken: apiToken},
+		rsc:      &remoteStoreClient{baseURL: serverURL, apiToken: apiToken, cache: cache},
 		compiled: boundary.NewCache(),
-		ttl:      ttl,
-		resolved: map[resolvedKey]resolvedTarget{},
 	}
 }
 
@@ -53,14 +31,6 @@ func NewBoundarySource(serverURL *url.URL, apiToken string, ttl time.Duration) *
 // was created through. routeID and accessPointID are empty when there is
 // none.
 func (s *BoundarySource) ResolveBoundaryTarget(ctx context.Context, meshVersionID, routeID, accessPointID string, caller boundary.Caller) (boundary.Mesh, *boundary.Route, boundary.CallerAttributes, []*boundary.Boundary, error) {
-	key := resolvedKey{meshVersionID: meshVersionID, routeID: routeID, accessPointID: accessPointID}
-	s.mu.Lock()
-	cached, ok := s.resolved[key]
-	s.mu.Unlock()
-	if ok && time.Since(cached.at) < s.ttl {
-		return cached.mesh, cached.route, boundary.NewCallerAttributes(caller, accessPointID, cached.accessPointTags), cached.boundaries, nil
-	}
-
 	query := url.Values{"mesh_version_id": {meshVersionID}}
 	if routeID != "" {
 		query.Set("route_id", routeID)
@@ -83,9 +53,5 @@ func (s *BoundarySource) ResolveBoundaryTarget(ctx context.Context, meshVersionI
 		}
 		boundaries = append(boundaries, compiled)
 	}
-
-	s.mu.Lock()
-	s.resolved[key] = resolvedTarget{mesh: stored.Mesh, route: stored.Route, accessPointTags: stored.AccessPointTags, boundaries: boundaries, at: time.Now()}
-	s.mu.Unlock()
 	return stored.Mesh, stored.Route, boundary.NewCallerAttributes(caller, accessPointID, stored.AccessPointTags), boundaries, nil
 }

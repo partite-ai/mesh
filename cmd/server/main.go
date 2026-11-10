@@ -84,12 +84,20 @@ type config struct {
 	// instance is kept.
 	WebhookHandlerIdleTimeout time.Duration `env:"WEBHOOK_HANDLER_IDLE_TIMEOUT" default:"1m"`
 	McpQueueDBPoolSize        int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
-	// BoundaryCacheTTL is how long a mesh with cloud config keeps the
-	// boundaries it fetched for a mesh version, route and access point. A
-	// change to a boundary reaches it within this long. Zero fetches them for
-	// every check.
-	BoundaryCacheTTL time.Duration `env:"BOUNDARY_CACHE_TTL" default:"5s"`
-	RequireAuth      bool          `env:"REQUIRE_AUTH" default:"false"`
+	// CloudConfigCacheTTL is how long a mesh with cloud config uses what the
+	// cloud sent for its configuration before asking again. A change made in
+	// the cloud reaches the mesh within about this long. Credentials are never
+	// kept.
+	CloudConfigCacheTTL time.Duration `env:"CLOUD_CONFIG_CACHE_TTL" default:"30s"`
+	// CloudConfigStaleWhileRevalidate has a mesh with cloud config keep using
+	// configuration older than CLOUD_CONFIG_CACHE_TTL while it asks the cloud
+	// again in the background. Off, a request waits for the cloud's answer.
+	CloudConfigStaleWhileRevalidate bool `env:"CLOUD_CONFIG_STALE_WHILE_REVALIDATE" default:"true"`
+	// CloudConfigCacheDir is where a mesh with cloud config keeps what the
+	// cloud sent for its configuration, to use when it restarts while the
+	// cloud can't be reached. Empty uses the default data directory.
+	CloudConfigCacheDir string `env:"CLOUD_CONFIG_CACHE_DIR" default:""`
+	RequireAuth         bool   `env:"REQUIRE_AUTH" default:"false"`
 	// CORSAllowedOrigins and AllowedHosts only matter while REQUIRE_AUTH is
 	// off. Pages on loopback origins may always call the server, and loopback
 	// names and IP addresses are always accepted as the Host.
@@ -357,7 +365,7 @@ func run(ctx context.Context) error {
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, filestoreBackend,
-			memorySettings, conf.BoundaryCacheTTL)
+			memorySettings, conf.CloudConfigCacheTTL, conf.CloudConfigStaleWhileRevalidate, conf.CloudConfigCacheDir)
 	}
 	if err != nil {
 		return err

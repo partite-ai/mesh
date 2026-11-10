@@ -6,38 +6,29 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sync"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 )
 
-// accessPointTTL bounds how stale a cached access point may be, so a change to
-// its targets or issuers reaches this node within a few seconds while a busy
-// access point costs one round trip per few seconds rather than per request.
-const accessPointTTL = 5 * time.Second
-
 // AccessPointResolver reads access points from the configuration server.
 // Client secrets are checked there, never here.
 type AccessPointResolver struct {
-	rsc *remoteStoreClient
-
-	mu           sync.Mutex
-	accessPoints map[string]cachedAccessPoint
-}
-
-type cachedAccessPoint struct {
-	accessPoint *accesspoint.AccessPoint
-	fetched     time.Time
+	// accessPoints reads access points, keeping them in a cache. clients reads
+	// clients, which are never kept.
+	accessPoints *remoteStoreClient
+	clients      *remoteStoreClient
 }
 
 var _ accesspoint.Resolver = (*AccessPointResolver)(nil)
 
-func NewAccessPointResolver(serverURL *url.URL, apiToken string) *AccessPointResolver {
+// NewAccessPointResolver returns a resolver that keeps the access points it
+// fetched in cache.
+func NewAccessPointResolver(serverURL *url.URL, apiToken string, cache *ConfigCache) *AccessPointResolver {
 	return &AccessPointResolver{
-		rsc:          &remoteStoreClient{baseURL: serverURL, apiToken: apiToken},
-		accessPoints: map[string]cachedAccessPoint{},
+		accessPoints: &remoteStoreClient{baseURL: serverURL, apiToken: apiToken, cache: cache},
+		clients:      &remoteStoreClient{baseURL: serverURL, apiToken: apiToken},
 	}
 }
 
@@ -52,15 +43,8 @@ func (s *AccessPointResolver) ResolveAccessPoint(ctx context.Context, id string)
 }
 
 func (s *AccessPointResolver) getAccessPoint(ctx context.Context, id string) (*accesspoint.AccessPoint, error) {
-	s.mu.Lock()
-	cached, ok := s.accessPoints[id]
-	s.mu.Unlock()
-	if ok && time.Since(cached.fetched) < accessPointTTL {
-		return cached.accessPoint, nil
-	}
-
 	var fetched remotestore.AccessPoint
-	err := s.rsc.Get(ctx, requestInfo{
+	err := s.accessPoints.Get(ctx, requestInfo{
 		Path:   fmt.Sprintf("/accesspoints/%s", url.PathEscape(id)),
 		Target: &fetched,
 	})
@@ -85,16 +69,12 @@ func (s *AccessPointResolver) getAccessPoint(ctx context.Context, id string) (*a
 			JWKS:     issuer.JWKS,
 		})
 	}
-
-	s.mu.Lock()
-	s.accessPoints[id] = cachedAccessPoint{accessPoint: accessPoint, fetched: time.Now()}
-	s.mu.Unlock()
 	return accessPoint, nil
 }
 
 func (s *AccessPointResolver) ResolveClient(ctx context.Context, accessPointID, clientID, secret string) (accesspoint.ClientExecutor, error) {
 	var resolved remotestore.AccessPointClient
-	err := s.rsc.Post(ctx, requestInfo{
+	err := s.clients.Post(ctx, requestInfo{
 		Path:   fmt.Sprintf("/accesspoints/%s/clients/resolve", url.PathEscape(accessPointID)),
 		Target: &resolved,
 	}, remotestore.AccessPointClientPresentation{ClientID: clientID, Secret: secret})
@@ -109,7 +89,7 @@ func (s *AccessPointResolver) ResolveClient(ctx context.Context, accessPointID, 
 
 func (s *AccessPointResolver) ResolveClientForAuthorization(ctx context.Context, accessPointID, clientID string) (accesspoint.ClientExecutor, error) {
 	var resolved remotestore.AccessPointClient
-	err := s.rsc.Get(ctx, requestInfo{
+	err := s.clients.Get(ctx, requestInfo{
 		Path:   fmt.Sprintf("/accesspoints/%s/clients/%s", url.PathEscape(accessPointID), url.PathEscape(clientID)),
 		Target: &resolved,
 	})

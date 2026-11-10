@@ -3,16 +3,30 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 )
+
+// requestTimeout bounds one request to the cloud, other than a download of
+// artifact bytes.
+const requestTimeout = 30 * time.Second
+
+// artifactDownloadTimeout bounds one download of artifact bytes, which can be
+// large.
+const artifactDownloadTimeout = 5 * time.Minute
 
 type remoteStoreClient struct {
 	baseURL  *url.URL
 	apiToken string
+	// cache keeps the responses of Get, or is nil to fetch each one.
+	cache *ConfigCache
 }
 
 // statusError is a response from the remote store that was not 200 OK.
@@ -38,31 +52,66 @@ func (ri requestInfo) toURL(base *url.URL) string {
 }
 
 func (c *remoteStoreClient) Get(ctx context.Context, r requestInfo) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.toURL(c.baseURL), nil)
+	var body []byte
+	var err error
+	if c.cache == nil {
+		body, err = c.getJSON(ctx, r)
+	} else {
+		body, err = c.cache.response(ctx, c.cacheKey(r), func(ctx context.Context) ([]byte, error) {
+			return c.getJSON(ctx, r)
+		})
+	}
 	if err != nil {
-		return fmt.Errorf("error creating request: %w", err)
+		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.apiToken)
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("error fetching: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return &statusError{code: resp.StatusCode}
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(r.Target); err != nil {
+	if err := json.Unmarshal(body, r.Target); err != nil {
 		return fmt.Errorf("error decoding response body: %w", err)
 	}
 	return nil
 }
 
+// cacheKey is what the response to r is kept under. It holds a hash of the API
+// token, so a mesh given a token of another organization never uses what was
+// kept for the first.
+func (c *remoteStoreClient) cacheKey(r requestInfo) string {
+	token := sha256.Sum256([]byte(c.apiToken))
+	return hex.EncodeToString(token[:]) + " " + r.toURL(c.baseURL)
+}
+
+// getJSON fetches the JSON body of the response to r.
+func (c *remoteStoreClient) getJSON(ctx context.Context, r requestInfo) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.toURL(c.baseURL), nil)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiToken)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("error fetching: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, &statusError{code: resp.StatusCode}
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("error reading response body: %w", err)
+	}
+	if !json.Valid(body) {
+		return nil, errors.New("error decoding response body: not JSON")
+	}
+	return body, nil
+}
+
 // GetRaw is Get without JSON decoding — used for endpoints that return raw
 // bytes (e.g. particle artifact tarballs).
 func (c *remoteStoreClient) GetRaw(ctx context.Context, r requestInfo) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, artifactDownloadTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.toURL(c.baseURL), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request: %w", err)
@@ -87,6 +136,8 @@ func (c *remoteStoreClient) GetRaw(ctx context.Context, r requestInfo) ([]byte, 
 }
 
 func (c *remoteStoreClient) Post(ctx context.Context, r requestInfo, body any) error {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	var bodyContent io.Reader
 	if body != nil {
 		jsonBody, err := json.Marshal(body)

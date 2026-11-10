@@ -116,7 +116,7 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 	if err != nil {
 		t.Fatalf("parse the server url: %v", err)
 	}
-	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "prt_ak_KID_secret", credential.NewStoreService(credential.NewMemoryStore(), nil)), &asked
+	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "prt_ak_KID_secret", nil, credential.NewStoreService(credential.NewMemoryStore(), nil)), &asked
 }
 
 // A mesh configured from the cloud reads one store over HTTP, and reads it as

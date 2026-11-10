@@ -260,9 +260,7 @@ func (s *agentStep) Commit(ctx context.Context) error {
 		if !st.StepDue() {
 			return checkpoint.ErrNotDue
 		}
-		if err := s.trace.Flush(ctx); err != nil {
-			return fmt.Errorf("failed to write the trace of a call: %w", err)
-		}
+		s.trace.Flush(ctx)
 		if s.err != nil {
 			return s.commitError(ctx, n)
 		}

@@ -30,12 +30,13 @@ type WebhookDestinationResolver struct {
 // NewWebhookDestinationResolver returns a resolver that reads webhook
 // destinations from the cloud. A webhook's conversation and request are
 // written to db, the mesh's own database. Handler code is fetched through
-// cache, which may be nil. Handler secrets are read through credentials.
+// blobCache, which may be nil. Handler secrets are read through credentials.
 func NewWebhookDestinationResolver(
 	serverURL *url.URL,
 	apiToken string,
+	configCache *ConfigCache,
 	db *tx.DB,
-	cache BlobCache,
+	blobCache BlobCache,
 	credentials credential.Service,
 	webhookRuntime *webhook.Runtime,
 ) *WebhookDestinationResolver {
@@ -43,9 +44,10 @@ func NewWebhookDestinationResolver(
 		rsc: &remoteStoreClient{
 			baseURL:  serverURL,
 			apiToken: apiToken,
+			cache:    configCache,
 		},
 		db:             db,
-		cache:          cache,
+		cache:          blobCache,
 		credentials:    credentials,
 		webhookRuntime: webhookRuntime,
 	}

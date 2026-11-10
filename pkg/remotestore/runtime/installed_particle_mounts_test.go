@@ -34,7 +34,7 @@ func TestRemoteInstalledParticleMountsResolver(t *testing.T) {
 	defer srv.Close()
 	base, _ := url.Parse(srv.URL)
 
-	resolver := NewRemoteInstalledParticleMountsResolver(base, "prt_ak_KEY_secret", nil, conversation.WorkspaceKVQueries{})
+	resolver := NewRemoteInstalledParticleMountsResolver(base, "prt_ak_KEY_secret", nil, nil, conversation.WorkspaceKVQueries{})
 	ipm, err := resolver.Resolve(t.Context(), "ipt_one")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)

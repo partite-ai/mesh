@@ -23,11 +23,15 @@ func accessPointResolverAgainst(t *testing.T, handler http.Handler) *AccessPoint
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewAccessPointResolver(serverURL.JoinPath("/remotestore/configuration/"), "prt_ak_KEY_secret")
+	cache, err := NewConfigCache(time.Minute, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewAccessPointResolver(serverURL.JoinPath("/remotestore/configuration/"), "prt_ak_KEY_secret", cache)
 }
 
-// An access point is read from the configuration server, kept for a few
-// seconds, and reported missing when the server has none.
+// An access point is read from the configuration server, kept in the cache,
+// and reported missing when the server has none.
 func TestRemoteAccessPoint(t *testing.T) {
 	var fetches atomic.Int32
 	resolver := accessPointResolverAgainst(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

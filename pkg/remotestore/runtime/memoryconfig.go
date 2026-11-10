@@ -28,11 +28,12 @@ var _ memory.Configuration = (*MemoryConfiguration)(nil)
 
 // NewMemoryConfiguration returns the configuration of memory as the cloud holds
 // it.
-func NewMemoryConfiguration(serverURL *url.URL, apiToken string, credentials credential.Service) *MemoryConfiguration {
+func NewMemoryConfiguration(serverURL *url.URL, apiToken string, cache *ConfigCache, credentials credential.Service) *MemoryConfiguration {
 	return &MemoryConfiguration{
 		rsc: remoteStoreClient{
 			baseURL:  serverURL,
 			apiToken: apiToken,
+			cache:    cache,
 		},
 		credentials: credentials,
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -60,11 +61,13 @@ func (d *Deferred) Context(ctx context.Context) context.Context {
 }
 
 // Flush writes what was kept through the provider of ctx, in the order it was
-// traced.
-func (d *Deferred) Flush(ctx context.Context) error {
+// traced. As with the rest of tracing, a failure to write is logged and does
+// not fail the work being traced. A model trace whose message failed is
+// skipped.
+func (d *Deferred) Flush(ctx context.Context) {
 	provider, ok := providerFromContext(ctx)
 	if !ok || provider == nil {
-		return nil
+		return
 	}
 	ids := make(map[EncodedTraceMessageID]EncodedTraceMessageID)
 	for _, r := range d.records {
@@ -73,25 +76,24 @@ func (d *Deferred) Flush(ctx context.Context) error {
 			m := r.message
 			id, err := provider.createTraceMessage(ctx, m.hopID, m.role, m.parts, m.isError, m.errorMessage)
 			if err != nil {
-				return err
+				log.Error(ctx, "failed to write a trace message", "error", err)
+				continue
 			}
 			ids[m.id] = id
 		case r.model != nil:
 			m := r.model
 			id, ok := ids[m.TraceMessageID]
 			if !ok {
-				return fmt.Errorf("model trace for unknown message %s", m.TraceMessageID)
+				continue
 			}
 			record := *m
 			record.TraceMessageID = id
-			err := provider.createModelTrace(ctx, &record)
-			if err != nil {
-				return err
+			if err := provider.createModelTrace(ctx, &record); err != nil {
+				log.Error(ctx, "failed to write a model trace", "error", err)
 			}
 		}
 	}
 	d.records = nil
-	return nil
 }
 
 var errDeferredRead = errors.New("trace: reads are not available while tracing is deferred")

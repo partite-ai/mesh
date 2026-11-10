@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"testing"
@@ -28,9 +29,7 @@ func TestDeferredUserMessageKeepsToolURLs(t *testing.T) {
 	if len(provider.messages) != 0 {
 		t.Fatal("message saved before flush")
 	}
-	if err := deferred.Flush(ctx); err != nil {
-		t.Fatal(err)
-	}
+	deferred.Flush(ctx)
 	if len(provider.messages) != 1 {
 		t.Fatalf("messages = %d", len(provider.messages))
 	}
@@ -51,14 +50,19 @@ type recordedMessage struct {
 	parts serializable.Value
 }
 
-// recordingProvider keeps the messages and model traces written to it.
+// recordingProvider keeps the messages and model traces written to it. It
+// fails to write a message with the role refusedRole.
 type recordingProvider struct {
+	refusedRole trace.TraceRole
 	messages    []recordedMessage
 	modelTraces []EncodedTraceMessageID
 	modelRecord *ModelTraceRecord
 }
 
 func (p *recordingProvider) createTraceMessage(_ context.Context, hopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, _ bool, _ optional.Optional[string]) (EncodedTraceMessageID, error) {
+	if role == p.refusedRole {
+		return "", errors.New("the trace store is unreachable")
+	}
 	id := EncodedTraceMessageID(fmt.Sprintf("msg-%d", len(p.messages)+1))
 	p.messages = append(p.messages, recordedMessage{id: id, hopID: hopID, role: role, parts: parts})
 	return id, nil
@@ -118,9 +122,7 @@ func TestADeferredModelCallIsWrittenWhenFlushed(t *testing.T) {
 		t.Fatalf("the call was written before it was flushed: %+v %v", provider.messages, provider.modelTraces)
 	}
 
-	if err := deferred.Flush(ctx); err != nil {
-		t.Fatalf("flush: %v", err)
-	}
+	deferred.Flush(ctx)
 	if len(provider.messages) != 2 {
 		t.Fatalf("messages = %+v, want the user and agent messages", provider.messages)
 	}
@@ -138,9 +140,7 @@ func TestADeferredModelCallIsWrittenWhenFlushed(t *testing.T) {
 		t.Fatalf("deferred model usage or cost lost: %#v", provider.modelRecord)
 	}
 
-	if err := deferred.Flush(ctx); err != nil {
-		t.Fatalf("second flush: %v", err)
-	}
+	deferred.Flush(ctx)
 	if len(provider.messages) != 2 {
 		t.Errorf("a second flush wrote the call again")
 	}
@@ -153,10 +153,31 @@ func TestDeferringWithoutAProviderTracesNothing(t *testing.T) {
 	AgentEnd(callCtx, nil)
 
 	provider := &recordingProvider{}
-	if err := deferred.Flush(WithProvider(context.Background(), provider)); err != nil {
-		t.Fatalf("flush: %v", err)
-	}
+	deferred.Flush(WithProvider(context.Background(), provider))
 	if len(provider.messages) != 0 {
 		t.Errorf("messages = %+v, want none", provider.messages)
+	}
+}
+
+// A deferred message that fails to be written does not stop the rest, and the
+// model trace on it is skipped.
+func TestAFailedDeferredWriteSkipsOnlyWhatDependsOnIt(t *testing.T) {
+	provider := &recordingProvider{refusedRole: trace.AgentRole}
+	ctx := WithHopID(WithProvider(context.Background(), provider), "hop-1")
+	deferred := Defer(ctx)
+
+	callCtx := AgentStart(deferred.Context(context.Background()))
+	AddUserMessage(callCtx, UserMessage{Parts: []model.MessagePart{model.NewUserMessagePart(serializable.VString("hello?"))}})
+	SetModelUsage(callCtx, model.ModelUsage{ModelName: "test-model"})
+	AgentEnd(callCtx, nil)
+	nextCallCtx := AgentStart(deferred.Context(context.Background()))
+	AddUserMessage(nextCallCtx, UserMessage{Parts: []model.MessagePart{model.NewUserMessagePart(serializable.VString("again?"))}})
+
+	deferred.Flush(ctx)
+	if len(provider.messages) != 2 || provider.messages[0].role != trace.UserRole || provider.messages[1].role != trace.UserRole {
+		t.Errorf("messages = %+v, want both user messages", provider.messages)
+	}
+	if len(provider.modelTraces) != 0 {
+		t.Errorf("model traces = %v, want none on the message that failed", provider.modelTraces)
 	}
 }
