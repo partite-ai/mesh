@@ -648,7 +648,7 @@ func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Contex
 
 }
 
-func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueRequest, error) {
+func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time, after McpQueueRequestID) ([]*StalledMcpQueueRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -666,12 +666,16 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueRequests(ctx contex
 	sqlText__ += "tags, "
 	sqlText__ += "required_tool, "
 	sqlText__ += "required_tool_hash, "
-	sqlText__ += "required_capability "
+	sqlText__ += "required_capability, "
+	sqlText__ += "created_at "
 	sqlText__ += "FROM mcp_queue_request "
 	sqlText__ += "WHERE status = 0 "
 	sqlText__ += "AND (required_tool_hash IS NOT NULL OR required_capability IS NOT NULL) "
 	sqlText__ += "AND created_at < "
 	sqlText__ += vars__.CreatePlaceholder("stalled_before", stalledBefore)
+	sqlText__ += " "
+	sqlText__ += "AND id > "
+	sqlText__ += vars__.CreatePlaceholder("after", converters.EntityIDValuer(after))
 	sqlText__ += " "
 	sqlText__ += "ORDER BY id ASC "
 	sqlText__ += "LIMIT 200; "
@@ -745,6 +749,9 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueRequests(ctx contex
 
 			case "required_capability":
 				targets__[i__] = cvt__6
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {

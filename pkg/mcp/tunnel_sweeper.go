@@ -27,11 +27,16 @@ type StalledRequest struct {
 	RequiredTool       string
 	RequiredToolHash   string
 	RequiredCapability string
+
+	CreatedAt time.Time
 }
 
 // StalledRequestStore is the queue, as the sweeper uses it.
 type StalledRequestStore interface {
-	FindStalledRequests(ctx context.Context, stalledBefore time.Time) ([]*StalledRequest, error)
+	// FindStalledRequests returns a page of the requests queued before
+	// stalledBefore that nothing has claimed, in ID order after the request with
+	// ID after, or from the first when after is empty. An empty page is the end.
+	FindStalledRequests(ctx context.Context, stalledBefore time.Time, after string) ([]*StalledRequest, error)
 	FailRequest(ctx context.Context, id string, content *QueueRequest) error
 }
 
@@ -40,15 +45,21 @@ type StalledRequestStore interface {
 // relay that is part way through attaching from looking like an absence.
 const stalledAfter = time.Minute
 
-// TunnelSweeper fails queued tool calls and resource reads no attached relay can
-// serve.
+// offlineWaitLimit is how long a call waits for an offline relay to come back
+// before it is failed.
+const offlineWaitLimit = 24 * time.Hour
+
+// TunnelSweeper fails queued tool calls and resource reads nothing will serve.
 //
 // A call is pinned to the definition its arguments were built from, so one whose
 // hash nothing declares will never be claimed. That is correct while the relay
 // holding it is merely offline — the run suspends and resumes when it returns,
-// which is what the transport exists for. It is wrong once relays are attached
-// and none of them offers that definition, which is what a completed rolling
-// deploy looks like: the call would wait forever for a version that is gone.
+// which is what the transport exists for — up to offlineWaitLimit. It is wrong
+// once relays are attached and none of them offers that definition, which is
+// what a completed rolling deploy looks like: the call would wait forever for a
+// version that is gone. It is also wrong when no subscription of the connection
+// accepts the call, because the connection was deleted or its subscriptions
+// changed: nothing will ever claim it.
 //
 // Telling those apart is the whole job. When to run it is not part of it: the
 // caller decides that, and hands it a context that can already read what it
@@ -71,43 +82,52 @@ func NewTunnelSweeper(
 	}
 }
 
-// Sweep fails every stalled call that no attached relay can serve.
+// Sweep fails every stalled call that nothing will serve.
 //
 // It is run periodically rather than triggered because there is no event to
 // trigger on: a relay that crashes never detaches, its lease lapses.
 func (s *TunnelSweeper) Sweep(ctx context.Context) error {
-	stalled, err := s.store.FindStalledRequests(ctx, time.Now().Add(-stalledAfter))
-	if err != nil {
-		return fmt.Errorf("failed to read stalled requests: %w", err)
-	}
+	now := time.Now()
 
 	// One connection's subscriptions and declarations are read once, however many
 	// of its calls are stalled.
 	live := make(map[string]*liveConnection, 4)
-	for _, call := range stalled {
-		connection, ok := live[call.ConnectionID]
-		if !ok {
-			connection, err = s.readConnection(ctx, call.ConnectionID)
-			if err != nil {
-				log.Info(ctx, "could not read a connection while sweeping",
-					"connectionID", call.ConnectionID, "error", err)
+	after := ""
+	for {
+		stalled, err := s.store.FindStalledRequests(ctx, now.Add(-stalledAfter), after)
+		if err != nil {
+			return fmt.Errorf("failed to read stalled requests: %w", err)
+		}
+		if len(stalled) == 0 {
+			return nil
+		}
+		after = stalled[len(stalled)-1].ID
+
+		for _, call := range stalled {
+			connection, ok := live[call.ConnectionID]
+			if !ok {
+				connection, err = s.readConnection(ctx, call.ConnectionID)
+				if err != nil {
+					log.Info(ctx, "could not read a connection while sweeping",
+						"connectionID", call.ConnectionID, "error", err)
+					continue
+				}
+				live[call.ConnectionID] = connection
+			}
+
+			text := connection.failureMessage(call, now)
+			if text == "" {
 				continue
 			}
-			live[call.ConnectionID] = connection
-		}
 
-		if connection.canServe(call) {
-			continue
-		}
-
-		log.Info(ctx, "failing a request no attached relay can serve",
-			"connectionID", call.ConnectionID, "tool", call.RequiredTool, "capability", call.RequiredCapability)
-		if err := s.fail(ctx, call); err != nil {
-			log.Error(ctx, "failed to answer a stalled request",
-				"connectionID", call.ConnectionID, "tool", call.RequiredTool, "capability", call.RequiredCapability, "error", err)
+			log.Info(ctx, "failing a request nothing will serve",
+				"connectionID", call.ConnectionID, "tool", call.RequiredTool, "capability", call.RequiredCapability, "reason", text)
+			if err := s.fail(ctx, call, text); err != nil {
+				log.Error(ctx, "failed to answer a stalled request",
+					"connectionID", call.ConnectionID, "tool", call.RequiredTool, "capability", call.RequiredCapability, "error", err)
+			}
 		}
 	}
-	return nil
 }
 
 // liveConnection is what one connection currently offers, per subscription.
@@ -152,13 +172,17 @@ func (s *TunnelSweeper) readConnection(ctx context.Context, connectionID string)
 	return live, nil
 }
 
-// canServe reports whether this request should keep waiting.
+// failureMessage returns the error a stalled call is answered with, or "" while
+// it should keep waiting.
 //
-// It keeps waiting unless every subscription it matches has a relay attached and
-// none of them declares its definition, or the capability a read needs. One matching subscription with nothing
-// attached is enough to wait on, because that relay may still come back.
-func (c *liveConnection) canServe(call *StalledRequest) bool {
-	matched := false
+// A call keeps waiting while an attached relay of a subscription it matches can
+// serve it, or, for up to offlineWaitLimit, while a subscription it matches has
+// nothing attached, because that relay may still come back. It fails when no
+// subscription matches it, and when every matching subscription has relays
+// attached and none of them declares its definition, or the capability a read
+// needs.
+func (c *liveConnection) failureMessage(call *StalledRequest, now time.Time) string {
+	matched, offline := false, false
 	for _, subscription := range c.subscriptions {
 		if !subscription.Matches(call.Tags) {
 			continue
@@ -167,34 +191,38 @@ func (c *liveConnection) canServe(call *StalledRequest) bool {
 
 		hashes, attached := c.hashes[subscription.ID]
 		if !attached {
-			// Nothing is attached here, so the call is waiting rather than stranded.
-			return true
+			offline = true
+			continue
 		}
 		if call.RequiredCapability != "" {
 			if slices.Contains(c.capabilities[subscription.ID], call.RequiredCapability) {
-				return true
+				return ""
 			}
 			continue
 		}
 		if slices.Contains(hashes, call.RequiredToolHash) {
-			return true
+			return ""
 		}
 	}
-	// A call matching nothing is not this sweep's to judge: opening a transport
-	// refuses a conversation with no matching subscription, so the configuration
-	// changed underneath it and the run should hear about that from the next call.
-	return !matched
-}
 
-func (s *TunnelSweeper) fail(ctx context.Context, call *StalledRequest) error {
-	text := fmt.Sprintf(
+	switch {
+	case !matched:
+		return "no subscription of this connection accepts this call"
+	case offline && now.Sub(call.CreatedAt) < offlineWaitLimit:
+		return ""
+	case offline:
+		return "no relay that can serve this call attached within 24 hours"
+	case call.RequiredCapability == capabilityResources:
+		return "no attached relay can read resources"
+	case call.RequiredCapability != "":
+		return fmt.Sprintf("no attached relay declares the %s capability", call.RequiredCapability)
+	}
+	return fmt.Sprintf(
 		"no provider currently offers the definition of tool %s that this call was built from; call it again with the one now listed",
 		call.RequiredTool)
-	if call.RequiredCapability == capabilityResources {
-		text = "no attached relay can read resources"
-	} else if call.RequiredCapability != "" {
-		text = fmt.Sprintf("no attached relay declares the %s capability", call.RequiredCapability)
-	}
+}
+
+func (s *TunnelSweeper) fail(ctx context.Context, call *StalledRequest, text string) error {
 	message, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      call.RequestID,

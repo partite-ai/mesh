@@ -349,17 +349,22 @@ func (s *McpRequestStore) WatchAsyncResponses() mcp.ResponseWatcher {
 	return s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusAsyncResponseReceived)))
 }
 
-// FindStalledRequests returns queued tool calls and resource reads that have
-// waited without being claimed, for the sweep that decides whether anything can
-// still serve them.
-func (s *McpRequestStore) FindStalledRequests(ctx context.Context, stalledBefore time.Time) ([]*mcp.StalledRequest, error) {
+func (s *McpRequestStore) FindStalledRequests(ctx context.Context, stalledBefore time.Time, after string) ([]*mcp.StalledRequest, error) {
+	var afterID mcpqdb.McpQueueRequestID
+	if after != "" {
+		var err error
+		if afterID, err = common.ParseID[mcpqdb.McpQueueRequest](after); err != nil {
+			return nil, err
+		}
+	}
+
 	ctx, _, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 
-	stalled, err := s.mcpQueueRequestQueries.FindStalledMcpQueueRequests(ctx, stalledBefore)
+	stalled, err := s.mcpQueueRequestQueries.FindStalledMcpQueueRequests(ctx, stalledBefore, afterID)
 	if err != nil {
 		return nil, err
 	}
@@ -374,6 +379,7 @@ func (s *McpRequestStore) FindStalledRequests(ctx context.Context, stalledBefore
 			RequiredTool:       row.RequiredTool.Value(),
 			RequiredToolHash:   row.RequiredToolHash.Value(),
 			RequiredCapability: row.RequiredCapability.Value(),
+			CreatedAt:          row.CreatedAt,
 		})
 	}
 	return out, nil

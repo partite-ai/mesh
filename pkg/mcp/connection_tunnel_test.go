@@ -57,7 +57,7 @@ func (s *fakeQueueStore) CreateNotification(_ context.Context, _ string, message
 	return nil
 }
 
-func (s *fakeQueueStore) FindStalledRequests(context.Context, time.Time) ([]*StalledRequest, error) {
+func (s *fakeQueueStore) FindStalledRequests(context.Context, time.Time, string) ([]*StalledRequest, error) {
 	return nil, nil
 }
 

@@ -506,12 +506,43 @@ func TestStalledReadsAreFound(t *testing.T) {
 	}
 	queueRequest(t, store, "req-2", nil)
 
-	stalled, err := store.FindStalledRequests(context.Background(), time.Now().Add(time.Hour))
+	stalled, err := store.FindStalledRequests(context.Background(), time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(stalled) != 1 || stalled[0].RequestID != "req-1" || stalled[0].RequiredCapability != "resources" {
 		t.Fatalf("stalled = %+v, want only the read", stalled)
+	}
+}
+
+// The sweep reads the stalled calls a page at a time, each page starting after
+// the last call of the one before, and learns when each call was queued.
+func TestStalledCallsArePagedByID(t *testing.T) {
+	store, _ := setup(t)
+	before := time.Now().Add(-time.Second)
+	for _, requestID := range []string{"req-1", "req-2"} {
+		if err := store.CreateRequest(context.Background(), "conn-1", requestID, nil, &mcp.QueueRequest{
+			Message:          json.RawMessage(`{"jsonrpc":"2.0","id":"` + requestID + `","method":"tools/call"}`),
+			RequiredTool:     "search",
+			RequiredToolHash: "hash-a",
+		}); err != nil {
+			t.Fatalf("CreateRequest: %v", err)
+		}
+	}
+
+	all, err := store.FindStalledRequests(context.Background(), time.Now().Add(time.Hour), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].RequestID != "req-1" || all[0].CreatedAt.Before(before) {
+		t.Fatalf("stalled = %+v, want both calls in order with when they were queued", all)
+	}
+	rest, err := store.FindStalledRequests(context.Background(), time.Now().Add(time.Hour), all[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rest) != 1 || rest[0].RequestID != "req-2" {
+		t.Fatalf("after the first call: %+v, want only req-2", rest)
 	}
 }
 
@@ -553,7 +584,7 @@ func TestAFailedStalledCallAnswersItsCaller(t *testing.T) {
 	var stalled []*mcp.StalledRequest
 	for len(stalled) == 0 {
 		var err error
-		if stalled, err = store.FindStalledRequests(ctx, time.Now().Add(time.Hour)); err != nil {
+		if stalled, err = store.FindStalledRequests(ctx, time.Now().Add(time.Hour), ""); err != nil {
 			t.Fatalf("FindStalledRequests: %v", err)
 		}
 	}

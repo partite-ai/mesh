@@ -861,7 +861,7 @@ type queueStoreAdapter struct {
 	*endpointQueueStore
 }
 
-func (a queueStoreAdapter) FindStalledRequests(context.Context, time.Time) ([]*StalledRequest, error) {
+func (a queueStoreAdapter) FindStalledRequests(context.Context, time.Time, string) ([]*StalledRequest, error) {
 	return nil, nil
 }
 

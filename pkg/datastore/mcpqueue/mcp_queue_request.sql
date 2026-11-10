@@ -168,18 +168,20 @@ AND reply_retry_at IS NOT NULL;
 -- the capability it needs, so one that no attached relay declares will never be
 -- claimed. The sweep decides which
 -- of these are genuinely stranded and which are merely waiting for a relay to come
--- back; this only finds the candidates, oldest first and bounded.
+-- back; this only finds the candidates, a page at a time after the id :after.
 SELECT id,
        connection_id,
        request_id,
        tags,
        required_tool,
        required_tool_hash,
-       required_capability
+       required_capability,
+       created_at
 FROM mcp_queue_request
 WHERE status = 0
 AND (required_tool_hash IS NOT NULL OR required_capability IS NOT NULL)
 AND created_at < :stalled_before
+AND id > :after
 ORDER BY id ASC
 LIMIT 200;
 

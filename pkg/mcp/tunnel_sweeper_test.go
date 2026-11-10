@@ -4,21 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// sweepQueueStore records what the sweeper failed.
+// sweepPageSize is how many stalled calls sweepQueueStore returns at a time.
+const sweepPageSize = 2
+
+// sweepQueueStore returns its stalled calls a page at a time, and records what
+// the sweeper failed.
 type sweepQueueStore struct {
 	mu      sync.Mutex
 	stalled []*StalledRequest
 	failed  map[string]*QueueRequest
 }
 
-func (s *sweepQueueStore) FindStalledRequests(context.Context, time.Time) ([]*StalledRequest, error) {
-	return s.stalled, nil
+func (s *sweepQueueStore) FindStalledRequests(_ context.Context, _ time.Time, after string) ([]*StalledRequest, error) {
+	start := 0
+	if after != "" {
+		start = slices.IndexFunc(s.stalled, func(call *StalledRequest) bool { return call.ID == after }) + 1
+	}
+	return s.stalled[start:min(start+sweepPageSize, len(s.stalled))], nil
 }
 
 func (s *sweepQueueStore) FailRequest(_ context.Context, id string, content *QueueRequest) error {
@@ -75,6 +86,7 @@ func stalledCall(hash string, tags ...Tag) *StalledRequest {
 		Tags:             tags,
 		RequiredTool:     "search",
 		RequiredToolHash: hash,
+		CreatedAt:        time.Now().Add(-2 * stalledAfter),
 	}
 }
 
@@ -163,7 +175,7 @@ func TestSweeperWaitsWhenAnyMatchingSubscriptionIsOffline(t *testing.T) {
 }
 
 func stalledRead() *StalledRequest {
-	return &StalledRequest{ID: "qreq_2", ConnectionID: "conn-1", RequestID: "req-2", RequiredCapability: capabilityResources}
+	return &StalledRequest{ID: "qreq_2", ConnectionID: "conn-1", RequestID: "req-2", RequiredCapability: capabilityResources, CreatedAt: time.Now().Add(-2 * stalledAfter)}
 }
 
 // A read waits while a relay that reads resources is attached, and also while
@@ -209,5 +221,95 @@ func TestSweeperFailsReadsNoAttachedRelayCanServe(t *testing.T) {
 	}
 	if answer.ID != "req-2" || answer.Error.Message != "no attached relay can read resources" {
 		t.Errorf("answer = %+v", answer)
+	}
+}
+
+// failureText decodes the error a failed call was answered with.
+func failureText(t *testing.T, failed *QueueRequest) string {
+	t.Helper()
+	var answer struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(failed.Message, &answer); err != nil {
+		t.Fatal(err)
+	}
+	return answer.Error.Message
+}
+
+// A call no subscription accepts is never claimed, so it fails. That covers a
+// deleted connection, which has no subscriptions, and subscriptions whose
+// criteria changed.
+func TestSweeperFailsCallsNoSubscriptionAccepts(t *testing.T) {
+	for name, subs := range map[string][]*Subscription{
+		"deleted connection":       {},
+		"no matching subscription": {{ID: "sub-1", Name: "prod", Criteria: []Tag{{Name: "env", Value: "prod"}}}},
+	} {
+		queue := &sweepQueueStore{stalled: []*StalledRequest{stalledCall("hash-a", Tag{Name: "env", Value: "dev"})}}
+		if err := newSweeper(queue, subs, nil).Sweep(context.Background()); err != nil {
+			t.Fatalf("%s: Sweep: %v", name, err)
+		}
+		failed, ok := queue.failed["qreq_1"]
+		if !ok {
+			t.Errorf("%s: the call was not failed", name)
+			continue
+		}
+		if got := failureText(t, failed); got != "no subscription of this connection accepts this call" {
+			t.Errorf("%s: failed with %q", name, got)
+		}
+	}
+}
+
+// A call waits for an offline relay for up to a day, and then fails.
+func TestSweeperFailsCallsAfterADayOffline(t *testing.T) {
+	for name, tc := range map[string]struct {
+		age    time.Duration
+		failed bool
+	}{
+		"waited under a day": {offlineWaitLimit - time.Minute, false},
+		"waited a day":       {offlineWaitLimit + time.Minute, true},
+	} {
+		call := stalledCall("hash-a")
+		call.CreatedAt = time.Now().Add(-tc.age)
+		queue := &sweepQueueStore{stalled: []*StalledRequest{call}}
+		if err := newSweeper(queue, []*Subscription{{ID: "sub-1", Name: "default"}}, nil).Sweep(context.Background()); err != nil {
+			t.Fatalf("%s: Sweep: %v", name, err)
+		}
+		failed, ok := queue.failed["qreq_1"]
+		if ok != tc.failed {
+			t.Errorf("%s: failed = %v, want %v", name, ok, tc.failed)
+			continue
+		}
+		if ok && failureText(t, failed) != "no relay that can serve this call attached within 24 hours" {
+			t.Errorf("%s: failed with %q", name, failureText(t, failed))
+		}
+	}
+}
+
+// Calls waiting for an offline relay do not hide a stranded call queued after
+// them, however many there are.
+func TestSweeperReadsPastCallsThatKeepWaiting(t *testing.T) {
+	queue := &sweepQueueStore{}
+	for i := range 3 * sweepPageSize {
+		call := stalledCall("hash-a", Tag{Name: "env", Value: "dev"})
+		call.ID = fmt.Sprintf("qreq_waiting_%d", i)
+		queue.stalled = append(queue.stalled, call)
+	}
+	stranded := stalledCall("hash-old")
+	stranded.ID = "qreq_stranded"
+	queue.stalled = append(queue.stalled, stranded)
+
+	sweeper := newSweeper(queue,
+		[]*Subscription{
+			{ID: "sub-offline", Name: "offline", Criteria: []Tag{{Name: "env", Value: "dev"}}},
+			{ID: "sub-online", Name: "online"},
+		},
+		map[string][]*RelaySession{"sub-online": {{ToolHashes: []string{"hash-new"}}}})
+	if err := sweeper.Sweep(context.Background()); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if len(queue.failed) != 1 || queue.failed["qreq_stranded"] == nil {
+		t.Errorf("failed %v, want only the stranded call", slices.Collect(maps.Keys(queue.failed)))
 	}
 }

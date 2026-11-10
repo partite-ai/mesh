@@ -85,6 +85,7 @@ type StalledMcpQueueRequest struct {
 	RequiredTool       optional.Optional[string]
 	RequiredToolHash   optional.Optional[string]
 	RequiredCapability optional.Optional[string]
+	CreatedAt          time.Time
 }
 
 // ClaimedAsyncResponse is a reply claimed to resume its run.
@@ -124,7 +125,7 @@ type mcpQueueRequestQueries interface {
 	// statements above match on the receipt without reading the row.
 	LocateMcpQueueRequest(ctx context.Context, receiptHandle string) (*McpQueueRequest, error)
 
-	FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time) ([]*StalledMcpQueueRequest, error)
+	FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time, after McpQueueRequestID) ([]*StalledMcpQueueRequest, error)
 	FailMcpQueueRequest(ctx context.Context, params *FailMcpQueueRequestParams) (McpQueueRequestID, error)
 
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
