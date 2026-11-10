@@ -55,6 +55,7 @@ func (q *generatedMcpQueueRequestQueries) ClaimMcpQueueRequest(ctx context.Conte
 	sqlText__ += "WHERE connection_id = "
 	sqlText__ += vars__.CreatePlaceholder("connection_id", connectionID)
 	sqlText__ += " "
+	sqlText__ += "AND status IN (0, 1) "
 	sqlText__ += "AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW())) "
 	sqlText__ += "AND partite_json_array_contains(tags, "
 	sqlText__ += vars__.CreatePlaceholder("criteria", criteria)

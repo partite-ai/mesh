@@ -51,9 +51,14 @@ INSERT INTO mcp_queue_request (
 --
 -- The availability condition is repeated in the update so two relays that select
 -- the same row cannot both claim it; the loser gets no row and tries again.
+--
+-- "status IN (0, 1)" follows from the availability condition. It is spelled out
+-- so the claim reads the connection's index at those two statuses, rather than
+-- every request the connection has ever had.
 WITH selected AS (
     SELECT id FROM mcp_queue_request
     WHERE connection_id = :connection_id
+    AND status IN (0, 1)
     AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW()))
     AND partite_json_array_contains(tags, :criteria)
     AND (required_tool_hash IS NULL OR partite_json_array_has(:tool_hashes, required_tool_hash))
