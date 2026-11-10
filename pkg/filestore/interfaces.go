@@ -28,6 +28,8 @@ type StatAter interface {
 	StatAt(name string) (fs.FileInfo, error)
 }
 
+// IterateDirFile is a directory that lists its entries in name order,
+// starting after a given name, as an S3 listing does.
 type IterateDirFile interface {
 	IterateDir(after string) iter.Seq2[fs.DirEntry, error]
 }

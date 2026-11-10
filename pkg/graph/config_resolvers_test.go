@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -244,6 +245,58 @@ func TestWorkspaceFilesWithNoTransactionOpen(t *testing.T) {
 	_, err = m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/plain.txt", "x")
 	if err == nil || !strings.Contains(err.Error(), "not a folder") {
 		t.Errorf("DeleteWorkspaceFile() = %v, want a refusal", err)
+	}
+}
+
+// Workspace files list in name order, and paging carries on after the file
+// the cursor names is deleted.
+func TestWorkspaceFilesPageInNameOrder(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	backend, err := disk.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.workspaceRegistry = workspace.NewRegistry(r.workspaceQueries, conversation.NewWorkspaceKVQueries(txDB), backend)
+	m := r.Mutation()
+	ws, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Workspace, error) {
+		return r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "files", Scope: configuration.WorkspaceScopeGlobal})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, name := range []string{"e.txt", "b.txt", "d.txt", "a.txt", "c.txt"} {
+		if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", name, graphql.Upload{File: strings.NewReader("hi"), Filename: name, Size: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listPage := func(after *string) ([]string, *model.PageInfo) {
+		t.Helper()
+		listed, err := r.Query().WorkspaceFiles(ctx, ws.ID, nil, "/", nil, 2, after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, edge := range listed.Edges {
+			names = append(names, edge.Node.Name)
+		}
+		return names, listed.PageInfo
+	}
+
+	names, pageInfo := listPage(nil)
+	if !slices.Equal(names, []string{"a.txt", "b.txt"}) || !pageInfo.HasNextPage {
+		t.Fatalf("first page = %v, next page %v; want [a.txt b.txt] and a next page", names, pageInfo.HasNextPage)
+	}
+	if _, err := m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/", *pageInfo.EndCursor); err != nil {
+		t.Fatal(err)
+	}
+	names, pageInfo = listPage(pageInfo.EndCursor)
+	if !slices.Equal(names, []string{"c.txt", "d.txt"}) || !pageInfo.HasNextPage {
+		t.Fatalf("second page = %v, next page %v; want [c.txt d.txt] and a next page", names, pageInfo.HasNextPage)
+	}
+	names, pageInfo = listPage(pageInfo.EndCursor)
+	if !slices.Equal(names, []string{"e.txt"}) || pageInfo.HasNextPage {
+		t.Fatalf("third page = %v, next page %v; want [e.txt] and no next page", names, pageInfo.HasNextPage)
 	}
 }
 

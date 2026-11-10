@@ -1,6 +1,6 @@
 -- name: Upsert
-INSERT INTO workspace_kv (namespace, key, value, updated_at)
-VALUES (:namespace, :key, :value, NOW())
+INSERT INTO workspace_kv (namespace, key, value, workspace_id, conversation_id, updated_at)
+VALUES (:namespace, :key, :value, :workspace_id, :conversation_id, NOW())
 ON CONFLICT (namespace, key) DO UPDATE SET
     value = :value,
     updated_at = NOW();
@@ -20,6 +20,13 @@ FROM workspace_kv
 WHERE namespace = :namespace AND key LIKE :prefix || '%'
 ORDER BY key;
 
--- name: DeleteByNamespacePattern
+-- name: DeleteByWorkspaceID
+-- Deletes a workspace's values, in every conversation.
 DELETE FROM workspace_kv
-WHERE namespace LIKE :namespace_pattern;
+WHERE workspace_id = :workspace_id;
+
+-- name: DeleteByConversationID
+-- Deletes the values of every conversation-scoped workspace in a
+-- conversation.
+DELETE FROM workspace_kv
+WHERE conversation_id = :conversation_id;

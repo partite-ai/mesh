@@ -461,21 +461,26 @@ type assetQueries interface {
 
 // WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes
 // the owning workspaces and (for conversation-scoped workspaces) the
-// conversation: "mb-g/{workspaces_id}" or "mb-c/{conv_id}/{workspace_id}".
+// conversation: "ws-g/{workspace_id}" or "ws-c/{conv_id}/{workspace_id}".
+// WorkspaceID and ConversationID repeat those parts, so the values of a
+// workspace or of a conversation can be deleted through an index.
 // Built by the workspaces package; callers never construct it directly.
 type WorkspaceKV struct {
-	Namespace string `modelg:"immutable"`
-	Key       string `modelg:"immutable"`
-	Value     string
-	UpdatedAt time.Time `modelg:"computed"`
+	Namespace      string `modelg:"immutable"`
+	Key            string `modelg:"immutable"`
+	Value          string
+	WorkspaceID    string                    `modelg:"immutable"`
+	ConversationID optional.Optional[string] `modelg:"immutable"`
+	UpdatedAt      time.Time                 `modelg:"computed"`
 }
 
 type workspaceKvQueries interface {
-	Upsert(ctx context.Context, namespace string, key string, value string) error
+	Upsert(ctx context.Context, namespace string, key string, value string, workspaceID string, conversationID optional.Optional[string]) error
 	Get(ctx context.Context, namespace string, key string) ([]byte, error)
 	Delete(ctx context.Context, namespace string, key string) error
 	ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
-	DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error
+	DeleteByWorkspaceID(ctx context.Context, workspaceID string) error
+	DeleteByConversationID(ctx context.Context, conversationID string) error
 }
 
 type NotificationChannel struct {

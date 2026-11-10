@@ -16,6 +16,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/filestore"
+	"github.com/partite-ai/optional"
 	kvpkg "github.com/partite-ai/particles/kv"
 )
 
@@ -75,7 +76,11 @@ func (d *Workspace) KV(access AccessContext) (kvpkg.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &workspaceKVStore{q: d.kvq, namespace: ns}, nil
+	store := &workspaceKVStore{q: d.kvq, namespace: ns, workspaceID: d.storageKey}
+	if d.Scope == configuration.WorkspaceScopeConversation {
+		store.conversationID = optional.Of(access.ConversationID)
+	}
+	return store, nil
 }
 
 // FS opens the on-disk root for this workspace + access context via the
@@ -140,35 +145,8 @@ func (d *Workspace) filestoreScope() filestore.Scope {
 	}
 }
 
-// PendingDeleteTargets returns the LIKE pattern matching the KV namespaces
-// and the fs description the cleanup worker purges for a deleted workspace.
-// The returned values are independent of the live row — they're keyed by
-// id+scope, which the worker snapshots into workspace_pending_delete at
-// deletion time.
-func PendingDeleteTargets(id configuration.WorkspaceID, scope configuration.WorkspaceScope) (kvNamespacePattern string, fsDescription filestore.Description, err error) {
-	switch scope {
-	case configuration.WorkspaceScopeGlobal:
-		return fmt.Sprintf("ws-g/%d", id),
-			filestore.Description{
-				Name:  strconv.FormatInt(int64(id), 10),
-				Scope: filestore.ScopeGlobal,
-			}, nil
-	case configuration.WorkspaceScopeConversation:
-		// Conversation-scoped namespaces are "ws-c/{conv}/{id}", so the
-		// pattern matches every conversation's namespace for this id, and
-		// the fs side iterates conversations/*/{id}.
-		return fmt.Sprintf("ws-c/%%/%d", id),
-			filestore.Description{
-				Name:  strconv.FormatInt(int64(id), 10),
-				Scope: filestore.ScopeConversation,
-			}, nil
-	default:
-		return "", filestore.Description{}, fmt.Errorf("workspace: unknown scope %d", scope)
-	}
-}
-
-// ConversationKVPattern returns the LIKE pattern matching the KV namespaces of
-// every conversation-scoped workspace of one conversation.
-func ConversationKVPattern(conversationID string) string {
-	return "ws-c/" + conversationID + "/%"
+// StorageKey is what a workspace in this database keys its KV rows and
+// files by.
+func StorageKey(id configuration.WorkspaceID) string {
+	return strconv.FormatInt(int64(id), 10)
 }

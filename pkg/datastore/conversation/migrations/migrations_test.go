@@ -169,3 +169,41 @@ func TestResourceKindsGoBack(t *testing.T) {
 		t.Errorf("resources kept = %v, want r1 and r2", handles)
 	}
 }
+
+// A workspace value stored before rows carried their IDs gets the workspace
+// and conversation its namespace names.
+func TestWorkspaceKVRowsGetTheirIDs(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(t.TempDir(), "test.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261031000001); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO workspace_kv (namespace, key, value, updated_at)
+		VALUES ('ws-g/7', 'k', 'v', '2026-01-01'), ('ws-c/rcnv_abc/8', 'k', 'v', '2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	for namespace, want := range map[string][2]string{
+		"ws-g/7":          {"7", ""},
+		"ws-c/rcnv_abc/8": {"8", "rcnv_abc"},
+	} {
+		var workspaceID string
+		var conversationID sql.NullString
+		if err := db.QueryRow(`SELECT workspace_id, conversation_id FROM workspace_kv WHERE namespace = ?`, namespace).Scan(&workspaceID, &conversationID); err != nil {
+			t.Fatal(err)
+		}
+		if workspaceID != want[0] || conversationID.String != want[1] {
+			t.Errorf("%s: workspace %q, conversation %q; want %q, %q", namespace, workspaceID, conversationID.String, want[0], want[1])
+		}
+	}
+}

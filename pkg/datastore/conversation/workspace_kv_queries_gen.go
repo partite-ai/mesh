@@ -4,9 +4,12 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/datastore/converters"
 	"github.com/partite-ai/modelg"
+	"github.com/partite-ai/optional"
 	"strings"
 )
 
@@ -63,7 +66,7 @@ func (q *generatedWorkspaceKVQueries) Delete(ctx context.Context, namespace stri
 
 }
 
-func (q *generatedWorkspaceKVQueries) DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error {
+func (q *generatedWorkspaceKVQueries) DeleteByConversationID(ctx context.Context, conversationID string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -76,8 +79,34 @@ func (q *generatedWorkspaceKVQueries) DeleteByNamespacePattern(ctx context.Conte
 	_ = collectErr__
 
 	sqlText__ += "DELETE FROM workspace_kv "
-	sqlText__ += "WHERE namespace LIKE "
-	sqlText__ += vars__.CreatePlaceholder("namespace_pattern", namespacePattern)
+	sqlText__ += "WHERE conversation_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_id", conversationID)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedWorkspaceKVQueries) DeleteByWorkspaceID(ctx context.Context, workspaceID string) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM workspace_kv "
+	sqlText__ += "WHERE workspace_id = "
+	sqlText__ += vars__.CreatePlaceholder("workspace_id", workspaceID)
 	sqlText__ += " "
 	sqlText__ += "; "
 
@@ -201,7 +230,7 @@ func (q *generatedWorkspaceKVQueries) ListWithPrefix(ctx context.Context, namesp
 
 }
 
-func (q *generatedWorkspaceKVQueries) Upsert(ctx context.Context, namespace string, key string, value string) error {
+func (q *generatedWorkspaceKVQueries) Upsert(ctx context.Context, namespace string, key string, value string, workspaceID string, conversationID optional.Optional[string]) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -213,7 +242,7 @@ func (q *generatedWorkspaceKVQueries) Upsert(ctx context.Context, namespace stri
 	}
 	_ = collectErr__
 
-	sqlText__ += "INSERT INTO workspace_kv (namespace, key, value, updated_at) "
+	sqlText__ += "INSERT INTO workspace_kv (namespace, key, value, workspace_id, conversation_id, updated_at) "
 	sqlText__ += "VALUES ( "
 	sqlText__ += vars__.CreatePlaceholder("namespace", namespace)
 	sqlText__ += " "
@@ -222,6 +251,14 @@ func (q *generatedWorkspaceKVQueries) Upsert(ctx context.Context, namespace stri
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("value", value)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("workspace_id", workspaceID)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.OptionalValuer(conversationID, func(src__ string) driver.Valuer {
+		return basicValuer{src: src__}
+	}))
 	sqlText__ += " "
 	sqlText__ += ", NOW()) "
 	sqlText__ += "ON CONFLICT (namespace, key) DO UPDATE SET "

@@ -22,85 +22,125 @@ func newBackend(t *testing.T) (*Backend, string) {
 	return b, root
 }
 
+// requireDir fails the test unless path is a directory.
+func requireDir(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("expected directory at %q: %v", path, err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("expected %q to be a directory", path)
+	}
+}
+
+// requireGone fails the test unless path doesn't exist.
+func requireGone(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("%q still present (err=%v)", path, err)
+	}
+}
+
+// open opens the named store, global when conversationID is empty.
+func open(t *testing.T, b *Backend, name, conversationID string) {
+	t.Helper()
+	desc := filestore.Description{Name: name, Scope: filestore.ScopeGlobal}
+	if conversationID != "" {
+		desc = filestore.Description{Name: name, Scope: filestore.ScopeConversation, ConversationID: conversationID}
+	}
+	fsys, err := b.Open(t.Context(), desc)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	_ = fsys.Close()
+}
+
 func TestOpenGlobalLayout(t *testing.T) {
 	b, root := newBackend(t)
-	_, err := b.Open(t.Context(), filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	want := filepath.Join(root, "global", "uploads")
-	info, err := os.Stat(want)
-	if err != nil {
-		t.Fatalf("expected directory at %q: %v", want, err)
-	}
-	if !info.IsDir() {
-		t.Fatalf("expected %q to be a directory", want)
-	}
+	open(t, b, "uploads", "")
+	requireDir(t, filepath.Join(root, "workspaces", "uploads", "global"))
 }
 
+// A conversation store sits under its workspace, and is listed under its
+// conversation.
 func TestOpenConversationLayout(t *testing.T) {
 	b, root := newBackend(t)
-	_, err := b.Open(t.Context(), filestore.Description{
-		Name:           "notes",
-		Scope:          filestore.ScopeConversation,
-		ConversationID: "conv-1",
-	})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	want := filepath.Join(root, "conversations", "conv-1", "notes")
-	info, err := os.Stat(want)
-	if err != nil {
-		t.Fatalf("expected directory at %q: %v", want, err)
-	}
-	if !info.IsDir() {
-		t.Fatalf("expected %q to be a directory", want)
-	}
+	open(t, b, "notes", "conv-1")
+	requireDir(t, filepath.Join(root, "workspaces", "notes", "conversations", "conv-1"))
+	requireDir(t, filepath.Join(root, "conversations", "conv-1", "notes"))
 }
 
+// Removing a conversation removes its stores in every workspace it used,
+// and leaves other conversations' stores and global stores alone.
 func TestRemoveConversation(t *testing.T) {
 	b, root := newBackend(t)
 	for _, conv := range []string{"conv-1", "conv-2"} {
 		for _, name := range []string{"notes", "uploads"} {
-			if _, err := b.Open(t.Context(), filestore.Description{
-				Name:           name,
-				Scope:          filestore.ScopeConversation,
-				ConversationID: conv,
-			}); err != nil {
-				t.Fatalf("Open: %v", err)
-			}
+			open(t, b, name, conv)
 		}
 	}
+	open(t, b, "notes", "")
 
 	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
 		t.Fatalf("RemoveConversation: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "conversations", "conv-1")); !os.IsNotExist(err) {
-		t.Fatalf("conv-1 still present (err=%v)", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "conversations", "conv-2", "notes")); err != nil {
-		t.Fatalf("conv-2 was removed: %v", err)
-	}
+	requireGone(t, filepath.Join(root, "workspaces", "notes", "conversations", "conv-1"))
+	requireGone(t, filepath.Join(root, "workspaces", "uploads", "conversations", "conv-1"))
+	requireGone(t, filepath.Join(root, "conversations", "conv-1"))
+	requireDir(t, filepath.Join(root, "workspaces", "notes", "conversations", "conv-2"))
+	requireDir(t, filepath.Join(root, "workspaces", "uploads", "conversations", "conv-2"))
+	requireDir(t, filepath.Join(root, "conversations", "conv-2", "notes"))
+	requireDir(t, filepath.Join(root, "workspaces", "notes", "global"))
 
 	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
 		t.Fatalf("RemoveConversation of a missing conversation: %v", err)
 	}
 }
 
+// A conversation can be removed after a workspace it used is gone.
+func TestRemoveConversationAfterItsWorkspace(t *testing.T) {
+	b, root := newBackend(t)
+	open(t, b, "notes", "conv-1")
+	if err := b.RemoveWorkspace(t.Context(), "notes"); err != nil {
+		t.Fatalf("RemoveWorkspace: %v", err)
+	}
+	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
+		t.Fatalf("RemoveConversation: %v", err)
+	}
+	requireGone(t, filepath.Join(root, "conversations", "conv-1"))
+}
+
+// Removing a workspace removes its global store and its store in every
+// conversation, and leaves other workspaces alone.
+func TestRemoveWorkspace(t *testing.T) {
+	b, root := newBackend(t)
+	open(t, b, "notes", "")
+	open(t, b, "notes", "conv-1")
+	open(t, b, "notes", "conv-2")
+	open(t, b, "uploads", "conv-1")
+
+	if err := b.RemoveWorkspace(t.Context(), "notes"); err != nil {
+		t.Fatalf("RemoveWorkspace: %v", err)
+	}
+	requireGone(t, filepath.Join(root, "workspaces", "notes"))
+	requireDir(t, filepath.Join(root, "workspaces", "uploads", "conversations", "conv-1"))
+
+	if err := b.RemoveWorkspace(t.Context(), "notes"); err != nil {
+		t.Fatalf("RemoveWorkspace of a missing workspace: %v", err)
+	}
+}
+
 func TestOpenEscapesNameAndConversationID(t *testing.T) {
 	b, root := newBackend(t)
-	_, err := b.Open(t.Context(), filestore.Description{
-		Name:           "weird/name",
-		Scope:          filestore.ScopeConversation,
-		ConversationID: "conv/with/slash",
-	})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
+	open(t, b, "weird/name", "conv/with/slash")
+	requireDir(t, filepath.Join(root, "workspaces", "weird%2Fname", "conversations", "conv%2Fwith%2Fslash"))
+	requireDir(t, filepath.Join(root, "conversations", "conv%2Fwith%2Fslash", "weird%2Fname"))
+
+	if err := b.RemoveConversation(t.Context(), "conv/with/slash"); err != nil {
+		t.Fatalf("RemoveConversation: %v", err)
 	}
-	want := filepath.Join(root, "conversations", "conv%2Fwith%2Fslash", "weird%2Fname")
-	if _, err := os.Stat(want); err != nil {
-		t.Fatalf("expected escaped directory at %q: %v", want, err)
-	}
+	requireGone(t, filepath.Join(root, "workspaces", "weird%2Fname", "conversations", "conv%2Fwith%2Fslash"))
 }
 
 func TestOpenInvalidDescription(t *testing.T) {
@@ -282,7 +322,7 @@ func TestStoreDir_SymlinkEscapeRejected(t *testing.T) {
 		t.Fatalf("write secret: %v", err)
 	}
 
-	storeDirPath := filepath.Join(root, "global", "uploads")
+	storeDirPath := filepath.Join(root, "workspaces", "uploads", "global")
 	if err := os.MkdirAll(storeDirPath, 0o755); err != nil {
 		t.Fatalf("mkdir storeDir: %v", err)
 	}

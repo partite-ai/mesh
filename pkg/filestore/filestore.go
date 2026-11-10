@@ -55,16 +55,12 @@ type FS interface {
 // OpenAter / MkdirAter / UnlinkAter / RmdirAter / StatAter extension
 // interfaces.
 //
-// Remove deletes the subtree the store occupies. The workspace's
-// cleanup worker uses it to drain the fs side of a deleted workspace;
-// the operation is idempotent (a missing path is not an error). For
-// ScopeConversation, the implementation walks every conversation
-// directory and removes the store subtree under each.
-//
-// RemoveConversation deletes the stores of every conversation-scoped
-// workspace for one conversation. A missing path is not an error.
+// RemoveWorkspace deletes every store with the given name, global and
+// per conversation. RemoveConversation deletes the stores of every
+// conversation-scoped workspace for one conversation. A missing store is
+// not an error for either.
 type Backend interface {
 	Open(ctx context.Context, desc Description) (FS, error)
-	Remove(ctx context.Context, desc Description) error
+	RemoveWorkspace(ctx context.Context, name string) error
 	RemoveConversation(ctx context.Context, conversationID string) error
 }

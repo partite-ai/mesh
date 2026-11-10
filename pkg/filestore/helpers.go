@@ -1,55 +1,89 @@
 package filestore
 
 import (
+	"container/heap"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
-	"iter"
+	"slices"
+	"strings"
 )
 
-const (
-	iteratePageSize = 1024
-)
+// readDirBatchSize is how many entries ReadDirPage asks a directory for at
+// a time.
+const readDirBatchSize = 1024
 
-func IterateDirFrom(f fs.File, after string) iter.Seq2[fs.DirEntry, error] {
-	if idf, ok := f.(IterateDirFile); ok {
-		return idf.IterateDir(after)
+// ReadDirPage returns, in name order, the n entries of dir with the smallest
+// names greater than after that keep accepts. more reports whether dir has
+// further such entries. after need not name an entry that exists.
+//
+// A directory that can't list in name order is read in full, keeping only
+// n+1 entries at a time.
+func ReadDirPage(dir fs.File, after string, n int, keep func(fs.DirEntry) bool) (page []fs.DirEntry, more bool, err error) {
+	if idf, ok := dir.(IterateDirFile); ok {
+		for entry, err := range idf.IterateDir(after) {
+			if err != nil {
+				return nil, false, err
+			}
+			if !keep(entry) {
+				continue
+			}
+			if len(page) == n {
+				return page, true, nil
+			}
+			page = append(page, entry)
+		}
+		return page, false, nil
 	}
 
-	if rdf, ok := f.(fs.ReadDirFile); ok {
-		seenStart := after == ""
-		return func(yield func(fs.DirEntry, error) bool) {
-			for {
-				page, err := rdf.ReadDir(iteratePageSize)
-				if err != nil {
-					if err == io.EOF {
-						return
-					}
-					yield(nil, err)
-					return
-				}
-
-				for _, entry := range page {
-					if !seenStart {
-						if entry.Name() == after {
-							seenStart = true
-						}
-						continue
-					}
-
-					if !yield(entry, nil) {
-						return
-					}
-				}
+	rdf, ok := dir.(fs.ReadDirFile)
+	if !ok {
+		return nil, false, errors.New("file is not a readable directory")
+	}
+	// smallest holds the n+1 smallest names seen so far, largest on top.
+	smallest := &entriesLargestFirst{}
+	for {
+		batch, err := rdf.ReadDir(readDirBatchSize)
+		for _, entry := range batch {
+			if entry.Name() <= after || !keep(entry) {
+				continue
+			}
+			if smallest.Len() <= n {
+				heap.Push(smallest, entry)
+			} else if entry.Name() < (*smallest)[0].Name() {
+				(*smallest)[0] = entry
+				heap.Fix(smallest, 0)
 			}
 		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, false, err
+		}
 	}
+	page = *smallest
+	slices.SortFunc(page, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	if len(page) > n {
+		return page[:n], true, nil
+	}
+	return page, false, nil
+}
 
-	return func(yield func(fs.DirEntry, error) bool) {
-		yield(nil, fmt.Errorf("file is not a readable directory"))
-	}
+// entriesLargestFirst is a heap of directory entries with the largest name
+// on top.
+type entriesLargestFirst []fs.DirEntry
+
+func (h entriesLargestFirst) Len() int           { return len(h) }
+func (h entriesLargestFirst) Less(i, j int) bool { return h[i].Name() > h[j].Name() }
+func (h entriesLargestFirst) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *entriesLargestFirst) Push(x any)        { *h = append(*h, x.(fs.DirEntry)) }
+func (h *entriesLargestFirst) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
 }
 
 // DownloadLinkFor returns a URL that downloads f, whether or not f's

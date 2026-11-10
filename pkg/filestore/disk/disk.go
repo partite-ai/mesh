@@ -2,6 +2,7 @@ package disk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -44,10 +45,18 @@ func (b *Backend) Close() error {
 	return b.root.Close()
 }
 
-// Open implements filestore.Backend.
+// Open implements filestore.Backend. A conversation-scoped store is listed
+// under its conversation before its folder is made, so a conversation's
+// list never misses a store that has files.
 func (b *Backend) Open(ctx context.Context, desc filestore.Description) (filestore.FS, error) {
 	if err := desc.Validate(); err != nil {
 		return nil, err
+	}
+	if desc.Scope == filestore.ScopeConversation {
+		listing := filepath.Join("conversations", escapePathSegment(desc.ConversationID), escapePathSegment(desc.Name))
+		if err := b.root.MkdirAll(listing, 0o755); err != nil {
+			return nil, fmt.Errorf("filestore disk: mkdir %q: %w", listing, err)
+		}
 	}
 	rel := storeSubpath(desc)
 	if err := b.root.MkdirAll(rel, 0o755); err != nil {
@@ -60,72 +69,52 @@ func (b *Backend) Open(ctx context.Context, desc filestore.Description) (filesto
 	return &storeFS{root: storeRoot}, nil
 }
 
-// storeSubpath returns the per-store path under the backend root, with
-// untrusted Name / ConversationID segments percent-escaped.
+// storeSubpath returns the store's folder under the backend root, with
+// untrusted Name / ConversationID segments percent-escaped:
+// workspaces/<name>/global or workspaces/<name>/conversations/<conversation>.
 func storeSubpath(desc filestore.Description) string {
-	name := escapePathSegment(desc.Name)
+	workspaceDir := filepath.Join("workspaces", escapePathSegment(desc.Name))
 	switch desc.Scope {
 	case filestore.ScopeGlobal:
-		return filepath.Join("global", name)
+		return filepath.Join(workspaceDir, "global")
 	case filestore.ScopeConversation:
-		return filepath.Join("conversations", escapePathSegment(desc.ConversationID), name)
+		return filepath.Join(workspaceDir, "conversations", escapePathSegment(desc.ConversationID))
 	}
 	return ""
 }
 
-// Remove implements filestore.Backend. Global scope deletes
-// <root>/global/<name>; conversation scope walks <root>/conversations/*
-// and deletes <root>/conversations/<conv>/<name> under each (since the
-// caller doesn't know which conversations created data). Missing
-// directories are not errors. All deletions go through *os.Root, so
-// nothing outside the backend root is reachable.
-func (b *Backend) Remove(ctx context.Context, desc filestore.Description) error {
-	if desc.Name == "" {
-		return fmt.Errorf("filestore disk: Remove: name is required")
+func (b *Backend) RemoveWorkspace(ctx context.Context, name string) error {
+	if name == "" {
+		return fmt.Errorf("filestore disk: RemoveWorkspace: name is required")
 	}
-	switch desc.Scope {
-	case filestore.ScopeGlobal:
-		return b.removeOne(storeSubpath(desc))
-	case filestore.ScopeConversation:
-		name := escapePathSegment(desc.Name)
-		// List conversations/* via the root-confined FS view.
-		entries, err := fs.ReadDir(b.root.FS(), "conversations")
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return fmt.Errorf("filestore disk: Remove: list conversations: %w", err)
-		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			rel := filepath.Join("conversations", e.Name(), name)
-			if err := b.removeOne(rel); err != nil {
-				return err
-			}
-		}
-		return nil
-	default:
-		return fmt.Errorf("filestore disk: Remove: unknown scope %d", desc.Scope)
-	}
+	return b.removeAll(filepath.Join("workspaces", escapePathSegment(name)))
 }
 
+// RemoveConversation removes the conversation's folder in each workspace
+// listed under conversations/<conversation>, then the list itself.
 func (b *Backend) RemoveConversation(ctx context.Context, conversationID string) error {
 	if conversationID == "" {
 		return fmt.Errorf("filestore disk: RemoveConversation: conversation id is required")
 	}
-	return b.removeOne(filepath.Join("conversations", escapePathSegment(conversationID)))
+	conversation := escapePathSegment(conversationID)
+	listing := filepath.Join("conversations", conversation)
+	entries, err := fs.ReadDir(b.root.FS(), listing)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("filestore disk: RemoveConversation: list %q: %w", listing, err)
+	}
+	for _, e := range entries {
+		if err := b.removeAll(filepath.Join("workspaces", e.Name(), "conversations", conversation)); err != nil {
+			return err
+		}
+	}
+	return b.removeAll(listing)
 }
 
-// removeOne deletes a path tree under the backend root via os.Root.
-// Missing path is silently OK.
-func (b *Backend) removeOne(rel string) error {
-	if err := b.root.RemoveAll(rel); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("filestore disk: Remove: rm %q: %w", rel, err)
+// removeAll deletes a path tree under the backend root. A missing path is
+// not an error.
+func (b *Backend) removeAll(rel string) error {
+	if err := b.root.RemoveAll(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("filestore disk: rm %q: %w", rel, err)
 	}
 	return nil
 }

@@ -5799,43 +5799,35 @@ func (r *queryResolver) WorkspaceFiles(ctx context.Context, workspaceID common.E
 	if after != nil {
 		afterStr = *after
 	}
-
-	hasNextPage := false
-	results := make([]*model.WorkspaceFileEdge, 0, first)
-	for entry, err := range filestore.IterateDirFrom(f, afterStr) {
-		if err != nil {
-			return nil, err
-		}
-
-		if len(results) == first {
-			hasNextPage = true
-			break
-		}
-
-		afterStr = entry.Name()
-
-		ft := model.WorkspaceFileTypeFile
+	entryType := func(entry fs.DirEntry) model.WorkspaceFileType {
 		if entry.IsDir() {
-			ft = model.WorkspaceFileTypeFolder
+			return model.WorkspaceFileTypeFolder
 		}
-		if fileType != nil && *fileType != ft {
-			continue
-		}
+		return model.WorkspaceFileTypeFile
+	}
+	page, hasNextPage, err := filestore.ReadDirPage(f, afterStr, first, func(entry fs.DirEntry) bool {
+		return fileType == nil || *fileType == entryType(entry)
+	})
+	if err != nil {
+		return nil, err
+	}
 
+	results := make([]*model.WorkspaceFileEdge, 0, len(page))
+	for _, entry := range page {
 		var sizeIntP *int
 		if info, err := entry.Info(); err == nil {
 			sizeInt := int(info.Size())
 			sizeIntP = &sizeInt
 		}
-
 		results = append(results, &model.WorkspaceFileEdge{
 			Cursor: entry.Name(),
 			Node: &model.WorkspaceFile{
-				FileType:  ft,
+				FileType:  entryType(entry),
 				Name:      entry.Name(),
 				SizeBytes: sizeIntP,
 			},
 		})
+		afterStr = entry.Name()
 	}
 
 	return &model.WorkspaceFilesConnection{

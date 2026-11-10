@@ -40,7 +40,7 @@ type Config struct {
 // interface so tests can inject a failing implementation; the concrete
 // conversation.WorkspaceKVQueries satisfies it without changes.
 type KVDrainer interface {
-	DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error
+	DeleteByWorkspaceID(ctx context.Context, workspaceID string) error
 }
 
 // Worker holds the dependencies for one drain loop. The same Worker
@@ -138,14 +138,9 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 		return errors.New("max attempts reached")
 	}
 
-	kvPattern, fsDesc, err := workspace.PendingDeleteTargets(row.WorkspaceID, row.Scope)
-	if err != nil {
-		w.markFailed(ctx, row.ID, err)
-		return err
-	}
-
-	_, err = tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		if err := w.kvq.DeleteByNamespacePattern(ctx, kvPattern); err != nil {
+	storageKey := workspace.StorageKey(row.WorkspaceID)
+	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
+		if err := w.kvq.DeleteByWorkspaceID(ctx, storageKey); err != nil {
 			return struct{}{}, fmt.Errorf("kv purge: %w", err)
 		}
 		if err := w.pending.DeleteWorkspacePendingDelete(ctx, row.ID); err != nil {
@@ -163,7 +158,7 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 	// the tx would risk leaving orphan files on a tx commit failure
 	// after the rm succeeded.
 	if w.fsBackend != nil {
-		if err := w.fsBackend.Remove(ctx, fsDesc); err != nil {
+		if err := w.fsBackend.RemoveWorkspace(ctx, storageKey); err != nil {
 			log.Error(ctx, "workspace pending delete: fs removal after kv drain failed",
 				"workspace_id", row.WorkspaceID, "scope", row.Scope, "error", err)
 			// Not re-enqueued: a partial-success row stuck forever

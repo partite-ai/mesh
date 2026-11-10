@@ -427,7 +427,7 @@ func (b *fakeBackend) Open(ctx context.Context, desc filestore.Description) (fil
 	return &linkingFS{backend: b, FS: fstest.MapFS{"notes.txt": &fstest.MapFile{Data: []byte(fileBody)}}}, nil
 }
 
-func (b *fakeBackend) Remove(ctx context.Context, desc filestore.Description) error { return nil }
+func (b *fakeBackend) RemoveWorkspace(ctx context.Context, name string) error { return nil }
 func (b *fakeBackend) RemoveConversation(ctx context.Context, conversationID string) error {
 	return nil
 }

@@ -86,10 +86,10 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 		return nil
 	})
 
-	if _, err := os.Stat(filepath.Join(fsRoot, "conversations", idle.ID.ExternalRepresentation())); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fsRoot, "workspaces", "1", "conversations", idle.ID.ExternalRepresentation())); !os.IsNotExist(err) {
 		t.Errorf("idle conversation's files: err = %v, want them removed", err)
 	}
-	if _, err := os.Stat(filepath.Join(fsRoot, "conversations", active.ID.ExternalRepresentation(), "1")); err != nil {
+	if _, err := os.Stat(filepath.Join(fsRoot, "workspaces", "1", "conversations", active.ID.ExternalRepresentation())); err != nil {
 		t.Errorf("active conversation's files: %v", err)
 	}
 }
@@ -313,7 +313,7 @@ func kvNamespace(c *convdb.Conversation) string {
 func addWorkspaceData(t *testing.T, db *tx.DB, fsBackend filestore.Backend, c *convdb.Conversation) {
 	t.Helper()
 	inTx(t, db, func(ctx context.Context) error {
-		return convdb.NewWorkspaceKVQueries(db).Upsert(ctx, kvNamespace(c), "k", "v")
+		return convdb.NewWorkspaceKVQueries(db).Upsert(ctx, kvNamespace(c), "k", "v", "1", optional.Of(c.ID.ExternalRepresentation()))
 	})
 	if _, err := fsBackend.Open(context.Background(), filestore.Description{
 		Name:           "1",

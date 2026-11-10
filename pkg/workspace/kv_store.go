@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	"github.com/partite-ai/optional"
 	kvpkg "github.com/partite-ai/particles/kv"
 )
 
@@ -17,6 +18,10 @@ import (
 type workspaceKVStore struct {
 	q         conversation.WorkspaceKVQueries
 	namespace string
+	// workspaceID and conversationID are the parts of the namespace, which
+	// each row repeats.
+	workspaceID    string
+	conversationID optional.Optional[string]
 }
 
 var _ kvpkg.Store = (*workspaceKVStore)(nil)
@@ -38,7 +43,7 @@ func (s *workspaceKVStore) Get(ctx context.Context, key string) (string, bool, e
 }
 
 func (s *workspaceKVStore) Set(ctx context.Context, key, value string) error {
-	if err := s.q.Upsert(ctx, s.namespace, key, value); err != nil {
+	if err := s.q.Upsert(ctx, s.namespace, key, value, s.workspaceID, s.conversationID); err != nil {
 		return fmt.Errorf("set: %w", err)
 	}
 	return nil

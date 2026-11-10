@@ -75,7 +75,7 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 		t.Fatalf("fs open: %v", err)
 	}
 	// Sanity: the per-store dir exists on disk.
-	storeDir := filepath.Join(fsRoot, "global", strconv.FormatInt(int64(ds.ID), 10))
+	storeDir := filepath.Join(fsRoot, "workspaces", strconv.FormatInt(int64(ds.ID), 10), "global")
 	if _, err := os.Stat(storeDir); err != nil {
 		t.Fatalf("store dir missing pre-drain: %v", err)
 	}
@@ -333,6 +333,6 @@ var _ = fs.ValidPath
 
 type failingDrainer struct{ err error }
 
-func (d failingDrainer) DeleteByNamespacePattern(ctx context.Context, namespacePattern string) error {
+func (d failingDrainer) DeleteByWorkspaceID(ctx context.Context, workspaceID string) error {
 	return d.err
 }

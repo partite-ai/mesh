@@ -12,7 +12,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/log"
-	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
 const (
@@ -231,7 +230,7 @@ func (w *Worker) drain(ctx context.Context, row *convdb.ConversationPendingDelet
 		}
 	}
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		if err := w.workspaceKV.DeleteByNamespacePattern(ctx, workspace.ConversationKVPattern(row.ConversationID)); err != nil {
+		if err := w.workspaceKV.DeleteByConversationID(ctx, row.ConversationID); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, w.pendingDeletes.DeleteConversationPendingDelete(ctx, row.ID)
