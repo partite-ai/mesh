@@ -1245,6 +1245,7 @@ type ComplexityRoot struct {
 		DeleteAccessPointClients         func(childComplexity int, accessPointClientIDs []common.EntityID[configuration.AccessPointClient]) int
 		DeleteAccessPoints               func(childComplexity int, accessPointIDs []common.EntityID[configuration.AccessPoint]) int
 		DeleteAgentVerions               func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
+		DeleteAgentVersions              func(childComplexity int, agentVersionIDs []common.EntityID[configuration.AgentVersion]) int
 		DeleteAgents                     func(childComplexity int, agentIDs []common.EntityID[configuration.Agent]) int
 		DeleteBoundaries                 func(childComplexity int, boundaryIDs []common.EntityID[configuration.Boundary]) int
 		DeleteClientTaskDefinitions      func(childComplexity int, clientTaskDefinitionIDs []common.EntityID[configuration.TaskDefinition]) int
@@ -7174,6 +7175,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteAgentVerions(childComplexity, args["agentVersionIDs"].([]common.EntityID[configuration.AgentVersion])), true
+
+	case "Mutation.deleteAgentVersions":
+		if e.ComplexityRoot.Mutation.DeleteAgentVersions == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteAgentVersions_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteAgentVersions(childComplexity, args["agentVersionIDs"].([]common.EntityID[configuration.AgentVersion])), true
 
 	case "Mutation.deleteAgents":
 		if e.ComplexityRoot.Mutation.DeleteAgents == nil {
@@ -14105,6 +14118,10 @@ type Mutation {
   ): OAuthExchangeInitiateResult! @noTransaction
 
   deleteAgentVerions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
+    @deprecated(reason: "Use deleteAgentVersions.")
+
+  "Delete agent versions."
+  deleteAgentVersions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
 
   deleteAgents(agentIDs: [AgentID!]!): DeleteResults!
 

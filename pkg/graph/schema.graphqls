@@ -3169,6 +3169,10 @@ type Mutation {
   ): OAuthExchangeInitiateResult! @noTransaction
 
   deleteAgentVerions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
+    @deprecated(reason: "Use deleteAgentVersions.")
+
+  "Delete agent versions."
+  deleteAgentVersions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
 
   deleteAgents(agentIDs: [AgentID!]!): DeleteResults!
 

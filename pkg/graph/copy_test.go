@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	runtimemodel "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -178,4 +180,33 @@ func mustLatest(t *testing.T, ctx context.Context, r *Resolver, agentID configur
 		t.Fatal(err)
 	}
 	return av.ID
+}
+
+// deleteAgentVersions deletes a version, and so does deleteAgentVerions, the
+// misspelled name it replaces.
+func TestDeleteAgentVersions(t *testing.T) {
+	r, _ := configTestResolver(t)
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	m := &mutationResolver{r}
+
+	for name, deleteVersions := range map[string]func(context.Context, []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error){
+		"deleteAgentVersions": m.DeleteAgentVersions,
+		"deleteAgentVerions":  m.DeleteAgentVerions,
+	} {
+		version := copyTestAgent(t, ctx, m, name, nil)
+		deleted, err := deleteVersions(ctx, []common.EntityID[configuration.AgentVersion]{version.ID})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(deleted.Ids) != 1 || deleted.Ids[0] != version.ID.ExternalRepresentation() {
+			t.Errorf("%s: deleted %v, want %s", name, deleted.Ids, version.ID.ExternalRepresentation())
+		}
+		if _, err := r.agentVersionQueries.GetAgentVersion(ctx, version.ID); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("%s: reading the deleted version = %v, want no rows", name, err)
+		}
+	}
 }

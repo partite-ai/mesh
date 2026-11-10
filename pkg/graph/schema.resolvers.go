@@ -3101,6 +3101,11 @@ func (r *mutationResolver) InitiateOAuthExchange(ctx context.Context, targetURL 
 
 // DeleteAgentVerions is the resolver for the deleteAgentVerions field.
 func (r *mutationResolver) DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error) {
+	return r.DeleteAgentVersions(ctx, agentVersionIDs)
+}
+
+// DeleteAgentVersions is the resolver for the deleteAgentVersions field.
+func (r *mutationResolver) DeleteAgentVersions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error) {
 	results := make([]string, len(agentVersionIDs))
 	for i, agentVersionID := range agentVersionIDs {
 		err := r.agentVersionQueries.DeleteAgentVersion(ctx, agentVersionID)
