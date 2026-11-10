@@ -121,8 +121,8 @@ func (s Scopes) All() []mnemonic.Scope {
 	return out
 }
 
-// forWork is the scopes one kind of work needs.
-func (s Scopes) forWork(kind mnemonic.WorkType) []mnemonic.Scope {
+// ForWork returns the scopes that one kind of work runs with.
+func (s Scopes) ForWork(kind mnemonic.WorkType) []mnemonic.Scope {
 	if kind == mnemonic.WorkTypeConsolidate {
 		return s.Consolidate
 	}

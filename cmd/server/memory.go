@@ -36,10 +36,6 @@ type memorySettings struct {
 func (s *memorySettings) openMemory(ctx context.Context,
 	configuration memory.Configuration,
 ) (*memory.Service, error) {
-	held, err := memory.New(ctx, s.store, configuration,
-		s.extractWorkers, s.consolidateWorkers, s.embedWorkers)
-	if err != nil {
-		return nil, err
-	}
-	return held, nil
+	return memory.New(ctx, s.store, configuration,
+		memory.NewWorkers(s.extractWorkers, s.consolidateWorkers, s.embedWorkers))
 }

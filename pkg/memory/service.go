@@ -17,18 +17,16 @@ import (
 type Service struct {
 	engine *mnemonic.Engine
 
-	// worker runs the work the engine queues. Close stops it.
-	worker *worker
+	// workers run the work the engine queues. Close closes them.
+	workers Workers
 
 	// config describes this mesh's memory stores and the models they use.
 	config Configuration
 }
 
-// New opens the memory engine over a store and starts the loops that run its
-// work.
-func New(ctx context.Context, store store.Store, conf Configuration,
-	extractWorkers, consolidateWorkers, embedWorkers int,
-) (*Service, error) {
+// New opens the memory engine over a store, and starts workers on the work it
+// queues. The workers run in ctx until the service closes.
+func New(ctx context.Context, store store.Store, conf Configuration, workers Workers) (*Service, error) {
 	if store == nil {
 		return nil, errors.New("memory: no store")
 	}
@@ -42,17 +40,8 @@ func New(ctx context.Context, store store.Store, conf Configuration,
 		return nil, fmt.Errorf("memory: open the engine: %w", err)
 	}
 
-	out := &Service{
-		engine: engine,
-		config: conf,
-		worker: &worker{workers: workers{
-			extract:     extractWorkers,
-			consolidate: consolidateWorkers,
-			embed:       embedWorkers,
-		}},
-	}
-	out.worker.service = out
-	out.worker.start(context.WithoutCancel(ctx))
+	out := &Service{engine: engine, config: conf, workers: workers}
+	workers.Start(ctx, out)
 	return out, nil
 }
 
@@ -61,7 +50,7 @@ func New(ctx context.Context, store store.Store, conf Configuration,
 //
 // It waits for the work in flight to run to its end.
 func (s *Service) Close() error {
-	s.worker.close()
+	s.workers.Close()
 	return s.engine.Close(true)
 }
 

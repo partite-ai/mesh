@@ -65,7 +65,9 @@ func setupService(t *testing.T, db *tx.DB) *memory.Service {
 		t.Fatalf("open the store: %v", err)
 	}
 	t.Cleanup(func() { store.Close() })
-	svc, err := memory.New(t.Context(), store, confruntime.NewMemoryConfiguration(db, credential.NewStoreService(credential.NewMemoryStore(), nil)), 0, 0, 0)
+	svc, err := memory.New(t.Context(), store,
+		confruntime.NewMemoryConfiguration(db, credential.NewStoreService(credential.NewMemoryStore(), nil)),
+		memory.NewWorkers(0, 0, 0))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

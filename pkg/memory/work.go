@@ -61,6 +61,19 @@ var pools = []struct {
 	},
 }
 
+// Workers run the work that the engine of a [Service] queues. [New] starts
+// them and [Service.Close] closes them. [NewWorkers] returns the workers mesh
+// runs; an application that needs the work run another way passes its own.
+type Workers interface {
+	// Start runs the work of s until Close. The work runs in ctx, and ends
+	// only when Close is called.
+	Start(ctx context.Context, s *Service)
+
+	// Close stops taking work, cancels the work that is running, and waits
+	// for it to end.
+	Close()
+}
+
 // workers is how many pieces of each kind of work run at one time. A count
 // below one takes the default for that kind.
 type workers struct {
@@ -78,7 +91,7 @@ func sizeOf(asked, fallback int) int {
 	return asked
 }
 
-// A worker runs a mesh's memory work.
+// meshWorkers run a mesh's memory work.
 //
 // The engine does not run work itself. It queues work when it is asked and
 // hands it out when it is asked, and these are the loops that ask. A mesh that
@@ -87,7 +100,7 @@ func sizeOf(asked, fallback int) int {
 //
 // One pool runs for each kind of work, and each pool takes work of every
 // store.
-type worker struct {
+type meshWorkers struct {
 	service *Service
 	workers workers
 
@@ -96,9 +109,16 @@ type worker struct {
 	once sync.Once
 }
 
-// start runs the pools until the service closes.
-func (w *worker) start(ctx context.Context) {
-	ctx, w.stop = context.WithCancel(ctx)
+// NewWorkers returns workers that run each kind of work in a pool of its own,
+// with as many pieces at once as given. A count below one takes the default
+// for that kind.
+func NewWorkers(extract, consolidate, embed int) Workers {
+	return &meshWorkers{workers: workers{extract: extract, consolidate: consolidate, embed: embed}}
+}
+
+func (w *meshWorkers) Start(ctx context.Context, s *Service) {
+	w.service = s
+	ctx, w.stop = context.WithCancel(context.WithoutCancel(ctx))
 	w.done = make(chan struct{})
 	var loops sync.WaitGroup
 	loops.Add(len(pools))
@@ -114,8 +134,7 @@ func (w *worker) start(ctx context.Context) {
 	}()
 }
 
-// close ends every loop and waits for the work in flight.
-func (w *worker) close() {
+func (w *meshWorkers) Close() {
 	w.once.Do(func() {
 		if w.stop == nil {
 			return
@@ -131,7 +150,7 @@ func (w *worker) close() {
 // work: an extraction batch writes the conflicts that a merge reads, and the
 // facts it writes are what a consolidation pass reads. A round that ran nothing
 // waits.
-func (w *worker) run(ctx context.Context, name string, types []mnemonic.WorkType, size int) {
+func (w *meshWorkers) run(ctx context.Context, name string, types []mnemonic.WorkType, size int) {
 	for {
 		if ran := w.takeAndRun(ctx, name, types, size); !ran {
 			select {
@@ -147,7 +166,7 @@ func (w *worker) run(ctx context.Context, name string, types []mnemonic.WorkType
 }
 
 // takeAndRun runs one batch of work of one kind. It reports whether it ran any.
-func (w *worker) takeAndRun(ctx context.Context, name string, types []mnemonic.WorkType, size int) bool {
+func (w *meshWorkers) takeAndRun(ctx context.Context, name string, types []mnemonic.WorkType, size int) bool {
 	items, err := w.service.engine.TakeWork(ctx, size, mnemonic.WorkFilter{Types: types})
 	if err != nil {
 		if ctx.Err() == nil {
@@ -188,7 +207,7 @@ func (w *worker) takeAndRun(ctx context.Context, name string, types []mnemonic.W
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := item.Run(ctx, known.forWork(item.Type)); err != nil && ctx.Err() == nil {
+			if err := item.Run(ctx, known.ForWork(item.Type)); err != nil && ctx.Err() == nil {
 				log.Error(ctx, "memory: work failed",
 					"work", item.Type, "partition", item.Partition, "error", err)
 			}
@@ -201,7 +220,7 @@ func (w *worker) takeAndRun(ctx context.Context, name string, types []mnemonic.W
 // fail reports work this process could not run, so that the engine holds it
 // back for a while. Work given back any other way is ready to run at once, and
 // the next batch takes it and fails the same way.
-func (w *worker) fail(ctx context.Context, item mnemonic.WorkItem, cause error) {
+func (w *meshWorkers) fail(ctx context.Context, item mnemonic.WorkItem, cause error) {
 	if err := item.Fail(ctx, cause); err != nil && ctx.Err() == nil {
 		log.Error(ctx, "memory: could not report work that did not run",
 			"work", item.Type, "partition", item.Partition, "error", err)

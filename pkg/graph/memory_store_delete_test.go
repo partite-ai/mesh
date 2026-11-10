@@ -29,7 +29,8 @@ func memoryTestResolver(t *testing.T) (*Resolver, *memory.Service, store.Store) 
 		t.Fatalf("open the memory store: %v", err)
 	}
 	t.Cleanup(func() { memoryStore.Close() })
-	svc, err := memory.New(t.Context(), memoryStore, confruntime.NewMemoryConfiguration(txDB, base.credentials), 0, 0, 0)
+	svc, err := memory.New(t.Context(), memoryStore, confruntime.NewMemoryConfiguration(txDB, base.credentials),
+		memory.NewWorkers(0, 0, 0))
 	if err != nil {
 		t.Fatalf("open the memory service: %v", err)
 	}
