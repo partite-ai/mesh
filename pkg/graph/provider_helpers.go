@@ -12,7 +12,9 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
@@ -30,7 +32,9 @@ func encodeProfileConfig(conf any, what string) (json.RawMessage, error) {
 }
 
 // resolveCredentials returns the provider type and the stored configuration
-// that a ModelProviderCredentials input names.
+// that a ModelProviderCredentials input names. It reads a stored provider in a
+// transaction of its own, so its caller can then call the provider with none
+// open.
 func (r *Resolver) resolveCredentials(ctx context.Context, in model.ModelProviderCredentials) (rtmodel.ProviderType, json.RawMessage, error) {
 	hasID := in.ProviderID.IsSet() && in.ProviderID.Value() != nil
 	hasUnsaved := in.Unsaved.IsSet() && in.Unsaved.Value() != nil
@@ -38,7 +42,9 @@ func (r *Resolver) resolveCredentials(ctx context.Context, in model.ModelProvide
 		return 0, nil, errors.New("credentials must set exactly one of providerID and unsaved")
 	}
 	if hasID {
-		stored, err := r.modelProviderQueries.GetModelProvider(ctx, *in.ProviderID.Value())
+		stored, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.ModelProvider, error) {
+			return r.modelProviderQueries.GetModelProvider(ctx, *in.ProviderID.Value())
+		})
 		if err != nil {
 			return 0, nil, fmt.Errorf("failed to get model provider: %w", err)
 		}
@@ -546,4 +552,280 @@ func (r *Resolver) runModelProviderPlan(ctx context.Context, plan *modelProvider
 		}
 	}
 	return nil
+}
+
+// createModelProviderPrepared is a provider to create, validated, and checked
+// with the provider's API where the input asked.
+type createModelProviderPrepared struct {
+	providerType      configuration.ModelProviderType
+	config            json.RawMessage
+	modelProfiles     []*configuration.ModelProfileCreateParams
+	embeddingProfiles []*configuration.EmbeddingProfileCreateParams
+}
+
+// prepareCreateModelProvider validates the provider and its profiles, and
+// checks them with the provider's API, before anything is written. It reads
+// nothing stored.
+func (r *mutationResolver) prepareCreateModelProvider(ctx context.Context, input model.NewModelProvider) (createModelProviderPrepared, error) {
+	var prepared createModelProviderPrepared
+	adapter, err := adapterForGraphQL(input.ProviderType)
+	if err != nil {
+		return prepared, err
+	}
+	if n := setProviderConfigMembers(input.ProviderConfig); n != 1 {
+		return prepared, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
+	}
+	confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig)
+	if err != nil {
+		return prepared, err
+	}
+	providerType := adapter.providerType()
+	if err := r.providers.ValidateProviderConfig(providerType, confSeri); err != nil {
+		return prepared, err
+	}
+	prepared.providerType, prepared.config = providerType, confSeri
+
+	// Validate every profile in the input. The placeholder row has no ID; the
+	// resolver sets it after the insert.
+	placeholder := &configuration.ModelProvider{ProviderType: providerType, ProviderConfig: confSeri}
+	// The profiles to check with the provider's API after validation.
+	var probeModels, probeEmbeddings []json.RawMessage
+	for _, profileIn := range input.Profiles.Value() {
+		if profileIn == nil {
+			return prepared, fmt.Errorf("a model profile to write with no fields")
+		}
+		params, err := modelProfileCreateParams(r.providers, placeholder.ID, providerType, profileIn)
+		if err != nil {
+			return prepared, err
+		}
+		prepared.modelProfiles = append(prepared.modelProfiles, params)
+		if profileIn.Probe {
+			probeModels = append(probeModels, params.ProfileConfig)
+		}
+	}
+	for _, embeddingIn := range input.EmbeddingProfiles.Value() {
+		if embeddingIn == nil {
+			return prepared, fmt.Errorf("an embedding profile to write with no fields")
+		}
+		params, err := embeddingProfileCreateParams(ctx, r.providers, placeholder, embeddingIn)
+		if err != nil {
+			return prepared, err
+		}
+		prepared.embeddingProfiles = append(prepared.embeddingProfiles, params)
+		if embeddingIn.Probe {
+			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
+		}
+	}
+
+	// Check the credentials before the profiles, so a refused key gives one
+	// error and not one rejection for each profile.
+	if input.Probe {
+		if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
+			return prepared, err
+		}
+	}
+	// One rejected profile fails the whole create.
+	if err := probeProfiles(ctx, r.providers, placeholder, probeModels, probeEmbeddings); err != nil {
+		return prepared, err
+	}
+	return prepared, nil
+}
+
+// updateModelProviderPrepared is what an update of a provider writes: the new
+// config, if it gives one, and the plan for the provider's profiles.
+type updateModelProviderPrepared struct {
+	providerType configuration.ModelProviderType
+	config       optional.Optional[json.RawMessage]
+	plan         *modelProviderPlan
+}
+
+// prepareUpdateModelProvider reads the provider and its profiles, then
+// validates the update and plans what it does to the profiles, checking them
+// with the provider's API where the input asks. It works out the whole plan
+// before anything is written, so an update naming a profile of another
+// provider changes nothing.
+func (r *mutationResolver) prepareUpdateModelProvider(ctx context.Context, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) (updateModelProviderPrepared, error) {
+	var prepared updateModelProviderPrepared
+	type stored struct {
+		provider   *configuration.ModelProvider
+		models     []*configuration.ModelProfile
+		embeddings []*configuration.EmbeddingProfile
+	}
+	read, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (stored, error) {
+		provider, err := log.Check(
+			r.modelProviderQueries.GetModelProvider(ctx, id),
+		).LogError(ctx, "failed to get old model provider")
+		if err != nil {
+			return stored{}, fmt.Errorf("failed to get model provider: %w", err)
+		}
+		models, err := log.Check(
+			r.modelProfileQueries.GetModelProfilesByProvider(ctx, id),
+		).LogError(ctx, "failed to read the model profiles of a provider", "providerID", id)
+		if err != nil {
+			return stored{}, err
+		}
+		embeddings, err := log.Check(
+			r.embeddingProfileQueries.GetEmbeddingProfilesByProvider(ctx, id),
+		).LogError(ctx, "failed to read the embedding profiles of a provider", "providerID", id)
+		if err != nil {
+			return stored{}, err
+		}
+		return stored{provider: provider, models: models, embeddings: embeddings}, nil
+	})
+	if err != nil {
+		return prepared, err
+	}
+	prev, err := r.modelProviderWithSecrets(ctx, read.provider)
+	if err != nil {
+		return prepared, err
+	}
+	prepared.providerType = prev.ProviderType
+
+	adapter, err := adapterFor(prev.ProviderType)
+	if err != nil {
+		return prepared, err
+	}
+	// An omitted providerConfig, or one set to null, keeps the stored one.
+	switch n := setProviderConfigMembers(input.ProviderConfig.Value()); n {
+	case 0:
+	case 1:
+		confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig.Value())
+		if err != nil {
+			return prepared, err
+		}
+		if err := r.providers.ValidateProviderConfig(prev.ProviderType, confSeri); err != nil {
+			return prepared, err
+		}
+		prepared.config = optional.Of(confSeri)
+	default:
+		return prepared, fmt.Errorf("providerConfig must set at most one member, got %d", n)
+	}
+
+	prepared.plan, err = planModelProviderProfiles(ctx, r.providers, prev, prepared.config, read.models, read.embeddings, input)
+	return prepared, err
+}
+
+// storedModelProvider reads a provider in a transaction of its own, with its
+// secrets put back in its config.
+func (r *Resolver) storedModelProvider(ctx context.Context, id configuration.ModelProviderID) (*configuration.ModelProvider, error) {
+	stored, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.ModelProvider, error) {
+		return log.Check(
+			r.modelProviderQueries.GetModelProvider(ctx, id),
+		).LogError(ctx, "failed to get model provider", "providerID", id)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get model provider: %w", err)
+	}
+	return r.modelProviderWithSecrets(ctx, stored)
+}
+
+// createModelProfilePrepared is a model profile to write, checked with the
+// provider's API where the input asked.
+type createModelProfilePrepared struct {
+	params *configuration.ModelProfileCreateParams
+}
+
+func (r *mutationResolver) prepareCreateModelProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) (createModelProfilePrepared, error) {
+	modelProvider, err := r.storedModelProvider(ctx, providerID)
+	if err != nil {
+		return createModelProfilePrepared{}, err
+	}
+	params, err := modelProfileCreateParams(r.providers, providerID, modelProvider.ProviderType, &input)
+	if err != nil {
+		return createModelProfilePrepared{}, err
+	}
+	if input.Probe {
+		if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+			return createModelProfilePrepared{}, err
+		}
+	}
+	return createModelProfilePrepared{params: params}, nil
+}
+
+// updateModelProfilePrepared is a change to a model profile, checked with the
+// provider's API where the input asked and the configuration changes.
+type updateModelProfilePrepared struct {
+	params *configuration.ModelProfileUpdateParams
+}
+
+func (r *mutationResolver) prepareUpdateModelProfile(ctx context.Context, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) (updateModelProfilePrepared, error) {
+	profile, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.ModelProfile, error) {
+		return log.Check(
+			r.modelProfileQueries.GetModelProfile(ctx, id),
+		).LogError(ctx, "failed to get model profile", "modelProfileID", id)
+	})
+	if err != nil {
+		return updateModelProfilePrepared{}, err
+	}
+	params, err := modelProfileUpdateParams(r.providers, profile.ProviderType, input)
+	if err != nil {
+		return updateModelProfilePrepared{}, err
+	}
+	// The profile row also carries the provider's type and configuration,
+	// so no read of the provider is necessary.
+	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
+		owner, err := r.modelProviderWithSecrets(ctx, &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig})
+		if err != nil {
+			return updateModelProfilePrepared{}, err
+		}
+		if err := refuseRejectedModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
+			return updateModelProfilePrepared{}, err
+		}
+	}
+	return updateModelProfilePrepared{params: params}, nil
+}
+
+// createEmbeddingProfilePrepared is an embedding profile to write, checked
+// with the provider's API where the input asked.
+type createEmbeddingProfilePrepared struct {
+	params *configuration.EmbeddingProfileCreateParams
+}
+
+func (r *mutationResolver) prepareCreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (createEmbeddingProfilePrepared, error) {
+	modelProvider, err := r.storedModelProvider(ctx, providerID)
+	if err != nil {
+		return createEmbeddingProfilePrepared{}, err
+	}
+	params, err := embeddingProfileCreateParams(ctx, r.providers, modelProvider, &input)
+	if err != nil {
+		return createEmbeddingProfilePrepared{}, err
+	}
+	if input.Probe {
+		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+			return createEmbeddingProfilePrepared{}, err
+		}
+	}
+	return createEmbeddingProfilePrepared{params: params}, nil
+}
+
+// updateEmbeddingProfilePrepared is a change to an embedding profile, checked
+// with the provider's API where the input asked and the configuration
+// changes.
+type updateEmbeddingProfilePrepared struct {
+	params *configuration.EmbeddingProfileUpdateParams
+}
+
+func (r *mutationResolver) prepareUpdateEmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) (updateEmbeddingProfilePrepared, error) {
+	profile, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.EmbeddingProfile, error) {
+		return log.Check(
+			r.embeddingProfileQueries.GetEmbeddingProfile(ctx, id),
+		).LogError(ctx, "failed to get embedding profile", "embeddingProfileID", id)
+	})
+	if err != nil {
+		return updateEmbeddingProfilePrepared{}, err
+	}
+	owner, err := r.storedModelProvider(ctx, profile.ProviderID)
+	if err != nil {
+		return updateEmbeddingProfilePrepared{}, err
+	}
+	params, err := embeddingProfileUpdateParams(ctx, r.providers, owner, input)
+	if err != nil {
+		return updateEmbeddingProfilePrepared{}, err
+	}
+	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
+		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
+			return updateEmbeddingProfilePrepared{}, err
+		}
+	}
+	return updateEmbeddingProfilePrepared{params: params}, nil
 }

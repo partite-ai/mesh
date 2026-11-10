@@ -9,6 +9,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/workspace"
@@ -79,6 +80,20 @@ func (r *Resolver) loadWorkspace(ctx context.Context, id common.EntityID[configu
 	return wsp, ac, nil
 }
 
+// loadWorkspaceInOwnTransaction is loadWorkspace in a read-only transaction
+// of its own.
+func (r *Resolver) loadWorkspaceInOwnTransaction(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string) (*workspace.Workspace, workspace.AccessContext, error) {
+	type loaded struct {
+		workspace *workspace.Workspace
+		access    workspace.AccessContext
+	}
+	got, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (loaded, error) {
+		wsp, ac, err := r.loadWorkspace(ctx, id, conversationID)
+		return loaded{workspace: wsp, access: ac}, err
+	})
+	return got.workspace, got.access, err
+}
+
 // workspaceKV resolves the workspace's KV store for the access context
 // implied by conversationID.
 func (r *Resolver) workspaceKV(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string) (kvpkg.Store, error) {
@@ -91,9 +106,10 @@ func (r *Resolver) workspaceKV(ctx context.Context, id common.EntityID[configura
 }
 
 // workspaceFS resolves the workspace's filesystem for the access context
-// implied by conversationID.
+// implied by conversationID. It reads the workspace in a transaction of its
+// own, and its caller uses the files with none open.
 func (r *Resolver) workspaceFS(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string) (fs.FS, error) {
-	wsp, ac, err := r.loadWorkspace(ctx, id, conversationID)
+	wsp, ac, err := r.loadWorkspaceInOwnTransaction(ctx, id, conversationID)
 	if err != nil {
 		return nil, err
 	}

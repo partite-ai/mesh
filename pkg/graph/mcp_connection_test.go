@@ -146,12 +146,13 @@ func (t *credentialTarget) observed() (paths map[string]int, authorization strin
 	return paths, t.authorization, t.customHeader
 }
 
-func newCredentialResolver(store mcp.ConnectionStore) *queryResolver {
-	return newCredentialResolverWithExchanges(store, nil)
+func newCredentialResolver(t *testing.T, store mcp.ConnectionStore) *queryResolver {
+	return newCredentialResolverWithExchanges(t, store, nil)
 }
 
-func newCredentialResolverWithExchanges(store mcp.ConnectionStore, exchanges oauth.ExchangeStore) *queryResolver {
+func newCredentialResolverWithExchanges(t *testing.T, store mcp.ConnectionStore, exchanges oauth.ExchangeStore) *queryResolver {
 	return &queryResolver{&Resolver{
+		db:                 emptyTestDB(t),
 		mcpConnectionStore: store,
 		mcpRoundTripper:    http.DefaultTransport,
 		oauthClient:        mcp.NewOAuthClient(&http.Client{}, exchanges, nil),
@@ -170,7 +171,7 @@ func storedConnectionID(t *testing.T) *common.EntityID[configuration.McpConnecti
 func TestMcpConnectionResolverValidation(t *testing.T) {
 	target := newCredentialTarget(t)
 	endpoint := target.server.URL + "/mcp"
-	resolver := newCredentialResolver(&fakeMcpConfigStore{})
+	resolver := newCredentialResolver(t, &fakeMcpConfigStore{})
 
 	basic := &model.McpConnectionBasicCredentials{Username: "u", Password: "p"}
 	header := &model.McpConnectionHeaderCredentials{Name: "X-Api-Key", Value: "k"}
@@ -235,7 +236,7 @@ func TestMcpConnectionResolverValidation(t *testing.T) {
 // A URL and credentials with no stored connection tests exactly what was given.
 func TestMcpConnectionResolverWithoutStoredConnection(t *testing.T) {
 	target := newCredentialTarget(t)
-	resolver := newCredentialResolver(&fakeMcpConfigStore{})
+	resolver := newCredentialResolver(t, &fakeMcpConfigStore{})
 	endpoint := target.server.URL + "/mcp"
 
 	result, err := resolver.TestMcpConnection(context.Background(), nil, &endpoint, nil, nil, nil,
@@ -268,7 +269,7 @@ func TestMcpConnectionResolverOverridesEndpoint(t *testing.T) {
 		HeaderValue:  "stored-key",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newCredentialResolver(store)
+	resolver := newCredentialResolver(t, store)
 
 	replacement := target.server.URL + "/other"
 	result, err := resolver.TestMcpConnection(context.Background(), storedConnectionID(t), &replacement, nil, nil, nil, nil, nil)
@@ -296,7 +297,7 @@ func TestMcpConnectionResolverOverridesCredentials(t *testing.T) {
 		HeaderValue:  "stored-key",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newCredentialResolver(store)
+	resolver := newCredentialResolver(t, store)
 
 	result, err := resolver.TestMcpConnection(context.Background(), storedConnectionID(t), nil, nil, nil,
 		&model.McpConnectionBasicCredentials{Username: "user", Password: "pass"}, nil, nil)
@@ -328,7 +329,7 @@ func TestMcpConnectionResolverClearsCredentials(t *testing.T) {
 		HeaderValue:  "stored-key",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newCredentialResolver(store)
+	resolver := newCredentialResolver(t, store)
 
 	yes := true
 	result, err := resolver.TestMcpConnection(context.Background(), storedConnectionID(t), nil, nil, nil, nil, nil, &yes)
@@ -356,7 +357,7 @@ func TestMcpConnectionResolverUsesStoredCredentials(t *testing.T) {
 		HeaderValue:  "stored-key",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newCredentialResolver(store)
+	resolver := newCredentialResolver(t, store)
 
 	result, err := resolver.TestMcpConnection(context.Background(), storedConnectionID(t), nil, nil, nil, nil, nil, nil)
 	if err != nil {
@@ -377,7 +378,7 @@ func TestMcpConnectionResolverUsesStoredCredentials(t *testing.T) {
 // endpoint yet.
 func TestMcpConnectionResolverOauthClientCredentials(t *testing.T) {
 	target := newCredentialTarget(t)
-	resolver := newCredentialResolver(&fakeMcpConfigStore{})
+	resolver := newCredentialResolver(t, &fakeMcpConfigStore{})
 	endpoint := target.server.URL + "/mcp"
 
 	result, err := resolver.TestMcpConnection(context.Background(), nil, &endpoint,
@@ -405,7 +406,7 @@ func TestMcpConnectionResolverRejectionIsAResult(t *testing.T) {
 	target := newCredentialTarget(t)
 	target.unauthorized = true
 
-	resolver := newCredentialResolver(&fakeMcpConfigStore{})
+	resolver := newCredentialResolver(t, &fakeMcpConfigStore{})
 	endpoint := target.server.URL + "/mcp"
 
 	result, err := resolver.TestMcpConnection(context.Background(), nil, &endpoint, nil, nil, nil,
@@ -440,7 +441,7 @@ func TestMcpConnectionResolverInsufficientPermission(t *testing.T) {
 	target := newCredentialTarget(t)
 	target.forbidden = true
 
-	resolver := newCredentialResolver(&fakeMcpConfigStore{})
+	resolver := newCredentialResolver(t, &fakeMcpConfigStore{})
 	endpoint := target.server.URL + "/mcp"
 
 	result, err := resolver.TestMcpConnection(context.Background(), nil, &endpoint, nil, nil, nil,
@@ -460,7 +461,7 @@ func TestMcpConnectionResolverInsufficientPermission(t *testing.T) {
 // something a user can act on.
 func TestMcpConnectionResolverUnloadableConnection(t *testing.T) {
 	store := &fakeMcpConfigStore{err: fmt.Errorf("connection does not use an HTTP transport")}
-	resolver := newCredentialResolver(store)
+	resolver := newCredentialResolver(t, store)
 
 	_, err := resolver.TestMcpConnection(context.Background(), storedConnectionID(t), nil, nil, nil, nil, nil, nil)
 	if err == nil {
@@ -492,7 +493,7 @@ func TestMcpConnectionResolverOauthAuthorizationCode(t *testing.T) {
 		t.Fatalf("Complete exchange: %v", err)
 	}
 
-	resolver := newCredentialResolverWithExchanges(&fakeMcpConfigStore{}, exchanges)
+	resolver := newCredentialResolverWithExchanges(t, &fakeMcpConfigStore{}, exchanges)
 	endpoint := target.server.URL + "/mcp"
 
 	result, err := resolver.TestMcpConnection(ctx, nil, &endpoint, nil,
@@ -529,7 +530,7 @@ func TestMcpConnectionResolverIncompleteAuthorizationCode(t *testing.T) {
 		t.Fatalf("Store exchange: %v", err)
 	}
 
-	resolver := newCredentialResolverWithExchanges(&fakeMcpConfigStore{}, exchanges)
+	resolver := newCredentialResolverWithExchanges(t, &fakeMcpConfigStore{}, exchanges)
 	endpoint := target.server.URL + "/mcp"
 
 	_, err = resolver.TestMcpConnection(ctx, nil, &endpoint, nil,
@@ -552,7 +553,7 @@ func TestMcpConnectionResolverMessageWording(t *testing.T) {
 			target := newCredentialTarget(t)
 			tc.configure(target)
 
-			resolver := newCredentialResolver(&fakeMcpConfigStore{})
+			resolver := newCredentialResolver(t, &fakeMcpConfigStore{})
 			endpoint := target.server.URL + "/mcp"
 
 			result, err := resolver.TestMcpConnection(context.Background(), nil, &endpoint, nil, nil, nil,
@@ -579,7 +580,7 @@ func TestReplacingAStoredConnectionsSettingsNeedsWrite(t *testing.T) {
 		HeaderValue:  "stored-key",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newCredentialResolver(store)
+	resolver := newCredentialResolver(t, store)
 	resolver.scopeChecker = authz.ContextScopeChecker{}
 	readOnly := authz.WithAllowedScopes(context.Background(), authz.ScopeConfigurationRead)
 	readWrite := authz.WithAllowedScopes(context.Background(), authz.ScopeConfigurationRead, authz.ScopeConfigurationWrite)

@@ -38,6 +38,9 @@ type fakeProbes struct {
 	// block, when set, holds every model and embedder call until it is
 	// closed.
 	block chan struct{}
+	// whileProbing, when set, runs inside every model and embedder call, with
+	// the call's context.
+	whileProbing func(ctx context.Context)
 	// answers, when it names a model, is what the fake model or embedder
 	// returns for that model instead of modelErr or embedErr.
 	answers map[string]error
@@ -72,8 +75,11 @@ func (f *fakeProbes) enter() func() {
 // read the maps without the lock.
 func (f *fakeProbes) wait(ctx context.Context, modelID string) error {
 	f.mu.Lock()
-	block := f.block
+	block, whileProbing := f.block, f.whileProbing
 	f.mu.Unlock()
+	if whileProbing != nil {
+		whileProbing(ctx)
+	}
 	if block != nil {
 		select {
 		case <-block:

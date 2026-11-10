@@ -15,6 +15,16 @@ func httpTransport(authType configuration.McpConnectionAuthenticationType) *conf
 	return &configuration.McpConnectionTransportHTTP{URL: "https://mcp.example/mcp", AuthenticationType: authType}
 }
 
+// storeSuppliedMcpCredential prepares the credential supplied for a
+// connection with transport, and stores it, as a connection mutation does.
+func storeSuppliedMcpCredential(ctx context.Context, r *Resolver, id configuration.McpConnectionID, transport configuration.McpConnectionTransport, supplied mcpCredentials) error {
+	prepared, err := r.mcpCredentialForTransport(ctx, transport, supplied)
+	if err != nil {
+		return err
+	}
+	return r.storeMcpCredential(ctx, id, prepared)
+}
+
 // A connection's credential is stored as supplied, kept while the connection
 // authenticates the same way, and removed when it no longer does.
 func TestAnMcpConnectionCredentialFollowsItsAuthentication(t *testing.T) {
@@ -24,7 +34,7 @@ func TestAnMcpConnectionCredentialFollowsItsAuthentication(t *testing.T) {
 	key := mcp.ConnectionCredentialKey(id.ExternalRepresentation())
 
 	basic := httpTransport(configuration.McpConnectionAuthenticationTypeBasic)
-	err := r.storeMcpCredential(ctx, id, basic, mcpCredentials{basic: &model.McpConnectionBasicCredentials{Username: "ada", Password: "pw"}})
+	err := storeSuppliedMcpCredential(ctx, r, id, basic, mcpCredentials{basic: &model.McpConnectionBasicCredentials{Username: "ada", Password: "pw"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +43,7 @@ func TestAnMcpConnectionCredentialFollowsItsAuthentication(t *testing.T) {
 	}
 
 	// An update that supplies nothing keeps it.
-	if err := r.storeMcpCredential(ctx, id, basic, mcpCredentials{}); err != nil {
+	if err := storeSuppliedMcpCredential(ctx, r, id, basic, mcpCredentials{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.credentials.Describe(ctx, key); err != nil {
@@ -41,7 +51,7 @@ func TestAnMcpConnectionCredentialFollowsItsAuthentication(t *testing.T) {
 	}
 
 	// Switching to header authentication without a header drops it.
-	if err := r.storeMcpCredential(ctx, id, httpTransport(configuration.McpConnectionAuthenticationTypeHeaders), mcpCredentials{}); err != nil {
+	if err := storeSuppliedMcpCredential(ctx, r, id, httpTransport(configuration.McpConnectionAuthenticationTypeHeaders), mcpCredentials{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.credentials.Describe(ctx, key); !errors.Is(err, credential.ErrNotFound) {
@@ -49,12 +59,12 @@ func TestAnMcpConnectionCredentialFollowsItsAuthentication(t *testing.T) {
 	}
 
 	header := httpTransport(configuration.McpConnectionAuthenticationTypeHeaders)
-	err = r.storeMcpCredential(ctx, id, header, mcpCredentials{header: &model.McpConnectionHeaderCredentials{Name: "X-Key", Value: "k"}})
+	err = storeSuppliedMcpCredential(ctx, r, id, header, mcpCredentials{header: &model.McpConnectionHeaderCredentials{Name: "X-Key", Value: "k"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// No authentication drops it too.
-	if err := r.storeMcpCredential(ctx, id, httpTransport(configuration.McpConnectionAuthenticationTypeNone), mcpCredentials{}); err != nil {
+	if err := storeSuppliedMcpCredential(ctx, r, id, httpTransport(configuration.McpConnectionAuthenticationTypeNone), mcpCredentials{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.credentials.Describe(ctx, key); !errors.Is(err, credential.ErrNotFound) {

@@ -11,32 +11,45 @@ import (
 	prt "github.com/partite-ai/particles/runtime"
 )
 
-// Ping invokes the installed particle's health-check handler on its active
-// artifact. The return values discriminate three outcomes:
+// A PreparedPing is a health check of an installed particle with its active
+// artifact loaded, ready to run.
+type PreparedPing struct {
+	service     *Service
+	installedID ID
+	loaded      *Loaded
+}
+
+// PreparePing loads the installed particle's active artifact. It reads
+// configuration only, and it runs in a transaction.
+func (s *Service) PreparePing(ctx context.Context, installedID ID) (*PreparedPing, error) {
+	loaded, err := s.loader.Load(ctx, installedID)
+	if err != nil {
+		return nil, fmt.Errorf("particle ping: load particle: %w", err)
+	}
+	if loaded == nil {
+		return nil, fmt.Errorf("particle ping: installed particle not found")
+	}
+	return &PreparedPing{service: s, installedID: installedID, loaded: loaded}, nil
+}
+
+// Run invokes the particle's health-check handler. It runs with no transaction
+// open. The return values discriminate three outcomes:
 //
 //   - (*PingResult, nil, nil): the particle declared a ping handler and it
 //     returned the carried status / message / details.
 //   - (nil, *HealthError, nil): the particle didn't declare ping
 //     (HealthError.NotImplemented == true) or its handler errored
 //     (HealthError.Message carries the reason).
-//   - (nil, nil, err): mesh-side failure (install not found, artifact load,
-//     unpack, runtime instantiation). The caller should bubble this up as a
-//     transport error.
+//   - (nil, nil, err): mesh-side failure: the runtime would not start the
+//     particle. The caller should bubble this up as a transport error.
 //
-// Ping uses an ephemeral in-memory KV, and an empty file system for each
+// Run uses an ephemeral in-memory KV, and an empty file system for each
 // mount the particle requires — the handler is a health probe, not
 // user-state code; per-install workspace bindings are out of scope for the
 // lifecycle check.
-func (s *Service) Ping(ctx context.Context, installedID ID) (*prt.PingResult, *prt.HealthError, error) {
-	loaded, err := s.loader.Load(ctx, installedID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("particle ping: load particle: %w", err)
-	}
-	if loaded == nil {
-		return nil, nil, fmt.Errorf("particle ping: installed particle not found")
-	}
-
-	credStore := NewCredentialStore(s.credentials, installedID)
+func (pp *PreparedPing) Run(ctx context.Context) (*prt.PingResult, *prt.HealthError, error) {
+	s, loaded := pp.service, pp.loaded
+	credStore := NewCredentialStore(s.credentials, pp.installedID)
 	kvStore := kvmem.New().Scoped("ping")
 
 	var mounts map[string]fs.FS

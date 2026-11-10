@@ -2786,49 +2786,11 @@ func (r *mutationResolver) LabelAgentVersion(ctx context.Context, agentVersionID
 
 // CreateMcpConnection is the resolver for the createMcpConnection field.
 func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.NewMcpConnection) (*configuration.McpConnection, error) {
-	var transport configuration.McpConnectionTransport
-
-	switch input.Transport {
-	case model.McpTransportHTTP:
-		http := input.HTTPTransport.Value()
-		if http == nil {
-			return nil, fmt.Errorf("HTTP transport settings are required for HTTP connections")
-		}
-		var authType configuration.McpConnectionAuthenticationType
-		switch http.AuthFlow {
-		case model.McpAuthFlowNone:
-			authType = configuration.McpConnectionAuthenticationTypeNone
-		case model.McpAuthFlowOauth2AuthorizationCode:
-			authType = configuration.McpConnectionAuthenticationTypeOAuthAuthorizationCode
-		case model.McpAuthFlowOauth2ClientCredentials:
-			authType = configuration.McpConnectionAuthenticationTypeOAuthClientCredentials
-		case model.McpAuthFlowBasic:
-			authType = configuration.McpConnectionAuthenticationTypeBasic
-		case model.McpAuthFlowHeader:
-			authType = configuration.McpConnectionAuthenticationTypeHeaders
-		}
-
-		headers, err := configuredHTTPHeaders(http.Headers.Value())
-		if err != nil {
-			return nil, err
-		}
-
-		transport = &configuration.McpConnectionTransportHTTP{
-			URL:                http.URL,
-			AuthenticationType: authType,
-			Headers:            headers,
-		}
-	case model.McpTransportTunnel:
-		transport = &configuration.McpConnectionTransportTunnel{}
-	default:
-		return nil, fmt.Errorf("unknown transport type: %s", input.Transport)
-	}
-
+	prepared := createMcpConnectionPreparedFrom(ctx)
 	conn, err := r.mcpConnectionQueries.CreateMcpConnection(ctx, &configuration.McpConnectionCreateParams{
 		Name:      input.Name,
-		Transport: transport,
+		Transport: prepared.transport,
 	})
-
 	if err != nil {
 		log.Error(ctx, "failed to create mcp connection", "error", err)
 		return nil, err
@@ -2842,28 +2804,16 @@ func (r *mutationResolver) CreateMcpConnection(ctx context.Context, input model.
 		}
 	}
 
-	if err := r.storeMcpCredential(ctx, conn.ID, transport, mcpCredentials{
-		oauthClient:            input.OauthClientCredentials.Value(),
-		oauthAuthorizationCode: input.OauthAuthorizationCodeCredentials.Value(),
-		basic:                  input.BasicCredentials.Value(),
-		header:                 input.HeaderCredentials.Value(),
-	}); err != nil {
+	if err := r.storeMcpCredential(ctx, conn.ID, prepared.credential); err != nil {
 		return nil, err
 	}
-
 	return conn, nil
 }
 
 // UpdateMcpConnection is the resolver for the updateMcpConnection field.
 func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) (*configuration.McpConnection, error) {
-	if input == nil {
-		return nil, errors.New("input is required")
-	}
-	existingConn, err := r.mcpConnectionQueries.GetMcpConnectionByID(ctx, mcpConnectionID)
-	if err != nil {
-		log.Error(ctx, "failed to get mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
-		return nil, fmt.Errorf("failed to get MCP connection: %w", err)
-	}
+	prepared := updateMcpConnectionPreparedFrom(ctx)
+	conn := prepared.existing
 
 	// Subscriptions save with the connection, so the whole page is one call rather
 	// than a series of creates, updates and deletes that can half-fail.
@@ -2873,85 +2823,26 @@ func (r *mutationResolver) UpdateMcpConnection(ctx context.Context, mcpConnectio
 		}
 	}
 
-	// HTTP settings without a transport change the settings of an HTTP
-	// connection. Making another kind of connection HTTP takes the transport.
-	transport := input.Transport.Value()
-	if transport == nil && input.HTTPTransport.Value() != nil {
-		if _, ok := existingConn.Transport.(*configuration.McpConnectionTransportHTTP); !ok {
-			return nil, errors.New("httpTransport changes an HTTP connection; set transport to HTTP to make this connection HTTP")
-		}
-		http := model.McpTransportHTTP
-		transport = &http
-	}
-
-	if input.Name.IsSet() || transport != nil {
+	if prepared.transport.IsSet() || input.Name.IsSet() {
 		var updatedName optional.Optional[string]
 		if input.Name.IsSet() && input.Name.Value() != nil {
 			updatedName = optional.Of(*input.Name.Value())
 		}
-
-		var updatedTransport optional.Optional[configuration.McpConnectionTransport]
-		if transport != nil {
-			switch *transport {
-			case model.McpTransportHTTP:
-				http := input.HTTPTransport.Value()
-				if http == nil {
-					return nil, fmt.Errorf("HTTP transport settings are required for HTTP connections")
-				}
-				var authType configuration.McpConnectionAuthenticationType
-				switch http.AuthFlow {
-				case model.McpAuthFlowNone:
-					authType = configuration.McpConnectionAuthenticationTypeNone
-				case model.McpAuthFlowOauth2AuthorizationCode:
-					authType = configuration.McpConnectionAuthenticationTypeOAuthAuthorizationCode
-				case model.McpAuthFlowOauth2ClientCredentials:
-					authType = configuration.McpConnectionAuthenticationTypeOAuthClientCredentials
-				case model.McpAuthFlowBasic:
-					authType = configuration.McpConnectionAuthenticationTypeBasic
-				case model.McpAuthFlowHeader:
-					authType = configuration.McpConnectionAuthenticationTypeHeaders
-				}
-
-				headers, err := resolvedHTTPHeaders(http.Headers, existingConn)
-				if err != nil {
-					return nil, err
-				}
-
-				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportHTTP{
-					URL:                http.URL,
-					AuthenticationType: authType,
-					Headers:            headers,
-				})
-			case model.McpTransportTunnel:
-				updatedTransport = optional.Of[configuration.McpConnectionTransport](&configuration.McpConnectionTransportTunnel{})
-			default:
-				return nil, fmt.Errorf("unknown transport type: %s", *transport)
-			}
+		updated, err := r.mcpConnectionQueries.UpdateMcpConnection(ctx, mcpConnectionID, &configuration.McpConnectionUpdateParams{
+			Name:      updatedName,
+			Transport: prepared.transport,
+		})
+		if err != nil {
+			log.Error(ctx, "failed to update mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
+			return nil, fmt.Errorf("failed to update MCP connection: %w", err)
 		}
-
-		if updatedTransport.IsSet() || input.Name.IsSet() {
-			updatedConn, err := r.mcpConnectionQueries.UpdateMcpConnection(ctx, mcpConnectionID, &configuration.McpConnectionUpdateParams{
-				Name:      updatedName,
-				Transport: updatedTransport,
-			})
-			if err != nil {
-				log.Error(ctx, "failed to update mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
-				return nil, fmt.Errorf("failed to update MCP connection: %w", err)
-			}
-			existingConn = updatedConn
-		}
+		conn = updated
 	}
 
-	if err := r.storeMcpCredential(ctx, existingConn.ID, existingConn.Transport, mcpCredentials{
-		oauthClient:            input.OauthClientCredentials.Value(),
-		oauthAuthorizationCode: input.OauthAuthorizationCodeCredentials.Value(),
-		basic:                  input.BasicCredentials.Value(),
-		header:                 input.HeaderCredentials.Value(),
-	}); err != nil {
+	if err := r.storeMcpCredential(ctx, conn.ID, prepared.credential); err != nil {
 		return nil, err
 	}
-
-	return existingConn, nil
+	return conn, nil
 }
 
 // DeleteMcpConnections is the resolver for the deleteMcpConnections field.
@@ -3080,7 +2971,7 @@ func (r *mutationResolver) RevokeMcpConnectionTunnelKey(ctx context.Context, mcp
 
 // InvokeMcpConnectionTool is the resolver for the invokeMcpConnectionTool field.
 func (r *mutationResolver) InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error) {
-	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
+	target, err := r.prepareMcpExplore(ctx, mcpConnectionID, overrides)
 	if err != nil {
 		return nil, err
 	}
@@ -3112,8 +3003,15 @@ func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, inst
 		return nil, err
 	}
 
-	output, toolErr, err := r.particleService.CallTool(ctx,
-		particle.ID(installedParticleID.ExternalRepresentation()), toolName, argumentsJSON, access)
+	call, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*particle.PreparedCall, error) {
+		return r.particleService.PrepareCall(ctx,
+			particle.ID(installedParticleID.ExternalRepresentation()), toolName, argumentsJSON, access)
+	})
+	var output []byte
+	var toolErr error
+	if err == nil {
+		output, toolErr, err = call.Run(ctx, r.db)
+	}
 	if err != nil {
 		if errors.Is(err, particle.ErrInstallNotFound) {
 			return nil, perrors.New("there is no installed particle with that id")
@@ -3400,7 +3298,7 @@ func (r *mutationResolver) CreateWebhookDestination(ctx context.Context, input m
 	}
 
 	if input.Handler.IsSet() && input.Handler.Value() != nil {
-		if err := r.createWebhookHandler(ctx, dest.ID, input.Handler.Value()); err != nil {
+		if err := r.createWebhookHandler(ctx, dest.ID, input.Handler.Value(), createWebhookDestinationPreparedFrom(ctx).handlerCode); err != nil {
 			return nil, err
 		}
 	}
@@ -3424,7 +3322,7 @@ func (r *mutationResolver) UpdateWebhookDestination(ctx context.Context, id comm
 	}
 
 	if input.Handler.IsSet() {
-		if err := r.updateWebhookHandler(ctx, dest.ID, input.Handler.Value()); err != nil {
+		if err := r.updateWebhookHandler(ctx, dest.ID, input.Handler.Value(), updateWebhookDestinationPreparedFrom(ctx).handlerCode); err != nil {
 			return nil, err
 		}
 	}
@@ -3449,78 +3347,11 @@ func (r *mutationResolver) DeleteWebhookDestinations(ctx context.Context, webhoo
 
 // CreateModelProvider is the resolver for the createModelProvider field.
 func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.NewModelProvider) (*configuration.ModelProvider, error) {
-	adapter, err := adapterForGraphQL(input.ProviderType)
-	if err != nil {
-		return nil, err
-	}
-	if n := setProviderConfigMembers(input.ProviderConfig); n != 1 {
-		return nil, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
-	}
-	confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig)
-	if err != nil {
-		return nil, err
-	}
-	providerType := adapter.providerType()
-	if err := r.providers.ValidateProviderConfig(providerType, confSeri); err != nil {
-		return nil, err
-	}
-	// Validate every profile in the input before writing anything. The
-	// placeholder row has no ID; the write loops set it after the insert.
-	placeholder := &configuration.ModelProvider{ProviderType: providerType, ProviderConfig: confSeri}
-	// The profiles to check with the provider's API after validation.
-	var probeModels, probeEmbeddings []json.RawMessage
-	var modelParams []*configuration.ModelProfileCreateParams
-	for _, profileIn := range input.Profiles.Value() {
-		if profileIn == nil {
-			return nil, fmt.Errorf("a model profile to write with no fields")
-		}
-		params, err := modelProfileCreateParams(r.providers, placeholder.ID, providerType, profileIn)
-		if err != nil {
-			return nil, err
-		}
-		modelParams = append(modelParams, params)
-		if profileIn.Probe {
-			probeModels = append(probeModels, params.ProfileConfig)
-		}
-	}
-	var embeddingParams []*configuration.EmbeddingProfileCreateParams
-	for _, embeddingIn := range input.EmbeddingProfiles.Value() {
-		if embeddingIn == nil {
-			return nil, fmt.Errorf("an embedding profile to write with no fields")
-		}
-		params, err := embeddingProfileCreateParams(ctx, r.providers, placeholder, embeddingIn)
-		if err != nil {
-			return nil, err
-		}
-		embeddingParams = append(embeddingParams, params)
-		if embeddingIn.Probe {
-			probeEmbeddings = append(probeEmbeddings, params.ProfileConfig)
-		}
-	}
+	prepared := createModelProviderPreparedFrom(ctx)
 
-	// Check the credentials before the profiles, so a refused key gives one
-	// error and not one rejection for each profile.
-	if input.Probe {
-		if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
-			return nil, err
-		}
-	}
-
-	// Check every profile with the provider's API before the write. One rejection
-	// fails the whole create.
-	if err := probeProfiles(ctx, r.providers, placeholder, probeModels, probeEmbeddings); err != nil {
-		return nil, err
-	}
-
-	// The provider and the profiles in the input all commit together, so a
-	// provider never ends up with only some.
-	ctx, commit, done, err := r.db.TransactionCtx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-
-	public, secrets, err := r.splitModelProviderSecrets(providerType, confSeri)
+	// The provider and the profiles in the input commit together, in the
+	// field's transaction, so a provider never ends up with only some.
+	public, secrets, err := r.splitModelProviderSecrets(prepared.providerType, prepared.config)
 	if err != nil {
 		return nil, err
 	}
@@ -3528,7 +3359,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		r.modelProviderQueries.CreateModelProvider(ctx, &configuration.ModelProviderCreateParams{
 			Name:           input.Name,
 			Description:    OptOfOmittable(input.Description),
-			ProviderType:   providerType,
+			ProviderType:   prepared.providerType,
 			ProviderConfig: public,
 			Tags:           input.Tags.Value(),
 		}),
@@ -3541,7 +3372,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		return nil, err
 	}
 
-	for _, params := range modelParams {
+	for _, params := range prepared.modelProfiles {
 		params.ProviderID = created.ID
 		if _, err := log.Check(
 			r.modelProfileQueries.CreateModelProfile(ctx, params),
@@ -3549,7 +3380,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 			return nil, err
 		}
 	}
-	for _, params := range embeddingParams {
+	for _, params := range prepared.embeddingProfiles {
 		params.ProviderID = created.ID
 		if _, err := log.Check(
 			r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, params),
@@ -3557,93 +3388,38 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 			return nil, err
 		}
 	}
-
-	if err := commit(); err != nil {
-		return nil, err
-	}
 	return created, nil
 }
 
 // UpdateModelProvider is the resolver for the updateModelProvider field.
 func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) (*configuration.ModelProvider, error) {
-	stored, err := log.Check(
-		r.modelProviderQueries.GetModelProvider(ctx, id),
-	).LogError(ctx, "failed to get old model provider")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get model provider: %w", err)
-	}
-	prev, err := r.modelProviderWithSecrets(ctx, stored)
-	if err != nil {
-		return nil, err
-	}
-
-	adapter, err := adapterFor(prev.ProviderType)
-	if err != nil {
-		return nil, err
-	}
-	var updatedConfig optional.Optional[json.RawMessage]
-	// An omitted providerConfig, or one set to null, keeps the stored one.
-	switch n := setProviderConfigMembers(input.ProviderConfig.Value()); n {
-	case 0:
-	case 1:
-		confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig.Value())
-		if err != nil {
-			return nil, err
-		}
-		if err := r.providers.ValidateProviderConfig(prev.ProviderType, confSeri); err != nil {
-			return nil, err
-		}
-		updatedConfig = optional.Of(confSeri)
-	default:
-		return nil, fmt.Errorf("providerConfig must set at most one member, got %d", n)
-	}
-
-	// Work out the whole plan before writing anything, so an update naming a
-	// profile of another provider changes nothing.
-	models, err := log.Check(
-		r.modelProfileQueries.GetModelProfilesByProvider(ctx, id),
-	).LogError(ctx, "failed to read the model profiles of a provider", "providerID", id)
-	if err != nil {
-		return nil, err
-	}
-	embeddings, err := log.Check(
-		r.embeddingProfileQueries.GetEmbeddingProfilesByProvider(ctx, id),
-	).LogError(ctx, "failed to read the embedding profiles of a provider", "providerID", id)
-	if err != nil {
-		return nil, err
-	}
-	plan, err := planModelProviderProfiles(ctx, r.providers, prev, updatedConfig, models, embeddings, input)
-	if err != nil {
-		return nil, err
-	}
+	prepared := updateModelProviderPreparedFrom(ctx)
 
 	params := &configuration.ModelProviderUpdateParams{
 		Name:        OptOfOmittable(input.Name),
 		Description: OptOfOmittable(input.Description),
 		Tags:        tagsOfOmittable(input.Tags),
 	}
-	return tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (*configuration.ModelProvider, error) {
-		if updatedConfig.HasValue() {
-			public, secrets, err := r.splitModelProviderSecrets(prev.ProviderType, updatedConfig.Value())
-			if err != nil {
-				return nil, err
-			}
-			if err := r.storeModelProviderSecrets(ctx, id, secrets); err != nil {
-				return nil, err
-			}
-			params.ProviderConfig = optional.Of(public)
-		}
-		provider, err := log.Check(
-			r.modelProviderQueries.UpdateModelProvider(ctx, id, params),
-		).LogError(ctx, "failed to update model provider")
+	if prepared.config.HasValue() {
+		public, secrets, err := r.splitModelProviderSecrets(prepared.providerType, prepared.config.Value())
 		if err != nil {
 			return nil, err
 		}
-		if err := r.runModelProviderPlan(ctx, plan); err != nil {
+		if err := r.storeModelProviderSecrets(ctx, id, secrets); err != nil {
 			return nil, err
 		}
-		return provider, nil
-	})
+		params.ProviderConfig = optional.Of(public)
+	}
+	provider, err := log.Check(
+		r.modelProviderQueries.UpdateModelProvider(ctx, id, params),
+	).LogError(ctx, "failed to update model provider")
+	if err != nil {
+		return nil, err
+	}
+	if err := r.runModelProviderPlan(ctx, prepared.plan); err != nil {
+		return nil, err
+	}
+	return provider, nil
 }
 
 // DeleteModelProviders is the resolver for the deleteModelProviders field.
@@ -3668,55 +3444,15 @@ func (r *mutationResolver) DeleteModelProviders(ctx context.Context, modelProvid
 
 // CreateModelProfile is the resolver for the createModelProfile field.
 func (r *mutationResolver) CreateModelProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) (*configuration.ModelProfile, error) {
-	storedModelprovider, err := log.Check(
-		r.modelProviderQueries.GetModelProvider(ctx, providerID),
-	).LogError(ctx, "failed to get model provider")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get model provider: %w", err)
-	}
-	modelProvider, err := r.modelProviderWithSecrets(ctx, storedModelprovider)
-	if err != nil {
-		return nil, err
-	}
-	params, err := modelProfileCreateParams(r.providers, providerID, modelProvider.ProviderType, &input)
-	if err != nil {
-		return nil, err
-	}
-	if input.Probe {
-		if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
-			return nil, err
-		}
-	}
 	return log.Check(
-		r.modelProfileQueries.CreateModelProfile(ctx, params),
+		r.modelProfileQueries.CreateModelProfile(ctx, createModelProfilePreparedFrom(ctx).params),
 	).LogError(ctx, "failed to create model profile")
 }
 
 // UpdateModelProfile is the resolver for the updateModelProfile field.
 func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) (*configuration.ModelProfile, error) {
-	profile, err := log.Check(
-		r.modelProfileQueries.GetModelProfile(ctx, id),
-	).LogError(ctx, "failed to get model profile", "modelProfileID", id)
-	if err != nil {
-		return nil, err
-	}
-	params, err := modelProfileUpdateParams(r.providers, profile.ProviderType, input)
-	if err != nil {
-		return nil, err
-	}
-	// The profile row also carries the provider's type and configuration,
-	// so no read of the provider is necessary.
-	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
-		owner, err := r.modelProviderWithSecrets(ctx, &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig})
-		if err != nil {
-			return nil, err
-		}
-		if err := refuseRejectedModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
-			return nil, err
-		}
-	}
 	return log.Check(
-		r.modelProfileQueries.UpdateModelProfile(ctx, id, params),
+		r.modelProfileQueries.UpdateModelProfile(ctx, id, updateModelProfilePreparedFrom(ctx).params),
 	).LogError(ctx, "failed to update model profile")
 }
 
@@ -3880,269 +3616,45 @@ func (r *mutationResolver) UploadParticleArtifact(ctx context.Context, bytes gra
 
 // CreateInstalledParticle is the resolver for the createInstalledParticle field.
 func (r *mutationResolver) CreateInstalledParticle(ctx context.Context, input model.CreateInstalledParticleInput) (*configuration.InstalledParticle, error) {
-	artifact, err := r.particleArtifactQueries.GetParticleArtifact(ctx, input.ArtifactID)
-	if err != nil {
-		return nil, err
-	}
-	if artifact == nil {
-		return nil, fmt.Errorf("artifact %s not found", input.ArtifactID.ExternalRepresentation())
-	}
-	manifest, err := prt.ParseManifest(bytes.NewReader(artifact.ManifestJSON))
-	if err != nil {
-		return nil, err
-	}
-
-	inputCreds := input.Credentials.Value()
-	if !particleManifestHasCredentials(manifest) && len(inputCreds) > 0 {
-		return nil, fmt.Errorf("createInstalledParticle: artifact declares no credentials; credentials must be empty")
-	}
-	parsedCreds, err := resolveParticleCredentialList(ctx, r.Resolver, manifest, inputCreds)
-	if err != nil {
-		return nil, err
-	}
-	missing, err := missingRequiredParticleCredentials(manifest, nil, parsedCreds)
-	if err != nil {
-		return nil, err
-	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("createInstalledParticle: required credentials missing: %s", strings.Join(missing, ", "))
-	}
-
-	// Validate mount-binding names against the manifest before opening
-	// the tx so we don't have to roll back on a typed-user error. Also
-	// require every required mount the manifest declares to be bound
-	// (mirrors the credentials required-check above).
-	if err := validateMountBindings(&manifest, input.Mounts); err != nil {
-		return nil, fmt.Errorf("createInstalledParticle: %w", err)
-	}
-	boundMountNames := make(map[string]struct{}, len(input.Mounts))
-	for _, m := range input.Mounts {
-		if m != nil {
-			boundMountNames[m.MountName] = struct{}{}
-		}
-	}
-	if missing := missingRequiredParticleMounts(manifest, boundMountNames); len(missing) > 0 {
-		return nil, fmt.Errorf("createInstalledParticle: required mounts missing: %s", strings.Join(missing, ", "))
-	}
-
-	// KV-binding gating: when the manifest grants KV the input must
-	// supply kvWorkspaceID, and when it doesn't, the input must omit
-	// it. The runtime treats `nil` and `enabled: false` identically,
-	// so both collapse into "no binding may be written". Convert the
-	// gqlgen Omittable-of-pointer at the boundary so the rest of the
-	// resolver speaks optional.Optional like the rest of the codebase.
-	kvWorkspaceID := OptOfOmittable(input.KvWorkspaceID)
-	if manifest.Capabilities.KVGranted() {
-		if !kvWorkspaceID.IsSet() {
-			return nil, fmt.Errorf("createInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability)")
-		}
-	} else {
-		if kvWorkspaceID.IsSet() {
-			return nil, fmt.Errorf("createInstalledParticle: kvWorkspaceID is not allowed (manifest does not grant the KV capability)")
-		}
-	}
-
-	capsJSON, err := canonicalParticleCapabilitiesJSON(manifest)
-	if err != nil {
-		return nil, err
-	}
-
-	type result struct {
-		p *configuration.InstalledParticle
-	}
-	res, err := tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (result, error) {
-		ip, err := r.installedParticleQueries.CreateInstalledParticle(ctx, &configuration.InstalledParticleCreateParams{
-			Name:                     input.Name,
-			ActiveArtifactID:         artifact.ID,
-			AcceptedCapabilitiesJSON: capsJSON,
-			KvWorkspaceID:            kvWorkspaceID,
-		})
-		if err != nil {
-			return result{}, fmt.Errorf("create install: %w", err)
-		}
-		if err := r.writeInstalledParticleMounts(ctx, ip.ID, input.Mounts); err != nil {
-			return result{}, fmt.Errorf("write mounts: %w", err)
-		}
-		credStore := particle.NewCredentialStore(r.credentials, particle.ID(ip.ID.ExternalRepresentation()))
-		for _, c := range parsedCreds {
-			if _, err := credStore.Put(ctx, c.name, c.method, c.meta, c.secrets...); err != nil {
-				return result{}, fmt.Errorf("write credential %q: %w", c.name, err)
-			}
-		}
-		return result{p: ip}, nil
+	prepared := createInstalledParticlePreparedFrom(ctx)
+	ip, err := r.installedParticleQueries.CreateInstalledParticle(ctx, &configuration.InstalledParticleCreateParams{
+		Name:                     input.Name,
+		ActiveArtifactID:         prepared.artifactID,
+		AcceptedCapabilitiesJSON: prepared.capabilitiesJSON,
+		KvWorkspaceID:            prepared.kvWorkspaceID,
 	})
 	if err != nil {
+		return nil, fmt.Errorf("create install: %w", err)
+	}
+	if err := r.writeInstalledParticleMounts(ctx, ip.ID, input.Mounts); err != nil {
+		return nil, fmt.Errorf("write mounts: %w", err)
+	}
+	if err := r.storeParticleCredentials(ctx, ip.ID, prepared.credentials); err != nil {
 		return nil, err
 	}
-	return res.p, nil
+	return ip, nil
 }
 
 // UpdateInstalledParticle is the resolver for the updateInstalledParticle field.
 func (r *mutationResolver) UpdateInstalledParticle(ctx context.Context, input model.UpdateInstalledParticleInput) (*configuration.InstalledParticle, error) {
-	install, err := r.installedParticleQueries.GetInstalledParticle(ctx, input.InstalledParticleID)
-	if err != nil || install == nil {
-		return nil, fmt.Errorf("install not found")
-	}
-
-	newName := input.Name.Value()
-	newArtifactID := input.ArtifactID.Value()
-	inputCreds := input.Credentials.Value()
-
-	// Resolve the artifact whose manifest validates the supplied credentials:
-	// the new artifact when artifactID is changing, else the active artifact.
-	var targetArtifact *configuration.ParticleArtifact
-	switch {
-	case newArtifactID != nil:
-		a, err := r.particleArtifactQueries.GetParticleArtifact(ctx, *newArtifactID)
-		if err != nil || a == nil {
-			return nil, fmt.Errorf("artifact not found")
-		}
-		targetArtifact = a
-	default:
-		a, err := r.particleArtifactQueries.GetParticleArtifact(ctx, install.ActiveArtifactID)
-		if err != nil || a == nil {
-			return nil, fmt.Errorf("active artifact not found")
-		}
-		targetArtifact = a
-	}
-	targetManifest, err := prt.ParseManifest(bytes.NewReader(targetArtifact.ManifestJSON))
-	if err != nil {
-		return nil, err
-	}
-
-	if !particleManifestHasCredentials(targetManifest) && len(inputCreds) > 0 {
-		return nil, fmt.Errorf("updateInstalledParticle: artifact declares no credentials; credentials must be empty")
-	}
-	parsedCreds, err := resolveParticleCredentialList(ctx, r.Resolver, targetManifest, inputCreds)
-	if err != nil {
-		return nil, err
-	}
-
-	// Required-credential check only applies when the artifact is changing;
-	// reconfiguring credentials on the same artifact preserves any required
-	// ones already configured.
-	if newArtifactID != nil {
-		validPreExisting, err := validPreExistingParticleCredentials(ctx, r.Resolver, install, targetManifest)
+	prepared := updateInstalledParticlePreparedFrom(ctx)
+	out := prepared.install
+	if prepared.params != nil {
+		updated, err := r.installedParticleQueries.UpdateInstalledParticle(ctx, prepared.install.ID, prepared.params)
 		if err != nil {
+			return nil, fmt.Errorf("update install: %w", err)
+		}
+		out = updated
+	}
+	if input.Mounts.IsSet() {
+		if err := r.writeInstalledParticleMounts(ctx, prepared.install.ID, input.Mounts.Value()); err != nil {
 			return nil, err
 		}
-		missing, err := missingRequiredParticleCredentials(targetManifest, validPreExisting, parsedCreds)
-		if err != nil {
-			return nil, err
-		}
-		if len(missing) > 0 {
-			return nil, fmt.Errorf("updateInstalledParticle: required credentials missing: %s (call replacementRequirements first)", strings.Join(missing, ", "))
-		}
 	}
-
-	params := &configuration.InstalledParticleUpdateParams{}
-	if newName != nil {
-		params.Name = optional.Of(*newName)
-	}
-	if newArtifactID != nil {
-		capsJSON, err := canonicalParticleCapabilitiesJSON(targetManifest)
-		if err != nil {
-			return nil, err
-		}
-		params.ActiveArtifactID = optional.Of(targetArtifact.ID)
-		params.AcceptedCapabilitiesJSON = optional.Of(capsJSON)
-	}
-	rowChanged := newName != nil || newArtifactID != nil
-
-	newKvWorkspaceID := OptOfOmittable(input.KvWorkspaceID)
-	mountsChanged := input.Mounts.IsSet()
-	var newMounts []*model.NewInstalledParticleMount
-	if mountsChanged {
-		newMounts = input.Mounts.Value()
-		if err := validateMountBindings(&targetManifest, newMounts); err != nil {
-			return nil, fmt.Errorf("updateInstalledParticle: %w", err)
-		}
-	}
-
-	// Required-mount check applies whenever the post-update bindings or
-	// the active manifest changes. Compute the set of mount names that
-	// will be bound after this call: the freshly supplied list when
-	// `mounts` is set, else the existing rows (carried over). Compare
-	// against the new manifest's required mounts.
-	if newArtifactID != nil || mountsChanged {
-		var boundNames map[string]struct{}
-		if mountsChanged {
-			boundNames = make(map[string]struct{}, len(newMounts))
-			for _, m := range newMounts {
-				if m != nil {
-					boundNames[m.MountName] = struct{}{}
-				}
-			}
-		} else {
-			existing, err := r.installedParticleMountQueries.FindInstalledParticleMountsForInstall(ctx, install.ID)
-			if err != nil {
-				return nil, fmt.Errorf("read existing mounts: %w", err)
-			}
-			boundNames = make(map[string]struct{}, len(existing))
-			for _, b := range existing {
-				boundNames[b.MountName] = struct{}{}
-			}
-		}
-		if missing := missingRequiredParticleMounts(targetManifest, boundNames); len(missing) > 0 {
-			return nil, fmt.Errorf("updateInstalledParticle: required mounts missing: %s (call replacementRequirements first)", strings.Join(missing, ", "))
-		}
-	}
-
-	// KV-binding gating mirrors create: target manifest gates whether a
-	// binding may exist. dropKV is set when an artifact swap removes
-	// the KV capability — the update params clear the install's
-	// kv_workspace_id column in the same tx.
-	manifestGrantsKV := targetManifest.Capabilities.KVGranted()
-	if newKvWorkspaceID.IsSet() && !manifestGrantsKV {
-		return nil, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is not allowed (manifest does not grant the KV capability)")
-	}
-	if manifestGrantsKV && !newKvWorkspaceID.IsSet() && !install.KvWorkspaceID.HasValue() {
-		return nil, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability and the install has no binding) — call replacementRequirements first")
-	}
-	dropKV := !manifestGrantsKV && install.KvWorkspaceID.HasValue()
-
-	switch {
-	case newKvWorkspaceID.IsSet():
-		params.KvWorkspaceID = newKvWorkspaceID
-	case dropKV:
-		params.KvWorkspaceID = optional.Nil[configuration.WorkspaceID]()
-	}
-	kvChanged := newKvWorkspaceID.IsSet() || dropKV
-
-	if !rowChanged && !kvChanged && len(parsedCreds) == 0 && !mountsChanged {
-		return install, nil
-	}
-	rowChanged = rowChanged || kvChanged
-
-	type result struct {
-		p *configuration.InstalledParticle
-	}
-	res, err := tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (result, error) {
-		out := install
-		if rowChanged {
-			updated, err := r.installedParticleQueries.UpdateInstalledParticle(ctx, install.ID, params)
-			if err != nil {
-				return result{}, fmt.Errorf("update install: %w", err)
-			}
-			out = updated
-		}
-		if mountsChanged {
-			if err := r.writeInstalledParticleMounts(ctx, install.ID, newMounts); err != nil {
-				return result{}, err
-			}
-		}
-		credStore := particle.NewCredentialStore(r.credentials, particle.ID(install.ID.ExternalRepresentation()))
-		for _, c := range parsedCreds {
-			if _, err := credStore.Put(ctx, c.name, c.method, c.meta, c.secrets...); err != nil {
-				return result{}, fmt.Errorf("write credential %q: %w", c.name, err)
-			}
-		}
-		return result{p: out}, nil
-	})
-	if err != nil {
+	if err := r.storeParticleCredentials(ctx, prepared.install.ID, prepared.credentials); err != nil {
 		return nil, err
 	}
-	return res.p, nil
+	return out, nil
 }
 
 // DeleteInstalledParticles is the resolver for the deleteInstalledParticles field.
@@ -4164,7 +3676,9 @@ func (r *mutationResolver) DeleteInstalledParticles(ctx context.Context, install
 
 // BeginParticleOAuthExchange is the resolver for the beginParticleOAuthExchange field.
 func (r *mutationResolver) BeginParticleOAuthExchange(ctx context.Context, input model.BeginParticleOAuthExchangeInput) (*model.ParticleOAuthExchange, error) {
-	artifact, err := r.particleArtifactQueries.GetParticleArtifact(ctx, input.ArtifactID)
+	artifact, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.ParticleArtifact, error) {
+		return r.particleArtifactQueries.GetParticleArtifact(ctx, input.ArtifactID)
+	})
 	if err != nil || artifact == nil {
 		return nil, fmt.Errorf("artifact not found")
 	}
@@ -4706,59 +4220,15 @@ func (r *mutationResolver) DeleteWorkspaceKeyValue(ctx context.Context, id commo
 
 // CreateEmbeddingProfile is the resolver for the createEmbeddingProfile field.
 func (r *mutationResolver) CreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
-	storedModelprovider, err := log.Check(
-		r.modelProviderQueries.GetModelProvider(ctx, providerID),
-	).LogError(ctx, "failed to get model provider", "providerID", providerID)
-	if err != nil {
-		return nil, err
-	}
-	modelProvider, err := r.modelProviderWithSecrets(ctx, storedModelprovider)
-	if err != nil {
-		return nil, err
-	}
-	params, err := embeddingProfileCreateParams(ctx, r.providers, modelProvider, &input)
-	if err != nil {
-		return nil, err
-	}
-	if input.Probe {
-		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
-			return nil, err
-		}
-	}
 	return log.Check(
-		r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, params),
+		r.embeddingProfileQueries.CreateEmbeddingProfile(ctx, createEmbeddingProfilePreparedFrom(ctx).params),
 	).LogError(ctx, "failed to create embedding profile")
 }
 
 // UpdateEmbeddingProfile is the resolver for the updateEmbeddingProfile field.
 func (r *mutationResolver) UpdateEmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) (*configuration.EmbeddingProfile, error) {
-	profile, err := log.Check(
-		r.embeddingProfileQueries.GetEmbeddingProfile(ctx, id),
-	).LogError(ctx, "failed to get embedding profile", "embeddingProfileID", id)
-	if err != nil {
-		return nil, err
-	}
-	storedOwner, err := log.Check(
-		r.modelProviderQueries.GetModelProvider(ctx, profile.ProviderID),
-	).LogError(ctx, "failed to get model provider", "providerID", profile.ProviderID)
-	if err != nil {
-		return nil, err
-	}
-	owner, err := r.modelProviderWithSecrets(ctx, storedOwner)
-	if err != nil {
-		return nil, err
-	}
-	params, err := embeddingProfileUpdateParams(ctx, r.providers, owner, input)
-	if err != nil {
-		return nil, err
-	}
-	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
-		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
-			return nil, err
-		}
-	}
 	return log.Check(
-		r.embeddingProfileQueries.UpdateEmbeddingProfile(ctx, id, params),
+		r.embeddingProfileQueries.UpdateEmbeddingProfile(ctx, id, updateEmbeddingProfilePreparedFrom(ctx).params),
 	).LogError(ctx, "failed to update embedding profile")
 }
 
@@ -5748,7 +5218,7 @@ func (r *queryResolver) TestMcpConnection(ctx context.Context, mcpConnectionID *
 
 // McpConnectionTools is the resolver for the mcpConnectionTools field.
 func (r *queryResolver) McpConnectionTools(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides) ([]*model.McpConnectionTool, error) {
-	target, err := r.mcpExploreTarget(ctx, mcpConnectionID, overrides)
+	target, err := r.prepareMcpExplore(ctx, mcpConnectionID, overrides)
 	if err != nil {
 		return nil, err
 	}
@@ -6135,7 +5605,14 @@ func (r *queryResolver) Route(ctx context.Context, id common.EntityID[configurat
 
 // PingInstalledParticle is the resolver for the pingInstalledParticle field.
 func (r *queryResolver) PingInstalledParticle(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle]) (*model.ParticlePingResult, error) {
-	pr, he, err := r.particleService.Ping(ctx, particle.ID(installedParticleID.ExternalRepresentation()))
+	ping, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*particle.PreparedPing, error) {
+		return r.particleService.PreparePing(ctx, particle.ID(installedParticleID.ExternalRepresentation()))
+	})
+	var pr *prt.PingResult
+	var he *prt.HealthError
+	if err == nil {
+		pr, he, err = ping.Run(ctx)
+	}
 	if err != nil {
 		log.Error(ctx, "failed to ping installed particle", "installedParticleID", installedParticleID, "error", err)
 		return nil, err
@@ -6393,7 +5870,7 @@ func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID c
 		return nil, fmt.Errorf("invalid file name")
 	}
 
-	wsp, ac, err := r.loadWorkspace(ctx, workspaceID, conversationID)
+	wsp, ac, err := r.loadWorkspaceInOwnTransaction(ctx, workspaceID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -6647,7 +6124,17 @@ func (r *queryResolver) MemoryObservation(ctx context.Context, memoryStoreID com
 
 // MemoryRecall is the resolver for the memoryRecall field.
 func (r *queryResolver) MemoryRecall(ctx context.Context, memoryStoreID common.EntityID[configuration.MemoryStore], query *string, conversationID *string, recordTypes []model.MemoryRecordType, tag *model.MemoryTagInput, budget int, omitSources bool, minSimilarity *float64) (*model.MemoryRecallResult, error) {
-	engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+	// The engine reads the configuration it needs in transactions of its own, and
+	// recalling embeds the query through the embedding provider.
+	type memoryEngine struct {
+		engine    *mnemonic.Engine
+		partition mnemonic.Partition
+	}
+	got, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (memoryEngine, error) {
+		engine, partition, err := r.memoryEngine(ctx, memoryStoreID)
+		return memoryEngine{engine: engine, partition: partition}, err
+	})
+	engine, partition := got.engine, got.partition
 	if err != nil {
 		return nil, err
 	}

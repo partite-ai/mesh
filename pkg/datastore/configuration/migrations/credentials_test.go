@@ -70,6 +70,13 @@ func oldDatabases(t *testing.T) *databases {
 // service reads the credential database the way a local mesh does.
 func (d *databases) service(t *testing.T) credential.Service {
 	t.Helper()
+	return credential.NewStoreService(d.store(t), nil)
+}
+
+// store is the credential store itself, which reads what the service never
+// hands out, such as a refresh token.
+func (d *databases) store(t *testing.T) *credential.DBStore {
+	t.Helper()
 	pool, err := sqlitex.NewPool(d.credentialsURL, sqlitex.PoolOptions{
 		PrepareConn: pkgsqlite.InitConnection(pkgsqlite.ConfigureConnection, pkgsqlite.RegisterCustomFunctions),
 	})
@@ -78,7 +85,7 @@ func (d *databases) service(t *testing.T) credential.Service {
 	}
 	t.Cleanup(func() { pool.Close() })
 	db := tx.NewDB(pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool)))
-	return credential.NewStoreService(credential.NewDBStore(db, d.sealer), nil)
+	return credential.NewDBStore(db, d.sealer)
 }
 
 func exec(t *testing.T, db *sql.DB, query string, args ...any) {
@@ -148,8 +155,8 @@ func TestOldCredentialsAreMoved(t *testing.T) {
 		len(described.OAuth.Scopes) != 2 {
 		t.Errorf("OAuth credential = %+v, grant %+v", described, described.OAuth)
 	}
-	if got := secret(t, service, oauthKey, credential.SecretRoleRefreshToken); got != "refresh" {
-		t.Errorf("refresh token = %q", got)
+	if got, err := d.store(t).Secret(ctx, oauthKey, credential.SecretRoleRefreshToken); err != nil || string(got) != "refresh" {
+		t.Errorf("refresh token = %q, %v", got, err)
 	}
 	if token, err := service.AccessToken(ctx, oauthKey); err != nil || token.AccessToken != "access" {
 		t.Errorf("access token = %+v, %v", token, err)

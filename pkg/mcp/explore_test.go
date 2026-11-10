@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+func prepareExplore(t *testing.T, gateway *Gateway, target ExploreTarget) *PreparedExplore {
+	t.Helper()
+	prepared, err := gateway.PrepareExplore(context.Background(), target)
+	if err != nil {
+		t.Fatalf("PrepareExplore: %v", err)
+	}
+	return prepared
+}
+
 // Browsing a connection must not disturb anything using it, so the session it
 // opens is its own and is closed again.
 func TestInspectToolsOpensAndClosesItsOwnSession(t *testing.T) {
@@ -16,7 +25,7 @@ func TestInspectToolsOpensAndClosesItsOwnSession(t *testing.T) {
 	connection, _ := newTestConnection(t, server)
 
 	gateway := &Gateway{}
-	tools, err := gateway.InspectTools(context.Background(), ExploreTarget{Connection: connection})
+	tools, err := gateway.InspectTools(context.Background(), prepareExplore(t, gateway, ExploreTarget{Connection: connection}))
 	if err != nil {
 		t.Fatalf("InspectTools: %v", err)
 	}
@@ -52,7 +61,7 @@ func TestInvokeToolReturnsWhatTheServerAnswered(t *testing.T) {
 
 	gateway := &Gateway{}
 	result, err := gateway.InvokeTool(context.Background(),
-		ExploreTarget{Connection: connection}, "echo", json.RawMessage(`{"text":"hi"}`))
+		prepareExplore(t, gateway, ExploreTarget{Connection: connection}), "echo", json.RawMessage(`{"text":"hi"}`))
 	if err != nil {
 		t.Fatalf("InvokeTool: %v", err)
 	}
@@ -82,10 +91,10 @@ func TestInspectToolsOnATunnelFollowsTheTags(t *testing.T) {
 	connection := NewTunnelConnection("conn-1", queueStoreAdapter{endpointQueueStore: newEndpointQueueStore()}, sessions, subscriptions)
 
 	gateway := &Gateway{}
-	tools, err := gateway.InspectTools(context.Background(), ExploreTarget{
+	tools, err := gateway.InspectTools(context.Background(), prepareExplore(t, gateway, ExploreTarget{
 		Connection: connection,
 		Tags:       []Tag{{Name: "env", Value: "dev"}},
-	})
+	}))
 	if err != nil {
 		t.Fatalf("InspectTools: %v", err)
 	}
@@ -95,7 +104,7 @@ func TestInspectToolsOnATunnelFollowsTheTags(t *testing.T) {
 
 	// No tags matches neither subscription, and saying so beats quietly answering
 	// with one of them.
-	_, err = gateway.InspectTools(context.Background(), ExploreTarget{Connection: connection})
+	_, err = gateway.InspectTools(context.Background(), prepareExplore(t, gateway, ExploreTarget{Connection: connection}))
 	if err == nil {
 		t.Fatal("expected untagged exploration of a routing connection to be refused")
 	}
@@ -114,7 +123,7 @@ func TestInspectToolsOnATunnelRespectsTheDeadline(t *testing.T) {
 
 	gateway := &Gateway{}
 	started := time.Now()
-	if _, err := gateway.InspectTools(ctx, ExploreTarget{Connection: connection}); err == nil {
+	if _, err := gateway.InspectTools(ctx, prepareExplore(t, gateway, ExploreTarget{Connection: connection})); err == nil {
 		t.Fatal("expected the wait for a relay to end with the deadline")
 	}
 	if elapsed := time.Since(started); elapsed > 5*time.Second {

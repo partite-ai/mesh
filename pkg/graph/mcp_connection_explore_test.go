@@ -16,9 +16,13 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/modelg"
+	"zombiezen.com/go/sqlite/sqlitex"
 )
 
 // toolServer is an MCP server that offers one tool and records how it was
@@ -91,8 +95,21 @@ func (s *toolServer) observed() (authorization string, headers http.Header, argu
 	return s.authorization, s.headers.Clone(), s.calledWith
 }
 
-func newExploreResolver(store mcp.ConnectionStore) *Resolver {
+// emptyTestDB is a database with no tables, for a resolver whose stores are
+// fakes but which still opens transactions.
+func emptyTestDB(t *testing.T) *tx.DB {
+	t.Helper()
+	pool, err := sqlitex.NewPool("file:"+t.TempDir()+"/empty.db", sqlitex.PoolOptions{PoolSize: 2})
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	return tx.NewDB(pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool)))
+}
+
+func newExploreResolver(t *testing.T, store mcp.ConnectionStore) *Resolver {
 	return &Resolver{
+		db:                 emptyTestDB(t),
 		mcpConnectionStore: store,
 		mcpRoundTripper:    http.DefaultTransport,
 		gateway:            mcp.NewGateway(store, nil, nil),
@@ -104,7 +121,7 @@ func newExploreResolver(store mcp.ConnectionStore) *Resolver {
 // which is the case of someone filling in the form.
 func TestBrowseToolsWithNoStoredConnection(t *testing.T) {
 	target := newToolServer(t)
-	resolver := newExploreResolver(&fakeMcpConfigStore{})
+	resolver := newExploreResolver(t, &fakeMcpConfigStore{})
 
 	endpoint := target.server.URL
 	tools, err := (&queryResolver{resolver}).McpConnectionTools(context.Background(), nil,
@@ -146,7 +163,7 @@ func TestBrowseToolsOverridesAStoredConnection(t *testing.T) {
 		HeaderValue:  "stored-secret",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newExploreResolver(store)
+	resolver := newExploreResolver(t, store)
 
 	endpoint := replacement.server.URL
 	yes := true
@@ -174,7 +191,7 @@ func TestBrowseToolsOverridesAStoredConnection(t *testing.T) {
 // comes back in MCP's own shape.
 func TestInvokeToolReturnsTheServersAnswer(t *testing.T) {
 	target := newToolServer(t)
-	resolver := newExploreResolver(&fakeMcpConfigStore{})
+	resolver := newExploreResolver(t, &fakeMcpConfigStore{})
 
 	endpoint := target.server.URL
 	yes := true
@@ -208,7 +225,7 @@ func TestInvokeToolReturnsTheServersAnswer(t *testing.T) {
 // there is rejected by some servers.
 func TestInvokeToolWithoutArgumentsSendsAnObject(t *testing.T) {
 	target := newToolServer(t)
-	resolver := newExploreResolver(&fakeMcpConfigStore{})
+	resolver := newExploreResolver(t, &fakeMcpConfigStore{})
 
 	endpoint := target.server.URL
 	yes := true
@@ -230,7 +247,7 @@ func TestInvokeToolWithoutArgumentsSendsAnObject(t *testing.T) {
 // Arguments that cannot describe a single target have to be refused rather than
 // resolved one way or the other.
 func TestExploreTargetValidation(t *testing.T) {
-	resolver := newExploreResolver(&fakeMcpConfigStore{})
+	resolver := newExploreResolver(t, &fakeMcpConfigStore{})
 	endpoint := "https://example.test/mcp"
 	basic := &model.McpConnectionBasicCredentials{Username: "u", Password: "p"}
 	header := &model.McpConnectionHeaderCredentials{Name: "X-Api-Key", Value: "k"}
@@ -275,7 +292,7 @@ func TestExploreTargetValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := resolver.mcpExploreTarget(context.Background(), nil, tc.overrides)
+			_, err := resolver.prepareMcpExplore(context.Background(), nil, tc.overrides)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -290,20 +307,17 @@ func TestExploreTargetValidation(t *testing.T) {
 // transport it has. Only then does the HTTP-only path get skipped.
 func TestExploreTargetWithNoOverridesUsesTheStoredConnection(t *testing.T) {
 	store := &recordingConnectionStore{}
-	resolver := newExploreResolver(store)
+	resolver := newExploreResolver(t, store)
 
-	target, err := resolver.mcpExploreTarget(context.Background(), storedConnectionID(t),
+	_, err := resolver.prepareMcpExplore(context.Background(), storedConnectionID(t),
 		&model.McpConnectionSettingsOverrides{
 			Tags: graphql.OmittableOf([]*common.Tag{{Name: "env", Value: "dev"}}),
 		})
 	if err != nil {
-		t.Fatalf("mcpExploreTarget: %v", err)
+		t.Fatalf("prepareMcpExplore: %v", err)
 	}
 	if store.asked == 0 {
 		t.Fatal("the stored connection was not loaded")
-	}
-	if len(target.Tags) != 1 || target.Tags[0].Name != "env" {
-		t.Errorf("the tags did not reach the target: %+v", target.Tags)
 	}
 }
 
@@ -376,7 +390,7 @@ func TestBrowsingAStoredConnectionWithReplacedSettingsNeedsWrite(t *testing.T) {
 		HeaderValue:  "stored-secret",
 		RoundTripper: http.DefaultTransport,
 	}}
-	resolver := newExploreResolver(store)
+	resolver := newExploreResolver(t, store)
 	resolver.scopeChecker = authz.ContextScopeChecker{}
 	readOnly := authz.WithAllowedScopes(context.Background(), authz.ScopeConfigurationRead)
 

@@ -1,0 +1,50 @@
+{{ reserveImport "context" }}
+{{ reserveImport "fmt" }}
+{{ reserveImport "github.com/99designs/gqlgen/graphql" }}
+{{- if .Runtime }}
+{{ reserveImport "github.com/partite-ai/mesh/pkg/graph" "meshgraph" }}
+{{- end }}
+
+{{- range $object := .Objects }}
+
+// prepared{{ $object.Name }}Operations are the prepare methods of the prepared
+// operations of {{ $object.Name }}.
+type prepared{{ $object.Name }}Operations interface {
+{{- range $field := $object.Fields }}
+	prepare{{ $field.GoFieldName }}(ctx context.Context{{ range $field.Args }}, {{ .VarName }} {{ .TypeReference.GO | ref }}{{ end }}) ({{ $field.Name }}Prepared, error)
+{{- end }}
+}
+
+var _ prepared{{ $object.Name }}Operations = (*{{ lcFirst $object.Name }}{{ $.ResolverType }})(nil)
+{{- end }}
+
+// PrepareOperation runs the prepare method of the prepared operation fc is. It
+// reports known false for a field this package has no prepare method for.
+func (r *{{ .ResolverType }}) PrepareOperation(ctx context.Context, fc *graphql.FieldContext) (prepared any, known bool, err error) {
+	switch fc.Object + "." + fc.Field.Name {
+{{- range $object := .Objects }}
+{{- range $field := $object.Fields }}
+	case {{ quote (print $object.Name "." $field.Name) }}:
+	{{- range $field.Args }}
+		{{ .VarName }}, ok := fc.Args[{{ quote .Name }}].({{ .TypeReference.GO | ref }})
+		if !ok {
+			return nil, true, fmt.Errorf("argument %s of {{ $object.Name }}.{{ $field.Name }} is %T", {{ quote .Name }}, fc.Args[{{ quote .Name }}])
+		}
+	{{- end }}
+		prepared, err := (&{{ lcFirst $object.Name }}{{ $.ResolverType }}{r}).prepare{{ $field.GoFieldName }}(ctx{{ range $field.Args }}, {{ .VarName }}{{ end }})
+		return prepared, true, err
+{{- end }}
+{{- end }}
+	}
+	return nil, false, nil
+}
+{{- range $object := .Objects }}
+{{- range $field := $object.Fields }}
+
+// {{ $field.Name }}PreparedFrom returns what prepare{{ $field.GoFieldName }}
+// returned, in the context its resolver runs in.
+func {{ $field.Name }}PreparedFrom(ctx context.Context) {{ $field.Name }}Prepared {
+	return {{ $.Runtime }}PreparedResult[{{ $field.Name }}Prepared](ctx)
+}
+{{- end }}
+{{- end }}

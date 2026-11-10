@@ -510,7 +510,7 @@ When running as a server, Partite Mesh persists data using SQLite databases for 
 
 The GraphQL API and database access layers rely heavily on code generation. After making a change in either, you will need to regenerate the corresponding code.
 
-To generate the GraphQL code after changing the schema, run `go tool github.com/99designs/gqlgen` in the root directory of the project
+To generate the GraphQL code after changing the schema, run `go generate ./pkg/graph`. It runs gqlgen with the plugin that generates the prepare methods of fields marked `@preparedOperation`, which the `gqlgen` command alone does not.
 
 To generate database code after changing models or queries, run `go generate ./pkg/datastore/configuration`, `go generate ./pkg/datastore/conversation`, or `go generate ./pkg/datastore/mcpqueue` as appropriate.
 

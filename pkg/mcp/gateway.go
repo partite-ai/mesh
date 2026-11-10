@@ -55,7 +55,11 @@ func (g *Gateway) GetTools(ctx context.Context, connectionID string) ([]*ToolDef
 	if err != nil {
 		return nil, fmt.Errorf("failed to get connection: %w", err)
 	}
-	return g.InspectTools(ctx, ExploreTarget{Connection: connection})
+	prepared, err := g.PrepareExplore(ctx, ExploreTarget{Connection: connection})
+	if err != nil {
+		return nil, err
+	}
+	return g.InspectTools(ctx, prepared)
 }
 
 // preparedTools is what listing a connection's tools for a conversation needs,

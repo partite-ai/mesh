@@ -96,3 +96,22 @@ func TestDeletingAMemoryStoreRemovesOnlyTheMemoryOfAStoreItCanSee(t *testing.T) 
 		t.Errorf("the store the caller can't see has %d documents, want its 1 kept", n)
 	}
 }
+
+// A recall gets no transaction, so it runs with none open, as the server
+// runs it: the store is read in a transaction of its own, and the engine reads
+// the configuration it needs in its own.
+func TestARecallRunsWithNoTransactionOpen(t *testing.T) {
+	r, _, memoryStore := memoryTestResolver(t)
+	created, err := inTx(t, r.db, func(ctx context.Context) (*configuration.MemoryStore, error) {
+		return configuration.NewMemoryStoreQueries(r.db).CreateMemoryStore(ctx, &configuration.MemoryStoreCreateParams{Name: "support"})
+	})
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	putDocument(t, memoryStore, created.ID)
+
+	query := "refunds"
+	if _, err := r.Query().MemoryRecall(context.Background(), created.ID, &query, nil, nil, nil, 1000, false, nil); err != nil {
+		t.Fatalf("MemoryRecall: %v", err)
+	}
+}

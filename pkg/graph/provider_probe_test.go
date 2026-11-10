@@ -12,7 +12,6 @@ import (
 	"github.com/openai/openai-go"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
@@ -91,12 +90,12 @@ func TestBadCredentialsInputIsAGraphQLError(t *testing.T) {
 	}
 }
 
+// A probe gets no transaction, so it reads the saved provider with none
+// open, as the server runs it.
 func TestAProbeThroughASavedProviderReadsItsStoredKey(t *testing.T) {
 	r, txDB, _ := providerResolver(t)
 	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"saved"}`)
-	got, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*model.ProfileProbeResult, error) {
-		return (&mutationResolver{r}).ProbeModelProfile(ctx, savedCredentials(stored.ID), claude(16))
-	})
+	got, err := (&mutationResolver{r}).ProbeModelProfile(context.Background(), savedCredentials(stored.ID), claude(16))
 	if err != nil || got.Outcome != model.ProbeOutcomeAccepted {
 		t.Fatalf("got %+v %v", got, err)
 	}

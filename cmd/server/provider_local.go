@@ -369,7 +369,8 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{
-			Resolvers: resolver,
+			Resolvers:  resolver,
+			Directives: generated.DirectiveRoot{PreparedOperation: graph.PreparedOperationDirective(p.db, resolver.PrepareOperation)},
 		}),
 	)
 
@@ -411,28 +412,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	// A root field waits for a slot before it opens its transaction.
 	gqlSrv.Use(graph.ConcurrentRootFieldLimit{Limit: graph.MaxConcurrentRootFields})
 
-	// Transaction per operation
-	gqlSrv.AroundRootFields(func(ctx context.Context, next graphql.RootResolver) graphql.Marshaler {
-		ctx, commit, done, err := p.db.TransactionCtx(ctx, &tx.Opts{
-			ReadOnly: graphql.GetOperationContext(ctx).Operation.Operation == ast.Query,
-		})
-		if err != nil {
-			graphql.AddError(ctx, err)
-			return graphql.Null
-		}
-		defer done()
-
-		v := next(ctx)
-		if graphql.GetErrors(ctx) != nil {
-			return v
-		}
-		err = commit()
-		if err != nil {
-			graphql.AddError(ctx, err)
-			return graphql.Null
-		}
-		return v
-	})
+	gqlSrv.AroundRootFields(graph.RootFieldTransactions(p.db))
 
 	mux.Handle("GET /graphql", baseurl.BaseURLMiddleware(gqlSrv))
 	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(graph.LimitRequestBody(gqlSrv)))

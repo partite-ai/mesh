@@ -9,7 +9,9 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/webhook"
@@ -82,30 +84,47 @@ func (r *Resolver) storeWebhookHandlerSecrets(ctx context.Context, destinationID
 	return nil
 }
 
-// createWebhookHandlerArtifact reads uploaded handler code, checks that it
-// runs as handlerType, and stores it.
-func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType configuration.WebhookHandlerType, code *graphql.Upload) (configuration.WebhookHandlerArtifactID, error) {
-	var zeroID configuration.WebhookHandlerArtifactID
+// checkedWebhookHandlerCode is uploaded handler code, read and checked to run
+// as its type.
+type checkedWebhookHandlerCode struct {
+	handlerType configuration.WebhookHandlerType
+	bytes       []byte
+}
+
+// checkWebhookHandlerCode reads uploaded handler code and checks that it runs
+// as handlerType, which compiles it. It reads nothing stored.
+func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, code *graphql.Upload) (*checkedWebhookHandlerCode, error) {
 	maxSize := webhook.MaxCodeSizeBytes(handlerType)
 	if code.Size > int64(maxSize) {
-		return zeroID, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
+		return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
 	}
 	codeBytes, err := io.ReadAll(io.LimitReader(code.File, int64(maxSize)+1))
 	if err != nil {
 		log.Error(ctx, "failed to read webhook handler code", "error", err)
-		return zeroID, fmt.Errorf("failed to read webhook handler code: %w", err)
+		return nil, fmt.Errorf("failed to read webhook handler code: %w", err)
 	}
 	if len(codeBytes) > maxSize {
-		return zeroID, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
+		return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
 	}
-
 	if err := r.webhookRuntime.ValidateHandlerCode(ctx, handlerType, codeBytes); err != nil {
-		return zeroID, fmt.Errorf("invalid webhook handler code: %w", err)
+		return nil, fmt.Errorf("invalid webhook handler code: %w", err)
 	}
+	return &checkedWebhookHandlerCode{handlerType: handlerType, bytes: codeBytes}, nil
+}
 
+// createWebhookHandlerArtifact stores checked handler code for a handler of
+// handlerType.
+func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType configuration.WebhookHandlerType, code *checkedWebhookHandlerCode) (configuration.WebhookHandlerArtifactID, error) {
+	var zeroID configuration.WebhookHandlerArtifactID
+	if code == nil {
+		return zeroID, errors.New("webhook handler code was not checked")
+	}
+	if code.handlerType != handlerType {
+		return zeroID, fmt.Errorf("webhook handler code was checked as %s, and the handler is %s", code.handlerType, handlerType)
+	}
 	artifact, err := r.webhookHandlerArtifactQueries.CreateWebhookHandlerArtifact(ctx, &configuration.WebhookHandlerArtifactCreateParams{
-		ArtifactBytes:  codeBytes,
-		ArtifactSHA256: webhook.CodeSHA256(codeBytes),
+		ArtifactBytes:  code.bytes,
+		ArtifactSHA256: webhook.CodeSHA256(code.bytes),
 	})
 	if err != nil {
 		log.Error(ctx, "failed to store webhook handler code", "error", err)
@@ -137,7 +156,7 @@ func (r *Resolver) deleteWebhookDestination(ctx context.Context, destinationID c
 	return r.webhookHandlerArtifactQueries.DeleteWebhookHandlerArtifact(ctx, handler.ArtifactID)
 }
 
-func (r *Resolver) createWebhookHandler(ctx context.Context, destinationID configuration.WebhookDestinationID, input *model.WebhookHandlerCreateInput) error {
+func (r *Resolver) createWebhookHandler(ctx context.Context, destinationID configuration.WebhookDestinationID, input *model.WebhookHandlerCreateInput, code *checkedWebhookHandlerCode) error {
 	handlerType, err := webhookHandlerTypeFromGraphQL(input.Type)
 	if err != nil {
 		return err
@@ -150,7 +169,7 @@ func (r *Resolver) createWebhookHandler(ctx context.Context, destinationID confi
 	if err != nil {
 		return err
 	}
-	artifactID, err := r.createWebhookHandlerArtifact(ctx, handlerType, &input.Code)
+	artifactID, err := r.createWebhookHandlerArtifact(ctx, handlerType, code)
 	if err != nil {
 		return err
 	}
@@ -167,9 +186,9 @@ func (r *Resolver) createWebhookHandler(ctx context.Context, destinationID confi
 	return r.storeWebhookHandlerSecrets(ctx, destinationID, secrets)
 }
 
-// updateWebhookHandler applies input to the destination's handler. A nil
-// input removes the handler.
-func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID configuration.WebhookDestinationID, input *model.WebhookHandlerUpdateInput) error {
+// updateWebhookHandler applies input to the destination's handler, with the
+// code it supplies already checked. A nil input removes the handler.
+func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID configuration.WebhookDestinationID, input *model.WebhookHandlerUpdateInput, code *checkedWebhookHandlerCode) error {
 	oldHandler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, destinationID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -193,11 +212,6 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 		return r.webhookHandlerArtifactQueries.DeleteWebhookHandlerArtifact(ctx, oldHandler.ArtifactID)
 	}
 
-	var code *graphql.Upload
-	if input.Code.IsSet() {
-		code = input.Code.Value()
-	}
-
 	if oldHandler == nil {
 		if !input.Type.IsSet() || input.Type.Value() == nil {
 			return fmt.Errorf("webhook handler type is required when creating a new handler")
@@ -207,10 +221,9 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 		}
 		return r.createWebhookHandler(ctx, destinationID, &model.WebhookHandlerCreateInput{
 			Type:    *input.Type.Value(),
-			Code:    *code,
 			Config:  input.Config,
 			Secrets: input.Secrets,
-		})
+		}, code)
 	}
 
 	handlerType := oldHandler.Type
@@ -222,6 +235,11 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 		if err != nil {
 			return err
 		}
+	}
+	if input.Code.Value() != nil && code == nil {
+		// The handler appeared after the update was prepared, so its code was
+		// not checked against it.
+		return fmt.Errorf("the webhook handler changed while it was being updated; try again")
 	}
 	if handlerType != oldHandler.Type && code == nil {
 		return fmt.Errorf("webhook handler code is required when the handler type changes")
@@ -272,4 +290,68 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 		return r.webhookHandlerArtifactQueries.DeleteWebhookHandlerArtifact(ctx, oldHandler.ArtifactID)
 	}
 	return nil
+}
+
+// createWebhookDestinationPrepared is the handler code a new destination is
+// given, checked before the write, or nil when it is given no handler.
+type createWebhookDestinationPrepared struct {
+	handlerCode *checkedWebhookHandlerCode
+}
+
+func (r *mutationResolver) prepareCreateWebhookDestination(ctx context.Context, input model.NewWebhookDestination) (createWebhookDestinationPrepared, error) {
+	handler := input.Handler.Value()
+	if handler == nil {
+		return createWebhookDestinationPrepared{}, nil
+	}
+	handlerType, err := webhookHandlerTypeFromGraphQL(handler.Type)
+	if err != nil {
+		return createWebhookDestinationPrepared{}, err
+	}
+	code, err := r.checkWebhookHandlerCode(ctx, handlerType, &handler.Code)
+	if err != nil {
+		return createWebhookDestinationPrepared{}, err
+	}
+	return createWebhookDestinationPrepared{handlerCode: code}, nil
+}
+
+// updateWebhookDestinationPrepared is the handler code an update supplies,
+// checked before the write, or nil when it supplies none.
+type updateWebhookDestinationPrepared struct {
+	handlerCode *checkedWebhookHandlerCode
+}
+
+// prepareUpdateWebhookDestination checks the code an update supplies against
+// the type the handler will have: the one the update gives, else the stored
+// handler's.
+func (r *mutationResolver) prepareUpdateWebhookDestination(ctx context.Context, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) (updateWebhookDestinationPrepared, error) {
+	handler := input.Handler.Value()
+	if handler == nil || handler.Code.Value() == nil {
+		return updateWebhookDestinationPrepared{}, nil
+	}
+	var handlerType configuration.WebhookHandlerType
+	if given := handler.Type.Value(); given != nil {
+		t, err := webhookHandlerTypeFromGraphQL(*given)
+		if err != nil {
+			return updateWebhookDestinationPrepared{}, err
+		}
+		handlerType = t
+	} else {
+		stored, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.WebhookHandler, error) {
+			return r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, id)
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			// There is no handler to take the type from, which the write
+			// reports.
+			return updateWebhookDestinationPrepared{}, nil
+		}
+		if err != nil {
+			return updateWebhookDestinationPrepared{}, err
+		}
+		handlerType = stored.Type
+	}
+	code, err := r.checkWebhookHandlerCode(ctx, handlerType, handler.Code.Value())
+	if err != nil {
+		return updateWebhookDestinationPrepared{}, err
+	}
+	return updateWebhookDestinationPrepared{handlerCode: code}, nil
 }

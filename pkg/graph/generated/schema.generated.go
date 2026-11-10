@@ -24076,7 +24076,20 @@ func (ec *executionContext) _Mutation_createMcpConnection(ctx context.Context, f
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateMcpConnection(ctx, fc.Args["input"].(model.NewMcpConnection))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.McpConnection
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.McpConnection) graphql.Marshaler {
 			return ec.marshalNMcpConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMcpConnection(ctx, selections, v)
 		},
@@ -24120,7 +24133,20 @@ func (ec *executionContext) _Mutation_updateMcpConnection(ctx context.Context, f
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateMcpConnection(ctx, fc.Args["mcpConnectionID"].(common.EntityID[configuration.McpConnection]), fc.Args["input"].(*model.UpdateMcpConnection))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.McpConnection
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.McpConnection) graphql.Marshaler {
 			return ec.marshalNMcpConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMcpConnection(ctx, selections, v)
 		},
@@ -25012,7 +25038,20 @@ func (ec *executionContext) _Mutation_createWebhookDestination(ctx context.Conte
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateWebhookDestination(ctx, fc.Args["input"].(model.NewWebhookDestination))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.WebhookDestination
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.WebhookDestination) graphql.Marshaler {
 			return ec.marshalNWebhookDestination2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐWebhookDestination(ctx, selections, v)
 		},
@@ -25056,7 +25095,20 @@ func (ec *executionContext) _Mutation_updateWebhookDestination(ctx context.Conte
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateWebhookDestination(ctx, fc.Args["id"].(common.EntityID[configuration.WebhookDestination]), fc.Args["input"].(model.UpdateWebhookDestination))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.WebhookDestination
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.WebhookDestination) graphql.Marshaler {
 			return ec.marshalNWebhookDestination2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐWebhookDestination(ctx, selections, v)
 		},
@@ -25144,7 +25196,20 @@ func (ec *executionContext) _Mutation_createModelProvider(ctx context.Context, f
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateModelProvider(ctx, fc.Args["input"].(model.NewModelProvider))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.ModelProvider
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProvider) graphql.Marshaler {
 			return ec.marshalNModelProvider2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProvider(ctx, selections, v)
 		},
@@ -25188,7 +25253,20 @@ func (ec *executionContext) _Mutation_updateModelProvider(ctx context.Context, f
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateModelProvider(ctx, fc.Args["id"].(common.EntityID[configuration.ModelProvider]), fc.Args["input"].(model.UpdateModelProvider))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.ModelProvider
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProvider) graphql.Marshaler {
 			return ec.marshalNModelProvider2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProvider(ctx, selections, v)
 		},
@@ -25276,7 +25354,20 @@ func (ec *executionContext) _Mutation_createModelProfile(ctx context.Context, fi
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateModelProfile(ctx, fc.Args["providerID"].(common.EntityID[configuration.ModelProvider]), fc.Args["input"].(model.NewModelProfile))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.ModelProfile
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProfile) graphql.Marshaler {
 			return ec.marshalNModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProfile(ctx, selections, v)
 		},
@@ -25320,7 +25411,20 @@ func (ec *executionContext) _Mutation_updateModelProfile(ctx context.Context, fi
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateModelProfile(ctx, fc.Args["id"].(common.EntityID[configuration.ModelProfile]), fc.Args["input"].(model.UpdateModelProfile))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.ModelProfile
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.ModelProfile) graphql.Marshaler {
 			return ec.marshalNModelProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐModelProfile(ctx, selections, v)
 		},
@@ -25672,7 +25776,20 @@ func (ec *executionContext) _Mutation_createInstalledParticle(ctx context.Contex
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateInstalledParticle(ctx, fc.Args["input"].(model.CreateInstalledParticleInput))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.InstalledParticle
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.InstalledParticle) graphql.Marshaler {
 			return ec.marshalNInstalledParticle2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInstalledParticle(ctx, selections, v)
 		},
@@ -25716,7 +25833,20 @@ func (ec *executionContext) _Mutation_updateInstalledParticle(ctx context.Contex
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateInstalledParticle(ctx, fc.Args["input"].(model.UpdateInstalledParticleInput))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.InstalledParticle
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.InstalledParticle) graphql.Marshaler {
 			return ec.marshalNInstalledParticle2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInstalledParticle(ctx, selections, v)
 		},
@@ -26552,7 +26682,20 @@ func (ec *executionContext) _Mutation_createEmbeddingProfile(ctx context.Context
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateEmbeddingProfile(ctx, fc.Args["providerID"].(common.EntityID[configuration.ModelProvider]), fc.Args["input"].(model.NewEmbeddingProfile))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.EmbeddingProfile
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
 			return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
 		},
@@ -26596,7 +26739,20 @@ func (ec *executionContext) _Mutation_updateEmbeddingProfile(ctx context.Context
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateEmbeddingProfile(ctx, fc.Args["id"].(common.EntityID[configuration.EmbeddingProfile]), fc.Args["input"].(model.UpdateEmbeddingProfile))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.EmbeddingProfile
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.EmbeddingProfile) graphql.Marshaler {
 			return ec.marshalNEmbeddingProfile2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐEmbeddingProfile(ctx, selections, v)
 		},

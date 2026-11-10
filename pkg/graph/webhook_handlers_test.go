@@ -35,6 +35,32 @@ func webhookHandlerTestResolver(t *testing.T) *Resolver {
 	return r
 }
 
+// prepareAndRun runs a prepared operation's steps in ctx: prepare, then the
+// resolver with what prepare returned. The server runs them in the same order,
+// with the resolver in a transaction of its own.
+func prepareAndRun[P, R any](ctx context.Context, prepare func(context.Context) (P, error), run func(context.Context) (R, error)) (R, error) {
+	prepared, err := prepare(ctx)
+	if err != nil {
+		var zero R
+		return zero, err
+	}
+	return run(context.WithValue(ctx, preparedResultKey{}, prepared))
+}
+
+func createWebhookDestinationIn(ctx context.Context, r *Resolver, input model.NewWebhookDestination) (*configuration.WebhookDestination, error) {
+	m := &mutationResolver{r}
+	return prepareAndRun(ctx,
+		func(ctx context.Context) (createWebhookDestinationPrepared, error) { return m.prepareCreateWebhookDestination(ctx, input) },
+		func(ctx context.Context) (*configuration.WebhookDestination, error) { return m.CreateWebhookDestination(ctx, input) })
+}
+
+func updateWebhookDestinationIn(ctx context.Context, r *Resolver, id configuration.WebhookDestinationID, input model.UpdateWebhookDestination) (*configuration.WebhookDestination, error) {
+	m := &mutationResolver{r}
+	return prepareAndRun(ctx,
+		func(ctx context.Context) (updateWebhookDestinationPrepared, error) { return m.prepareUpdateWebhookDestination(ctx, id, input) },
+		func(ctx context.Context) (*configuration.WebhookDestination, error) { return m.UpdateWebhookDestination(ctx, id, input) })
+}
+
 func scriptUpload(source string) *graphql.Upload {
 	return &graphql.Upload{File: strings.NewReader(source), Size: int64(len(source))}
 }
@@ -42,7 +68,6 @@ func scriptUpload(source string) *graphql.Upload {
 func TestWebhookHandlerLifecycle(t *testing.T) {
 	r := webhookHandlerTestResolver(t)
 	meshID := routeTestMesh(t, r, r.db, "hooks")
-	m := r.Mutation()
 
 	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
 	if err != nil {
@@ -50,7 +75,7 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 	}
 	defer done()
 
-	dest, err := m.CreateWebhookDestination(ctx, model.NewWebhookDestination{
+	dest, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
 		Name:      "github",
 		MeshID:    meshID,
 		InputName: "event",
@@ -73,7 +98,7 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 	}
 
 	// New code replaces the artifact and deletes the old one.
-	_, err = m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
 			Code: graphql.OmittableOf(scriptUpload(`export function handle() { return; }`)),
 		}),
@@ -97,7 +122,7 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 
 	// A type change without code is refused.
 	wasmComponent := model.WebhookHandlerTypeWasmComponent
-	_, err = m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
 			Type: graphql.OmittableOf(&wasmComponent),
 		}),
@@ -107,7 +132,7 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 	}
 
 	// Code that does not load is refused.
-	_, err = m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
 			Code: graphql.OmittableOf(scriptUpload(`export function handle( {`)),
 		}),
@@ -118,7 +143,7 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 
 	// A script over the size limit is refused.
 	big := "export function handle() {}\n//" + strings.Repeat("x", webhook.WebhookHandlerMaxScriptSizeBytes)
-	_, err = m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
 			Code: graphql.OmittableOf(scriptUpload(big)),
 		}),
@@ -128,7 +153,7 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 	}
 
 	// A null handler removes the handler and its artifact.
-	_, err = m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf[*model.WebhookHandlerUpdateInput](nil),
 	})
 	if err != nil {
@@ -153,7 +178,7 @@ func TestDeleteWebhookDestinationDeletesHandlerArtifact(t *testing.T) {
 	}
 	defer done()
 
-	withHandler, err := m.CreateWebhookDestination(ctx, model.NewWebhookDestination{
+	withHandler, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
 		Name:      "github",
 		MeshID:    meshID,
 		InputName: "event",
@@ -165,7 +190,7 @@ func TestDeleteWebhookDestinationDeletesHandlerArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withoutHandler, err := m.CreateWebhookDestination(ctx, model.NewWebhookDestination{
+	withoutHandler, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
 		Name:      "plain",
 		MeshID:    meshID,
 		InputName: "event",
@@ -189,7 +214,6 @@ func TestDeleteWebhookDestinationDeletesHandlerArtifact(t *testing.T) {
 func TestWebhookHandlerCode(t *testing.T) {
 	r := webhookHandlerTestResolver(t)
 	meshID := routeTestMesh(t, r, r.db, "hooks")
-	m := r.Mutation()
 
 	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
 	if err != nil {
@@ -213,7 +237,7 @@ func TestWebhookHandlerCode(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dest, err := m.CreateWebhookDestination(ctx, model.NewWebhookDestination{
+			dest, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
 				Name:      tc.name,
 				MeshID:    meshID,
 				InputName: "event",
@@ -294,12 +318,12 @@ func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 	}
 	update := func(dest *configuration.WebhookDestination, input *model.WebhookHandlerUpdateInput) {
 		t.Helper()
-		if _, err := m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{Handler: graphql.OmittableOf(input)}); err != nil {
+		if _, err := updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{Handler: graphql.OmittableOf(input)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	dest, err := m.CreateWebhookDestination(ctx, model.NewWebhookDestination{
+	dest, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
 		Name:      "github",
 		MeshID:    meshID,
 		InputName: "event",
@@ -340,7 +364,7 @@ func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 	}
 
 	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k3"})})
-	if _, err := m.UpdateWebhookDestination(ctx, dest.ID, model.UpdateWebhookDestination{
+	if _, err := updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf[*model.WebhookHandlerUpdateInput](nil),
 	}); err != nil {
 		t.Fatal(err)

@@ -109,10 +109,12 @@ func TestPingAParticleThatRequiresAMount(t *testing.T) {
 
 	// The fixture has no ping handler, so a ping that starts the particle
 	// reports that, rather than failing.
-	_, err = tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (struct{}, error) {
-		_, _, err := svc.Ping(ctx, particle.ID(install.ID.ExternalRepresentation()))
-		return struct{}{}, err
+	ping, err := tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*particle.PreparedPing, error) {
+		return svc.PreparePing(ctx, particle.ID(install.ID.ExternalRepresentation()))
 	})
+	if err == nil {
+		_, _, err = ping.Run(ctx)
+	}
 	if err != nil {
 		t.Errorf("Ping() = %v, want the particle to start", err)
 	}

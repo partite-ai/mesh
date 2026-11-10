@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -121,43 +122,50 @@ func readMcpSettingsOverrides(in *model.McpConnectionSettingsOverrides) *mcpSett
 	return out
 }
 
-// mcpExploreTarget resolves the server an exploration runs against: a stored
+// prepareMcpExplore resolves the server an exploration runs against: a stored
 // connection, a stored connection with pieces of it replaced, or settings
-// supplied in place of a connection that does not exist yet.
-func (r *Resolver) mcpExploreTarget(
+// supplied in place of a connection that does not exist yet. It reads what it
+// needs in transactions of its own, and returns none open, so the exploration
+// can wait on the server.
+func (r *Resolver) prepareMcpExplore(
 	ctx context.Context,
 	connectionID *common.EntityID[configuration.McpConnection],
 	overrides *model.McpConnectionSettingsOverrides,
-) (mcp.ExploreTarget, error) {
+) (*mcp.PreparedExplore, error) {
 	settings := readMcpSettingsOverrides(overrides)
 	if err := settings.credentials.validate(); err != nil {
-		return mcp.ExploreTarget{}, err
+		return nil, err
 	}
 
 	if !settings.replacesAnything() {
 		if connectionID == nil {
-			return mcp.ExploreTarget{}, perrors.New("supply mcpConnectionID, or overrides describing a connection")
+			return nil, perrors.New("supply mcpConnectionID, or overrides describing a connection")
 		}
-		connection, err := r.mcpConnectionStore.GetConnection(ctx, connectionID.ExternalRepresentation())
-		if err != nil {
-			log.Error(ctx, "failed to load MCP connection", "mcpConnectionID", connectionID, "error", err)
-			return mcp.ExploreTarget{}, perrors.WithMessage(err, "This MCP connection cannot be read.")
-		}
-		return mcp.ExploreTarget{Connection: connection, Tags: settings.tags}, nil
+		return tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*mcp.PreparedExplore, error) {
+			connection, err := r.mcpConnectionStore.GetConnection(ctx, connectionID.ExternalRepresentation())
+			if err != nil {
+				log.Error(ctx, "failed to load MCP connection", "mcpConnectionID", connectionID, "error", err)
+				return nil, perrors.WithMessage(err, "This MCP connection cannot be read.")
+			}
+			return r.gateway.PrepareExplore(ctx, mcp.ExploreTarget{Connection: connection, Tags: settings.tags})
+		})
 	}
 
+	// Settings in place of a stored connection make an HTTP connection, which
+	// needs nothing more from storage.
 	config, err := r.mcpHTTPConfig(ctx, connectionID, settings)
 	if err != nil {
-		return mcp.ExploreTarget{}, err
+		return nil, err
 	}
-	return mcp.ExploreTarget{
+	return r.gateway.PrepareExplore(ctx, mcp.ExploreTarget{
 		Connection: mcp.NewStreamableHTTPConnection(*config),
 		Tags:       settings.tags,
-	}, nil
+	})
 }
 
 // mcpHTTPConfig assembles an HTTP connection's configuration from the stored one
-// and whatever the caller replaced.
+// and whatever the caller replaced. It reads the stored one in a transaction of
+// its own, so the credentials it applies can be fetched with none open.
 //
 // Without a stored connection everything comes from the overrides, which is how a
 // connection still being configured is exercised.
@@ -179,7 +187,9 @@ func (r *Resolver) mcpHTTPConfig(
 		if !ok {
 			return nil, perrors.New("this deployment cannot read stored MCP connections")
 		}
-		stored, err := configStore.GetStreamableHTTPConfig(ctx, connectionID.ExternalRepresentation())
+		stored, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*mcp.StreamableHTTPConfig, error) {
+			return configStore.GetStreamableHTTPConfig(ctx, connectionID.ExternalRepresentation())
+		})
 		if err != nil {
 			log.Error(ctx, "failed to load MCP connection", "mcpConnectionID", connectionID, "error", err)
 			return nil, perrors.WithMessage(err, "This MCP connection cannot be exercised with replaced settings.")
@@ -246,7 +256,7 @@ func (r *Resolver) applyMcpCredentials(ctx context.Context, config *mcp.Streamab
 		return nil
 	}
 
-	supplied, err := r.mcpCredentialFromInput(ctx, config.Endpoint.String(), method, creds, false)
+	supplied, err := r.mcpCredentialFromInput(ctx, config.Endpoint.String(), method, creds)
 	if err != nil {
 		if creds.oauthAuthorizationCode != nil {
 			return perrors.WithMessage(err, "This authorization has not completed, so there is no token to use.")

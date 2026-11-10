@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/99designs/gqlgen/client"
 	"github.com/99designs/gqlgen/graphql"
 
 	"github.com/partite-ai/mesh/pkg/authz"
@@ -128,9 +129,20 @@ func TestUpdateMcpConnectionWithoutTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c := graphQLClient(r)
 	update := func(id configuration.McpConnectionID, input *model.UpdateMcpConnection) (*configuration.McpConnection, error) {
+		var variables any
+		if input != nil {
+			variables = variablesOf(t, input)
+		}
+		var out struct{ UpdateMcpConnection struct{ ID string } }
+		err := c.Post(`mutation($id: McpConnectionID!, $input: UpdateMcpConnection) { updateMcpConnection(mcpConnectionID: $id, input: $input) { id } }`,
+			&out, client.Var("id", id.ExternalRepresentation()), client.Var("input", variables))
+		if err != nil {
+			return nil, err
+		}
 		return inTx(t, txDB, func(ctx context.Context) (*configuration.McpConnection, error) {
-			return r.Mutation().UpdateMcpConnection(ctx, id, input)
+			return r.mcpConnectionQueries.GetMcpConnectionByID(ctx, id)
 		})
 	}
 
@@ -191,9 +203,10 @@ func TestAParticleCredentialHasOneVariant(t *testing.T) {
 	}
 }
 
-// Deleting a file under a path that is a file is refused, rather than
-// crashing.
-func TestDeleteWorkspaceFileUnderAFile(t *testing.T) {
+// The workspace file fields get no transaction, so they run with none open,
+// as the server runs them. Deleting a file under a path that is a file is
+// refused, rather than crashing.
+func TestWorkspaceFilesWithNoTransactionOpen(t *testing.T) {
 	r, txDB := configTestResolver(t)
 	backend, err := disk.New(t.TempDir())
 	if err != nil {
@@ -207,15 +220,22 @@ func TestDeleteWorkspaceFileUnderAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := inTx(t, txDB, func(ctx context.Context) (*model.OperationResult, error) {
-		return m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", "plain.txt", graphql.Upload{File: strings.NewReader("hi"), Filename: "plain.txt", Size: 2})
-	}); err != nil {
+	ctx := context.Background()
+	if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", "plain.txt", graphql.Upload{File: strings.NewReader("hi"), Filename: "plain.txt", Size: 2}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := m.CreateWorkspaceFolder(ctx, ws.ID, nil, "/", "notes"); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := r.Query().WorkspaceFiles(ctx, ws.ID, nil, "/", nil, 10, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Edges) != 2 {
+		t.Errorf("listed %d entries, want the file and the folder", len(listed.Edges))
+	}
 
-	_, err = inTx(t, txDB, func(ctx context.Context) (*model.OperationResult, error) {
-		return m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/plain.txt", "x")
-	})
+	_, err = m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/plain.txt", "x")
 	if err == nil || !strings.Contains(err.Error(), "not a folder") {
 		t.Errorf("DeleteWorkspaceFile() = %v, want a refusal", err)
 	}

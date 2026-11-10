@@ -1,5 +1,7 @@
 package graph
 
+//go:generate go run generate.go
+
 import (
 	"net/http"
 	"net/url"

@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	creds "github.com/partite-ai/particles/credentials"
-
+	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	kvpkg "github.com/partite-ai/particles/kv"
 	kvmem "github.com/partite-ai/particles/kv/memory"
@@ -19,33 +18,9 @@ import (
 // its own.
 var ErrInstallNotFound = errors.New("installed particle not found")
 
-// CallTool runs one of an installed particle's tools.
-//
-// The return values discriminate three outcomes, the same way Ping does:
-//
-//   - (out, nil, nil): the tool ran and produced out, which is JSON or empty.
-//   - (nil, failure, nil): the tool ran and did not succeed, either because it
-//     returned an error or because it exhausted its CPU budget. This is a result
-//     and the message belongs to the caller who asked for the call.
-//   - (nil, nil, err): a mesh-side failure — the install is missing, the artifact
-//     will not load, a workspace binding is wrong. Nothing was run.
-func (s *Service) CallTool(
-	ctx context.Context,
-	installedID ID,
-	toolName string,
-	argsJSON []byte,
-	access workspace.AccessContext,
-) (out []byte, failure error, err error) {
-	call, err := s.prepareCall(ctx, installedID, toolName, argsJSON, access)
-	if err != nil {
-		return nil, nil, err
-	}
-	return call.run(ctx, call.credentials(), call.kv())
-}
-
-// A preparedCall is a call to a particle's tool with its artifact loaded and
+// A PreparedCall is a call to a particle's tool with its artifact loaded and
 // its workspaces resolved, ready to run.
-type preparedCall struct {
+type PreparedCall struct {
 	service     *Service
 	installedID ID
 	loaded      *Loaded
@@ -55,15 +30,16 @@ type preparedCall struct {
 	argsJSON    []byte
 }
 
-// prepareCall loads what a call to a particle's tool needs: the particle's
-// artifact, and the workspaces it is given. It reads configuration only.
-func (s *Service) prepareCall(
+// PrepareCall loads what a call to a particle's tool needs: the particle's
+// artifact, and the workspaces it is given. It reads configuration only, and it
+// runs in a transaction. A missing install is ErrInstallNotFound.
+func (s *Service) PrepareCall(
 	ctx context.Context,
 	installedID ID,
 	toolName string,
 	argsJSON []byte,
 	access workspace.AccessContext,
-) (*preparedCall, error) {
+) (*PreparedCall, error) {
 	loaded, err := s.loader.Load(ctx, installedID)
 	if err != nil {
 		return nil, fmt.Errorf("particle call tool: load particle: %w", err)
@@ -79,7 +55,7 @@ func (s *Service) prepareCall(
 	if err != nil {
 		return nil, fmt.Errorf("particle call tool: %w", err)
 	}
-	return &preparedCall{
+	return &PreparedCall{
 		service:     s,
 		installedID: installedID,
 		loaded:      loaded,
@@ -90,22 +66,20 @@ func (s *Service) prepareCall(
 	}, nil
 }
 
-// credentials is the store of the particle's credentials.
-func (c *preparedCall) credentials() creds.Store {
-	return NewCredentialStore(c.service.credentials, c.installedID)
-}
-
-// kv is the particle's KV store. Its operations run in the caller's
-// transaction.
-func (c *preparedCall) kv() kvpkg.Store {
-	return c.kvStore
-}
-
-// run runs the tool with the particle's credentials in credStore and its KV
-// in kvStore. Its return values discriminate the outcomes the way CallTool's
-// do.
-func (c *preparedCall) run(ctx context.Context, credStore creds.Store, kvStore kvpkg.Store) (out []byte, failure error, err error) {
+// Run runs the tool. It runs with no transaction open: each operation on the
+// particle's KV runs in a transaction of its own on db.
+//
+// The return values discriminate three outcomes:
+//
+//   - (out, nil, nil): the tool ran and produced out, which is JSON or empty.
+//   - (nil, failure, nil): the tool ran and did not succeed, either because it
+//     returned an error or because it exhausted its CPU budget. This is a result
+//     and the message belongs to the caller who asked for the call.
+//   - (nil, nil, err): a mesh-side failure. Nothing was run.
+func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure error, err error) {
 	s := c.service
+	credStore := NewCredentialStore(s.credentials, c.installedID)
+	kvStore := &kvInOwnTransactions{db: db, store: c.kvStore}
 
 	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, c.mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {

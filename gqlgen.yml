@@ -141,3 +141,7 @@ models:
   JSON:
     model: 
       - github.com/partite-ai/mesh/pkg/graph/scalars.JSON                  
+# A directive the server reads itself, which gqlgen runs nothing for.
+directives:
+  noTransaction:
+    skip_runtime: true

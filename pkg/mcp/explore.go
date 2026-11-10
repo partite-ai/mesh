@@ -38,12 +38,36 @@ type ExploreTarget struct {
 	Tags []Tag
 }
 
+// PreparedExplore is a target with what an operation on it needs from
+// storage: a tunnel's subscriptions.
+type PreparedExplore struct {
+	connection Connection
+	request    *transportRequest
+}
+
+// PrepareExplore reads what an operation on target needs. It only reads, and
+// it runs in a transaction. The operation runs with none, since it waits on the
+// server.
+func (g *Gateway) PrepareExplore(ctx context.Context, target ExploreTarget) (*PreparedExplore, error) {
+	if target.Connection == nil {
+		return nil, fmt.Errorf("no connection to run against")
+	}
+	// No conversation id: this belongs to no conversation and is never pooled,
+	// because an operator supplying credentials of their own must not have them
+	// shared with anything.
+	request, err := newTransportRequest(ctx, target.Connection, "", target.Tags)
+	if err != nil {
+		return nil, err
+	}
+	return &PreparedExplore{connection: target.Connection, request: request}, nil
+}
+
 // InspectTools returns the tools a target offers now.
 //
 // Nothing is cached and no conversation session is touched: this opens a session
 // of its own and closes it again, so an operator looking at a connection cannot
 // disturb a conversation using it.
-func (g *Gateway) InspectTools(ctx context.Context, target ExploreTarget) ([]*ToolDefinition, error) {
+func (g *Gateway) InspectTools(ctx context.Context, target *PreparedExplore) ([]*ToolDefinition, error) {
 	transport, release, err := openExploreTransport(ctx, target)
 	if err != nil {
 		return nil, err
@@ -58,7 +82,7 @@ func (g *Gateway) InspectTools(ctx context.Context, target ExploreTarget) ([]*To
 // A tool that reports failure answers with IsError set rather than with an error:
 // the call was made and the server replied. An error means the call could not be
 // made.
-func (g *Gateway) InvokeTool(ctx context.Context, target ExploreTarget, name string, arguments json.RawMessage) (*sdk.CallToolResult, error) {
+func (g *Gateway) InvokeTool(ctx context.Context, target *PreparedExplore, name string, arguments json.RawMessage) (*sdk.CallToolResult, error) {
 	transport, release, err := openExploreTransport(ctx, target)
 	if err != nil {
 		return nil, err
@@ -84,20 +108,8 @@ func (g *Gateway) InvokeTool(ctx context.Context, target ExploreTarget, name str
 
 // openExploreTransport opens a transport for one operation and returns the
 // function that closes it.
-func openExploreTransport(ctx context.Context, target ExploreTarget) (ConnectionTransport, func(), error) {
-	if target.Connection == nil {
-		return nil, nil, fmt.Errorf("no connection to run against")
-	}
-
-	// No conversation id: this belongs to no conversation and is never pooled,
-	// because an operator supplying credentials of their own must not have them
-	// shared with anything.
-	request, err := newTransportRequest(ctx, target.Connection, "", target.Tags)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	transport, err := openTransport(ctx, target.Connection, request)
+func openExploreTransport(ctx context.Context, target *PreparedExplore) (ConnectionTransport, func(), error) {
+	transport, err := openTransport(ctx, target.connection, target.request)
 	if err != nil {
 		return nil, nil, err
 	}

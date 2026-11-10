@@ -84,7 +84,8 @@ type ResolverRoot interface {
 }
 
 type DirectiveRoot struct {
-	JsonSchema func(ctx context.Context, obj any, next graphql.Resolver, schema any, schemaRef *model.SchemaRefType) (res any, err error)
+	JsonSchema        func(ctx context.Context, obj any, next graphql.Resolver, schema interface{}, schemaRef *model.SchemaRefType) (res any, err error)
+	PreparedOperation func(ctx context.Context, obj any, next graphql.Resolver) (res any, err error)
 }
 
 type ComplexityRoot struct {
@@ -10948,6 +10949,24 @@ var sources = []*ast.Source{
 
 directive @jsonSchema(schema: JSON, schemaRef: SchemaRefType) on SCALAR
 
+"""
+The server opens no transaction for the field. Its resolver opens any it needs
+itself, so it can wait on something outside the mesh, such as an MCP server or
+a model provider, holding none. Nothing the field returns may have a resolver of
+its own.
+"""
+directive @noTransaction on FIELD_DEFINITION
+
+"""
+The field is prepared before its transaction opens. The server first runs the
+field's prepare method with no transaction open, which opens any it needs
+itself, so it can wait on something slow, such as a model provider, holding
+none. Then the resolver runs in the field's transaction, which its child fields
+share, with what prepare returned. With @noTransaction too, the resolver runs
+with no transaction either.
+"""
+directive @preparedOperation on FIELD_DEFINITION
+
 scalar Time @jsonSchema(schema: { type: "string", format: "date-time" })
 scalar SerializableType @jsonSchema(schemaRef: PARTITE_VALUE_SCHEMA)
 scalar SerializableTMap @jsonSchema(schemaRef: PARTITE_OBJECT_SCHEMA)
@@ -12719,7 +12738,7 @@ type Query {
     basicCredentials: McpConnectionBasicCredentials
     headerCredentials: McpConnectionHeaderCredentials
     noCredentials: Boolean
-  ): AuthenticationResult!
+  ): AuthenticationResult! @noTransaction
 
   """
   The tools an MCP connection offers, read from the server now rather than from
@@ -12736,9 +12755,9 @@ type Query {
   mcpConnectionTools(
     mcpConnectionID: McpConnectionID
     overrides: McpConnectionSettingsOverrides
-  ): [McpConnectionTool!]!
+  ): [McpConnectionTool!]! @noTransaction
 
-  oauthExchangeResult(id: ID!): AuthenticationResult!
+  oauthExchangeResult(id: ID!): AuthenticationResult! @noTransaction
 
   apiKeys(
     first: Int! = 10
@@ -12777,11 +12796,11 @@ type Query {
 
   modelProfile(id: ModelProfileID!): ModelProfile!
   "The models a provider serves, read from its API on each call."
-  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
+  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]! @noTransaction
   "The embedding models a provider serves. Empty for a provider that does not embed."
   modelProviderEmbeddingModels(
     credentials: ModelProviderCredentials!
-  ): [ListedModel!]!
+  ): [ListedModel!]! @noTransaction
   "What every provider of a type supports. A client can read it before a provider of that type exists."
   modelProviderCapabilities(
     providerType: ModelProviderType!
@@ -12836,7 +12855,7 @@ type Query {
   """
   pingInstalledParticle(
     installedParticleID: InstalledParticleID!
-  ): ParticlePingResult!
+  ): ParticlePingResult! @noTransaction
 
   particleArtifact(id: ParticleArtifactID!): ParticleArtifact
 
@@ -12881,7 +12900,7 @@ type Query {
     fileType: WorkspaceFileType
     first: Int! = 1000
     after: String
-  ): WorkspaceFilesConnection!
+  ): WorkspaceFilesConnection! @noTransaction
 
   """
   Mint a short-lived URL that downloads one workspace file.
@@ -12896,7 +12915,7 @@ type Query {
     conversationID: String
     folder: String! = "/"
     name: String!
-  ): WorkspaceFileDownload!
+  ): WorkspaceFileDownload! @noTransaction
 
   workspaceKeyNames(
     workspaceID: WorkspaceID!
@@ -12987,7 +13006,7 @@ type Query {
     over, and -1 to see everything the search reached.
     """
     minSimilarity: Float
-  ): MemoryRecallResult!
+  ): MemoryRecallResult! @noTransaction
 
   "The chunks of one document, in the order they were cut from its content."
   memoryDocumentChunks(
@@ -14007,12 +14026,12 @@ type Mutation {
     label: String!
   ): AgentVersion!
 
-  createMcpConnection(input: NewMcpConnection!): McpConnection!
+  createMcpConnection(input: NewMcpConnection!): McpConnection! @preparedOperation
 
   updateMcpConnection(
     mcpConnectionID: McpConnectionID!
     input: UpdateMcpConnection
-  ): McpConnection!
+  ): McpConnection! @preparedOperation
 
   deleteMcpConnections(mcpConnectionIDs: [McpConnectionID!]!): DeleteResults!
 
@@ -14060,7 +14079,7 @@ type Mutation {
     overrides: McpConnectionSettingsOverrides
     toolName: String!
     arguments: JSON
-  ): McpToolInvocationResult!
+  ): McpToolInvocationResult! @noTransaction
 
   """
   Calls one of an installed particle's tools and returns what it produced.
@@ -14072,7 +14091,7 @@ type Mutation {
     installedParticleID: InstalledParticleID!
     toolName: String!
     arguments: JSON
-  ): ParticleToolInvocationResult!
+  ): ParticleToolInvocationResult! @noTransaction
 
   """
   Starts an OAuth authorization-code exchange against an MCP endpoint.
@@ -14092,7 +14111,7 @@ type Mutation {
     clientID: String
     clientSecret: String
     scopes: [String!]
-  ): OAuthExchangeInitiateResult!
+  ): OAuthExchangeInitiateResult! @noTransaction
 
   deleteAgentVerions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
 
@@ -14128,11 +14147,11 @@ type Mutation {
 
   deleteApiKeys(apiKeyIDs: [ApiKeyID!]!): DeleteResults!
 
-  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination!
+  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination! @preparedOperation
   updateWebhookDestination(
     id: WebhookDestinationID!
     input: UpdateWebhookDestination!
-  ): WebhookDestination!
+  ): WebhookDestination! @preparedOperation
   deleteWebhookDestinations(
     webhookDestinationIDs: [WebhookDestinationID!]!
   ): DeleteResults!
@@ -14140,7 +14159,7 @@ type Mutation {
   """
   Writes a model provider, with the profiles the input names.
   """
-  createModelProvider(input: NewModelProvider!): ModelProvider!
+  createModelProvider(input: NewModelProvider!): ModelProvider! @preparedOperation
   """
   Changes a model provider, and with it the profiles the input names. The
   provider and every profile commit together, so a change that needs both is
@@ -14153,17 +14172,17 @@ type Mutation {
   updateModelProvider(
     id: ModelProviderID!
     input: UpdateModelProvider!
-  ): ModelProvider!
+  ): ModelProvider! @preparedOperation
   deleteModelProviders(modelProviderIDs: [ModelProviderID!]!): DeleteResults!
 
   createModelProfile(
     providerID: ModelProviderID!
     input: NewModelProfile!
-  ): ModelProfile!
+  ): ModelProfile! @preparedOperation
   updateModelProfile(
     id: ModelProfileID!
     input: UpdateModelProfile!
-  ): ModelProfile!
+  ): ModelProfile! @preparedOperation
   """
   Builds the profile's model under these credentials and sends one request.
   Writes nothing. No provider call is made when the profile fails validation;
@@ -14172,7 +14191,7 @@ type Mutation {
   probeModelProfile(
     credentials: ModelProviderCredentials!
     configuration: ModelProfileConfigInput!
-  ): ProfileProbeResult!
+  ): ProfileProbeResult! @noTransaction
   """
   Builds the profile's embedder under these credentials and embeds one text.
   Writes nothing.
@@ -14180,7 +14199,7 @@ type Mutation {
   probeEmbeddingProfile(
     credentials: ModelProviderCredentials!
     configuration: EmbeddingProfileConfigInput!
-  ): ProfileProbeResult!
+  ): ProfileProbeResult! @noTransaction
   deleteModelProfiles(modelProfileIDs: [ModelProfileID!]!): DeleteResults!
 
   createModelSet(input: NewModelSet!): ModelSet!
@@ -14193,7 +14212,7 @@ type Mutation {
   "Create a new installed particle backed by the given artifact. Captures credentials inline if the artifact's manifest declares the credentials capability."
   createInstalledParticle(
     input: CreateInstalledParticleInput!
-  ): InstalledParticle!
+  ): InstalledParticle! @preparedOperation
 
   """
   General update on an installed particle. Any subset of fields may be
@@ -14203,7 +14222,7 @@ type Mutation {
   """
   updateInstalledParticle(
     input: UpdateInstalledParticleInput!
-  ): InstalledParticle!
+  ): InstalledParticle! @preparedOperation
 
   "Delete installed particles, with their credentials and secrets. An installed particle that an agent uses is refused, like any record in use. Artifacts remain and are GC'd later if no other install references them."
   deleteInstalledParticles(
@@ -14213,7 +14232,7 @@ type Mutation {
   "Start an interactive OAuth exchange for an artifact's OAuth2 credential method. The returned exchange ID is consumed by passing it to a subsequent create/replace/reconfigure mutation via credentials.oauth2ExchangeId."
   beginParticleOAuthExchange(
     input: BeginParticleOAuthExchangeInput!
-  ): ParticleOAuthExchange!
+  ): ParticleOAuthExchange! @noTransaction
 
   """
   Create a new author-defined ClientTaskDefinition. Name must be unique unless
@@ -14287,21 +14306,21 @@ type Mutation {
     folder: String!
     name: String!
     bytes: Upload!
-  ): OperationResult!
+  ): OperationResult! @noTransaction
 
   createWorkspaceFolder(
     id: WorkspaceID!
     conversationID: String
     folder: String!
     name: String!
-  ): OperationResult!
+  ): OperationResult! @noTransaction
 
   deleteWorkspaceFile(
     id: WorkspaceID!
     conversationID: String
     folder: String!
     name: String!
-  ): OperationResult!
+  ): OperationResult! @noTransaction
 
   """
   Create or replace the value stored under ` + "`" + `key` + "`" + ` in the workspace's KV
@@ -14327,11 +14346,11 @@ type Mutation {
   createEmbeddingProfile(
     providerID: ModelProviderID!
     input: NewEmbeddingProfile!
-  ): EmbeddingProfile!
+  ): EmbeddingProfile! @preparedOperation
   updateEmbeddingProfile(
     id: EmbeddingProfileID!
     input: UpdateEmbeddingProfile!
-  ): EmbeddingProfile!
+  ): EmbeddingProfile! @preparedOperation
   deleteEmbeddingProfiles(
     embeddingProfileIDs: [EmbeddingProfileID!]!
   ): DeleteResults!

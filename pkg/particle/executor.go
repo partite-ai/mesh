@@ -65,7 +65,7 @@ func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool
 		access.ConversationID = req.Conversation.ID()
 	}
 
-	call, err := e.svc.prepareCall(ctx, installedID, toolName, argsJSON, access)
+	call, err := e.svc.PrepareCall(ctx, installedID, toolName, argsJSON, access)
 	if err != nil {
 		if errors.Is(err, ErrInstallNotFound) {
 			return replyError("installed particle not found"), nil
@@ -73,8 +73,7 @@ func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool
 		return nil, err
 	}
 	return externaltool.NoCommitToolRequest(func(ctx context.Context) (*externaltool.CallResponse, error) {
-		out, failure, err := call.run(ctx, call.credentials(),
-			&kvInOwnTransactions{db: e.db, store: call.kv()})
+		out, failure, err := call.Run(ctx, e.db)
 		if err != nil {
 			return nil, err
 		}
