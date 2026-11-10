@@ -42,7 +42,9 @@ A handler has config and secrets, both maps of name to string. Config is
 for settings, such as which events to accept, and is read back through the
 configuration API. Secrets are for values such as a signing key. They are
 stored as credentials, and the configuration API returns only their names,
-never their values. A component reads a secret with `config.secret(name)`.
+never their values. An update changes secrets by name: a string sets one,
+null deletes one, and the others keep their values. A component reads a
+secret with `config.secret(name)`.
 
 ## The request, config and secrets objects
 

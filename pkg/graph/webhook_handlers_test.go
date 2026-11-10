@@ -278,9 +278,10 @@ func TestWebhookHandlerCode(t *testing.T) {
 }
 
 // A handler's secrets are stored as a credential of its destination, apart
-// from its config. Only their names are read back. Omitting them on an update
-// keeps them, null removes them, and they go with the handler or the
-// destination.
+// from its config. Only their names are read back. An update changes them by
+// name: a string sets one, null deletes one, and the others are kept. Omitting
+// them keeps them all, null in place of the map removes them all, and they go
+// with the handler or the destination.
 func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 	r := webhookHandlerTestResolver(t)
 	meshID := routeTestMesh(t, r, r.db, "hooks")
@@ -354,10 +355,21 @@ func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 	}
 
 	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k2"})})
-	if got := secretsOf(dest); len(got) != 1 || got["signing_key"] != "k2" {
-		t.Errorf("secrets = %v, want only the new signing key", got)
+	if got := secretsOf(dest); len(got) != 2 || got["signing_key"] != "k2" || got["api_token"] != "t1" {
+		t.Errorf("secrets = %v, want the new signing key and the API token kept", got)
 	}
 
+	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"api_token": nil, "region_key": "r1"})})
+	if got := secretsOf(dest); len(got) != 2 || got["signing_key"] != "k2" || got["region_key"] != "r1" {
+		t.Errorf("secrets = %v, want the API token deleted, the region key added and the signing key kept", got)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": nil, "region_key": nil, "missing": nil})})
+	if _, names := readBack(dest); len(names) != 0 {
+		t.Errorf("secret names = %v after each was deleted, want none", names)
+	}
+
+	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k2", "api_token": "t2"})})
 	update(dest, &model.WebhookHandlerUpdateInput{Secrets: graphql.OmittableOf[any](nil)})
 	if _, names := readBack(dest); len(names) != 0 {
 		t.Errorf("secret names = %v after null, want none", names)
@@ -376,10 +388,16 @@ func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 	update(dest, &model.WebhookHandlerUpdateInput{
 		Type:    graphql.OmittableOf(ptr(model.WebhookHandlerTypeJavascript)),
 		Code:    graphql.OmittableOf(scriptUpload(`export function handle() {}`)),
-		Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k4"}),
+		Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": "k4", "unset": nil}),
 	})
-	if got := secretsOf(dest); got["signing_key"] != "k4" {
-		t.Errorf("secrets = %v on a handler added by an update", got)
+	if got := secretsOf(dest); len(got) != 1 || got["signing_key"] != "k4" {
+		t.Errorf("secrets = %v on a handler added by an update, want only the signing key", got)
+	}
+
+	if _, err := updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
+		Secrets: graphql.OmittableOf[any](map[string]any{"signing_key": 4}),
+	})}); err == nil {
+		t.Error("a secret that is neither a string nor null was accepted")
 	}
 	if _, err := m.DeleteWebhookDestinations(ctx, []configuration.WebhookDestinationID{dest.ID}); err != nil {
 		t.Fatal(err)

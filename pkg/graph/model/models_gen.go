@@ -2523,7 +2523,9 @@ type WebhookHandlerUpdateInput struct {
 	// Required when type changes.
 	Code   graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
 	Config graphql.Omittable[any]             `json:"config,omitempty"`
-	// Replaces all of the handler's secrets. Null removes them.
+	// Changes the handler's secrets by name, as a map of name to string or null.
+	// A string sets that secret, null deletes it, and names left out keep their
+	// values. Null in place of the map removes them all.
 	Secrets graphql.Omittable[any] `json:"secrets,omitempty"`
 }
 

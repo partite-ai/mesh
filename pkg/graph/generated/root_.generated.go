@@ -13655,7 +13655,11 @@ input WebhookHandlerUpdateInput {
   "Required when type changes."
   code: Upload
   config: JSON
-  "Replaces all of the handler's secrets. Null removes them."
+  """
+  Changes the handler's secrets by name, as a map of name to string or null.
+  A string sets that secret, null deletes it, and names left out keep their
+  values. Null in place of the map removes them all.
+  """
   secrets: JSON
 }
 
