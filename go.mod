@@ -7,7 +7,6 @@ tool github.com/99designs/gqlgen
 tool github.com/partite-ai/modelg/cmd/modelg
 
 require (
-	cloud.google.com/go/auth v0.20.0
 	github.com/99designs/gqlgen v0.17.90
 	github.com/anthropics/anthropic-sdk-go v1.69.0
 	github.com/aws/aws-sdk-go-v2 v1.47.5
@@ -24,7 +23,7 @@ require (
 	github.com/lestrrat-go/jwx/v3 v3.1.1
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/openai/openai-go v1.12.0
-	github.com/partite-ai/mnemonic v0.0.0-20261108024342-8ac03a93369a
+	github.com/partite-ai/mnemonic v0.0.0-20261110075204-ddbbee058cc0
 	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16
@@ -44,6 +43,7 @@ require (
 )
 
 require (
+	cloud.google.com/go/auth v0.20.0 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.27.27 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.5 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.8 // indirect
