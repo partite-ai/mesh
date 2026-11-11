@@ -132,6 +132,9 @@ func (r *mutationResolver) prepareUpdateInstalledParticle(ctx context.Context, i
 		// boundMounts are the mounts bound before the change, read when an
 		// artifact swap keeps them.
 		boundMounts []*configuration.InstalledParticleMount
+		// activeArtifact is the artifact being replaced, read when artifactID
+		// is changing.
+		activeArtifact *configuration.ParticleArtifact
 	}
 	read, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (stored, error) {
 		install, err := r.installedParticleQueries.GetInstalledParticle(ctx, input.InstalledParticleID)
@@ -147,6 +150,12 @@ func (r *mutationResolver) prepareUpdateInstalledParticle(ctx context.Context, i
 			return stored{}, fmt.Errorf("%s", missing)
 		}
 		read := stored{install: install, artifact: artifact}
+		if newArtifactID != nil {
+			read.activeArtifact, err = r.particleArtifactQueries.GetParticleArtifact(ctx, install.ActiveArtifactID)
+			if err != nil || read.activeArtifact == nil {
+				return stored{}, fmt.Errorf("active artifact not found")
+			}
+		}
 		if newArtifactID != nil && !mountsChanged {
 			read.boundMounts, err = r.installedParticleMountQueries.FindInstalledParticleMountsForInstall(ctx, install.ID)
 			if err != nil {
@@ -177,7 +186,11 @@ func (r *mutationResolver) prepareUpdateInstalledParticle(ctx context.Context, i
 	// reconfiguring credentials on the same artifact preserves any required
 	// ones already configured.
 	if newArtifactID != nil {
-		validPreExisting, err := validPreExistingParticleCredentials(ctx, r.Resolver, install, targetManifest)
+		activeManifest, err := prt.ParseManifest(bytes.NewReader(read.activeArtifact.ManifestJSON))
+		if err != nil {
+			return prepared, err
+		}
+		validPreExisting, err := validPreExistingParticleCredentials(ctx, r.Resolver, install, activeManifest, targetManifest)
 		if err != nil {
 			return prepared, err
 		}

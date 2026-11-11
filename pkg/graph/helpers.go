@@ -521,29 +521,18 @@ func resolveParticleCredentialList(
 }
 
 // validPreExistingParticleCredentials returns the set of credentialNames whose
-// configured (method, shape) is still satisfied under newManifest — i.e. the
-// install can keep using them without the caller resupplying a value. Names
-// whose credential is gone in newManifest, whose method is gone, or whose
-// method shape changed are omitted from the result.
+// configured (method, shape) under activeManifest is still satisfied under
+// newManifest — i.e. the install can keep using them without the caller
+// resupplying a value. Names whose credential is gone in newManifest, whose
+// method is gone, or whose method shape changed are omitted from the result.
 func validPreExistingParticleCredentials(
 	ctx context.Context,
 	r *Resolver,
 	install *configuration.InstalledParticle,
+	activeManifest prt.Manifest,
 	newManifest prt.Manifest,
 ) (map[string]struct{}, error) {
 	configured, err := r.credentials.List(ctx, installedParticleCredentialOwner(install.ID))
-	if err != nil {
-		return nil, err
-	}
-	if len(configured) == 0 {
-		return map[string]struct{}{}, nil
-	}
-
-	activeArtifact, err := r.particleArtifactQueries.GetParticleArtifact(ctx, install.ActiveArtifactID)
-	if err != nil {
-		return nil, err
-	}
-	activeManifest, err := prt.ParseManifest(bytes.NewReader(activeArtifact.ManifestJSON))
 	if err != nil {
 		return nil, err
 	}
