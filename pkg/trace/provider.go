@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -91,15 +90,8 @@ type EncodedTraceMessageID string
 type dbTraceProvider struct {
 	db *tx.DB
 
-	convoQueries         conversation.ConversationQueries
-	inputQueries         configuration.InputQueries
-	inputResponseQueries configuration.InputResponseQueries
-	linkQueries          configuration.LinkQueries
-	linkResponseQueries  configuration.LinkResponseQueries
-	agentVersionQueries  configuration.AgentVersionQueries
-	agentQueries         configuration.AgentQueries
-	meshQueries          configuration.MeshQueries
-	meshVersionQueries   configuration.MeshVersionQueries
+	convoQueries   conversation.ConversationQueries
+	snapshotLoader MeshSnapshotLoader
 
 	traceQueries         trace.TraceQueries
 	requestQueries       trace.TraceRequestQueries
@@ -110,26 +102,19 @@ type dbTraceProvider struct {
 	hopCheckpointQueries trace.TraceHopCheckpointQueries
 }
 
-// NewDBProvider returns the SQL-backed trace Provider. Local mode uses
-// this directly; cloud mode constructs one inside the cloud server to
-// service incoming remote-trace HTTP requests.
-func NewDBProvider(db *tx.DB) Provider {
-	return newDBProvider(db)
+// NewDBProvider returns the SQL-backed trace Provider, which reads the mesh
+// version a trace starts on with snapshotLoader. Local mode uses this
+// directly; cloud mode constructs one inside the cloud server to service
+// incoming remote-trace HTTP requests.
+func NewDBProvider(db *tx.DB, snapshotLoader MeshSnapshotLoader) Provider {
+	return newDBProvider(db, snapshotLoader)
 }
 
 // newDBProvider returns the concrete struct, used by tests and by the
 // cloud-side HTTP handlers that want to call internal helpers like
 // startTrace directly.
-func newDBProvider(db *tx.DB) *dbTraceProvider {
+func newDBProvider(db *tx.DB, snapshotLoader MeshSnapshotLoader) *dbTraceProvider {
 	convoQueries := conversation.NewConversationQueries(db)
-	inputQueries := configuration.NewInputQueries(db)
-	agentQueries := configuration.NewAgentQueries(db)
-	agentVersionQueries := configuration.NewAgentVersionQueries(db)
-	inputResponseQueries := configuration.NewInputResponseQueries(db)
-	linkResponseQueries := configuration.NewLinkResponseQueries(db)
-	linkQueries := configuration.NewLinkQueries(db)
-	meshQueries := configuration.NewMeshQueries(db)
-	meshVersionQueries := configuration.NewMeshVersionQueries(db)
 
 	snapshotQueries := trace.NewTraceSnapshotQueries(db)
 	traceQueries := trace.NewTraceQueries(db)
@@ -141,14 +126,7 @@ func newDBProvider(db *tx.DB) *dbTraceProvider {
 
 	return &dbTraceProvider{
 		db:                   db,
-		inputQueries:         inputQueries,
-		inputResponseQueries: inputResponseQueries,
-		linkQueries:          linkQueries,
-		linkResponseQueries:  linkResponseQueries,
-		agentVersionQueries:  agentVersionQueries,
-		agentQueries:         agentQueries,
-		meshQueries:          meshQueries,
-		meshVersionQueries:   meshVersionQueries,
+		snapshotLoader:       snapshotLoader,
 		snapshotQueries:      snapshotQueries,
 		convoQueries:         convoQueries,
 		traceQueries:         traceQueries,
@@ -319,195 +297,16 @@ func (p *dbTraceProvider) createTraceMessage(ctx context.Context, encodedHopID E
 	return EncodedTraceMessageID(message.ID.ExternalRepresentation()), nil
 }
 
-// TakeSnapshot creates a snapshot of the mesh configuration for the given mesh version ID or returns the ID if a snapshot already exists.
+// takeMeshSnapshot stores the snapshot of a mesh version, or returns the ID
+// of the stored snapshot that is the same.
 func (p *dbTraceProvider) takeMeshSnapshot(ctx context.Context, meshVersionIDStr string) (*trace.TraceSnapshotID, error) {
 	meshVersionID, err := common.ParseID[configuration.MeshVersion](meshVersionIDStr)
 	if err != nil {
 		return nil, err
 	}
-	meshVersion, err := p.meshVersionQueries.GetMeshVersion(ctx, meshVersionID)
+	snapshot, err := p.snapshotLoader.LoadMeshSnapshot(ctx, meshVersionID)
 	if err != nil {
 		return nil, err
-	}
-
-	meshRow, err := p.meshQueries.GetMesh(ctx, meshVersion.MeshID)
-	if err != nil {
-		return nil, err
-	}
-
-	inputs, err := p.inputQueries.FindInputsForMeshVersion(ctx, meshVersionID)
-	if err != nil {
-		return nil, err
-	}
-
-	agentVersions := map[configuration.AgentVersionID]*configuration.AgentVersion{}
-	inputSnapshots := []InputSnapshot{}
-
-	for _, input := range inputs {
-		responses, err := p.inputResponseQueries.FindResponsesForInput(ctx, input.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		inputResponses := make([]InputResponseSnapshot, 0, len(responses))
-		for _, response := range responses {
-			responseSnap := InputResponseSnapshot{
-				ID:          response.ID,
-				Name:        response.Name,
-				Description: optional.Of(response.Description),
-				MessageType: MessageType{response.MessageType},
-			}
-
-			inputResponses = append(inputResponses, responseSnap)
-		}
-
-		slices.SortFunc(inputResponses, func(a, b InputResponseSnapshot) int {
-			if a.ID < b.ID {
-				return -1
-			}
-
-			return 1
-		})
-
-		var agentID configuration.AgentID
-		if _, ok := agentVersions[input.AgentVersionID]; !ok {
-			agentVersion, err := p.agentVersionQueries.GetAgentVersion(ctx, input.AgentVersionID)
-			if err != nil {
-				return nil, err
-			}
-			agentVersions[input.AgentVersionID] = agentVersion
-		}
-		agentID = agentVersions[input.AgentVersionID].AgentID
-
-		inputSnapshot := InputSnapshot{
-			ID:             input.ID,
-			AgentID:        agentID,
-			AgentVersionID: input.AgentVersionID,
-			Name:           input.Name,
-			Responses:      inputResponses,
-		}
-
-		inputSnapshots = append(inputSnapshots, inputSnapshot)
-	}
-
-	slices.SortFunc(inputSnapshots, func(a, b InputSnapshot) int {
-		if a.ID < b.ID {
-			return -1
-		}
-
-		return 1
-	})
-
-	links, err := p.linkQueries.FindLinksForMeshVersion(ctx, meshVersionID)
-	if err != nil {
-		return nil, err
-	}
-
-	linkSnapshots := []LinkSnapshot{}
-
-	for _, link := range links {
-		responses, err := p.linkResponseQueries.FindResponsesForLink(ctx, link.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		linkResponses := make([]LinkResponseSnapshot, 0, len(responses))
-		for _, response := range responses {
-			responseSnap := LinkResponseSnapshot{
-				ID:          response.ID,
-				Name:        response.Name,
-				Description: optional.Of(response.Description),
-				MessageType: MessageType{response.MessageType},
-			}
-
-			linkResponses = append(linkResponses, responseSnap)
-		}
-
-		slices.SortFunc(linkResponses, func(a, b LinkResponseSnapshot) int {
-			if a.ID < b.ID {
-				return -1
-			}
-
-			return 1
-		})
-
-		var fromAgentID configuration.AgentID
-		if _, ok := agentVersions[link.FromAgentVersionID]; !ok {
-			agentVersion, err := p.agentVersionQueries.GetAgentVersion(ctx, link.FromAgentVersionID)
-			if err != nil {
-				return nil, err
-			}
-			agentVersions[link.FromAgentVersionID] = agentVersion
-
-		}
-		fromAgentID = agentVersions[link.FromAgentVersionID].AgentID
-
-		var toAgentID configuration.AgentID
-		if _, ok := agentVersions[link.ToAgentVersionID]; !ok {
-			agentVersion, err := p.agentVersionQueries.GetAgentVersion(ctx, link.ToAgentVersionID)
-			if err != nil {
-				return nil, err
-			}
-			agentVersions[link.ToAgentVersionID] = agentVersion
-		}
-		toAgentID = agentVersions[link.ToAgentVersionID].AgentID
-
-		linkSnapshots = append(linkSnapshots, LinkSnapshot{
-			ID:                 link.ID,
-			FromAgentID:        fromAgentID,
-			FromAgentVersionID: link.FromAgentVersionID,
-			ToAgentID:          toAgentID,
-			ToAgentVersionID:   link.ToAgentVersionID,
-			Name:               link.Name,
-			Description:        link.Description,
-			TransfersControl:   link.TransfersControl,
-			Responses:          linkResponses,
-		})
-	}
-
-	slices.SortFunc(linkSnapshots, func(a, b LinkSnapshot) int {
-		if a.ID < b.ID {
-			return -1
-		}
-		return 1
-	})
-
-	agentSnapshots := make([]AgentSnapshot, 0, len(agentVersions))
-	for _, agentVersion := range agentVersions {
-		agent, err := p.agentQueries.GetAgent(ctx, agentVersion.AgentID)
-		if err != nil {
-			return nil, err
-		}
-		agentSnapshots = append(agentSnapshots, AgentSnapshot{
-			ID:               agent.ID,
-			Name:             agent.Name,
-			Description:      agent.Description,
-			VersionID:        agentVersion.ID,
-			Ordinal:          agentVersion.Ordinal,
-			Label:            agentVersion.Label,
-			Identity:         agentVersion.Identity,
-			TaskInstructions: agentVersion.TaskInstructions,
-			InputMessageType: MessageType{agentVersion.InputMessageType},
-		})
-	}
-
-	slices.SortFunc(agentSnapshots, func(a, b AgentSnapshot) int {
-		if a.ID < b.ID {
-			return -1
-		}
-		return 1
-	})
-
-	snapshot := &MeshSnapshot{
-		ID:             meshRow.ID,
-		Name:           meshRow.Name,
-		Description:    meshRow.Description,
-		VersionID:      meshVersion.ID,
-		VersionOrdinal: meshVersion.Ordinal,
-		ModelSetID:     meshVersion.ModelSetID,
-		Agents:         agentSnapshots,
-		Inputs:         inputSnapshots,
-		Links:          linkSnapshots,
 	}
 
 	jsonBytes, err := json.Marshal(snapshot)
@@ -528,12 +327,12 @@ func (p *dbTraceProvider) takeMeshSnapshot(ctx context.Context, meshVersionIDStr
 
 	created, err := p.snapshotQueries.CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
 		Hash:               hash,
-		MeshID:             meshRow.ID,
-		MeshVersionID:      meshVersion.ID,
-		MeshVersionOrdinal: meshVersion.Ordinal,
+		MeshID:             snapshot.ID,
+		MeshVersionID:      snapshot.VersionID,
+		MeshVersionOrdinal: snapshot.VersionOrdinal,
 		MeshConfig:         jsonBytes,
-		Name:               meshRow.Name,
-		Description:        meshRow.Description,
+		Name:               snapshot.Name,
+		Description:        snapshot.Description,
 	})
 	if err == nil {
 		return &created.ID, nil

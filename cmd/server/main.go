@@ -455,7 +455,7 @@ func run(ctx context.Context) error {
 	var traceProvider trace.Provider
 	switch {
 	case conf.ConfigurationMode == "local":
-		traceProvider = trace.NewDBProvider(txDB)
+		traceProvider = trace.NewDBProvider(txDB, trace.NewMeshSnapshotLoader(txDB))
 	case conf.ConfigurationMode == "cloud" && conf.CloudTracingEnabled:
 		traceBaseURL, err := url.Parse(conf.CloudBaseUrl)
 		if err != nil {

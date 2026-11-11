@@ -99,9 +99,10 @@ func (p *remoteTraceProvider) createModelTrace(ctx context.Context, record *Mode
 // into a dbTraceProvider over the given database. It is the cloud-side
 // adapter: the trace HTTP server decodes incoming wire requests and
 // invokes these methods, which then call the (unexported) Provider
-// methods on the in-process dbTraceProvider.
-func NewDBTraceRemote(db *tx.DB) TraceRemote {
-	return &dbTraceRemote{p: newDBProvider(db)}
+// methods on the in-process dbTraceProvider, which reads the mesh version a
+// trace starts on with snapshotLoader.
+func NewDBTraceRemote(db *tx.DB, snapshotLoader MeshSnapshotLoader) TraceRemote {
+	return &dbTraceRemote{p: newDBProvider(db, snapshotLoader)}
 }
 
 type dbTraceRemote struct {

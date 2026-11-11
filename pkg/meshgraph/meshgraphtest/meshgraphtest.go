@@ -1,6 +1,6 @@
 // Package meshgraphtest stores a mesh version that uses every part of a graph,
-// and checks a graph read from it, so each way of reading graphs is checked
-// against the same mesh version.
+// and checks a graph or a trace snapshot read from it, so each way of reading
+// them is checked against the same mesh version.
 package meshgraphtest
 
 import (
@@ -18,6 +18,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/mesh/pkg/trace"
 )
 
 func anyMap() *serializable.TMap {
@@ -64,7 +65,7 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 		MatchTags: []*common.Tag{{Name: "team", Value: "support"}}, ModelProfileID: careful.ID,
 	})
 	check(err)
-	supportMesh, err := configuration.NewMeshQueries(db).CreateMesh(ctx, &configuration.MeshCreateParams{Name: "support", ModelSetID: modelSet.ID})
+	supportMesh, err := configuration.NewMeshQueries(db).CreateMesh(ctx, &configuration.MeshCreateParams{Name: "support", Description: optional.Of("Answers customers."), ModelSetID: modelSet.ID})
 	check(err)
 
 	connectionQueries := configuration.NewMcpConnectionQueries(db)
@@ -106,7 +107,7 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 
 	agentQueries := configuration.NewAgentQueries(db)
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
-	triage, err := agentQueries.CreateAgent(ctx, &configuration.AgentCreateParams{Name: "triage"})
+	triage, err := agentQueries.CreateAgent(ctx, &configuration.AgentCreateParams{Name: "triage", Description: optional.Of("Routes the customer.")})
 	check(err)
 	triageVersion, err := agentVersionQueries.CreateAgentVersion(ctx, &configuration.AgentVersionCreateParams{
 		AgentID:            triage.ID,
@@ -181,6 +182,51 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 	meshVersion, err := configuration.NewMeshVersionQueries(db).GetDraftMeshVersion(ctx, supportMesh.ID)
 	check(err)
 	return meshVersion
+}
+
+// CheckSupportMeshSnapshot checks that snapshot is what a trace records of
+// the mesh version StoreSupportMesh stored.
+func CheckSupportMeshSnapshot(t *testing.T, meshVersion *configuration.MeshVersion, snapshot *trace.MeshSnapshot) {
+	t.Helper()
+	if snapshot.ID != meshVersion.MeshID || snapshot.Name != "support" || snapshot.Description.Value() != "Answers customers." ||
+		snapshot.VersionID != meshVersion.ID || snapshot.VersionOrdinal != meshVersion.Ordinal || snapshot.ModelSetID != meshVersion.ModelSetID {
+		t.Errorf("the snapshot's mesh is %+v, want the support mesh at version %d", snapshot, meshVersion.ID)
+	}
+	if len(snapshot.Agents) != 2 || len(snapshot.Inputs) != 1 || len(snapshot.Links) != 2 {
+		t.Fatalf("the snapshot has %d agents, %d inputs and %d links, want 2, 1 and 2", len(snapshot.Agents), len(snapshot.Inputs), len(snapshot.Links))
+	}
+	agents := map[string]trace.AgentSnapshot{}
+	for _, agent := range snapshot.Agents {
+		agents[agent.Name] = agent
+	}
+	triage, billing := agents["triage"], agents["billing"]
+	if triage.Description.Value() != "Routes the customer." || triage.Identity.Value() != "Triage" || triage.TaskInstructions != "Route the customer." ||
+		triage.Label.HasValue() || triage.InputMessageType.TMap == nil {
+		t.Errorf("triage is %+v", triage)
+	}
+	if billing.Description.HasValue() || billing.Identity.HasValue() || billing.TaskInstructions != "Answer billing questions." {
+		t.Errorf("billing is %+v", billing)
+	}
+
+	input := snapshot.Inputs[0]
+	if input.Name != "support" || input.AgentID != triage.ID || input.AgentVersionID != triage.VersionID || len(input.Responses) != 2 ||
+		input.Responses[0].Name != "answer" || input.Responses[0].Description.Value() != "The answer." || input.Responses[0].MessageType.TMap == nil ||
+		input.Responses[1].Name != "escalate" {
+		t.Errorf("the input is %+v", input)
+	}
+	links := map[string]trace.LinkSnapshot{}
+	for _, link := range snapshot.Links {
+		links[link.Name] = link
+	}
+	askBilling, handBack := links["ask_billing"], links["hand_back"]
+	if askBilling.FromAgentID != triage.ID || askBilling.ToAgentID != billing.ID || askBilling.FromAgentVersionID != triage.VersionID ||
+		askBilling.ToAgentVersionID != billing.VersionID || askBilling.Description.Value() != "Ask billing." || askBilling.TransfersControl ||
+		len(askBilling.Responses) != 1 || askBilling.Responses[0].Name != "billing_answer" || askBilling.Responses[0].Description.Value() != "What billing said." {
+		t.Errorf("ask_billing is %+v", askBilling)
+	}
+	if handBack.FromAgentID != billing.ID || handBack.ToAgentID != triage.ID || !handBack.TransfersControl || handBack.Description.HasValue() || len(handBack.Responses) != 0 {
+		t.Errorf("hand_back is %+v", handBack)
+	}
 }
 
 // CheckSupportMeshGraph checks that graph is the one StoreSupportMesh stored.

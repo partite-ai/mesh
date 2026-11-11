@@ -36,7 +36,7 @@ func TestEndingARequestRecordsItsStatusOnTheTrace(t *testing.T) {
 			conversationRequestID := conversation.RequestID(req.ID.ExternalRepresentation())
 			traceRequest(t, ctx, txDB, conv, conversationRequestID)
 
-			ctx = trace.WithProvider(ctx, trace.NewDBProvider(txDB))
+			ctx = trace.WithProvider(ctx, trace.NewDBProvider(txDB, trace.NewMeshSnapshotLoader(txDB)))
 			addOutput(t, ctx, cs, txDB, conv, req, ending.outputType, `"the end"`)
 
 			got, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*tracedb.TraceRequest, error) {

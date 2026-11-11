@@ -23,7 +23,7 @@ func TestLocalAndRemoteTraceUsagePersistenceParity(t *testing.T) {
 		if err != nil {
 			return struct{}{}, err
 		}
-		for _, provider := range []tracesvc.Provider{tracesvc.NewDBProvider(db), tracesvc.NewRemoteProvider(tracesvc.NewDBTraceRemote(db))} {
+		for _, provider := range []tracesvc.Provider{tracesvc.NewDBProvider(db, tracesvc.NewMeshSnapshotLoader(db)), tracesvc.NewRemoteProvider(tracesvc.NewDBTraceRemote(db, tracesvc.NewMeshSnapshotLoader(db)))} {
 			agentCtx := tracesvc.AgentStart(tracesvc.WithHopID(tracesvc.WithProvider(ctx, provider), tracesvc.EncodedTraceHopID(hop.ID.ExternalRepresentation())))
 			tracesvc.SetModelConfig(agentCtx, model.ProviderTypeFireworks, map[string]any{"model": "m"})
 			input, output, total, uncached, read, write, reasoning := int64(160), int64(30), int64(190), int64(100), int64(40), int64(20), int64(10)
