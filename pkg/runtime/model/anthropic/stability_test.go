@@ -9,6 +9,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // toolCallStream answers with thinking, text and a tool call whose arguments
@@ -62,7 +63,7 @@ func TestPromptBytesAreStable(t *testing.T) {
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
 
-	m, err := anthropicProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"},
+	m, err := anthropicProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")},
 		&model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16)}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)

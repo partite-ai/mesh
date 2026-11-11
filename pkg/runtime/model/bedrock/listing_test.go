@@ -50,7 +50,7 @@ func listingServer(t *testing.T, application string) bedrockProvider {
 
 func fixtureListing(t *testing.T, embeddings bool) []provider.ProviderModel {
 	t.Helper()
-	got, err := listingServer(t, "").list(context.Background(), apiKeyConfig(), embeddings)
+	got, err := listingServer(t, "").list(context.Background(), apiKeyConfig(), apiKeySecrets, embeddings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestAnApplicationProfileIsListedByItsARNWithItsCatalogID(t *testing.T) {
 func TestAnApplicationProfileWithNoModelsIsSkipped(t *testing.T) {
 	const arn = "arn:aws:bedrock:us-east-2:123456789012:application-inference-profile/none"
 	p := listingServer(t, `{"inferenceProfileSummaries":[{"inferenceProfileArn":"`+arn+`"}]}`)
-	got, err := p.ListModels(context.Background(), apiKeyConfig())
+	got, err := p.ListModels(context.Background(), apiKeyConfig(), apiKeySecrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,10 +167,10 @@ func TestListModelsReadsTheThreeListings(t *testing.T) {
 	}
 }
 
-func TestListModelsRejectsAConfigWithoutCredentials(t *testing.T) {
-	_, err := bedrockProvider{}.ListModels(context.Background(), &ModelProviderConfig{Region: "us-east-2"})
-	if err == nil || !strings.Contains(err.Error(), "set apiKey or staticKeys") {
-		t.Fatalf("got %v, want the validation error", err)
+func TestListModelsRejectsAProviderWithNoSecret(t *testing.T) {
+	_, err := bedrockProvider{}.ListModels(context.Background(), apiKeyConfig(), provider.GivenSecrets{})
+	if err == nil || !strings.Contains(err.Error(), "apiKey is not set") {
+		t.Fatalf("got %v, want apiKey not set", err)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestAFailedListingDecidesTheCredentialsProbe(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.errorType, func(t *testing.T) {
 			p := awsErrorServer(t, tc.status, tc.errorType)
-			err := probeRegistry(p).ProbeCredentials(context.Background(), model.ProviderTypeBedrock, rawConfig(apiKeyConfig()))
+			err := probeRegistry(p).ProbeCredentials(context.Background(), model.ProviderTypeBedrock, rawConfig(apiKeyConfig()), apiKeySecrets)
 			if !errors.Is(err, tc.want) {
 				t.Errorf("got %v, want %v", err, tc.want)
 			}
@@ -229,7 +229,7 @@ func TestTheListingReadsEveryPageOfProfiles(t *testing.T) {
 	defer srv.Close()
 
 	p := bedrockProvider{endpoint: srv.URL, httpClient: srv.Client()}
-	system, err := listProfiles(context.Background(), p.controlClient(&ModelProviderConfig{Region: "us-east-2", APIKey: "key"}), types.InferenceProfileTypeSystemDefined)
+	system, err := listProfiles(context.Background(), p.controlClient(apiKeyCredentials()), types.InferenceProfileTypeSystemDefined)
 	if err != nil {
 		t.Fatal(err)
 	}

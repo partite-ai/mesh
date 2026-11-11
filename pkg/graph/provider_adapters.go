@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	rtmodel "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
@@ -14,10 +15,13 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/google"
 	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
 	"github.com/partite-ai/mesh/pkg/runtime/model/openaicompatible"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // A providerAdapter maps one provider type's config between the GraphQL
-// shapes and the stored JSON. It does no validation; the registry does.
+// shapes and the stored JSON, which holds no secrets. It checks only that the
+// input gives the secrets the provider needs; the registry validates the
+// rest.
 type providerAdapter interface {
 	providerType() rtmodel.ProviderType
 	graphQLType() model.ModelProviderType
@@ -26,12 +30,12 @@ type providerAdapter interface {
 	// set.
 	hasInput(in *model.ModelProviderConfigInput) bool
 	// providerConfigFromInput reads this provider type's member of the
-	// input.
+	// input into the config to store and the secrets to store apart.
 	// It returns an error when the member is absent.
-	providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error)
+	providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error)
 	// providerConfigToGraphQL describes a stored config. Its secrets are stored
 	// apart; secretSet says which of them are set.
-	providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error)
+	providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error)
 }
 
 var providerAdapters = []providerAdapter{
@@ -88,12 +92,22 @@ func setProviderConfigMembers(in *model.ModelProviderConfigInput) int {
 	return n
 }
 
-func encodeProviderConfig(conf any) (json.RawMessage, error) {
+// providerConfigAndSecrets encodes the config to store, with the secrets
+// to store apart.
+func providerConfigAndSecrets(conf any, secrets provider.GivenSecrets) (json.RawMessage, provider.GivenSecrets, error) {
 	out, err := json.Marshal(conf)
 	if err != nil {
-		return nil, fmt.Errorf("write provider config: %w", err)
+		return nil, nil, fmt.Errorf("write provider config: %w", err)
 	}
-	return out, nil
+	return out, secrets, nil
+}
+
+// requiredSecret is a secret the input must give, as the provider reads it.
+func requiredSecret(role credential.SecretRole, value string) (provider.GivenSecrets, error) {
+	if value == "" {
+		return nil, fmt.Errorf("%s is empty", role)
+	}
+	return provider.GivenSecrets{role: []byte(value)}, nil
 }
 
 func decodeProviderConfig[T any](raw json.RawMessage, what string) (*T, error) {
@@ -115,18 +129,22 @@ func (anthropicAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
 	return in.Anthropic.IsSet() && in.Anthropic.Value() != nil
 }
 
-func (a anthropicAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+func (a anthropicAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("an Anthropic provider needs providerConfig.anthropic")
+		return nil, nil, errors.New("an Anthropic provider needs providerConfig.anthropic")
 	}
-	return encodeProviderConfig(&anthropic.ModelProviderConfig{ApiKey: in.Anthropic.Value().APIKey})
+	secrets, err := requiredSecret(anthropic.APIKeySecret, in.Anthropic.Value().APIKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	return providerConfigAndSecrets(&anthropic.ModelProviderConfig{}, secrets)
 }
 
-func (anthropicAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+func (anthropicAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	if _, err := decodeProviderConfig[anthropic.ModelProviderConfig](raw, "anthropic"); err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigAnthropic{APIKeySet: secretSet("apiKey")}, nil
+	return &model.ModelProviderConfigAnthropic{APIKeySet: secretSet(anthropic.APIKeySecret)}, nil
 }
 
 type openAIAdapter struct{}
@@ -138,18 +156,22 @@ func (openAIAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
 	return in.OpenAi.IsSet() && in.OpenAi.Value() != nil
 }
 
-func (a openAIAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+func (a openAIAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("an OpenAI provider needs providerConfig.openAI")
+		return nil, nil, errors.New("an OpenAI provider needs providerConfig.openAI")
 	}
-	return encodeProviderConfig(&openai.ModelProviderConfig{ApiKey: in.OpenAi.Value().APIKey})
+	secrets, err := requiredSecret(openai.APIKeySecret, in.OpenAi.Value().APIKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	return providerConfigAndSecrets(&openai.ModelProviderConfig{}, secrets)
 }
 
-func (openAIAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+func (openAIAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	if _, err := decodeProviderConfig[openai.ModelProviderConfig](raw, "openai"); err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigOpenAi{APIKeySet: secretSet("apiKey")}, nil
+	return &model.ModelProviderConfigOpenAi{APIKeySet: secretSet(openai.APIKeySecret)}, nil
 }
 
 type googleAdapter struct{}
@@ -159,32 +181,37 @@ func (googleAdapter) graphQLType() model.ModelProviderType {
 	return model.ModelProviderTypeGoogleGenAi
 }
 
-// providerConfigFromInput maps both members. Which of them is set, and that
-// exactly one is, is checked by google.ModelProviderConfig.Validate.
 func (googleAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
 	return in.GoogleGenAi.IsSet() && in.GoogleGenAi.Value() != nil
 }
 
-func (a googleAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+// providerConfigFromInput maps the Gemini member. That it is set is checked
+// by google.ModelProviderConfig.Validate.
+func (a googleAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("a Google provider needs providerConfig.googleGenAI")
+		return nil, nil, errors.New("a Google provider needs providerConfig.googleGenAI")
 	}
 	googleInput := in.GoogleGenAi.Value()
 	conf := &google.ModelProviderConfig{}
+	secrets := provider.GivenSecrets{}
 	if g := googleInput.Gemini.Value(); g != nil {
-		conf.Gemini = &google.GeminiApiConfig{ApiKey: g.APIKey}
+		conf.Gemini = &google.GeminiApiConfig{}
+		var err error
+		if secrets, err = requiredSecret(google.GeminiAPIKeySecret, g.APIKey); err != nil {
+			return nil, nil, err
+		}
 	}
-	return encodeProviderConfig(conf)
+	return providerConfigAndSecrets(conf, secrets)
 }
 
-func (googleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+func (googleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[google.ModelProviderConfig](raw, "google")
 	if err != nil {
 		return nil, err
 	}
 	out := &model.ModelProviderConfigGoogleGenAi{}
 	if conf.Gemini != nil {
-		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: secretSet("gemini.apiKey")}
+		out.Gemini = &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: secretSet(google.GeminiAPIKeySecret)}
 	}
 	return out, nil
 }
@@ -202,25 +229,28 @@ func (openAICompatibleAdapter) hasInput(in *model.ModelProviderConfigInput) bool
 	return in.OpenAICompatible.IsSet() && in.OpenAICompatible.Value() != nil
 }
 
-func (a openAICompatibleAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+// providerConfigFromInput keeps the token only when it is given and not
+// empty; the token is optional.
+func (a openAICompatibleAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("an OpenAI Compatible provider needs providerConfig.openAICompatible")
+		return nil, nil, errors.New("an OpenAI Compatible provider needs providerConfig.openAICompatible")
 	}
 	compatibleInput := in.OpenAICompatible.Value()
-	return encodeProviderConfig(&openaicompatible.ModelProviderConfig{
-		URL:      compatibleInput.URL,
-		ApiToken: OptOfOmittable(compatibleInput.APIToken),
-	})
+	secrets := provider.GivenSecrets{}
+	if token := compatibleInput.APIToken.Value(); token != nil && *token != "" {
+		secrets[openaicompatible.APITokenSecret] = []byte(*token)
+	}
+	return providerConfigAndSecrets(&openaicompatible.ModelProviderConfig{URL: compatibleInput.URL}, secrets)
 }
 
-func (openAICompatibleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+func (openAICompatibleAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[openaicompatible.ModelProviderConfig](raw, "openai compatible")
 	if err != nil {
 		return nil, err
 	}
 	return &model.ModelProviderConfigOpenAICompatible{
 		URL:         conf.URL,
-		APITokenSet: secretSet("apiToken"),
+		APITokenSet: secretSet(openaicompatible.APITokenSecret),
 	}, nil
 }
 
@@ -235,24 +265,28 @@ func (fireworksAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
 	return in.Fireworks.IsSet() && in.Fireworks.Value() != nil
 }
 
-func (a fireworksAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+func (a fireworksAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("a Fireworks provider needs providerConfig.fireworks")
+		return nil, nil, errors.New("a Fireworks provider needs providerConfig.fireworks")
 	}
 	fireworksInput := in.Fireworks.Value()
-	conf := &fireworks.ModelProviderConfig{ApiKey: fireworksInput.APIKey}
+	secrets, err := requiredSecret(fireworks.APIKeySecret, fireworksInput.APIKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	conf := &fireworks.ModelProviderConfig{}
 	if fireworksInput.AccountID.IsSet() && fireworksInput.AccountID.Value() != nil {
 		conf.AccountID = *fireworksInput.AccountID.Value()
 	}
-	return encodeProviderConfig(conf)
+	return providerConfigAndSecrets(conf, secrets)
 }
 
-func (fireworksAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+func (fireworksAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[fireworks.ModelProviderConfig](raw, "fireworks")
 	if err != nil {
 		return nil, err
 	}
-	out := &model.ModelProviderConfigFireworks{APIKeySet: secretSet("apiKey")}
+	out := &model.ModelProviderConfigFireworks{APIKeySet: secretSet(fireworks.APIKeySecret)}
 	if conf.AccountID != "" {
 		out.AccountID = &conf.AccountID
 	}
@@ -268,18 +302,22 @@ func (cerebrasAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
 	return in.Cerebras.IsSet() && in.Cerebras.Value() != nil
 }
 
-func (a cerebrasAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+func (a cerebrasAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("a Cerebras provider needs providerConfig.cerebras")
+		return nil, nil, errors.New("a Cerebras provider needs providerConfig.cerebras")
 	}
-	return encodeProviderConfig(&cerebras.ModelProviderConfig{ApiKey: in.Cerebras.Value().APIKey})
+	secrets, err := requiredSecret(cerebras.APIKeySecret, in.Cerebras.Value().APIKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	return providerConfigAndSecrets(&cerebras.ModelProviderConfig{}, secrets)
 }
 
-func (cerebrasAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+func (cerebrasAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	if _, err := decodeProviderConfig[cerebras.ModelProviderConfig](raw, "cerebras"); err != nil {
 		return nil, err
 	}
-	return &model.ModelProviderConfigCerebras{APIKeySet: secretSet("apiKey")}, nil
+	return &model.ModelProviderConfigCerebras{APIKeySet: secretSet(cerebras.APIKeySecret)}, nil
 }
 
 type bedrockAdapter struct{}
@@ -291,26 +329,35 @@ func (bedrockAdapter) hasInput(in *model.ModelProviderConfigInput) bool {
 	return in.Bedrock.IsSet() && in.Bedrock.Value() != nil
 }
 
-// providerConfigFromInput maps both credential members. Which of them is set,
-// and that exactly one is, is checked by bedrock.ModelProviderConfig.Validate.
-func (a bedrockAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, error) {
+// providerConfigFromInput needs exactly one of the credential members.
+func (a bedrockAdapter) providerConfigFromInput(in *model.ModelProviderConfigInput) (json.RawMessage, provider.GivenSecrets, error) {
 	if !a.hasInput(in) {
-		return nil, errors.New("an Amazon Bedrock provider needs providerConfig.bedrock")
+		return nil, nil, errors.New("an Amazon Bedrock provider needs providerConfig.bedrock")
 	}
 	bedrockInput := in.Bedrock.Value()
 	conf := &bedrock.ModelProviderConfig{Region: bedrockInput.Region}
-	if k := bedrockInput.APIKey.Value(); k != nil {
-		conf.APIKey = k.APIKey
+	apiKey, staticKeys := bedrockInput.APIKey.Value(), bedrockInput.StaticKeys.Value()
+	var secrets provider.GivenSecrets
+	var err error
+	switch {
+	case apiKey == nil && staticKeys == nil:
+		return nil, nil, errors.New("set apiKey or staticKeys")
+	case apiKey != nil && staticKeys != nil:
+		return nil, nil, errors.New("apiKey and staticKeys cannot both be set")
+	case apiKey != nil:
+		secrets, err = requiredSecret(bedrock.APIKeySecret, apiKey.APIKey)
+	default:
+		conf.StaticKeys = &bedrock.StaticKeysConfig{AccessKeyID: staticKeys.AccessKeyID}
+		secrets, err = requiredSecret(bedrock.SecretAccessKeySecret, staticKeys.SecretAccessKey)
 	}
-	if s := bedrockInput.StaticKeys.Value(); s != nil {
-		conf.StaticKeys = &bedrock.StaticKeysConfig{AccessKeyID: s.AccessKeyID, SecretAccessKey: s.SecretAccessKey}
+	if err != nil {
+		return nil, nil, err
 	}
-	return encodeProviderConfig(conf)
+	return providerConfigAndSecrets(conf, secrets)
 }
 
-// A stored config holds no secrets, so a config without staticKeys uses an
-// API key.
-func (bedrockAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(field string) bool) (model.ModelProviderConfig, error) {
+// A config without staticKeys uses an API key.
+func (bedrockAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet func(role credential.SecretRole) bool) (model.ModelProviderConfig, error) {
 	conf, err := decodeProviderConfig[bedrock.ModelProviderConfig](raw, "bedrock")
 	if err != nil {
 		return nil, err
@@ -319,10 +366,10 @@ func (bedrockAdapter) providerConfigToGraphQL(raw json.RawMessage, secretSet fun
 	if conf.StaticKeys != nil {
 		out.StaticKeys = &model.ModelProviderConfigBedrockStaticKeys{
 			AccessKeyID:        conf.StaticKeys.AccessKeyID,
-			SecretAccessKeySet: secretSet("staticKeys.secretAccessKey"),
+			SecretAccessKeySet: secretSet(bedrock.SecretAccessKeySecret),
 		}
 	} else {
-		out.APIKey = &model.ModelProviderConfigBedrockAPIKey{APIKeySet: secretSet("apiKey")}
+		out.APIKey = &model.ModelProviderConfigBedrockAPIKey{APIKeySet: secretSet(bedrock.APIKeySecret)}
 	}
 	return out, nil
 }

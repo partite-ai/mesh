@@ -86,7 +86,7 @@ func numberedTexts(n int) []string {
 
 func newTestEmbedder(t *testing.T, p bedrockProvider, profile *model.EmbeddingProfileConfig) model.Embedder {
 	t.Helper()
-	e, err := p.NewEmbedder(context.Background(), apiKeyConfig(), profile)
+	e, err := p.NewEmbedder(context.Background(), apiKeyConfig(), apiKeySecrets, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestNewEmbedderRejectsABadProfile(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := bedrockProvider{}.NewEmbedder(context.Background(), apiKeyConfig(), &tc.profile)
+			_, err := bedrockProvider{}.NewEmbedder(context.Background(), apiKeyConfig(), apiKeySecrets, &tc.profile)
 			if err == nil || err.Error() != tc.wantErr {
 				t.Errorf("err = %v, want %q", err, tc.wantErr)
 			}

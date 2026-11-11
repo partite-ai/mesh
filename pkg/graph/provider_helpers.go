@@ -31,71 +31,45 @@ func encodeProfileConfig(conf any, what string) (json.RawMessage, error) {
 	return json.RawMessage(encoded), nil
 }
 
-// resolveCredentials returns the provider type and the stored configuration
+// resolveCredentials returns the provider type, configuration and secrets
 // that a ModelProviderCredentials input names. It reads a stored provider in a
 // transaction of its own, so its caller can then call the provider with none
 // open.
-func (r *Resolver) resolveCredentials(ctx context.Context, in model.ModelProviderCredentials) (rtmodel.ProviderType, json.RawMessage, error) {
+func (r *Resolver) resolveCredentials(ctx context.Context, in model.ModelProviderCredentials) (rtmodel.ProviderType, json.RawMessage, provider.Secrets, error) {
 	hasID := in.ProviderID.IsSet() && in.ProviderID.Value() != nil
 	hasUnsaved := in.Unsaved.IsSet() && in.Unsaved.Value() != nil
 	if hasID == hasUnsaved {
-		return 0, nil, errors.New("credentials must set exactly one of providerID and unsaved")
+		return 0, nil, nil, errors.New("credentials must set exactly one of providerID and unsaved")
 	}
 	if hasID {
 		stored, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.ModelProvider, error) {
 			return r.modelProviderQueries.GetModelProvider(ctx, *in.ProviderID.Value())
 		})
 		if err != nil {
-			return 0, nil, fmt.Errorf("failed to get model provider: %w", err)
+			return 0, nil, nil, fmt.Errorf("failed to get model provider: %w", err)
 		}
-		modelProvider, err := r.modelProviderWithSecrets(ctx, stored)
-		if err != nil {
-			return 0, nil, err
-		}
-		return modelProvider.ProviderType, modelProvider.ProviderConfig, nil
+		return stored.ProviderType, stored.ProviderConfig, provider.StoredSecrets(r.credentials, stored.ID.ExternalRepresentation()), nil
 	}
 	unsaved := in.Unsaved.Value()
 	adapter, err := adapterForGraphQL(unsaved.ProviderType)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	if n := setProviderConfigMembers(unsaved.ProviderConfig); n != 1 {
-		return 0, nil, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
+		return 0, nil, nil, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
 	}
-	conf, err := adapter.providerConfigFromInput(unsaved.ProviderConfig)
+	conf, secrets, err := adapter.providerConfigFromInput(unsaved.ProviderConfig)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	if err := r.providers.ValidateProviderConfig(adapter.providerType(), conf); err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
-	return adapter.providerType(), conf, nil
-}
-
-// modelProviderWithSecrets returns a stored provider with its secrets put back
-// in its config, for calling the provider.
-func (r *Resolver) modelProviderWithSecrets(ctx context.Context, stored *configuration.ModelProvider) (*configuration.ModelProvider, error) {
-	config, err := provider.ConfigWithSecrets(ctx, r.credentials, stored.ID.ExternalRepresentation(), stored.ProviderConfig)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the model provider's secrets: %w", err)
-	}
-	withSecrets := *stored
-	withSecrets.ProviderConfig = config
-	return &withSecrets, nil
-}
-
-// splitModelProviderSecrets takes the secrets out of a provider config. It
-// returns the config without them, and the secrets by field.
-func (r *Resolver) splitModelProviderSecrets(providerType rtmodel.ProviderType, config json.RawMessage) (json.RawMessage, map[credential.SecretRole][]byte, error) {
-	fields, err := r.providers.SecretFields(providerType)
-	if err != nil {
-		return nil, nil, err
-	}
-	return provider.SplitSecrets(config, fields)
+	return adapter.providerType(), conf, secrets, nil
 }
 
 // storeModelProviderSecrets replaces a provider's stored secrets.
-func (r *Resolver) storeModelProviderSecrets(ctx context.Context, id configuration.ModelProviderID, secrets map[credential.SecretRole][]byte) error {
+func (r *Resolver) storeModelProviderSecrets(ctx context.Context, id configuration.ModelProviderID, secrets provider.GivenSecrets) error {
 	key := provider.CredentialKey(id.ExternalRepresentation())
 	if err := r.credentials.Delete(ctx, key); err != nil {
 		return err
@@ -149,8 +123,8 @@ func probeResultFromError(err error) *model.ProfileProbeResult {
 // refuseRejectedCredentials probes conf with the provider's API before a
 // mutation writes it, and returns an error only when the API rejects conf.
 // An unverified result is logged and does not block the write.
-func refuseRejectedCredentials(ctx context.Context, registry *provider.Registry, providerType rtmodel.ProviderType, conf json.RawMessage) error {
-	err := registry.ProbeCredentials(ctx, providerType, conf)
+func refuseRejectedCredentials(ctx context.Context, registry *provider.Registry, providerType rtmodel.ProviderType, conf json.RawMessage, secrets provider.Secrets) error {
+	err := registry.ProbeCredentials(ctx, providerType, conf, secrets)
 	if errors.Is(err, provider.ErrProbeUnverified) {
 		log.Info(ctx, "credential probe unverified; the configuration saves", "providerType", providerType, "error", err)
 		return nil
@@ -160,15 +134,15 @@ func refuseRejectedCredentials(ctx context.Context, registry *provider.Registry,
 
 // refuseRejectedModelProfile probes one profile with the provider's API
 // before a mutation writes it, and returns an error only when the API rejects
-// the profile. modelProvider can hold a configuration that the same mutation
+// the profile. modelProvider and secrets can be ones that the same mutation
 // has not written yet. An unverified result is logged and does not block the
 // write. refuseRejectedEmbeddingProfile is the same for an embedding profile.
-func refuseRejectedModelProfile(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, conf json.RawMessage) error {
+func refuseRejectedModelProfile(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets, conf json.RawMessage) error {
 	var profile rtmodel.ProfileConfig
 	if err := json.Unmarshal(conf, &profile); err != nil {
 		return fmt.Errorf("read model profile configuration: %w", err)
 	}
-	err := registry.ProbeModel(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, &profile)
+	err := registry.ProbeModel(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, secrets, &profile)
 	if errors.Is(err, provider.ErrProbeUnverified) {
 		log.Info(ctx, "profile probe unverified; the profile saves", "model", profile.Model, "error", err)
 		return nil
@@ -176,12 +150,12 @@ func refuseRejectedModelProfile(ctx context.Context, registry *provider.Registry
 	return err
 }
 
-func refuseRejectedEmbeddingProfile(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, conf json.RawMessage) error {
+func refuseRejectedEmbeddingProfile(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets, conf json.RawMessage) error {
 	var profile rtmodel.EmbeddingProfileConfig
 	if err := json.Unmarshal(conf, &profile); err != nil {
 		return fmt.Errorf("read embedding profile configuration: %w", err)
 	}
-	err := registry.ProbeEmbedder(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, &profile)
+	err := registry.ProbeEmbedder(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, secrets, &profile)
 	if errors.Is(err, provider.ErrProbeUnverified) {
 		log.Info(ctx, "embedding profile probe unverified; the profile saves", "model", profile.Model, "error", err)
 		return nil
@@ -195,16 +169,16 @@ func refuseRejectedEmbeddingProfile(ctx context.Context, registry *provider.Regi
 // save every profile unchecked.
 const probeConcurrency = 4
 
-func probeProfiles(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
+func probeProfiles(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets,
 	models, embeddings []json.RawMessage,
 ) error {
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(probeConcurrency)
 	for _, conf := range models {
-		group.Go(func() error { return refuseRejectedModelProfile(groupCtx, registry, modelProvider, conf) })
+		group.Go(func() error { return refuseRejectedModelProfile(groupCtx, registry, modelProvider, secrets, conf) })
 	}
 	for _, conf := range embeddings {
-		group.Go(func() error { return refuseRejectedEmbeddingProfile(groupCtx, registry, modelProvider, conf) })
+		group.Go(func() error { return refuseRejectedEmbeddingProfile(groupCtx, registry, modelProvider, secrets, conf) })
 	}
 	return group.Wait()
 }
@@ -274,7 +248,7 @@ func modelProfileUpdateParams(registry *provider.Registry, providerType configur
 // validatedEmbeddingConfig reads an embedding profile input and asks the
 // provider to build an embedder over it, which applies the provider's rules.
 // The embedder is discarded.
-func validatedEmbeddingConfig(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
+func validatedEmbeddingConfig(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets,
 	in *model.EmbeddingProfileConfigInput,
 ) (json.RawMessage, int, error) {
 	if in == nil {
@@ -284,7 +258,7 @@ func validatedEmbeddingConfig(ctx context.Context, registry *provider.Registry, 
 		return nil, 0, fmt.Errorf("model provider type %s serves no embedding model", modelProvider.ProviderType)
 	}
 	conf := embeddingConfigFromInput(in)
-	if _, err := registry.NewEmbedder(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, conf); err != nil {
+	if _, err := registry.NewEmbedder(ctx, modelProvider.ProviderType, modelProvider.ProviderConfig, secrets, conf); err != nil {
 		return nil, 0, err
 	}
 	encoded, err := encodeProfileConfig(conf, "embedding profile")
@@ -296,10 +270,10 @@ func validatedEmbeddingConfig(ctx context.Context, registry *provider.Registry, 
 
 // embeddingProfileCreateParams turns what a caller gave into the embedding
 // profile to write.
-func embeddingProfileCreateParams(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
+func embeddingProfileCreateParams(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets,
 	in *model.NewEmbeddingProfile,
 ) (*configuration.EmbeddingProfileCreateParams, error) {
-	conf, dimensions, err := validatedEmbeddingConfig(ctx, registry, modelProvider, in.Configuration)
+	conf, dimensions, err := validatedEmbeddingConfig(ctx, registry, modelProvider, secrets, in.Configuration)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +289,7 @@ func embeddingProfileCreateParams(ctx context.Context, registry *provider.Regist
 // embeddingProfileUpdateParams turns what a caller gave into the change to
 // write. The width of the vectors comes with the configuration, so a change of
 // one is a change of both.
-func embeddingProfileUpdateParams(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
+func embeddingProfileUpdateParams(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets,
 	in model.UpdateEmbeddingProfile,
 ) (*configuration.EmbeddingProfileUpdateParams, error) {
 	params := &configuration.EmbeddingProfileUpdateParams{
@@ -323,7 +297,7 @@ func embeddingProfileUpdateParams(ctx context.Context, registry *provider.Regist
 		Description: OptOfOmittable(in.Description),
 	}
 	if in.Configuration.IsSet() && in.Configuration.Value() != nil {
-		conf, dimensions, err := validatedEmbeddingConfig(ctx, registry, modelProvider, in.Configuration.Value())
+		conf, dimensions, err := validatedEmbeddingConfig(ctx, registry, modelProvider, secrets, in.Configuration.Value())
 		if err != nil {
 			return nil, err
 		}
@@ -368,19 +342,15 @@ type modelProviderPlan struct {
 // models and embeddings are the provider's current profiles. Every ID in the
 // input must be one of them, and may appear only once.
 //
-// updatedConfig is the provider config the same update writes, if it writes
-// one. The nested profiles are checked against it, because that is the
-// config they will run under.
-func planModelProviderProfiles(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider,
-	updatedConfig optional.Optional[json.RawMessage],
+// modelProvider and secrets are what the provider has after the same update:
+// the config and secrets it writes, if it writes them. The nested profiles
+// are checked against them, because that is what they will run under.
+// configChanged says the update writes a new config.
+func planModelProviderProfiles(ctx context.Context, registry *provider.Registry, modelProvider *configuration.ModelProvider, secrets provider.Secrets,
+	configChanged bool,
 	models []*configuration.ModelProfile, embeddings []*configuration.EmbeddingProfile,
 	in model.UpdateModelProvider,
 ) (*modelProviderPlan, error) {
-	if updatedConfig.HasValue() {
-		effective := *modelProvider
-		effective.ProviderConfig = updatedConfig.Value()
-		modelProvider = &effective
-	}
 	out := &modelProviderPlan{}
 	// The profiles the plan sends to the provider's API. The calls run after
 	// every entry passes validation, at the end of the function.
@@ -471,7 +441,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 		if err := claimEmbedding(edit.ID); err != nil {
 			return nil, err
 		}
-		params, err := embeddingProfileUpdateParams(ctx, registry, modelProvider, *edit.Changes)
+		params, err := embeddingProfileUpdateParams(ctx, registry, modelProvider, secrets, *edit.Changes)
 		if err != nil {
 			return nil, err
 		}
@@ -485,7 +455,7 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 		if profileIn == nil {
 			return nil, fmt.Errorf("an embedding profile to write with no fields")
 		}
-		params, err := embeddingProfileCreateParams(ctx, registry, modelProvider, profileIn)
+		params, err := embeddingProfileCreateParams(ctx, registry, modelProvider, secrets, profileIn)
 		if err != nil {
 			return nil, err
 		}
@@ -498,12 +468,12 @@ func planModelProviderProfiles(ctx context.Context, registry *provider.Registry,
 	// Call the provider's API only after every entry passes validation.
 	// Check the credentials first and alone, so a refused key gives one error
 	// and not one rejection for each profile.
-	if updatedConfig.HasValue() && in.Probe {
-		if err := refuseRejectedCredentials(ctx, registry, modelProvider.ProviderType, modelProvider.ProviderConfig); err != nil {
+	if configChanged && in.Probe {
+		if err := refuseRejectedCredentials(ctx, registry, modelProvider.ProviderType, modelProvider.ProviderConfig, secrets); err != nil {
 			return nil, err
 		}
 	}
-	if err := probeProfiles(ctx, registry, modelProvider, probeModels, probeEmbeddings); err != nil {
+	if err := probeProfiles(ctx, registry, modelProvider, secrets, probeModels, probeEmbeddings); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -559,6 +529,7 @@ func (r *Resolver) runModelProviderPlan(ctx context.Context, plan *modelProvider
 type createModelProviderPrepared struct {
 	providerType      configuration.ModelProviderType
 	config            json.RawMessage
+	secrets           provider.GivenSecrets
 	modelProfiles     []*configuration.ModelProfileCreateParams
 	embeddingProfiles []*configuration.EmbeddingProfileCreateParams
 }
@@ -575,7 +546,7 @@ func (r *mutationResolver) prepareCreateModelProvider(ctx context.Context, input
 	if n := setProviderConfigMembers(input.ProviderConfig); n != 1 {
 		return prepared, fmt.Errorf("providerConfig must set exactly one member, got %d", n)
 	}
-	confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig)
+	confSeri, secrets, err := adapter.providerConfigFromInput(input.ProviderConfig)
 	if err != nil {
 		return prepared, err
 	}
@@ -583,7 +554,7 @@ func (r *mutationResolver) prepareCreateModelProvider(ctx context.Context, input
 	if err := r.providers.ValidateProviderConfig(providerType, confSeri); err != nil {
 		return prepared, err
 	}
-	prepared.providerType, prepared.config = providerType, confSeri
+	prepared.providerType, prepared.config, prepared.secrets = providerType, confSeri, secrets
 
 	// Validate every profile in the input. The placeholder row has no ID; the
 	// resolver sets it after the insert.
@@ -607,7 +578,7 @@ func (r *mutationResolver) prepareCreateModelProvider(ctx context.Context, input
 		if embeddingIn == nil {
 			return prepared, fmt.Errorf("an embedding profile to write with no fields")
 		}
-		params, err := embeddingProfileCreateParams(ctx, r.providers, placeholder, embeddingIn)
+		params, err := embeddingProfileCreateParams(ctx, r.providers, placeholder, secrets, embeddingIn)
 		if err != nil {
 			return prepared, err
 		}
@@ -620,23 +591,24 @@ func (r *mutationResolver) prepareCreateModelProvider(ctx context.Context, input
 	// Check the credentials before the profiles, so a refused key gives one
 	// error and not one rejection for each profile.
 	if input.Probe {
-		if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri); err != nil {
+		if err := refuseRejectedCredentials(ctx, r.providers, providerType, confSeri, secrets); err != nil {
 			return prepared, err
 		}
 	}
 	// One rejected profile fails the whole create.
-	if err := probeProfiles(ctx, r.providers, placeholder, probeModels, probeEmbeddings); err != nil {
+	if err := probeProfiles(ctx, r.providers, placeholder, secrets, probeModels, probeEmbeddings); err != nil {
 		return prepared, err
 	}
 	return prepared, nil
 }
 
 // updateModelProviderPrepared is what an update of a provider writes: the new
-// config, if it gives one, and the plan for the provider's profiles.
+// config and secrets, if it gives them, and the plan for the provider's
+// profiles.
 type updateModelProviderPrepared struct {
-	providerType configuration.ModelProviderType
-	config       optional.Optional[json.RawMessage]
-	plan         *modelProviderPlan
+	config  optional.Optional[json.RawMessage]
+	secrets provider.GivenSecrets
+	plan    *modelProviderPlan
 }
 
 // prepareUpdateModelProvider reads the provider and its profiles, then
@@ -675,13 +647,10 @@ func (r *mutationResolver) prepareUpdateModelProvider(ctx context.Context, id co
 	if err != nil {
 		return prepared, err
 	}
-	prev, err := r.modelProviderWithSecrets(ctx, read.provider)
-	if err != nil {
-		return prepared, err
-	}
-	prepared.providerType = prev.ProviderType
+	effective := read.provider
+	var secrets provider.Secrets = provider.StoredSecrets(r.credentials, effective.ID.ExternalRepresentation())
 
-	adapter, err := adapterFor(prev.ProviderType)
+	adapter, err := adapterFor(effective.ProviderType)
 	if err != nil {
 		return prepared, err
 	}
@@ -689,24 +658,26 @@ func (r *mutationResolver) prepareUpdateModelProvider(ctx context.Context, id co
 	switch n := setProviderConfigMembers(input.ProviderConfig.Value()); n {
 	case 0:
 	case 1:
-		confSeri, err := adapter.providerConfigFromInput(input.ProviderConfig.Value())
+		confSeri, given, err := adapter.providerConfigFromInput(input.ProviderConfig.Value())
 		if err != nil {
 			return prepared, err
 		}
-		if err := r.providers.ValidateProviderConfig(prev.ProviderType, confSeri); err != nil {
+		if err := r.providers.ValidateProviderConfig(effective.ProviderType, confSeri); err != nil {
 			return prepared, err
 		}
-		prepared.config = optional.Of(confSeri)
+		prepared.config, prepared.secrets = optional.Of(confSeri), given
+		changed := *effective
+		changed.ProviderConfig = confSeri
+		effective, secrets = &changed, given
 	default:
 		return prepared, fmt.Errorf("providerConfig must set at most one member, got %d", n)
 	}
 
-	prepared.plan, err = planModelProviderProfiles(ctx, r.providers, prev, prepared.config, read.models, read.embeddings, input)
+	prepared.plan, err = planModelProviderProfiles(ctx, r.providers, effective, secrets, prepared.config.HasValue(), read.models, read.embeddings, input)
 	return prepared, err
 }
 
-// storedModelProvider reads a provider in a transaction of its own, with its
-// secrets put back in its config.
+// storedModelProvider reads a provider in a transaction of its own.
 func (r *Resolver) storedModelProvider(ctx context.Context, id configuration.ModelProviderID) (*configuration.ModelProvider, error) {
 	stored, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*configuration.ModelProvider, error) {
 		return log.Check(
@@ -716,7 +687,7 @@ func (r *Resolver) storedModelProvider(ctx context.Context, id configuration.Mod
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model provider: %w", err)
 	}
-	return r.modelProviderWithSecrets(ctx, stored)
+	return stored, nil
 }
 
 // createModelProfilePrepared is a model profile to write, checked with the
@@ -735,7 +706,8 @@ func (r *mutationResolver) prepareCreateModelProfile(ctx context.Context, provid
 		return createModelProfilePrepared{}, err
 	}
 	if input.Probe {
-		if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+		secrets := provider.StoredSecrets(r.credentials, modelProvider.ID.ExternalRepresentation())
+		if err := refuseRejectedModelProfile(ctx, r.providers, modelProvider, secrets, params.ProfileConfig); err != nil {
 			return createModelProfilePrepared{}, err
 		}
 	}
@@ -764,11 +736,9 @@ func (r *mutationResolver) prepareUpdateModelProfile(ctx context.Context, id com
 	// The profile row also carries the provider's type and configuration,
 	// so no read of the provider is necessary.
 	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
-		owner, err := r.modelProviderWithSecrets(ctx, &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig})
-		if err != nil {
-			return updateModelProfilePrepared{}, err
-		}
-		if err := refuseRejectedModelProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
+		owner := &configuration.ModelProvider{ID: profile.ProviderID, ProviderType: profile.ProviderType, ProviderConfig: profile.ProviderConfig}
+		secrets := provider.StoredSecrets(r.credentials, profile.ProviderID.ExternalRepresentation())
+		if err := refuseRejectedModelProfile(ctx, r.providers, owner, secrets, params.ProfileConfig.Value()); err != nil {
 			return updateModelProfilePrepared{}, err
 		}
 	}
@@ -786,12 +756,13 @@ func (r *mutationResolver) prepareCreateEmbeddingProfile(ctx context.Context, pr
 	if err != nil {
 		return createEmbeddingProfilePrepared{}, err
 	}
-	params, err := embeddingProfileCreateParams(ctx, r.providers, modelProvider, &input)
+	secrets := provider.StoredSecrets(r.credentials, modelProvider.ID.ExternalRepresentation())
+	params, err := embeddingProfileCreateParams(ctx, r.providers, modelProvider, secrets, &input)
 	if err != nil {
 		return createEmbeddingProfilePrepared{}, err
 	}
 	if input.Probe {
-		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, params.ProfileConfig); err != nil {
+		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, modelProvider, secrets, params.ProfileConfig); err != nil {
 			return createEmbeddingProfilePrepared{}, err
 		}
 	}
@@ -818,12 +789,13 @@ func (r *mutationResolver) prepareUpdateEmbeddingProfile(ctx context.Context, id
 	if err != nil {
 		return updateEmbeddingProfilePrepared{}, err
 	}
-	params, err := embeddingProfileUpdateParams(ctx, r.providers, owner, input)
+	secrets := provider.StoredSecrets(r.credentials, owner.ID.ExternalRepresentation())
+	params, err := embeddingProfileUpdateParams(ctx, r.providers, owner, secrets, input)
 	if err != nil {
 		return updateEmbeddingProfilePrepared{}, err
 	}
 	if input.Probe && params.ProfileConfig.HasValue() && !bytes.Equal(params.ProfileConfig.Value(), profile.ProfileConfig) {
-		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, params.ProfileConfig.Value()); err != nil {
+		if err := refuseRejectedEmbeddingProfile(ctx, r.providers, owner, secrets, params.ProfileConfig.Value()); err != nil {
 			return updateEmbeddingProfilePrepared{}, err
 		}
 	}

@@ -15,15 +15,6 @@ func TestEveryProviderTypeIsRegistered(t *testing.T) {
 	}
 }
 
-func TestEveryProviderDeclaresASecretField(t *testing.T) {
-	for _, providerType := range provider.Types() {
-		secrets, err := provider.SecretFields(providerType)
-		if err != nil || len(secrets) == 0 {
-			t.Fatalf("%s: %v %v", providerType, secrets, err)
-		}
-	}
-}
-
 func TestOnlyOpenAIGoogleAndBedrockEmbed(t *testing.T) {
 	want := map[model.ProviderType]bool{model.ProviderTypeOpenAI: true, model.ProviderTypeGoogleGenAI: true, model.ProviderTypeBedrock: true}
 	for _, providerType := range provider.Types() {

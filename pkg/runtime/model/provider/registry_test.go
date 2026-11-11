@@ -16,19 +16,35 @@ import (
 	"github.com/openai/openai-go"
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 )
 
 type fakeConfig struct {
-	Key string `json:"key"`
+	Region string `json:"region"`
 }
 
 func (c *fakeConfig) Validate() error {
-	if c.Key == "" {
-		return errors.New("key is empty")
+	if c.Region == "" {
+		return errors.New("region is empty")
 	}
 	return nil
+}
+
+// fakeKeySecret is the role of the fake provider's key, which it reads when
+// it is set.
+const fakeKeySecret credential.SecretRole = "key"
+
+var fakeSecrets = GivenSecrets{fakeKeySecret: []byte("k")}
+
+// readFakeKey reads the fake provider's key, or "" when it is not set.
+func readFakeKey(ctx context.Context, secrets Secrets) (string, error) {
+	key, err := ReadSecret(ctx, secrets, fakeKeySecret)
+	if errors.Is(err, credential.ErrNotFound) {
+		return "", nil
+	}
+	return key, err
 }
 
 type fakeModel struct {
@@ -52,6 +68,7 @@ type fakeProvider struct {
 	params      []model.Parameter
 	profileErr  error
 	lastProfile *model.ProfileConfig
+	lastKey     string
 
 	modelErr  error
 	listErr   error
@@ -66,13 +83,20 @@ type fakeProvider struct {
 
 func (p *fakeProvider) Type() model.ProviderType                   { return p.typ }
 func (p *fakeProvider) SupportedParameters() []model.Parameter     { return p.params }
-func (p *fakeProvider) SecretFields() []string                     { return []string{"key"} }
 func (p *fakeProvider) ValidateProfile(*model.ProfileConfig) error { return p.profileErr }
-func (p *fakeProvider) NewModel(_ context.Context, _ *fakeConfig, profile *model.ProfileConfig, _ model.ModelOptions) (model.Model, error) {
+func (p *fakeProvider) NewModel(ctx context.Context, _ *fakeConfig, secrets Secrets, profile *model.ProfileConfig, _ model.ModelOptions) (model.Model, error) {
+	key, err := readFakeKey(ctx, secrets)
+	if err != nil {
+		return nil, err
+	}
+	p.lastKey = key
 	p.lastProfile = profile
 	return fakeModel{p: p}, nil
 }
-func (p *fakeProvider) ListModels(ctx context.Context, _ *fakeConfig) ([]ProviderModel, error) {
+func (p *fakeProvider) ListModels(ctx context.Context, _ *fakeConfig, secrets Secrets) ([]ProviderModel, error) {
+	if _, err := readFakeKey(ctx, secrets); err != nil {
+		return nil, err
+	}
 	p.listings++
 	if p.block {
 		<-ctx.Done()
@@ -137,7 +161,7 @@ func TestTheProviderProfileRuleRunsAfterTheParameterCheck(t *testing.T) {
 func TestNewModelRefusesAProfileThatFailsValidation(t *testing.T) {
 	r, p := newFake()
 	_, err := r.NewModel(context.Background(), model.ProviderTypeAnthropic,
-		json.RawMessage(`{"key":"k"}`), &model.ProfileConfig{Model: "m", TopK: optional.Of(1)})
+		json.RawMessage(`{"region":"r"}`), fakeSecrets, &model.ProfileConfig{Model: "m", TopK: optional.Of(1)})
 	if !errors.Is(err, ErrUnsupportedParameter) {
 		t.Fatalf("got %v", err)
 	}
@@ -149,7 +173,7 @@ func TestNewModelRefusesAProfileThatFailsValidation(t *testing.T) {
 func TestNewModelRefusesAProviderConfigThatFailsValidation(t *testing.T) {
 	r, _ := newFake()
 	_, err := r.NewModel(context.Background(), model.ProviderTypeAnthropic,
-		json.RawMessage(`{"key":""}`), &model.ProfileConfig{Model: "m"})
+		json.RawMessage(`{"region":""}`), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -168,7 +192,7 @@ func TestAnEmptyProviderConfigIsAnErrorNotANilPointer(t *testing.T) {
 func TestNewModelWrapsTheProvidersModelInTheTracedModel(t *testing.T) {
 	r, _ := newFake()
 	m, err := r.NewModel(context.Background(), model.ProviderTypeAnthropic,
-		json.RawMessage(`{"key":"k"}`), &model.ProfileConfig{Model: "m"})
+		json.RawMessage(`{"region":"r"}`), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +207,7 @@ func TestATypeWithNoEmbeddingProviderDoesNotEmbed(t *testing.T) {
 		t.Fatal("should not embed")
 	}
 	_, err := r.NewEmbedder(context.Background(), model.ProviderTypeAnthropic,
-		json.RawMessage(`{"key":"k"}`), &model.EmbeddingProfileConfig{Model: "e", Dimensions: 3})
+		json.RawMessage(`{"region":"r"}`), fakeSecrets, &model.EmbeddingProfileConfig{Model: "e", Dimensions: 3})
 	if !errors.Is(err, ErrNoEmbeddingProvider) {
 		t.Fatalf("got %v", err)
 	}
@@ -224,10 +248,10 @@ func (e fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, err
 }
 
 func (p *fakeEmbeddingProvider) Type() model.ProviderType { return p.typ }
-func (p *fakeEmbeddingProvider) NewEmbedder(_ context.Context, _ *fakeConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+func (p *fakeEmbeddingProvider) NewEmbedder(_ context.Context, _ *fakeConfig, _ Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
 	return fakeEmbedder{p: p, conf: profile}, nil
 }
-func (p *fakeEmbeddingProvider) ListEmbeddingModels(context.Context, *fakeConfig) ([]ProviderModel, error) {
+func (p *fakeEmbeddingProvider) ListEmbeddingModels(context.Context, *fakeConfig, Secrets) ([]ProviderModel, error) {
 	return p.models, nil
 }
 func (p *fakeEmbeddingProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter {
@@ -262,7 +286,7 @@ func TestTypesListsRegisteredTypesInIntegerOrder(t *testing.T) {
 	}
 }
 
-const fakeRaw = `{"key":"k"}`
+const fakeRaw = `{"region":"r"}`
 
 func shortProbeTimeout(t *testing.T) {
 	t.Helper()
@@ -281,7 +305,7 @@ func status(code int) error {
 
 func TestAProbeIsNilWhenTheModelAnswers(t *testing.T) {
 	r, p := newFake()
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if err != nil || p.requests != 1 {
 		t.Fatalf("err %v requests %d", err, p.requests)
 	}
@@ -290,7 +314,7 @@ func TestAProbeIsNilWhenTheModelAnswers(t *testing.T) {
 func TestAProbeIsNilWhenTheAnswerStopsAtTheTokenLimit(t *testing.T) {
 	r, p := newFake()
 	p.modelErr = fmt.Errorf("model response is incomplete: max_output_tokens: %w", model.ErrOutputTokenLimit)
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(64)})
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(64)})
 	if err != nil {
 		t.Fatalf("got %v", err)
 	}
@@ -299,7 +323,7 @@ func TestAProbeIsNilWhenTheAnswerStopsAtTheTokenLimit(t *testing.T) {
 func TestARejectionFailsTheProbeAndNamesTheProfile(t *testing.T) {
 	r, p := newFake()
 	p.modelErr = status(400)
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets,
 		&model.ProfileConfig{Model: "o3", MaxTokens: optional.Of(16), Temperature: optional.Of(0.5)})
 	if !errors.Is(err, ErrProbeFailed) || errors.Is(err, ErrProbeUnverified) {
 		t.Fatalf("got %v", err)
@@ -315,7 +339,7 @@ func TestARejectionFailsTheProbeAndNamesTheProfile(t *testing.T) {
 func TestAProfileWithNoParametersSaysSo(t *testing.T) {
 	r, p := newFake()
 	p.modelErr = status(404)
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if !strings.Contains(err.Error(), "model m with no parameters: ") {
 		t.Fatalf("got %q", err.Error())
 	}
@@ -325,7 +349,7 @@ func TestAnAnswerWithoutARejectionLeavesTheProfileUnverified(t *testing.T) {
 	r, p := newFake()
 	for _, cause := range []error{status(429), status(500), status(408), errors.New("dial tcp: connection refused")} {
 		p.modelErr = cause
-		err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+		err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 		if !errors.Is(err, ErrProbeUnverified) || errors.Is(err, ErrProbeFailed) {
 			t.Fatalf("%v: got %v", cause, err)
 		}
@@ -336,12 +360,12 @@ func TestAnAnswerWithoutARejectionLeavesTheProfileUnverified(t *testing.T) {
 func TestATransientErrorIsNoRejection(t *testing.T) {
 	r, p := newFake()
 	p.modelErr = model.NewProviderError(status(424))
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if !errors.Is(err, ErrProbeUnverified) || errors.Is(err, ErrProbeFailed) {
 		t.Fatalf("transient 424: got %v", err)
 	}
 	p.modelErr = status(424)
-	err = r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	err = r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if !errors.Is(err, ErrProbeFailed) {
 		t.Fatalf("424: got %v", err)
 	}
@@ -349,7 +373,7 @@ func TestATransientErrorIsNoRejection(t *testing.T) {
 
 func TestAValidationErrorIsReturnedAsIs(t *testing.T) {
 	r, p := newFake()
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets,
 		&model.ProfileConfig{Model: "m", TopK: optional.Of(1)})
 	if !errors.Is(err, ErrUnsupportedParameter) || errors.Is(err, ErrProbeFailed) || errors.Is(err, ErrProbeUnverified) {
 		t.Fatalf("got %v", err)
@@ -363,7 +387,7 @@ func TestTheBoundPassingLeavesTheProfileUnverifiedAndCancelsTheRequest(t *testin
 	shortProbeTimeout(t)
 	r, p := newFake()
 	p.block = true
-	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	err := r.ProbeModel(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if !errors.Is(err, ErrProbeUnverified) || !p.cancelled {
 		t.Fatalf("err %v cancelled %v", err, p.cancelled)
 	}
@@ -377,7 +401,7 @@ func TestTheCallersCancellationIsReturnedUnwrapped(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		cancel()
 	}()
-	err := r.ProbeModel(ctx, model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), &model.ProfileConfig{Model: "m"})
+	err := r.ProbeModel(ctx, model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets, &model.ProfileConfig{Model: "m"})
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrProbeUnverified) || errors.Is(err, ErrProbeFailed) {
 		t.Fatalf("got %v", err)
 	}
@@ -392,7 +416,7 @@ func newFakeWithEmbedder() (*Registry, *fakeEmbeddingProvider) {
 
 func TestAnEmbeddingProbeIsNilOnAMatchingVector(t *testing.T) {
 	r, _ := newFakeWithEmbedder()
-	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
+	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets,
 		&model.EmbeddingProfileConfig{Model: "e", Dimensions: 3})
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +425,7 @@ func TestAnEmbeddingProbeIsNilOnAMatchingVector(t *testing.T) {
 
 func TestAWrongVectorSizeFailsTheEmbeddingProbe(t *testing.T) {
 	r, _ := newFakeWithEmbedder()
-	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
+	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets,
 		&model.EmbeddingProfileConfig{Model: "e", Dimensions: 4, SendDimensions: true, TaskType: "RETRIEVAL_DOCUMENT"})
 	if !errors.Is(err, ErrProbeFailed) || !errors.Is(err, model.ErrDimensionMismatch) {
 		t.Fatalf("got %v", err)
@@ -414,7 +438,7 @@ func TestAWrongVectorSizeFailsTheEmbeddingProbe(t *testing.T) {
 func TestAnEmbeddingProbeClassifiesAProviderErrorLikeAModelProbe(t *testing.T) {
 	r, e := newFakeWithEmbedder()
 	e.embedErr = status(503)
-	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw),
+	err := r.ProbeEmbedder(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets,
 		&model.EmbeddingProfileConfig{Model: "e", Dimensions: 3})
 	if !errors.Is(err, ErrProbeUnverified) {
 		t.Fatalf("got %v", err)
@@ -423,7 +447,7 @@ func TestAnEmbeddingProbeClassifiesAProviderErrorLikeAModelProbe(t *testing.T) {
 
 func TestACredentialProbeIsNilWhenTheProviderLists(t *testing.T) {
 	r, p := newFake()
-	if err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw)); err != nil || p.listings != 1 {
+	if err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets); err != nil || p.listings != 1 {
 		t.Fatalf("err %v listings %d", err, p.listings)
 	}
 }
@@ -452,7 +476,7 @@ func TestARefusedListingRejectsTheCredentials(t *testing.T) {
 		joinedRoutes(missingListing(), status(401)),
 	} {
 		p.listErr = cause
-		err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw))
+		err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets)
 		if !errors.Is(err, ErrCredentialsRejected) || errors.Is(err, ErrProbeUnverified) {
 			t.Fatalf("%v: got %v", cause, err)
 		}
@@ -474,7 +498,7 @@ func TestAListingWithoutARefusalLeavesTheCredentialsUnverified(t *testing.T) {
 		joinedRoutes(&HTTPStatusError{StatusCode: 500, Message: "500"}, status(401)),
 	} {
 		p.listErr = cause
-		err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw))
+		err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets)
 		if !errors.Is(err, ErrProbeUnverified) || errors.Is(err, ErrCredentialsRejected) {
 			t.Fatalf("%v: got %v", cause, err)
 		}
@@ -485,7 +509,7 @@ func TestTheBoundPassingLeavesTheCredentialsUnverified(t *testing.T) {
 	shortProbeTimeout(t)
 	r, p := newFake()
 	p.block = true
-	err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw))
+	err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets)
 	if !errors.Is(err, ErrProbeUnverified) {
 		t.Fatalf("got %v", err)
 	}
@@ -493,7 +517,7 @@ func TestTheBoundPassingLeavesTheCredentialsUnverified(t *testing.T) {
 
 func TestACredentialProbeReturnsAConfigValidationErrorAsIs(t *testing.T) {
 	r, p := newFake()
-	err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(`{"key":""}`))
+	err := r.ProbeCredentials(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(`{"region":""}`), fakeSecrets)
 	if err == nil || errors.Is(err, ErrCredentialsRejected) || errors.Is(err, ErrProbeUnverified) {
 		t.Fatalf("got %v", err)
 	}
@@ -523,7 +547,7 @@ func catalogRegistry(models []ProviderModel, rows ...catalog.Entry) (*Registry, 
 
 func listChat(t *testing.T, r *Registry) []ListedModel {
 	t.Helper()
-	got, err := r.ListModels(context.Background(), fakeType, json.RawMessage(fakeRaw))
+	got, err := r.ListModels(context.Background(), fakeType, json.RawMessage(fakeRaw), fakeSecrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +556,7 @@ func listChat(t *testing.T, r *Registry) []ListedModel {
 
 func listEmbedding(t *testing.T, r *Registry) []ListedModel {
 	t.Helper()
-	got, err := r.ListEmbeddingModels(context.Background(), fakeType, json.RawMessage(fakeRaw))
+	got, err := r.ListEmbeddingModels(context.Background(), fakeType, json.RawMessage(fakeRaw), fakeSecrets)
 	if err != nil {
 		t.Fatal(err)
 	}

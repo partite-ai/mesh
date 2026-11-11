@@ -82,7 +82,7 @@ func TestResolve(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p, calls := controlPlane(t, nil, nil)
-			got, err := p.resolve(context.Background(), apiKeyConfig(), tc.id)
+			got, err := p.resolve(context.Background(), apiKeyCredentials(), tc.id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestResolve(t *testing.T) {
 
 func TestASecondResolutionUsesTheCache(t *testing.T) {
 	p, calls := controlPlane(t, nil, nil)
-	c := apiKeyConfig()
+	c := apiKeyCredentials()
 	for range 2 {
 		if _, err := p.resolve(context.Background(), c, novaProfileARN); err != nil {
 			t.Fatal(err)
@@ -121,7 +121,7 @@ func TestAFailedResolutionIsNotCached(t *testing.T) {
 		}
 		serveProfiles(t)(w, r)
 	}, nil)
-	c := apiKeyConfig()
+	c := apiKeyCredentials()
 
 	_, err := p.resolve(context.Background(), c, novaProfileARN)
 	requireResolveError(t, err, novaProfileARN)
@@ -137,24 +137,24 @@ func TestAFailedResolutionIsNotCached(t *testing.T) {
 
 // Two configs with the same access key ID and another secret access key are
 // two credentials. A lookup for one does not serve the other.
-func TestAnotherConfigDoesNotShareTheCache(t *testing.T) {
+func TestAnotherCredentialDoesNotShareTheCache(t *testing.T) {
 	cases := []struct {
-		name    string
-		configs []*ModelProviderConfig
+		name        string
+		credentials []*awsCredentials
 	}{
-		{"API key", []*ModelProviderConfig{
-			{Region: "us-east-2", APIKey: "org-a-key"},
-			{Region: "us-east-2", APIKey: "org-b-key"},
+		{"API key", []*awsCredentials{
+			{region: "us-east-2", apiKey: "org-a-key"},
+			{region: "us-east-2", apiKey: "org-b-key"},
 		}},
-		{"secret access key", []*ModelProviderConfig{
-			{Region: "us-east-2", StaticKeys: &StaticKeysConfig{AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "secret-a"}},
-			{Region: "us-east-2", StaticKeys: &StaticKeysConfig{AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "secret-b"}},
+		{"secret access key", []*awsCredentials{
+			{region: "us-east-2", accessKeyID: "AKIDEXAMPLE", secretAccessKey: "secret-a"},
+			{region: "us-east-2", accessKeyID: "AKIDEXAMPLE", secretAccessKey: "secret-b"},
 		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p, calls := controlPlane(t, nil, nil)
-			for _, c := range tc.configs {
+			for _, c := range tc.credentials {
 				if _, err := p.resolve(context.Background(), c, novaProfileARN); err != nil {
 					t.Fatal(err)
 				}
@@ -170,14 +170,14 @@ func TestAnApplicationProfileWithNoModelsFailsToResolve(t *testing.T) {
 	p, _ := controlPlane(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"inferenceProfileArn":"` + novaProfileARN + `","type":"APPLICATION","models":[]}`))
 	}, nil)
-	_, err := p.resolve(context.Background(), apiKeyConfig(), novaProfileARN)
+	_, err := p.resolve(context.Background(), apiKeyCredentials(), novaProfileARN)
 	requireResolveError(t, err, novaProfileARN)
 }
 
 func TestAnotherKindOfARNIsRejected(t *testing.T) {
 	p, calls := controlPlane(t, nil, nil)
 	const arn = "arn:aws:bedrock:us-east-2:123456789012:provisioned-model/abc123"
-	_, err := p.resolve(context.Background(), apiKeyConfig(), arn)
+	_, err := p.resolve(context.Background(), apiKeyCredentials(), arn)
 	want := arn + " is not an application inference profile ARN; Amazon Bedrock accepts only application inference profile ARNs"
 	if err == nil || err.Error() != want {
 		t.Errorf("error %v, want %q", err, want)
@@ -222,7 +222,7 @@ func TestALookupThrottleIsARateLimitAndAServerErrorIsAProviderError(t *testing.T
 	for _, tc := range cases {
 		t.Run(tc.errorType, func(t *testing.T) {
 			p := awsErrorServer(t, tc.status, tc.errorType)
-			_, err := p.NewModel(context.Background(), apiKeyConfig(), profile, model.ModelOptions{})
+			_, err := p.NewModel(context.Background(), apiKeyConfig(), apiKeySecrets, profile, model.ModelOptions{})
 			requireResolveError(t, err, claudeProfileARN)
 			var rateLimit *model.RateLimitError
 			var providerErr *model.ProviderError
@@ -260,7 +260,7 @@ type resolution struct {
 func resolveAsync(p bedrockProvider, ctx context.Context) <-chan resolution {
 	done := make(chan resolution, 1)
 	go func() {
-		id, err := p.resolve(ctx, apiKeyConfig(), novaProfileARN)
+		id, err := p.resolve(ctx, apiKeyCredentials(), novaProfileARN)
 		done <- resolution{id, err}
 	}()
 	return done

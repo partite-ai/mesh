@@ -67,7 +67,7 @@ func TestListingReadsThePublicCatalogAndFilters(t *testing.T) {
 	srv, _ := accountsServer(t, false)
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
-	got, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	got, err := p.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestListingMergesTheUserAccount(t *testing.T) {
 	srv, paths := accountsServer(t, false)
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
-	got, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k", AccountID: "acme"})
+	got, err := p.ListModels(context.Background(), &ModelProviderConfig{AccountID: "acme"}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestListingFallsBackToTheInferenceRoute(t *testing.T) {
 	srv, _ := accountsServer(t, true)
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
-	got, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	got, err := p.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestListingStopsWhenThePageTokenDoesNotAdvance(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
-	got, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	got, err := p.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,9 +188,6 @@ func TestReasoningEffortAcceptsThreeValues(t *testing.T) {
 func TestTheProviderReportsTheChatParameters(t *testing.T) {
 	if got := (fireworksProvider{}).SupportedParameters(); len(got) != 5 {
 		t.Fatalf("got %v", got)
-	}
-	if err := (&ModelProviderConfig{}).Validate(); err == nil {
-		t.Fatal("empty key should fail")
 	}
 }
 
@@ -226,7 +223,7 @@ func TestAJoinedListingErrorCarriesBothRoutesAnswers(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := fireworksProvider{apiBase: srv.URL, inferenceBase: srv.URL + "/inference/v1"}
-	_, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	_, err := p.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	var statusErr *provider.HTTPStatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("the documented route's answer is lost: %v", err)
@@ -244,12 +241,12 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 		t.Skip("FIREWORKS_API_KEY not set")
 	}
 	ctx := context.Background()
-	raw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key})
-	if err := provider.ProbeCredentials(ctx, model.ProviderTypeFireworks, raw); err != nil {
+	secrets := provider.GivenSecrets{APIKeySecret: []byte(key)}
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeFireworks, json.RawMessage(`{}`), secrets); err != nil {
 		t.Fatalf("good key: %v", err)
 	}
-	badRaw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key, AccountID: "no-such-account-partite-probe"})
-	err := provider.ProbeCredentials(ctx, model.ProviderTypeFireworks, badRaw)
+	badRaw, _ := json.Marshal(&ModelProviderConfig{AccountID: "no-such-account-partite-probe"})
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeFireworks, badRaw, secrets)
 	t.Logf("unknown account: %v", err)
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("unknown account: %v", err)

@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/anthropic"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
@@ -28,8 +29,8 @@ func (m *modelSet) ModelFor(ctx context.Context, complexity model.Complexity, ta
 	default:
 		panic("unknown complexity level: " + fmt.Sprintf("%v", complexity))
 	}
-	providerConfig, _ := json.Marshal(map[string]string{"apiKey": os.Getenv("ANTHROPIC_KEY")})
-	chatModel, err := provider.NewModel(ctx, model.ProviderTypeAnthropic, providerConfig, &model.ProfileConfig{
+	secrets := provider.GivenSecrets{anthropic.APIKeySecret: []byte(os.Getenv("ANTHROPIC_KEY"))}
+	chatModel, err := provider.NewModel(ctx, model.ProviderTypeAnthropic, json.RawMessage(`{}`), secrets, &model.ProfileConfig{
 		Model:     name,
 		MaxTokens: optional.Of(64000),
 	})

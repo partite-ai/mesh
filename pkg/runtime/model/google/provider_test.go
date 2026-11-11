@@ -9,29 +9,32 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/genai"
 
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
-func TestTheGeminiAPIKeyMustBeSet(t *testing.T) {
-	cases := map[string]*ModelProviderConfig{
-		"no gemini":     {},
-		"gemini no key": {Gemini: &GeminiApiConfig{}},
+func TestTheGeminiAPIMustBeSet(t *testing.T) {
+	if err := (&ModelProviderConfig{}).Validate(); err == nil {
+		t.Fatal("a config with no Gemini API should not validate")
 	}
-	for name, c := range cases {
-		if err := c.Validate(); err == nil {
-			t.Fatalf("%s should not validate", name)
-		}
-	}
-	if err := (&ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: "k"}}).Validate(); err != nil {
+	if err := (&ModelProviderConfig{Gemini: &GeminiApiConfig{}}).Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAProviderWithNoGeminiKeyIsRefused(t *testing.T) {
+	_, err := googleProvider{}.ListModels(context.Background(), &ModelProviderConfig{Gemini: &GeminiApiConfig{}}, provider.GivenSecrets{})
+	if !errors.Is(err, credential.ErrNotFound) || !strings.Contains(err.Error(), "gemini.apiKey is not set") {
+		t.Fatalf("got %v, want gemini.apiKey not set", err)
 	}
 }
 
@@ -40,12 +43,13 @@ func TestListingAgainstTheRealAPI(t *testing.T) {
 	if key == "" {
 		t.Skip("GEMINI_API_KEY not set")
 	}
-	c := &ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: key}}
-	models, err := googleProvider{}.ListModels(context.Background(), c)
+	c := &ModelProviderConfig{Gemini: &GeminiApiConfig{}}
+	secrets := provider.GivenSecrets{GeminiAPIKeySecret: []byte(key)}
+	models, err := googleProvider{}.ListModels(context.Background(), c, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	embeds, err := googleProvider{}.ListEmbeddingModels(context.Background(), c)
+	embeds, err := googleProvider{}.ListEmbeddingModels(context.Background(), c, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,24 +105,24 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 		t.Skip("GEMINI_API_KEY not set")
 	}
 	ctx := context.Background()
-	raw, _ := json.Marshal(&ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: key}})
-	if err := provider.ProbeCredentials(ctx, model.ProviderTypeGoogleGenAI, raw); err != nil {
+	raw, _ := json.Marshal(&ModelProviderConfig{Gemini: &GeminiApiConfig{}})
+	secrets := provider.GivenSecrets{GeminiAPIKeySecret: []byte(key)}
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeGoogleGenAI, raw, secrets); err != nil {
 		t.Fatalf("good key: %v", err)
 	}
-	badRaw, _ := json.Marshal(&ModelProviderConfig{Gemini: &GeminiApiConfig{ApiKey: key[:len(key)-1] + "0"}})
-	err := provider.ProbeCredentials(ctx, model.ProviderTypeGoogleGenAI, badRaw)
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeGoogleGenAI, raw, provider.GivenSecrets{GeminiAPIKeySecret: []byte(key[:len(key)-1] + "0")})
 	t.Logf("bad key (expect a 400 or 401): %v", err)
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("bad key: %v", err)
 	}
-	if err := provider.ProbeModel(ctx, model.ProviderTypeGoogleGenAI, raw,
+	if err := provider.ProbeModel(ctx, model.ProviderTypeGoogleGenAI, raw, secrets,
 		// Low effort keeps the thinking short, so the answer fits in maxTokens
 		// and comes back inside the probe's timeout.
 		&model.ProfileConfig{Model: "gemini-3.8-flash", MaxTokens: optional.Of(1024),
 			ReasoningEffort: optional.Of(model.ReasoningEffortLow)}); err != nil {
 		t.Fatalf("known-good profile: %v", err)
 	}
-	err = provider.ProbeModel(ctx, model.ProviderTypeGoogleGenAI, raw, &model.ProfileConfig{Model: "no-such-model"})
+	err = provider.ProbeModel(ctx, model.ProviderTypeGoogleGenAI, raw, secrets, &model.ProfileConfig{Model: "no-such-model"})
 	if !errors.Is(err, provider.ErrProbeFailed) {
 		t.Fatalf("unknown model: %v", err)
 	}

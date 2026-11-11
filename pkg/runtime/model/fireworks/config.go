@@ -1,17 +1,15 @@
 package fireworks
 
-import "errors"
+import "github.com/partite-ai/mesh/pkg/credential"
 
-// ModelProviderConfig is what a Fireworks provider holds. AccountID is
-// optional; when set, the model list includes the account's own models.
+// APIKeySecret is the role of the API key in the provider's secrets.
+const APIKeySecret credential.SecretRole = "apiKey"
+
+// ModelProviderConfig is what a Fireworks provider holds besides its API
+// key. AccountID is optional; when set, the model list includes the
+// account's own models.
 type ModelProviderConfig struct {
-	ApiKey    string `json:"apiKey"`
 	AccountID string `json:"accountId,omitempty"`
 }
 
-func (c *ModelProviderConfig) Validate() error {
-	if c.ApiKey == "" {
-		return errors.New("apiKey is empty")
-	}
-	return nil
-}
+func (c *ModelProviderConfig) Validate() error { return nil }

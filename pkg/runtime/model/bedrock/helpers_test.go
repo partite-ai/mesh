@@ -77,7 +77,7 @@ func awsErrorServer(t *testing.T, status int, errorType string) bedrockProvider 
 
 func newTestModel(t *testing.T, p bedrockProvider, profile *model.ProfileConfig, options model.ModelOptions) model.Model {
 	t.Helper()
-	m, err := p.NewModel(context.Background(), apiKeyConfig(), profile, options)
+	m, err := p.NewModel(context.Background(), apiKeyConfig(), apiKeySecrets, profile, options)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,6 @@ var acceptedEfforts = []model.ReasoningEffort{"none", "low", "medium", "high"}
 
 func (cerebrasProvider) Type() model.ProviderType               { return model.ProviderTypeCerebras }
 func (cerebrasProvider) SupportedParameters() []model.Parameter { return supportedParameters }
-func (cerebrasProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
 func (cerebrasProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
@@ -44,10 +43,18 @@ func (cerebrasProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	return nil
 }
 
-func (p cerebrasProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return openaicompatible.NewChatModel(p.base, c.ApiKey, nil, false, profile, options), nil
+func (p cerebrasProvider) NewModel(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	return openaicompatible.NewChatModel(p.base, apiKey, nil, false, profile, options), nil
 }
 
-func (p cerebrasProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return openaicompatible.ListChatModels(ctx, p.base, c.ApiKey, nil)
+func (p cerebrasProvider) ListModels(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	return openaicompatible.ListChatModels(ctx, p.base, apiKey, nil)
 }

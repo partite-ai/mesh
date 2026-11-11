@@ -165,7 +165,7 @@ func TestUpdatingAProviderProbesWithNoTransactionOpen(t *testing.T) {
 // probes the profile with none open.
 func TestCreatingAProfileProbesWithNoTransactionOpen(t *testing.T) {
 	r, txDB, f := providerResolver(t)
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, "k")
 	watched := watchProbeTransactions(r, f)
 	if _, err := createModelProfile(t, graphQLClient(r), stored.ID, *anthropicProfileInput("p")); err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/asset/assettest"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -57,7 +58,7 @@ func recordedModel(t *testing.T, response string, conf *model.ProfileConfig) (mo
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: response}
 	srv := httptest.NewServer(rec)
 	t.Cleanup(srv.Close)
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, conf, model.ModelOptions{})
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}, conf, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

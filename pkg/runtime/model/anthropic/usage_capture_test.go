@@ -28,7 +28,7 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 			}))
 			defer srv.Close()
 			recorder := &modeltest.UsageRecorder{}
-			m := newModel(&ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(10)}, model.ModelOptions{ProviderType: model.ProviderTypeAnthropic, CostProvider: recorder}, option.WithBaseURL(srv.URL), option.WithMaxRetries(0))
+			m := newModel("k", &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(10)}, model.ModelOptions{ProviderType: model.ProviderTypeAnthropic, CostProvider: recorder}, option.WithBaseURL(srv.URL), option.WithMaxRetries(0))
 			ctx := recorder.Context(t.Context())
 			request := model.NewRequest()
 			request.OutputSchema = citySchema{}
@@ -56,6 +56,6 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 
 func TestUnavailableBeforeResponse(t *testing.T) {
 	modeltest.CheckUnavailableBeforeResponse(t, func(url string, recorder *modeltest.UsageRecorder) model.Model {
-		return newModel(&ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(10)}, model.ModelOptions{ProviderType: model.ProviderTypeAnthropic, CostProvider: recorder}, option.WithBaseURL(url), option.WithMaxRetries(0))
+		return newModel("k", &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(10)}, model.ModelOptions{ProviderType: model.ProviderTypeAnthropic, CostProvider: recorder}, option.WithBaseURL(url), option.WithMaxRetries(0))
 	})
 }

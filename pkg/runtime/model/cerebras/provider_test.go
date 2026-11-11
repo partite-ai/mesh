@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 func TestTheProviderOmitsTopK(t *testing.T) {
@@ -42,7 +43,7 @@ func TestListingReadsTheModelsRoute(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": []map[string]any{{"id": "llama3.1-8b", "object": "model"}}})
 	}))
 	defer srv.Close()
-	got, err := (cerebrasProvider{base: srv.URL + "/v1"}).ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	got, err := (cerebrasProvider{base: srv.URL + "/v1"}).ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}

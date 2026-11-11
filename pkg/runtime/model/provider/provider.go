@@ -10,8 +10,9 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/catalog"
 )
 
-// ProviderConfig is the credentials and endpoint settings of one provider,
-// as the provider_config row holds them.
+// ProviderConfig is the settings of one provider, as the provider_config row
+// holds them. Its secrets are not part of it; the provider reads them from
+// Secrets.
 type ProviderConfig interface {
 	// Validate rejects a configuration that cannot reach the provider's API.
 	Validate() error
@@ -105,17 +106,13 @@ type Provider[PC ProviderConfig] interface {
 	// may set. The registry rejects any other.
 	SupportedParameters() []model.Parameter
 
-	// SecretFields lists the JSON paths in PC that hold secrets, such as
-	// "apiKey" or "gemini.apiKey".
-	SecretFields() []string
-
 	// ValidateProfile applies the provider's rules beyond the
 	// supported-parameter check: required parameters and accepted
 	// ReasoningEffort values.
 	ValidateProfile(profile *model.ProfileConfig) error
 
-	NewModel(ctx context.Context, conf PC, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error)
-	ListModels(ctx context.Context, conf PC) ([]ProviderModel, error)
+	NewModel(ctx context.Context, conf PC, secrets Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error)
+	ListModels(ctx context.Context, conf PC, secrets Secrets) ([]ProviderModel, error)
 }
 
 // EmbeddingProvider is what a provider package that serves embedding models
@@ -129,6 +126,6 @@ type EmbeddingProvider[PC ProviderConfig] interface {
 	SupportedEmbeddingParameters() []model.EmbeddingParameter
 
 	// NewEmbedder validates the profile and returns an embedder over it.
-	NewEmbedder(ctx context.Context, conf PC, profile *model.EmbeddingProfileConfig) (model.Embedder, error)
-	ListEmbeddingModels(ctx context.Context, conf PC) ([]ProviderModel, error)
+	NewEmbedder(ctx context.Context, conf PC, secrets Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error)
+	ListEmbeddingModels(ctx context.Context, conf PC, secrets Secrets) ([]ProviderModel, error)
 }

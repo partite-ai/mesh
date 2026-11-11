@@ -10,6 +10,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/httptransport"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // GoogleEmbedder turns text into vectors through the Gemini API.
@@ -23,7 +24,8 @@ var _ model.Embedder = (*GoogleEmbedder)(nil)
 // newEmbedder returns an embedder over the model an embedding profile names.
 func newEmbedder(
 	ctx context.Context,
-	provider *ModelProviderConfig,
+	providerConfig *ModelProviderConfig,
+	secrets provider.Secrets,
 	profile *model.EmbeddingProfileConfig,
 ) (*GoogleEmbedder, error) {
 	if profile.Model == "" {
@@ -32,7 +34,7 @@ func newEmbedder(
 	if profile.Dimensions <= 0 {
 		return nil, fmt.Errorf("embedding profile has %d dimensions, want a positive number", profile.Dimensions)
 	}
-	client, err := newClient(ctx, provider)
+	client, err := newClient(ctx, providerConfig, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -103,13 +105,17 @@ func translateEmbeddingError(err error) error {
 }
 
 // newClient returns a Gemini API client for the provider.
-func newClient(ctx context.Context, provider *ModelProviderConfig) (*genai.Client, error) {
-	if provider.Gemini == nil {
+func newClient(ctx context.Context, providerConfig *ModelProviderConfig, secrets provider.Secrets) (*genai.Client, error) {
+	if providerConfig.Gemini == nil {
 		return nil, fmt.Errorf("no Gemini API configuration found")
+	}
+	apiKey, err := provider.ReadSecret(ctx, secrets, GeminiAPIKeySecret)
+	if err != nil {
+		return nil, err
 	}
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		Backend:    genai.BackendGeminiAPI,
-		APIKey:     provider.Gemini.ApiKey,
+		APIKey:     apiKey,
 		HTTPClient: &http.Client{Transport: httptransport.Shared},
 	})
 	if err != nil {

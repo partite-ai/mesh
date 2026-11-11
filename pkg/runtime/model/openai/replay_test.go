@@ -8,6 +8,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/serializable/serde"
 )
@@ -18,7 +19,7 @@ func TestAFunctionCallIsReplayedAsReturned(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: toolCallResponse}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestAFunctionCallStoredWithoutItsItemIsRebuilt(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: toolCallResponse}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

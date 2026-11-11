@@ -30,8 +30,8 @@ type AnthropicModel struct {
 }
 
 // opts is empty in the binary; tests pass option.WithBaseURL.
-func newModel(provider *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions, opts ...option.RequestOption) *AnthropicModel {
-	return NewModel(newClient(provider.ApiKey, opts...), RulesFor(profile.Model), profile, options)
+func newModel(apiKey string, profile *model.ProfileConfig, options model.ModelOptions, opts ...option.RequestOption) *AnthropicModel {
+	return NewModel(newClient(apiKey, opts...), RulesFor(profile.Model), profile, options)
 }
 
 // httpClient matches the SDK's default client, which WithoutEnvironmentDefaults

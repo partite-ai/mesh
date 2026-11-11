@@ -12,6 +12,8 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
+	"github.com/partite-ai/mesh/pkg/runtime/model/openai"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // The ids the cloud returns in the responses below. A mesh keeps them as the
@@ -96,7 +98,8 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 			EmbeddingProfileID: r.PathValue("id"),
 			Name:               "small",
 			ProviderType:       "openai",
-			ProviderConfig:     json.RawMessage(`{"apiKey":"sk-test"}`),
+			ProviderID:         "mp_openai",
+			ProviderConfig:     json.RawMessage(`{}`),
 			ProfileConfig:      json.RawMessage(`{"model":"text-embedding-3-small","dimensions":1536}`),
 			Dimensions:         1536,
 		})
@@ -116,7 +119,15 @@ func cloud(t *testing.T) (*MemoryConfiguration, *[]string) {
 	if err != nil {
 		t.Fatalf("parse the server url: %v", err)
 	}
-	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "prt_ak_KID_secret", nil, credential.NewStoreService(credential.NewMemoryStore(), nil)), &asked
+	// The provider's key, as the credential service reads it from the cloud.
+	credentials := credential.NewStoreService(credential.NewMemoryStore(), nil)
+	if err := credentials.Put(t.Context(), provider.CredentialKey("mp_openai"), &credential.Credential{
+		Method:  provider.CredentialMethod,
+		Secrets: map[credential.SecretRole][]byte{openai.APIKeySecret: []byte("sk-test")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return NewMemoryConfiguration(base.JoinPath("/remotestore/configuration/"), "prt_ak_KID_secret", nil, credentials), &asked
 }
 
 // A mesh configured from the cloud reads one store over HTTP, and reads it as

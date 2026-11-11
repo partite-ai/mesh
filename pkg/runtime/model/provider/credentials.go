@@ -2,10 +2,8 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/partite-ai/mesh/pkg/credential"
 )
@@ -13,9 +11,7 @@ import (
 // CredentialOwnerKind is the owner kind of a model provider's credential.
 const CredentialOwnerKind credential.OwnerKind = "model_provider"
 
-// CredentialMethod is the method of a model provider's credential. Each
-// secret's role is the dotted path of its field in the provider config, such
-// as "apiKey" or "gemini.apiKey".
+// CredentialMethod is the method of a model provider's credential.
 const CredentialMethod = "provider_secrets"
 
 // CredentialKey is the key of a model provider's credential.
@@ -23,89 +19,48 @@ func CredentialKey(providerID string) credential.Key {
 	return credential.Key{Owner: credential.Owner{Kind: CredentialOwnerKind, ID: providerID}, Name: "secrets"}
 }
 
-// SplitSecrets removes the fields at secretFields from a provider config. It
-// returns the config without them, and the string values it removed by path.
-func SplitSecrets(config json.RawMessage, secretFields []string) (json.RawMessage, map[credential.SecretRole][]byte, error) {
-	var fields map[string]any
-	if err := json.Unmarshal(config, &fields); err != nil {
-		return nil, nil, fmt.Errorf("read the provider config: %w", err)
+// Secrets is where a provider reads the secrets its config does not hold,
+// such as its API key. A secret that is not set is credential.ErrNotFound.
+type Secrets interface {
+	Secret(ctx context.Context, role credential.SecretRole) ([]byte, error)
+}
+
+// StoredSecrets returns the secrets stored in credentials for the model
+// provider with providerID.
+func StoredSecrets(credentials credential.Service, providerID string) Secrets {
+	return storedSecrets{credentials: credentials, key: CredentialKey(providerID)}
+}
+
+type storedSecrets struct {
+	credentials credential.Service
+	key         credential.Key
+}
+
+func (s storedSecrets) Secret(ctx context.Context, role credential.SecretRole) ([]byte, error) {
+	return s.credentials.Secret(ctx, s.key, role)
+}
+
+// GivenSecrets are secrets the caller already has, such as those of a
+// provider that is not saved yet.
+type GivenSecrets map[credential.SecretRole][]byte
+
+func (s GivenSecrets) Secret(_ context.Context, role credential.SecretRole) ([]byte, error) {
+	value, ok := s[role]
+	if !ok {
+		return nil, credential.ErrNotFound
 	}
-	secrets := map[credential.SecretRole][]byte{}
-	for _, path := range secretFields {
-		parent, name := fieldParent(fields, path)
-		if parent == nil {
-			continue
-		}
-		value, ok := parent[name].(string)
-		if !ok {
-			continue
-		}
-		delete(parent, name)
-		if value != "" {
-			secrets[credential.SecretRole(path)] = []byte(value)
-		}
+	return value, nil
+}
+
+// ReadSecret reads the secret in role. A secret that is not set, or is empty,
+// is an error that names role and wraps credential.ErrNotFound.
+func ReadSecret(ctx context.Context, secrets Secrets, role credential.SecretRole) (string, error) {
+	value, err := secrets.Secret(ctx, role)
+	if errors.Is(err, credential.ErrNotFound) || (err == nil && len(value) == 0) {
+		return "", fmt.Errorf("%s is not set: %w", role, credential.ErrNotFound)
 	}
-	public, err := json.Marshal(fields)
 	if err != nil {
-		return nil, nil, err
+		return "", fmt.Errorf("read %s: %w", role, err)
 	}
-	return public, secrets, nil
-}
-
-// ConfigWithSecrets returns a provider config with the provider's stored
-// secrets put back in their fields.
-func ConfigWithSecrets(ctx context.Context, credentials credential.Service, providerID string, config json.RawMessage) (json.RawMessage, error) {
-	key := CredentialKey(providerID)
-	described, err := credentials.Describe(ctx, key)
-	if errors.Is(err, credential.ErrNotFound) {
-		return config, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var fields map[string]any
-	if err := json.Unmarshal(config, &fields); err != nil {
-		return nil, fmt.Errorf("read the provider config: %w", err)
-	}
-	if fields == nil {
-		fields = map[string]any{}
-	}
-	for _, role := range described.Roles {
-		value, err := credentials.Secret(ctx, key, role)
-		if err != nil {
-			return nil, err
-		}
-		setField(fields, string(role), string(value))
-	}
-	return json.Marshal(fields)
-}
-
-// fieldParent returns the object that holds the field at a dotted path, and
-// the field's name in it. It returns nil when an object on the way is missing.
-func fieldParent(fields map[string]any, path string) (map[string]any, string) {
-	names := strings.Split(path, ".")
-	parent := fields
-	for _, name := range names[:len(names)-1] {
-		next, ok := parent[name].(map[string]any)
-		if !ok {
-			return nil, ""
-		}
-		parent = next
-	}
-	return parent, names[len(names)-1]
-}
-
-// setField sets the field at a dotted path, making the objects on the way.
-func setField(fields map[string]any, path string, value string) {
-	names := strings.Split(path, ".")
-	parent := fields
-	for _, name := range names[:len(names)-1] {
-		next, ok := parent[name].(map[string]any)
-		if !ok {
-			next = map[string]any{}
-			parent[name] = next
-		}
-		parent = next
-	}
-	parent[names[len(names)-1]] = value
+	return string(value), nil
 }

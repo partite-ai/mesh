@@ -54,17 +54,16 @@ const probePrompt = "Reply with the word OK."
 // A registeredProvider erases the config type of one registered provider.
 type registeredProvider struct {
 	supported       []model.Parameter
-	secrets         []string
 	validateProfile func(*model.ProfileConfig) error
 	validateConfig  func(json.RawMessage) error
-	newModel        func(context.Context, json.RawMessage, *model.ProfileConfig, model.ModelOptions) (model.Model, error)
-	listModels      func(context.Context, json.RawMessage) ([]ProviderModel, error)
+	newModel        func(context.Context, json.RawMessage, Secrets, *model.ProfileConfig, model.ModelOptions) (model.Model, error)
+	listModels      func(context.Context, json.RawMessage, Secrets) ([]ProviderModel, error)
 }
 
 type registeredEmbedder struct {
 	parameters          []model.EmbeddingParameter
-	newEmbedder         func(context.Context, json.RawMessage, *model.EmbeddingProfileConfig) (model.Embedder, error)
-	listEmbeddingModels func(context.Context, json.RawMessage) ([]ProviderModel, error)
+	newEmbedder         func(context.Context, json.RawMessage, Secrets, *model.EmbeddingProfileConfig) (model.Embedder, error)
+	listEmbeddingModels func(context.Context, json.RawMessage, Secrets) ([]ProviderModel, error)
 }
 
 // A Registry holds the registered providers. Default is the one the binary
@@ -167,7 +166,6 @@ func RegisterIn[PC ProviderConfig](r *Registry, p Provider[PC]) {
 	}
 	r.providers[t] = &registeredProvider{
 		supported:       p.SupportedParameters(),
-		secrets:         p.SecretFields(),
 		validateProfile: p.ValidateProfile,
 		validateConfig: func(raw json.RawMessage) error {
 			conf, err := decode[PC](r, raw)
@@ -176,19 +174,19 @@ func RegisterIn[PC ProviderConfig](r *Registry, p Provider[PC]) {
 			}
 			return conf.Validate()
 		},
-		newModel: func(ctx context.Context, raw json.RawMessage, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+		newModel: func(ctx context.Context, raw json.RawMessage, secrets Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
 			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
-			return p.NewModel(ctx, conf, profile, options)
+			return p.NewModel(ctx, conf, secrets, profile, options)
 		},
-		listModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
+		listModels: func(ctx context.Context, raw json.RawMessage, secrets Secrets) ([]ProviderModel, error) {
 			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
-			return p.ListModels(ctx, conf)
+			return p.ListModels(ctx, conf, secrets)
 		},
 	}
 }
@@ -207,19 +205,19 @@ func RegisterEmbeddingIn[PC ProviderConfig](r *Registry, p EmbeddingProvider[PC]
 	}
 	r.embedders[t] = &registeredEmbedder{
 		parameters: p.SupportedEmbeddingParameters(),
-		newEmbedder: func(ctx context.Context, raw json.RawMessage, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+		newEmbedder: func(ctx context.Context, raw json.RawMessage, secrets Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
 			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
-			return p.NewEmbedder(ctx, conf, profile)
+			return p.NewEmbedder(ctx, conf, secrets, profile)
 		},
-		listEmbeddingModels: func(ctx context.Context, raw json.RawMessage) ([]ProviderModel, error) {
+		listEmbeddingModels: func(ctx context.Context, raw json.RawMessage, secrets Secrets) ([]ProviderModel, error) {
 			conf, err := decode[PC](r, raw)
 			if err != nil {
 				return nil, err
 			}
-			return p.ListEmbeddingModels(ctx, conf)
+			return p.ListEmbeddingModels(ctx, conf, secrets)
 		},
 	}
 }
@@ -251,14 +249,6 @@ func (r *Registry) SupportedParameters(t model.ProviderType) ([]model.Parameter,
 		return nil, err
 	}
 	return entry.supported, nil
-}
-
-func (r *Registry) SecretFields(t model.ProviderType) ([]string, error) {
-	entry, err := r.lookup(t)
-	if err != nil {
-		return nil, err
-	}
-	return entry.secrets, nil
 }
 
 func (r *Registry) ValidateProviderConfig(t model.ProviderType, raw json.RawMessage) error {
@@ -297,7 +287,7 @@ func (h hidden) Unwrap() error { return h.error }
 
 // NewModel validates both configs, builds the provider's model, and wraps it so
 // every request records its configuration in the trace.
-func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) (model.Model, error) {
+func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.ProfileConfig) (model.Model, error) {
 	entry, err := r.lookup(t)
 	if err != nil {
 		return nil, err
@@ -311,7 +301,7 @@ func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.
 	r.mu.RLock()
 	options := model.ModelOptions{ProviderType: t, CostProvider: r.costProvider}
 	r.mu.RUnlock()
-	inner, err := entry.newModel(ctx, raw, profile, options)
+	inner, err := entry.newModel(ctx, raw, secrets, profile, options)
 	if err != nil {
 		return nil, err
 	}
@@ -319,12 +309,12 @@ func (r *Registry) NewModel(ctx context.Context, t model.ProviderType, raw json.
 }
 
 // ListModels returns the provider's chat models with the catalog applied.
-func (r *Registry) ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
+func (r *Registry) ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets) ([]ListedModel, error) {
 	entry, err := r.lookup(t)
 	if err != nil {
 		return nil, err
 	}
-	infos, err := entry.listModels(ctx, raw)
+	infos, err := entry.listModels(ctx, raw, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +341,7 @@ func (r *Registry) embedding(t model.ProviderType) (*registeredEmbedder, error) 
 	return entry, nil
 }
 
-func (r *Registry) NewEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+func (r *Registry) NewEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
 	entry, err := r.embedding(t)
 	if err != nil {
 		return nil, err
@@ -359,17 +349,17 @@ func (r *Registry) NewEmbedder(ctx context.Context, t model.ProviderType, raw js
 	if err := r.ValidateProviderConfig(t, raw); err != nil {
 		return nil, err
 	}
-	return entry.newEmbedder(ctx, raw, profile)
+	return entry.newEmbedder(ctx, raw, secrets, profile)
 }
 
 // ListEmbeddingModels returns the provider's embedding models with the
 // catalog applied.
-func (r *Registry) ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
+func (r *Registry) ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets) ([]ListedModel, error) {
 	entry, err := r.embedding(t)
 	if err != nil {
 		return nil, err
 	}
-	infos, err := entry.listEmbeddingModels(ctx, raw)
+	infos, err := entry.listEmbeddingModels(ctx, raw, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -460,8 +450,8 @@ func firstNonNil[S ~[]E, E any](a, b S) S {
 // ErrProbeUnverified wrapping the cause otherwise. A validation error from
 // NewModel is returned as is. It cancels the request when probeTimeout
 // passes; the caller's own cancellation is returned as is.
-func (r *Registry) ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) error {
-	m, err := r.NewModel(ctx, t, raw, profile)
+func (r *Registry) ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.ProfileConfig) error {
+	m, err := r.NewModel(ctx, t, raw, secrets, profile)
 	if err != nil {
 		return err
 	}
@@ -478,8 +468,8 @@ func (r *Registry) ProbeModel(ctx context.Context, t model.ProviderType, raw jso
 // one text. The embedder checks the vector size against the profile, so a
 // wrong dimensions value fails here with model.ErrDimensionMismatch, which
 // counts as a rejection.
-func (r *Registry) ProbeEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) error {
-	e, err := r.NewEmbedder(ctx, t, raw, profile)
+func (r *Registry) ProbeEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.EmbeddingProfileConfig) error {
+	e, err := r.NewEmbedder(ctx, t, raw, secrets, profile)
 	if err != nil {
 		return err
 	}
@@ -496,13 +486,13 @@ func (r *Registry) ProbeEmbedder(ctx context.Context, t model.ProviderType, raw 
 // returned as is. The function does not test for ErrNoModelListing: that
 // error carries no status, so it is unverified already, and a test on the
 // whole error would hide a refusal joined beside it.
-func (r *Registry) ProbeCredentials(ctx context.Context, t model.ProviderType, raw json.RawMessage) error {
+func (r *Registry) ProbeCredentials(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets) error {
 	if err := r.ValidateProviderConfig(t, raw); err != nil {
 		return err
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	_, err := r.ListModels(probeCtx, t, raw)
+	_, err := r.ListModels(probeCtx, t, raw, secrets)
 	if err == nil {
 		return nil
 	}
@@ -563,32 +553,31 @@ func Types() []model.ProviderType                                  { return Defa
 func SupportedParameters(t model.ProviderType) ([]model.Parameter, error) {
 	return Default.SupportedParameters(t)
 }
-func SecretFields(t model.ProviderType) ([]string, error) { return Default.SecretFields(t) }
 func ValidateProviderConfig(t model.ProviderType, raw json.RawMessage) error {
 	return Default.ValidateProviderConfig(t, raw)
 }
 func ValidateProfileConfig(t model.ProviderType, profile *model.ProfileConfig) error {
 	return Default.ValidateProfileConfig(t, profile)
 }
-func NewModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) (model.Model, error) {
-	return Default.NewModel(ctx, t, raw, profile)
+func NewModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.ProfileConfig) (model.Model, error) {
+	return Default.NewModel(ctx, t, raw, secrets, profile)
 }
-func ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
-	return Default.ListModels(ctx, t, raw)
+func ListModels(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets) ([]ListedModel, error) {
+	return Default.ListModels(ctx, t, raw, secrets)
 }
 func SupportsEmbeddings(t model.ProviderType) bool { return Default.SupportsEmbeddings(t) }
-func NewEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
-	return Default.NewEmbedder(ctx, t, raw, profile)
+func NewEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+	return Default.NewEmbedder(ctx, t, raw, secrets, profile)
 }
-func ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage) ([]ListedModel, error) {
-	return Default.ListEmbeddingModels(ctx, t, raw)
+func ListEmbeddingModels(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets) ([]ListedModel, error) {
+	return Default.ListEmbeddingModels(ctx, t, raw, secrets)
 }
-func ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.ProfileConfig) error {
-	return Default.ProbeModel(ctx, t, raw, profile)
+func ProbeModel(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.ProfileConfig) error {
+	return Default.ProbeModel(ctx, t, raw, secrets, profile)
 }
-func ProbeEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, profile *model.EmbeddingProfileConfig) error {
-	return Default.ProbeEmbedder(ctx, t, raw, profile)
+func ProbeEmbedder(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets, profile *model.EmbeddingProfileConfig) error {
+	return Default.ProbeEmbedder(ctx, t, raw, secrets, profile)
 }
-func ProbeCredentials(ctx context.Context, t model.ProviderType, raw json.RawMessage) error {
-	return Default.ProbeCredentials(ctx, t, raw)
+func ProbeCredentials(ctx context.Context, t model.ProviderType, raw json.RawMessage, secrets Secrets) error {
+	return Default.ProbeCredentials(ctx, t, raw, secrets)
 }

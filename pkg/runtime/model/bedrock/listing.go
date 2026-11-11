@@ -17,20 +17,21 @@ import (
 var converseParameters = []model.Parameter{model.ParameterMaxTokens, model.ParameterTemperature, model.ParameterTopP}
 
 // ListModels lists the chat models that the account can call.
-func (p bedrockProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return p.list(ctx, c, false)
+func (p bedrockProvider) ListModels(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	return p.list(ctx, c, secrets, false)
 }
 
 // ListEmbeddingModels lists the embedding models that the account can call.
-func (p bedrockProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return p.list(ctx, c, true)
+func (p bedrockProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	return p.list(ctx, c, secrets, true)
 }
 
-func (p bedrockProvider) list(ctx context.Context, c *ModelProviderConfig, embeddings bool) ([]provider.ProviderModel, error) {
-	if err := c.Validate(); err != nil {
+func (p bedrockProvider) list(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, embeddings bool) ([]provider.ProviderModel, error) {
+	creds, err := readCredentials(ctx, c, secrets)
+	if err != nil {
 		return nil, err
 	}
-	client := p.controlClient(c)
+	client := p.controlClient(creds)
 	models, err := client.ListFoundationModels(ctx, &bedrock.ListFoundationModelsInput{})
 	if err != nil {
 		return nil, awsError(err)

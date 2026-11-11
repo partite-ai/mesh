@@ -1,7 +1,6 @@
 package graph
 
 import (
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -53,57 +52,71 @@ func TestMembersAreCounted(t *testing.T) {
 	}
 }
 
-func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
+// An adapterCase is an input of one provider type, with the config it
+// stores and the secrets it stores apart.
+type adapterCase struct {
+	typ     rtmodel.ProviderType
+	in      *model.ModelProviderConfigInput
+	json    string
+	secrets provider.GivenSecrets
+	want    model.ModelProviderConfig
+}
+
+// adapterCases cover every provider type.
+var adapterCases = func() []adapterCase {
 	acme := "acme"
 	tok := "t"
-	cases := []struct {
-		typ  rtmodel.ProviderType
-		in   *model.ModelProviderConfigInput
-		json string
-		want model.ModelProviderConfig
-	}{
-		{rtmodel.ProviderTypeAnthropic, &model.ModelProviderConfigInput{Anthropic: graphql.OmittableOf(&model.ModelProviderConfigInputAnthropic{APIKey: "a"})}, `{"apiKey":"a"}`,
+	return []adapterCase{
+		{rtmodel.ProviderTypeAnthropic, &model.ModelProviderConfigInput{Anthropic: graphql.OmittableOf(&model.ModelProviderConfigInputAnthropic{APIKey: "a"})}, `{}`,
+			provider.GivenSecrets{"apiKey": []byte("a")},
 			&model.ModelProviderConfigAnthropic{APIKeySet: true}},
-		{rtmodel.ProviderTypeOpenAI, &model.ModelProviderConfigInput{OpenAi: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAi{APIKey: "o"})}, `{"apiKey":"o"}`,
+		{rtmodel.ProviderTypeOpenAI, &model.ModelProviderConfigInput{OpenAi: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAi{APIKey: "o"})}, `{}`,
+			provider.GivenSecrets{"apiKey": []byte("o")},
 			&model.ModelProviderConfigOpenAi{APIKeySet: true}},
-		{rtmodel.ProviderTypeOpenAICompatible, &model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1"})}, `{"url":"http://x/v1","apiToken":null}`,
+		{rtmodel.ProviderTypeOpenAICompatible, &model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1"})}, `{"url":"http://x/v1"}`,
+			provider.GivenSecrets{},
 			&model.ModelProviderConfigOpenAICompatible{URL: "http://x/v1", APITokenSet: false}},
-		{rtmodel.ProviderTypeOpenAICompatible, &model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1", APIToken: graphql.OmittableOf(&tok)})}, `{"url":"http://x/v1","apiToken":"t"}`,
+		{rtmodel.ProviderTypeOpenAICompatible, &model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1", APIToken: graphql.OmittableOf(&tok)})}, `{"url":"http://x/v1"}`,
+			provider.GivenSecrets{"apiToken": []byte("t")},
 			&model.ModelProviderConfigOpenAICompatible{URL: "http://x/v1", APITokenSet: true}},
-		{rtmodel.ProviderTypeGoogleGenAI, &model.ModelProviderConfigInput{GoogleGenAi: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAi{Gemini: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAIGeminiAPI{APIKey: "g"})})}, `{"gemini":{"apiKey":"g"}}`,
+		{rtmodel.ProviderTypeGoogleGenAI, &model.ModelProviderConfigInput{GoogleGenAi: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAi{Gemini: graphql.OmittableOf(&model.ModelProviderConfigInputGoogleGenAIGeminiAPI{APIKey: "g"})})}, `{"gemini":{}}`,
+			provider.GivenSecrets{"gemini.apiKey": []byte("g")},
 			&model.ModelProviderConfigGoogleGenAi{Gemini: &model.ModelProviderConfigGoogleGenAIGeminiAPI{APIKeySet: true}}},
-		{rtmodel.ProviderTypeFireworks, &model.ModelProviderConfigInput{Fireworks: graphql.OmittableOf(&model.ModelProviderConfigInputFireworks{APIKey: "f", AccountID: graphql.OmittableOf(ptr("acme"))})}, `{"apiKey":"f","accountId":"acme"}`,
+		{rtmodel.ProviderTypeFireworks, &model.ModelProviderConfigInput{Fireworks: graphql.OmittableOf(&model.ModelProviderConfigInputFireworks{APIKey: "f", AccountID: graphql.OmittableOf(ptr("acme"))})}, `{"accountId":"acme"}`,
+			provider.GivenSecrets{"apiKey": []byte("f")},
 			&model.ModelProviderConfigFireworks{APIKeySet: true, AccountID: &acme}},
-		{rtmodel.ProviderTypeCerebras, &model.ModelProviderConfigInput{Cerebras: graphql.OmittableOf(&model.ModelProviderConfigInputCerebras{APIKey: "c"})}, `{"apiKey":"c"}`,
+		{rtmodel.ProviderTypeCerebras, &model.ModelProviderConfigInput{Cerebras: graphql.OmittableOf(&model.ModelProviderConfigInputCerebras{APIKey: "c"})}, `{}`,
+			provider.GivenSecrets{"apiKey": []byte("c")},
 			&model.ModelProviderConfigCerebras{APIKeySet: true}},
-		{rtmodel.ProviderTypeBedrock, &model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(&model.ModelProviderConfigInputBedrock{Region: "us-east-2", APIKey: graphql.OmittableOf(&model.ModelProviderConfigInputBedrockAPIKey{APIKey: "k"})})}, `{"region":"us-east-2","apiKey":"k"}`,
+		{rtmodel.ProviderTypeBedrock, &model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(&model.ModelProviderConfigInputBedrock{Region: "us-east-2", APIKey: graphql.OmittableOf(&model.ModelProviderConfigInputBedrockAPIKey{APIKey: "k"})})}, `{"region":"us-east-2"}`,
+			provider.GivenSecrets{"apiKey": []byte("k")},
 			&model.ModelProviderConfigBedrock{Region: "us-east-2", APIKey: &model.ModelProviderConfigBedrockAPIKey{APIKeySet: true}}},
-		{rtmodel.ProviderTypeBedrock, &model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(&model.ModelProviderConfigInputBedrock{Region: "us-east-2", StaticKeys: graphql.OmittableOf(&model.ModelProviderConfigInputBedrockStaticKeys{AccessKeyID: "AKIA", SecretAccessKey: "s"})})}, `{"region":"us-east-2","staticKeys":{"accessKeyId":"AKIA","secretAccessKey":"s"}}`,
+		{rtmodel.ProviderTypeBedrock, &model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(&model.ModelProviderConfigInputBedrock{Region: "us-east-2", StaticKeys: graphql.OmittableOf(&model.ModelProviderConfigInputBedrockStaticKeys{AccessKeyID: "AKIA", SecretAccessKey: "s"})})}, `{"region":"us-east-2","staticKeys":{"accessKeyId":"AKIA"}}`,
+			provider.GivenSecrets{"staticKeys.secretAccessKey": []byte("s")},
 			&model.ModelProviderConfigBedrock{Region: "us-east-2", StaticKeys: &model.ModelProviderConfigBedrockStaticKeys{AccessKeyID: "AKIA", SecretAccessKeySet: true}}},
 	}
-	for _, c := range cases {
+}()
+
+// The roles are the ones stored before, so the secrets already stored are
+// still read.
+func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
+	for _, c := range adapterCases {
 		a, err := adapterFor(c.typ)
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := a.providerConfigFromInput(c.in)
+		raw, secrets, err := a.providerConfigFromInput(c.in)
 		if err != nil {
 			t.Fatalf("%s: %v", c.typ, err)
 		}
 		if string(raw) != c.json {
-			t.Fatalf("%s: got %s want %s", c.typ, raw, c.json)
+			t.Fatalf("%s: stored %s want %s", c.typ, raw, c.json)
 		}
-		// What is stored: the config without its secrets, which are kept apart.
-		fields, err := provider.SecretFields(c.typ)
-		if err != nil {
-			t.Fatal(err)
+		if !reflect.DeepEqual(secrets, c.secrets) {
+			t.Fatalf("%s: secrets %q want %q", c.typ, secrets, c.secrets)
 		}
-		public, secrets, err := provider.SplitSecrets(raw, fields)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := a.providerConfigToGraphQL(public, func(field string) bool {
-			_, ok := secrets[credential.SecretRole(field)]
+		got, err := a.providerConfigToGraphQL(raw, func(role credential.SecretRole) bool {
+			_, ok := secrets[role]
 			return ok
 		})
 		if err != nil {
@@ -115,35 +128,36 @@ func TestEachAdapterRoundTripsItsConfig(t *testing.T) {
 	}
 }
 
-// An empty key is not kept as a secret.
-func TestAnEmptySecretIsNotStored(t *testing.T) {
-	public, secrets, err := provider.SplitSecrets(json.RawMessage(`{"apiKey":""}`), []string{"apiKey"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(secrets) != 0 || string(public) != `{}` {
-		t.Fatalf("stored %s with secrets %v", public, secrets)
+func TestAnAdapterRefusesAnEmptyKey(t *testing.T) {
+	a, _ := adapterFor(rtmodel.ProviderTypeAnthropic)
+	_, _, err := a.providerConfigFromInput(&model.ModelProviderConfigInput{Anthropic: graphql.OmittableOf(&model.ModelProviderConfigInputAnthropic{})})
+	if err == nil || err.Error() != "apiKey is empty" {
+		t.Fatalf("got %v, want apiKey is empty", err)
 	}
 }
 
-func TestBedrockSecretsAreSplitFromTheConfig(t *testing.T) {
-	fields, err := provider.SecretFields(rtmodel.ProviderTypeBedrock)
-	if err != nil {
-		t.Fatal(err)
+// The token is optional, so an empty one is no token.
+func TestAnEmptyOptionalTokenIsNotStored(t *testing.T) {
+	a, _ := adapterFor(rtmodel.ProviderTypeOpenAICompatible)
+	empty := ""
+	_, secrets, err := a.providerConfigFromInput(&model.ModelProviderConfigInput{OpenAICompatible: graphql.OmittableOf(&model.ModelProviderConfigInputOpenAICompatible{URL: "http://x/v1", APIToken: graphql.OmittableOf(&empty)})})
+	if err != nil || len(secrets) != 0 {
+		t.Fatalf("got secrets %q, %v; want none", secrets, err)
 	}
-	if want := []string{"apiKey", "staticKeys.secretAccessKey"}; !slices.Equal(fields, want) {
-		t.Fatalf("secret fields = %v, want %v", fields, want)
-	}
-	raw := json.RawMessage(`{"region":"us-east-2","apiKey":"k","staticKeys":{"accessKeyId":"AKIA","secretAccessKey":"s"}}`)
-	public, secrets, err := provider.SplitSecrets(raw, fields)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(public) != `{"region":"us-east-2","staticKeys":{"accessKeyId":"AKIA"}}` {
-		t.Fatalf("stored %s", public)
-	}
-	if len(secrets) != 2 {
-		t.Fatalf("kept %d secrets, want 2", len(secrets))
+}
+
+func TestABedrockInputNeedsExactlyOneCredential(t *testing.T) {
+	a, _ := adapterFor(rtmodel.ProviderTypeBedrock)
+	apiKey := graphql.OmittableOf(&model.ModelProviderConfigInputBedrockAPIKey{APIKey: "k"})
+	staticKeys := graphql.OmittableOf(&model.ModelProviderConfigInputBedrockStaticKeys{AccessKeyID: "AKIA", SecretAccessKey: "s"})
+	for want, in := range map[string]*model.ModelProviderConfigInputBedrock{
+		"set apiKey or staticKeys":                 {Region: "us-east-2"},
+		"apiKey and staticKeys cannot both be set": {Region: "us-east-2", APIKey: apiKey, StaticKeys: staticKeys},
+	} {
+		_, _, err := a.providerConfigFromInput(&model.ModelProviderConfigInput{Bedrock: graphql.OmittableOf(in)})
+		if err == nil || err.Error() != want {
+			t.Errorf("got %v, want %q", err, want)
+		}
 	}
 }
 
@@ -160,8 +174,9 @@ var configTypeNames = map[rtmodel.ProviderType]string{
 	rtmodel.ProviderTypeBedrock:          "ModelProviderConfigBedrock",
 }
 
-// A SecretFields path is dotted, for example "gemini.apiKey". The test reads
-// the gqlgen schema, so it checks the fields that a client can select.
+// A secret's role is the dotted path of its input field, for example
+// "gemini.apiKey". The test reads the gqlgen schema, so it checks the fields
+// that a client can select, for every secret the adapter cases store.
 func TestNoSecretFieldReachesTheOutputTypes(t *testing.T) {
 	schema := generated.NewExecutableSchema(generated.Config{}).Schema()
 	union := schema.Types["ModelProviderConfig"]
@@ -179,17 +194,21 @@ func TestNoSecretFieldReachesTheOutputTypes(t *testing.T) {
 		if !slices.Contains(union.Types, name) {
 			t.Fatalf("%s is not a member of ModelProviderConfig", name)
 		}
-		secrets, err := provider.SecretFields(providerType)
-		if err != nil {
-			t.Fatal(err)
+		if !slices.ContainsFunc(adapterCases, func(c adapterCase) bool {
+			return c.typ == providerType
+		}) {
+			t.Fatalf("%s has no adapter case", providerType)
 		}
-		for _, path := range secrets {
+	}
+	for _, c := range adapterCases {
+		name := configTypeNames[c.typ]
+		for role := range c.secrets {
 			typ := schema.Types[name]
-			segments := strings.Split(path, ".")
+			segments := strings.Split(string(role), ".")
 			for _, segment := range segments[:len(segments)-1] {
 				field := typ.Fields.ForName(segment)
 				if field == nil {
-					t.Fatalf("%s: %s has no field %s on the way to %s", providerType, typ.Name, segment, path)
+					t.Fatalf("%s: %s has no field %s on the way to %s", c.typ, typ.Name, segment, role)
 				}
 				typ = schema.Types[field.Type.Name()]
 			}
@@ -197,7 +216,7 @@ func TestNoSecretFieldReachesTheOutputTypes(t *testing.T) {
 			// An object field of that name holds only "...Set" flags, as the
 			// Bedrock apiKey member does. A scalar field would hold the secret.
 			if field := typ.Fields.ForName(last); field != nil && schema.Types[field.Type.Name()].Kind != ast.Object {
-				t.Errorf("%s: %s.%s exposes the secret %s", providerType, typ.Name, last, path)
+				t.Errorf("%s: %s.%s exposes the secret %s", c.typ, typ.Name, last, role)
 			}
 		}
 	}
@@ -205,7 +224,7 @@ func TestNoSecretFieldReachesTheOutputTypes(t *testing.T) {
 
 func TestAnAdapterRefusesAnAbsentMember(t *testing.T) {
 	a, _ := adapterFor(rtmodel.ProviderTypeCerebras)
-	if _, err := a.providerConfigFromInput(&model.ModelProviderConfigInput{}); err == nil {
+	if _, _, err := a.providerConfigFromInput(&model.ModelProviderConfigInput{}); err == nil {
 		t.Fatal("expected an error")
 	}
 }

@@ -20,18 +20,18 @@ import (
 
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-func TestAnEmptyKeyDoesNotValidate(t *testing.T) {
-	if err := (&ModelProviderConfig{}).Validate(); err == nil {
-		t.Fatal("expected an error")
-	}
-	if err := (&ModelProviderConfig{ApiKey: "k"}).Validate(); err != nil {
-		t.Fatal(err)
+func TestAProviderWithNoKeyIsRefused(t *testing.T) {
+	_, err := anthropicProvider{}.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{},
+		&model.ProfileConfig{Model: "claude-haiku-4-5", MaxTokens: optional.Of(16)}, model.ModelOptions{})
+	if !errors.Is(err, credential.ErrNotFound) || !strings.Contains(err.Error(), "apiKey is not set") {
+		t.Fatalf("got %v, want apiKey not set", err)
 	}
 }
 
@@ -126,7 +126,7 @@ func TestReasoningEffortGoesOutAsOutputConfigEffort(t *testing.T) {
 	defer srv.Close()
 	p := anthropicProvider{baseURL: srv.URL}
 	profile := &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16), ReasoningEffort: optional.Of(model.ReasoningEffort("xhigh"))}
-	m, err := p.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, profile, model.ModelOptions{})
+	m, err := p.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}, profile, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestListingReadsCapabilitiesIntoThePerModelParameters(t *testing.T) {
 		io.WriteString(w, modelsPage)
 	}))
 	defer srv.Close()
-	got, err := anthropicProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	got, err := anthropicProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestListingReadsThinkingValuesPerModel(t *testing.T) {
 		io.WriteString(w, modelsPage)
 	}))
 	defer srv.Close()
-	got, err := anthropicProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	got, err := anthropicProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestListingAgainstTheRealAPI(t *testing.T) {
 	if key == "" {
 		t.Skip("ANTHROPIC_API_KEY not set")
 	}
-	got, err := anthropicProvider{}.ListModels(context.Background(), &ModelProviderConfig{ApiKey: key})
+	got, err := anthropicProvider{}.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte(key)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,24 +242,24 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 		t.Skip("ANTHROPIC_API_KEY not set")
 	}
 	ctx := context.Background()
-	raw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key})
-	if err := provider.ProbeCredentials(ctx, model.ProviderTypeAnthropic, raw); err != nil {
+	raw := json.RawMessage(`{}`)
+	secrets := provider.GivenSecrets{APIKeySecret: []byte(key)}
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeAnthropic, raw, secrets); err != nil {
 		t.Fatalf("good key: %v", err)
 	}
 
 	bad := key[:len(key)-1] + flip(key[len(key)-1])
-	badRaw, _ := json.Marshal(&ModelProviderConfig{ApiKey: bad})
-	err := provider.ProbeCredentials(ctx, model.ProviderTypeAnthropic, badRaw)
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeAnthropic, raw, provider.GivenSecrets{APIKeySecret: []byte(bad)})
 	t.Logf("bad key: %v", err)
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("bad key: %v", err)
 	}
 
-	if err := provider.ProbeModel(ctx, model.ProviderTypeAnthropic, raw,
+	if err := provider.ProbeModel(ctx, model.ProviderTypeAnthropic, raw, secrets,
 		&model.ProfileConfig{Model: "claude-haiku-4-5", MaxTokens: optional.Of(16)}); err != nil {
 		t.Fatalf("known-good profile: %v", err)
 	}
-	err = provider.ProbeModel(ctx, model.ProviderTypeAnthropic, raw,
+	err = provider.ProbeModel(ctx, model.ProviderTypeAnthropic, raw, secrets,
 		&model.ProfileConfig{Model: "no-such-model", MaxTokens: optional.Of(16)})
 	t.Logf("unknown model: %v", err)
 	if !errors.Is(err, provider.ErrProbeFailed) {
@@ -309,7 +309,7 @@ func TestARefusedRequestIsLoggedWithoutItsContent(t *testing.T) {
 	defer srv.Close()
 	p := anthropicProvider{baseURL: srv.URL}
 	profile := &model.ProfileConfig{Model: "m", MaxTokens: optional.Of(16)}
-	m, err := p.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, profile, model.ModelOptions{})
+	m, err := p.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}, profile, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

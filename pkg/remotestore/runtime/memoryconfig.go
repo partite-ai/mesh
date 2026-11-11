@@ -129,11 +129,7 @@ func (c *MemoryConfiguration) Model(ctx context.Context, id string) (model.Model
 	if err := json.Unmarshal(info.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read profile config: %w", err)
 	}
-	providerConfig, err := provider.ConfigWithSecrets(ctx, c.credentials, info.ProviderID, info.ProviderConfig)
-	if err != nil {
-		return nil, err
-	}
-	return provider.NewModel(ctx, providerType, providerConfig, &conf)
+	return provider.NewModel(ctx, providerType, info.ProviderConfig, provider.StoredSecrets(c.credentials, info.ProviderID), &conf)
 }
 
 func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Embedder, error) {
@@ -152,11 +148,7 @@ func (c *MemoryConfiguration) Embedder(ctx context.Context, id string) (model.Em
 	if err := json.Unmarshal(info.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read embedding profile config: %w", err)
 	}
-	providerConfig, err := provider.ConfigWithSecrets(ctx, c.credentials, info.ProviderID, info.ProviderConfig)
-	if err != nil {
-		return nil, err
-	}
-	return provider.NewEmbedder(ctx, providerType, providerConfig, &conf)
+	return provider.NewEmbedder(ctx, providerType, info.ProviderConfig, provider.StoredSecrets(c.credentials, info.ProviderID), &conf)
 }
 
 // memoryStoresOf turns what the cloud stated into the stores a mesh reads.

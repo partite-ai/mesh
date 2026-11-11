@@ -1,14 +1,12 @@
 package openai
 
-import "errors"
+import "github.com/partite-ai/mesh/pkg/credential"
 
-type ModelProviderConfig struct {
-	ApiKey string `json:"apiKey"`
-}
+// APIKeySecret is the role of the API key in the provider's secrets.
+const APIKeySecret credential.SecretRole = "apiKey"
 
-func (c *ModelProviderConfig) Validate() error {
-	if c.ApiKey == "" {
-		return errors.New("apiKey is empty")
-	}
-	return nil
-}
+// ModelProviderConfig is what an OpenAI provider holds besides its API key:
+// nothing.
+type ModelProviderConfig struct{}
+
+func (c *ModelProviderConfig) Validate() error { return nil }

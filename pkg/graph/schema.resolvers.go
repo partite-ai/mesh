@@ -1072,8 +1072,8 @@ func (r *modelProviderResolver) ProviderConfig(ctx context.Context, obj *configu
 		log.Error(ctx, "failed to read model provider secrets", "providerID", obj.ID, "error", err)
 		return nil, fmt.Errorf("failed to read model provider config")
 	}
-	out, err := a.providerConfigToGraphQL(obj.ProviderConfig, func(field string) bool {
-		return stored != nil && stored.HasSecret(credential.SecretRole(field))
+	out, err := a.providerConfigToGraphQL(obj.ProviderConfig, func(role credential.SecretRole) bool {
+		return stored != nil && stored.HasSecret(role)
 	})
 	if err != nil {
 		log.Error(ctx, "failed to read model provider config", "providerID", obj.ID, "error", err)
@@ -3345,16 +3345,12 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 
 	// The provider and the profiles in the input commit together, in the
 	// field's transaction, so a provider never ends up with only some.
-	public, secrets, err := r.splitModelProviderSecrets(prepared.providerType, prepared.config)
-	if err != nil {
-		return nil, err
-	}
 	created, err := log.Check(
 		r.modelProviderQueries.CreateModelProvider(ctx, &configuration.ModelProviderCreateParams{
 			Name:           input.Name,
 			Description:    OptOfOmittable(input.Description),
 			ProviderType:   prepared.providerType,
-			ProviderConfig: public,
+			ProviderConfig: prepared.config,
 			Tags:           input.Tags.Value(),
 		}),
 	).LogError(ctx, "failed to create model provider")
@@ -3362,7 +3358,7 @@ func (r *mutationResolver) CreateModelProvider(ctx context.Context, input model.
 		log.Error(ctx, "failed to create model provider", "error", err)
 		return nil, fmt.Errorf("failed to create model provider: %w", err)
 	}
-	if err := r.storeModelProviderSecrets(ctx, created.ID, secrets); err != nil {
+	if err := r.storeModelProviderSecrets(ctx, created.ID, prepared.secrets); err != nil {
 		return nil, err
 	}
 
@@ -3395,14 +3391,10 @@ func (r *mutationResolver) UpdateModelProvider(ctx context.Context, id common.En
 		Tags:        tagsOfOmittable(input.Tags),
 	}
 	if prepared.config.HasValue() {
-		public, secrets, err := r.splitModelProviderSecrets(prepared.providerType, prepared.config.Value())
-		if err != nil {
+		if err := r.storeModelProviderSecrets(ctx, id, prepared.secrets); err != nil {
 			return nil, err
 		}
-		if err := r.storeModelProviderSecrets(ctx, id, secrets); err != nil {
-			return nil, err
-		}
-		params.ProviderConfig = optional.Of(public)
+		params.ProviderConfig = prepared.config
 	}
 	provider, err := log.Check(
 		r.modelProviderQueries.UpdateModelProvider(ctx, id, params),
@@ -3452,23 +3444,23 @@ func (r *mutationResolver) UpdateModelProfile(ctx context.Context, id common.Ent
 
 // ProbeModelProfile is the resolver for the refuseRejectedModelProfile field.
 func (r *mutationResolver) ProbeModelProfile(ctx context.Context, credentials model.ModelProviderCredentials, configuration model.ModelProfileConfigInput) (*model.ProfileProbeResult, error) {
-	providerType, conf, err := r.resolveCredentials(ctx, credentials)
+	providerType, conf, secrets, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
-	return probeResultFromError(r.providers.ProbeModel(ctx, providerType, conf, profileConfigFromInput(&configuration))), nil
+	return probeResultFromError(r.providers.ProbeModel(ctx, providerType, conf, secrets, profileConfigFromInput(&configuration))), nil
 }
 
 // ProbeEmbeddingProfile is the resolver for the refuseRejectedEmbeddingProfile field.
 func (r *mutationResolver) ProbeEmbeddingProfile(ctx context.Context, credentials model.ModelProviderCredentials, configuration model.EmbeddingProfileConfigInput) (*model.ProfileProbeResult, error) {
-	providerType, conf, err := r.resolveCredentials(ctx, credentials)
+	providerType, conf, secrets, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
 	if !r.providers.SupportsEmbeddings(providerType) {
 		return probeResultFromError(fmt.Errorf("model provider type %s serves no embedding model", providerType)), nil
 	}
-	return probeResultFromError(r.providers.ProbeEmbedder(ctx, providerType, conf, embeddingConfigFromInput(&configuration))), nil
+	return probeResultFromError(r.providers.ProbeEmbedder(ctx, providerType, conf, secrets, embeddingConfigFromInput(&configuration))), nil
 }
 
 // DeleteModelProfiles is the resolver for the deleteModelProfiles field.
@@ -5360,11 +5352,11 @@ func (r *queryResolver) ModelProfile(ctx context.Context, id common.EntityID[con
 
 // ModelProviderModels is the resolver for the modelProviderModels field.
 func (r *queryResolver) ModelProviderModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error) {
-	providerType, conf, err := r.resolveCredentials(ctx, credentials)
+	providerType, conf, secrets, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
-	models, err := r.providers.ListModels(ctx, providerType, conf)
+	models, err := r.providers.ListModels(ctx, providerType, conf, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("list models: %w", err)
 	}
@@ -5377,14 +5369,14 @@ func (r *queryResolver) ModelProviderModels(ctx context.Context, credentials mod
 
 // ModelProviderEmbeddingModels is the resolver for the modelProviderEmbeddingModels field.
 func (r *queryResolver) ModelProviderEmbeddingModels(ctx context.Context, credentials model.ModelProviderCredentials) ([]*model.ListedModel, error) {
-	providerType, conf, err := r.resolveCredentials(ctx, credentials)
+	providerType, conf, secrets, err := r.resolveCredentials(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
 	if !r.providers.SupportsEmbeddings(providerType) {
 		return []*model.ListedModel{}, nil
 	}
-	models, err := r.providers.ListEmbeddingModels(ctx, providerType, conf)
+	models, err := r.providers.ListEmbeddingModels(ctx, providerType, conf, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("list embedding models: %w", err)
 	}

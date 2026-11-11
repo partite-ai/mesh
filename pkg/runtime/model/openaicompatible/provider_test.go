@@ -184,13 +184,15 @@ func TestTopKGoesOutAsTheExtensionFieldOnlyWhenAsked(t *testing.T) {
 }
 
 // modelsTransport answers every request with a model list, in memory, and
-// counts the requests.
+// counts the requests and keeps the last Authorization header.
 type modelsTransport struct {
-	requests int
+	requests      int
+	authorization string
 }
 
 func (m *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	m.requests++
+	m.authorization = r.Header.Get("Authorization")
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("Content-Type", "application/json")
 	_, _ = recorder.WriteString(`{"object":"list","data":[{"id":"m1","object":"model"}]}`)
@@ -205,11 +207,34 @@ func TestTheRegistryEndpointClientMakesTheRequests(t *testing.T) {
 	transport := &modelsTransport{}
 	r.UseEndpointClient(&http.Client{Transport: transport})
 
-	listed, err := r.ListModels(context.Background(), model.ProviderTypeOpenAICompatible, json.RawMessage(`{"url":"https://models.example.com/v1"}`))
+	listed, err := r.ListModels(context.Background(), model.ProviderTypeOpenAICompatible, json.RawMessage(`{"url":"https://models.example.com/v1"}`), provider.GivenSecrets{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(listed) != 1 || listed[0].ID != "m1" || transport.requests != 1 {
 		t.Errorf("listed %+v after %d requests through the client, want m1 after 1", listed, transport.requests)
+	}
+}
+
+// The token is optional: with none set, the provider sends no Authorization
+// header.
+func TestTheProviderSendsItsTokenOnlyWhenOneIsSet(t *testing.T) {
+	r := provider.NewRegistry()
+	provider.RegisterIn(r, genericProvider{})
+	transport := &modelsTransport{}
+	r.UseEndpointClient(&http.Client{Transport: transport})
+	config := json.RawMessage(`{"url":"https://models.example.com/v1"}`)
+
+	if _, err := r.ListModels(context.Background(), model.ProviderTypeOpenAICompatible, config, provider.GivenSecrets{APITokenSecret: []byte("tok")}); err != nil {
+		t.Fatal(err)
+	}
+	if transport.authorization != "Bearer tok" {
+		t.Errorf("with a token, sent Authorization %q, want Bearer tok", transport.authorization)
+	}
+	if _, err := r.ListModels(context.Background(), model.ProviderTypeOpenAICompatible, config, provider.GivenSecrets{}); err != nil {
+		t.Fatal(err)
+	}
+	if transport.authorization != "" {
+		t.Errorf("with no token, sent Authorization %q, want none", transport.authorization)
 	}
 }

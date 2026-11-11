@@ -11,6 +11,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -24,11 +25,12 @@ type GoogleModel struct {
 
 func newModel(
 	ctx context.Context,
-	provider *ModelProviderConfig,
+	providerConfig *ModelProviderConfig,
+	secrets provider.Secrets,
 	profile *model.ProfileConfig,
 	options model.ModelOptions,
 ) (*GoogleModel, error) {
-	client, err := newClient(ctx, provider)
+	client, err := newClient(ctx, providerConfig, secrets)
 	if err != nil {
 		return nil, err
 	}

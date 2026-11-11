@@ -47,7 +47,7 @@ func TestAnApplicationProfileOverAnEmbeddingModelCannotBeAChatModel(t *testing.T
 			{"modelArn":"arn:aws:bedrock:us-east-2::foundation-model/cohere.embed-v4:0"}]}`))
 	}, nil)
 	profile := &model.ProfileConfig{Model: embedProfileARN, MaxTokens: optional.Of(16)}
-	_, err := p.NewModel(context.Background(), apiKeyConfig(), profile, model.ModelOptions{})
+	_, err := p.NewModel(context.Background(), apiKeyConfig(), apiKeySecrets, profile, model.ModelOptions{})
 	want := embedProfileARN + " is an embedding model"
 	if err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %q", err, want)
@@ -104,7 +104,7 @@ func TestAModelFailureIsTransient(t *testing.T) {
 			if !errors.As(err, &providerErr) {
 				t.Errorf("got %v (%T), want a provider error", err, err)
 			}
-			err = probeRegistry(p).ProbeModel(context.Background(), model.ProviderTypeBedrock, rawConfig(apiKeyConfig()), profile)
+			err = probeRegistry(p).ProbeModel(context.Background(), model.ProviderTypeBedrock, rawConfig(apiKeyConfig()), apiKeySecrets, profile)
 			if !errors.Is(err, provider.ErrProbeUnverified) || errors.Is(err, provider.ErrProbeFailed) {
 				t.Errorf("probe got %v, want an unverified probe", err)
 			}

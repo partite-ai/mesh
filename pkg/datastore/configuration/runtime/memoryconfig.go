@@ -254,11 +254,8 @@ func modelFromProfile(ctx context.Context, credentials credential.Service, profi
 	if err := json.Unmarshal(profile.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read profile config: %w", err)
 	}
-	providerConfig, err := provider.ConfigWithSecrets(ctx, credentials, profile.ProviderID.ExternalRepresentation(), profile.ProviderConfig)
-	if err != nil {
-		return nil, err
-	}
-	return provider.NewModel(ctx, profile.ProviderType, providerConfig, &conf)
+	secrets := provider.StoredSecrets(credentials, profile.ProviderID.ExternalRepresentation())
+	return provider.NewModel(ctx, profile.ProviderType, profile.ProviderConfig, secrets, &conf)
 }
 
 func embedderFromProfile(ctx context.Context, credentials credential.Service, profile *configuration.EmbeddingProfile) (model.Embedder, error) {
@@ -266,11 +263,8 @@ func embedderFromProfile(ctx context.Context, credentials credential.Service, pr
 	if err := json.Unmarshal(profile.ProfileConfig, &conf); err != nil {
 		return nil, fmt.Errorf("read embedding profile config: %w", err)
 	}
-	providerConfig, err := provider.ConfigWithSecrets(ctx, credentials, profile.ProviderID.ExternalRepresentation(), profile.ProviderConfig)
-	if err != nil {
-		return nil, err
-	}
-	return provider.NewEmbedder(ctx, profile.ProviderType, providerConfig, &conf)
+	secrets := provider.StoredSecrets(credentials, profile.ProviderID.ExternalRepresentation())
+	return provider.NewEmbedder(ctx, profile.ProviderType, profile.ProviderConfig, secrets, &conf)
 }
 
 // stringOf is what a nullable column holds, and an empty string for null.

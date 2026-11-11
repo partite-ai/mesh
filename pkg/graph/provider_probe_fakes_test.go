@@ -3,7 +3,6 @@ package graph
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -11,15 +10,16 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
-type fakeProbeConfig struct {
-	ApiKey string `json:"apiKey"`
-}
+// fakeProbeConfig is the config of the fake Anthropic and OpenAI providers,
+// which, like the real ones, hold nothing besides their API key.
+type fakeProbeConfig struct{}
 
-func (c *fakeProbeConfig) Validate() error {
-	if c.ApiKey == "" {
-		return errors.New("apiKey is empty")
-	}
-	return nil
+func (c *fakeProbeConfig) Validate() error { return nil }
+
+// fakeProbeKey reads the API key of a fake provider, as the real one does.
+func fakeProbeKey(ctx context.Context, secrets provider.Secrets) error {
+	_, err := provider.ReadSecret(ctx, secrets, "apiKey")
+	return err
 }
 
 // fakeProbes sets what the fake Anthropic and OpenAI providers in registry
@@ -185,14 +185,19 @@ func (p fakeProbeProvider) SupportedParameters() []rtmodel.Parameter {
 	}
 	return params
 }
-func (p fakeProbeProvider) SecretFields() []string { return []string{"apiKey"} }
 func (p fakeProbeProvider) ValidateProfile(profile *rtmodel.ProfileConfig) error {
 	return provider.Default.ValidateProfileConfig(p.typ, profile)
 }
-func (p fakeProbeProvider) NewModel(_ context.Context, _ *fakeProbeConfig, profile *rtmodel.ProfileConfig, _ rtmodel.ModelOptions) (rtmodel.Model, error) {
+func (p fakeProbeProvider) NewModel(ctx context.Context, _ *fakeProbeConfig, secrets provider.Secrets, profile *rtmodel.ProfileConfig, _ rtmodel.ModelOptions) (rtmodel.Model, error) {
+	if err := fakeProbeKey(ctx, secrets); err != nil {
+		return nil, err
+	}
 	return fakeProbeModel{f: p.f, profile: profile}, nil
 }
-func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig) ([]provider.ProviderModel, error) {
+func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	if err := fakeProbeKey(ctx, secrets); err != nil {
+		return nil, err
+	}
 	p.f.mu.Lock()
 	p.f.credentialProbes++
 	p.f.mu.Unlock()
@@ -205,17 +210,17 @@ func (p fakeProbeProvider) ListModels(ctx context.Context, _ *fakeProbeConfig) (
 // NewEmbedder builds the real provider's embedder first, which applies the
 // provider's rules to the profile and calls no service, and then returns
 // the fake.
-func (p fakeProbeProvider) NewEmbedder(ctx context.Context, conf *fakeProbeConfig, profile *rtmodel.EmbeddingProfileConfig) (rtmodel.Embedder, error) {
+func (p fakeProbeProvider) NewEmbedder(ctx context.Context, conf *fakeProbeConfig, secrets provider.Secrets, profile *rtmodel.EmbeddingProfileConfig) (rtmodel.Embedder, error) {
 	raw, err := json.Marshal(conf)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := provider.Default.NewEmbedder(ctx, p.typ, raw, profile); err != nil {
+	if _, err := provider.Default.NewEmbedder(ctx, p.typ, raw, secrets, profile); err != nil {
 		return nil, err
 	}
 	return fakeProbeEmbedder{f: p.f, conf: profile}, nil
 }
-func (p fakeProbeProvider) ListEmbeddingModels(context.Context, *fakeProbeConfig) ([]provider.ProviderModel, error) {
+func (p fakeProbeProvider) ListEmbeddingModels(context.Context, *fakeProbeConfig, provider.Secrets) ([]provider.ProviderModel, error) {
 	return nil, nil
 }
 func (p fakeProbeProvider) SupportedEmbeddingParameters() []rtmodel.EmbeddingParameter {

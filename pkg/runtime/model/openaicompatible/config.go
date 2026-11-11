@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/partite-ai/optional"
+	"github.com/partite-ai/mesh/pkg/credential"
 )
 
-// ModelProviderConfig is what a generic OpenAI-compatible provider holds: the
-// base URL of the service and an optional bearer token.
+// APITokenSecret is the role of the bearer token in the provider's secrets.
+// The token is optional.
+const APITokenSecret credential.SecretRole = "apiToken"
+
+// ModelProviderConfig is what a generic OpenAI-compatible provider holds
+// besides its token: the base URL of the service.
 type ModelProviderConfig struct {
-	URL      string                    `json:"url"`
-	ApiToken optional.Optional[string] `json:"apiToken"`
+	URL string `json:"url"`
 
 	// httpClient makes the requests to URL. Nil uses the SDK's client.
 	httpClient *http.Client
@@ -41,11 +44,4 @@ func (c *ModelProviderConfig) Validate() error {
 		return fmt.Errorf("url %q has no host", parsed.Redacted())
 	}
 	return nil
-}
-
-func (c *ModelProviderConfig) token() string {
-	if c.ApiToken.HasValue() {
-		return c.ApiToken.Value()
-	}
-	return ""
 }

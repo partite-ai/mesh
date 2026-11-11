@@ -54,9 +54,6 @@ var acceptedThinkingDisplays = []model.ThinkingDisplay{thinkingDisplaySummarized
 
 func (googleProvider) Type() model.ProviderType               { return model.ProviderTypeGoogleGenAI }
 func (googleProvider) SupportedParameters() []model.Parameter { return supportedParameters }
-func (googleProvider) SecretFields() []string {
-	return []string{"gemini.apiKey"}
-}
 
 // ValidateProfile holds the thinking settings and the sampling parameters to
 // what the model's version accepts. A model ID without a version, such as one
@@ -134,12 +131,12 @@ func (googleProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter 
 	return []model.EmbeddingParameter{model.EmbeddingParameterTaskType}
 }
 
-func (googleProvider) NewModel(ctx context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return newModel(ctx, c, profile, options)
+func (googleProvider) NewModel(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	return newModel(ctx, c, secrets, profile, options)
 }
 
-func (googleProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
-	return newEmbedder(ctx, c, profile)
+func (googleProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+	return newEmbedder(ctx, c, secrets, profile)
 }
 
 // chatAction and embedAction are the Gemini API supported actions of a
@@ -160,8 +157,8 @@ var nonChatMarkers = []string{"tts", "image", "native-audio", "live", "transcrib
 
 // list reads every model of the Gemini API and keeps those that providerModel
 // keeps for the action.
-func list(ctx context.Context, c *ModelProviderConfig, action string) ([]provider.ProviderModel, error) {
-	client, err := newClient(ctx, c)
+func list(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, action string) ([]provider.ProviderModel, error) {
+	client, err := newClient(ctx, c, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -253,10 +250,10 @@ func widen(v float32) float64 {
 	return out
 }
 
-func (googleProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return list(ctx, c, chatAction)
+func (googleProvider) ListModels(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	return list(ctx, c, secrets, chatAction)
 }
 
-func (googleProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return list(ctx, c, embedAction)
+func (googleProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	return list(ctx, c, secrets, embedAction)
 }

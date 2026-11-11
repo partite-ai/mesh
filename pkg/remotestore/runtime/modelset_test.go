@@ -14,18 +14,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
-// The rule's provider config gets the provider's secrets back.
+// The rule names its provider, whose secrets are read when a request matches
+// it, and keeps the config the cloud sent as it is.
 func TestAWireRuleBecomesARuleWithEveryField(t *testing.T) {
-	ctx := context.Background()
-	credentials := credential.NewStoreService(credential.NewMemoryStore(), nil)
-	err := credentials.Put(ctx, provider.CredentialKey("mprv_1"), &credential.Credential{
-		Method:  provider.CredentialMethod,
-		Secrets: map[credential.SecretRole][]byte{"apiToken": []byte("t")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rules, err := rulesOf(ctx, credentials, []*remotestore.ModelSelectionRule{{
+	rules := rulesOf([]*remotestore.ModelSelectionRule{{
 		Complexity:     optional.Of(remotestore.ModelComplexityType("high")),
 		MatchTags:      map[string]string{"env": "a"},
 		ProviderType:   "openai_compatible",
@@ -33,13 +25,10 @@ func TestAWireRuleBecomesARuleWithEveryField(t *testing.T) {
 		ProviderConfig: json.RawMessage(`{"url":"http://x"}`),
 		ProfileConfig:  json.RawMessage(`{"model":"m"}`),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	r := rules[0]
 	if r.Err != nil || r.ProviderType != model.ProviderTypeOpenAICompatible || r.Complexity.Value() != model.ComplexityHigh ||
 		len(r.MatchTags) != 1 || r.MatchTags[0].Name != "env" || string(r.ProfileConfig) != `{"model":"m"}` ||
-		string(r.ProviderConfig) != `{"apiToken":"t","url":"http://x"}` {
+		r.ProviderID != "mprv_1" || string(r.ProviderConfig) != `{"url":"http://x"}` {
 		t.Fatalf("got %+v, provider config %s", r, r.ProviderConfig)
 	}
 }
@@ -52,18 +41,15 @@ func TestAWireRuleBecomesARuleWithEveryField(t *testing.T) {
 // provider package against a fake registry, because a real vendor model
 // would call the network.
 func TestAnUnknownWireTypeFailsOnlyTheRequestsThatMatchIt(t *testing.T) {
-	rules, err := rulesOf(context.Background(), credential.NewStoreService(credential.NewMemoryStore(), nil), []*remotestore.ModelSelectionRule{
+	rules := rulesOf([]*remotestore.ModelSelectionRule{
 		{Complexity: optional.Of(remotestore.ModelComplexityType("high")), ProviderType: "no-such-provider"},
 		{ProviderType: "anthropic", ProviderConfig: json.RawMessage(`{"apiKey":"k"}`), ProfileConfig: json.RawMessage(`{"model":"m"}`)},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if len(rules) != 2 || rules[1].Err != nil || rules[1].ProviderType != model.ProviderTypeAnthropic {
 		t.Fatalf("got %+v", rules)
 	}
-	set := provider.NewRuleSet(rules)
-	_, err = set.ModelFor(context.Background(), model.ComplexityHigh, nil).CountTokens(context.Background(), nil)
+	set := provider.NewRuleSet(credential.NewStoreService(credential.NewMemoryStore(), nil), rules)
+	_, err := set.ModelFor(context.Background(), model.ComplexityHigh, nil).CountTokens(context.Background(), nil)
 	if err == nil || !strings.Contains(err.Error(), `"no-such-provider"`) {
 		t.Fatalf("high should fail and name the type; got %v", err)
 	}

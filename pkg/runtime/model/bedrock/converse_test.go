@@ -186,7 +186,7 @@ func TestConversePartsRoundTripThroughTheirSerdes(t *testing.T) {
 func TestConverseReportsUnavailableBeforeTheResponse(t *testing.T) {
 	modeltest.CheckUnavailableBeforeResponse(t, func(url string, recorder *modeltest.UsageRecorder) model.Model {
 		p := bedrockProvider{endpoint: url}
-		m, err := p.NewModel(context.Background(), staticKeysConfig(), &model.ProfileConfig{Model: novaID}, model.ModelOptions{ProviderType: model.ProviderTypeBedrock, CostProvider: recorder})
+		m, err := p.NewModel(context.Background(), staticKeysConfig(), staticKeysSecrets, &model.ProfileConfig{Model: novaID}, model.ModelOptions{ProviderType: model.ProviderTypeBedrock, CostProvider: recorder})
 		if err != nil {
 			t.Fatal(err)
 		}

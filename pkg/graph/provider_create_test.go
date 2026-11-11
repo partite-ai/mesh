@@ -133,7 +133,7 @@ func failedProbe(err error) bool {
 func TestCreateModelProfileProbesTheProfile(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	f.modelErr = statusError(400)
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, "k")
 	_, err := createModelProfile(t, graphQLClient(r), stored.ID, *anthropicProfileInput("p"))
 	if !failedProbe(err) {
 		t.Fatalf("got %v", err)
@@ -143,7 +143,7 @@ func TestCreateModelProfileProbesTheProfile(t *testing.T) {
 func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	c := graphQLClient(r)
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, "k")
 	profileID, err := createModelProfile(t, c, stored.ID, *anthropicProfileInput("p"))
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestUpdateModelProfileProbesOnlyAChangedConfiguration(t *testing.T) {
 func TestEmbeddingProfileMutationsProbeTheProfile(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	c := graphQLClient(r)
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeOpenAI, "k")
 	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
 	profileID, err := createEmbeddingProfile(t, c, stored.ID, model.NewEmbeddingProfile{Probe: true, Name: "e", Configuration: &small})
 	if err != nil {
@@ -205,7 +205,7 @@ func TestModelProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T) {
 	r, txDB, f := providerResolver(t)
 	c := graphQLClient(r)
 	f.modelErr = statusError(404)
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, "k")
 	unprobed := anthropicProfileInput("p")
 	unprobed.Probe = false
 	profileID, err := createModelProfile(t, c, stored.ID, *unprobed)
@@ -227,7 +227,7 @@ func TestEmbeddingProfileMutationsWithProbeFalseWriteWithoutAProbe(t *testing.T)
 	r, txDB, f := providerResolver(t)
 	c := graphQLClient(r)
 	f.vector = []float32{1, 2}
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeOpenAI, `{"apiKey":"k"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeOpenAI, "k")
 	small := model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536}
 	profileID, err := createEmbeddingProfile(t, c, stored.ID, model.NewEmbeddingProfile{Name: "e", Configuration: &small})
 	if err != nil {

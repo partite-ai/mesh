@@ -94,7 +94,7 @@ func TestBadCredentialsInputIsAGraphQLError(t *testing.T) {
 // open, as the server runs it.
 func TestAProbeThroughASavedProviderReadsItsStoredKey(t *testing.T) {
 	r, txDB, _ := providerResolver(t)
-	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, `{"apiKey":"saved"}`)
+	stored := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, "saved")
 	got, err := (&mutationResolver{r}).ProbeModelProfile(context.Background(), savedCredentials(stored.ID), claude(16))
 	if err != nil || got.Outcome != model.ProbeOutcomeAccepted {
 		t.Fatalf("got %+v %v", got, err)

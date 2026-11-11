@@ -49,7 +49,7 @@ func TestListModelsAppliesTheCatalog(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := openAIProvider{baseURL: srv.URL}
-	models, err := p.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	models, err := p.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestListModelsAppliesTheCatalog(t *testing.T) {
 	if got := models[0].ThinkingDisplays; got == nil || len(got) != 0 {
 		t.Fatalf("gpt-4.1 does not reason; displays %#v, want an empty list", got)
 	}
-	embeds, err := p.ListEmbeddingModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	embeds, err := p.ListEmbeddingModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestAReasoningModelListsBothDisplays(t *testing.T) {
 		}})
 	}))
 	defer srv.Close()
-	models, err := openAIProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{ApiKey: "k"})
+	models, err := openAIProvider{baseURL: srv.URL}.ListModels(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestReasoningEffortIsCheckedAgainstTheAcceptedSet(t *testing.T) {
 }
 
 func TestAnEmbedderRejectsATaskType(t *testing.T) {
-	_, err := openAIProvider{}.NewEmbedder(context.Background(), &ModelProviderConfig{ApiKey: "k"},
+	_, err := openAIProvider{}.NewEmbedder(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")},
 		&model.EmbeddingProfileConfig{Model: "text-embedding-3-small", Dimensions: 256, TaskType: "RETRIEVAL_DOCUMENT"})
 	if err == nil {
 		t.Fatal("expected an error")
@@ -111,14 +111,14 @@ func TestAnEmbedderRejectsATaskType(t *testing.T) {
 
 func TestAnEmbedderNeedsAModelAndPositiveDimensions(t *testing.T) {
 	p := openAIProvider{}
-	c := &ModelProviderConfig{ApiKey: "k"}
-	if _, err := p.NewEmbedder(context.Background(), c, &model.EmbeddingProfileConfig{Dimensions: 3}); err == nil {
+	c, secrets := &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}
+	if _, err := p.NewEmbedder(context.Background(), c, secrets, &model.EmbeddingProfileConfig{Dimensions: 3}); err == nil {
 		t.Fatal("model missing should fail")
 	}
-	if _, err := p.NewEmbedder(context.Background(), c, &model.EmbeddingProfileConfig{Model: "e"}); err == nil {
+	if _, err := p.NewEmbedder(context.Background(), c, secrets, &model.EmbeddingProfileConfig{Model: "e"}); err == nil {
 		t.Fatal("zero dimensions should fail")
 	}
-	if _, err := p.NewEmbedder(context.Background(), c, &model.EmbeddingProfileConfig{Model: "e", Dimensions: 3}); err != nil {
+	if _, err := p.NewEmbedder(context.Background(), c, secrets, &model.EmbeddingProfileConfig{Model: "e", Dimensions: 3}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -147,18 +147,18 @@ func TestEnvironmentSettingsDoNotReachTheAPI(t *testing.T) {
 	defer srv.Close()
 
 	p := openAIProvider{baseURL: srv.URL}
-	c := &ModelProviderConfig{ApiKey: "tok"}
-	if _, err := p.ListModels(context.Background(), c); err != nil {
+	c, secrets := &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("tok")}
+	if _, err := p.ListModels(context.Background(), c, secrets); err != nil {
 		t.Fatal(err)
 	}
-	m, err := p.NewModel(context.Background(), c, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m, err := p.NewModel(context.Background(), c, secrets, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.HandleRequest(context.Background(), model.NewRequest()); err != nil {
 		t.Fatal(err)
 	}
-	e, err := p.NewEmbedder(context.Background(), c, &model.EmbeddingProfileConfig{Model: "e", Dimensions: 2})
+	e, err := p.NewEmbedder(context.Background(), c, secrets, &model.EmbeddingProfileConfig{Model: "e", Dimensions: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestAWrongVectorSizeIsADimensionMismatch(t *testing.T) {
 		})
 	}))
 	defer srv.Close()
-	e, err := openAIProvider{baseURL: srv.URL}.NewEmbedder(context.Background(), &ModelProviderConfig{ApiKey: "k"},
+	e, err := openAIProvider{baseURL: srv.URL}.NewEmbedder(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")},
 		&model.EmbeddingProfileConfig{Model: "text-embedding-3-small", Dimensions: 3})
 	if err != nil {
 		t.Fatal(err)
@@ -215,33 +215,33 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 	}
 	const reasoningModel = "o4-mini"
 	ctx := context.Background()
-	raw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key})
-	if err := provider.ProbeCredentials(ctx, model.ProviderTypeOpenAI, raw); err != nil {
+	raw := json.RawMessage(`{}`)
+	secrets := provider.GivenSecrets{APIKeySecret: []byte(key)}
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeOpenAI, raw, secrets); err != nil {
 		t.Fatalf("good key: %v", err)
 	}
-	badRaw, _ := json.Marshal(&ModelProviderConfig{ApiKey: key[:len(key)-1] + "0"})
-	err := provider.ProbeCredentials(ctx, model.ProviderTypeOpenAI, badRaw)
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeOpenAI, raw, provider.GivenSecrets{APIKeySecret: []byte(key[:len(key)-1] + "0")})
 	t.Logf("bad key: %v", err)
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("bad key: %v", err)
 	}
 
-	if err := provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw,
+	if err := provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw, secrets,
 		&model.ProfileConfig{Model: "gpt-4.1-mini", MaxTokens: optional.Of(16)}); err != nil {
 		t.Fatalf("known-good profile: %v", err)
 	}
-	err = provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw,
+	err = provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw, secrets,
 		&model.ProfileConfig{Model: reasoningModel, Temperature: optional.Of(0.5)})
 	t.Logf("temperature on a reasoning model: %v", err)
 	if !errors.Is(err, provider.ErrProbeFailed) {
 		t.Fatalf("temperature on a reasoning model: %v", err)
 	}
-	err = provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw, &model.ProfileConfig{Model: "no-such-model"})
+	err = provider.ProbeModel(ctx, model.ProviderTypeOpenAI, raw, secrets, &model.ProfileConfig{Model: "no-such-model"})
 	if !errors.Is(err, provider.ErrProbeFailed) {
 		t.Fatalf("unknown model: %v", err)
 	}
 
-	err = provider.ProbeEmbedder(ctx, model.ProviderTypeOpenAI, raw,
+	err = provider.ProbeEmbedder(ctx, model.ProviderTypeOpenAI, raw, secrets,
 		&model.EmbeddingProfileConfig{Model: "text-embedding-3-small", Dimensions: 7})
 	t.Logf("wrong dimensions: %v", err)
 	if !errors.Is(err, provider.ErrProbeFailed) || !errors.Is(err, model.ErrDimensionMismatch) {

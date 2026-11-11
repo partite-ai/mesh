@@ -21,7 +21,7 @@ func TestValidationUsesTheRegistryItIsGiven(t *testing.T) {
 	if !errors.Is(err, provider.ErrUnknownProviderType) {
 		t.Errorf("model profile: got %v, want ErrUnknownProviderType", err)
 	}
-	_, _, err = validatedEmbeddingConfig(context.Background(), empty, openAIProvider(),
+	_, _, err = validatedEmbeddingConfig(context.Background(), empty, openAIProvider(), fakeKey,
 		&model.EmbeddingProfileConfigInput{Model: "text-embedding-3-small", Dimensions: 1536})
 	if err == nil {
 		t.Error("embedding profile: got no error from an empty registry")

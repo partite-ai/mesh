@@ -2,7 +2,9 @@ package openaicompatible
 
 import (
 	"context"
+	"errors"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
@@ -23,13 +25,29 @@ func init() {
 
 func (genericProvider) Type() model.ProviderType                   { return model.ProviderTypeOpenAICompatible }
 func (genericProvider) SupportedParameters() []model.Parameter     { return ChatParameters }
-func (genericProvider) SecretFields() []string                     { return []string{"apiToken"} }
 func (genericProvider) ValidateProfile(*model.ProfileConfig) error { return nil }
 
-func (genericProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return NewChatModel(c.URL, c.token(), c.httpClient, true, profile, options), nil
+func (genericProvider) NewModel(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	token, err := apiToken(ctx, secrets)
+	if err != nil {
+		return nil, err
+	}
+	return NewChatModel(c.URL, token, c.httpClient, true, profile, options), nil
 }
 
-func (genericProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return ListChatModels(ctx, c.URL, c.token(), c.httpClient)
+func (genericProvider) ListModels(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	token, err := apiToken(ctx, secrets)
+	if err != nil {
+		return nil, err
+	}
+	return ListChatModels(ctx, c.URL, token, c.httpClient)
+}
+
+// apiToken reads the bearer token, or "" when none is set.
+func apiToken(ctx context.Context, secrets provider.Secrets) (string, error) {
+	token, err := provider.ReadSecret(ctx, secrets, APITokenSecret)
+	if errors.Is(err, credential.ErrNotFound) {
+		return "", nil
+	}
+	return token, err
 }

@@ -46,7 +46,6 @@ var acceptedEfforts = []model.ReasoningEffort{"none", "minimal", "low", "medium"
 
 func (openAIProvider) Type() model.ProviderType               { return model.ProviderTypeOpenAI }
 func (openAIProvider) SupportedParameters() []model.Parameter { return supportedParameters }
-func (openAIProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
 // SupportedEmbeddingParameters is empty: the embeddings endpoint has no
 // task type, and NewEmbedder rejects a profile that sets one.
@@ -120,16 +119,28 @@ func (p openAIProvider) clientOptions(apiKey string) []option.RequestOption {
 	}
 }
 
-func (p openAIProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return newModel(profile, options, p.clientOptions(c.ApiKey)...), nil
+func (p openAIProvider) NewModel(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	return newModel(profile, options, p.clientOptions(apiKey)...), nil
 }
 
-func (p openAIProvider) NewEmbedder(_ context.Context, c *ModelProviderConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
-	return newEmbedder(profile, p.clientOptions(c.ApiKey)...)
+func (p openAIProvider) NewEmbedder(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	return newEmbedder(profile, p.clientOptions(apiKey)...)
 }
 
-func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep func(string) bool) ([]provider.ProviderModel, error) {
-	client := openai.NewClient(p.clientOptions(c.ApiKey)...)
+func (p openAIProvider) list(ctx context.Context, secrets provider.Secrets, keep func(string) bool) ([]provider.ProviderModel, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	client := openai.NewClient(p.clientOptions(apiKey)...)
 	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx)
 	for pager.Next() {
@@ -146,8 +157,8 @@ func (p openAIProvider) list(ctx context.Context, c *ModelProviderConfig, keep f
 
 // ListModels lists the chat models. A reasoning model accepts every
 // thinking display, and a model that does not reason accepts none.
-func (p openAIProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	out, err := p.list(ctx, c, isChatModel)
+func (p openAIProvider) ListModels(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	out, err := p.list(ctx, secrets, isChatModel)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +171,6 @@ func (p openAIProvider) ListModels(ctx context.Context, c *ModelProviderConfig) 
 	return out, nil
 }
 
-func (p openAIProvider) ListEmbeddingModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	return p.list(ctx, c, isEmbeddingModel)
+func (p openAIProvider) ListEmbeddingModels(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	return p.list(ctx, secrets, isEmbeddingModel)
 }

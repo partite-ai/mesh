@@ -34,7 +34,6 @@ func (fireworksProvider) Type() model.ProviderType { return model.ProviderTypeFi
 func (fireworksProvider) SupportedParameters() []model.Parameter {
 	return openaicompatible.ChatParameters
 }
-func (fireworksProvider) SecretFields() []string { return []string{"apiKey"} }
 
 func (fireworksProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	if profile.ReasoningEffort.HasValue() && !slices.Contains(acceptedEfforts, profile.ReasoningEffort.Value()) {
@@ -43,6 +42,10 @@ func (fireworksProvider) ValidateProfile(profile *model.ProfileConfig) error {
 	return nil
 }
 
-func (p fireworksProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return openaicompatible.NewChatModel(p.inferenceBase, c.ApiKey, nil, true, profile, options), nil
+func (p fireworksProvider) NewModel(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	return openaicompatible.NewChatModel(p.inferenceBase, apiKey, nil, true, profile, options), nil
 }

@@ -27,7 +27,7 @@ func (*snapshotModel) HandleRequest(context.Context, *model.Request) ([]model.Mo
 
 type snapshotProvider struct{ fakeProvider }
 
-func (p *snapshotProvider) NewModel(_ context.Context, _ *fakeConfig, _ *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+func (p *snapshotProvider) NewModel(_ context.Context, _ *fakeConfig, _ Secrets, _ *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
 	return &snapshotModel{options: options}, nil
 }
 
@@ -37,7 +37,7 @@ func TestRegistryCostProviderSnapshot(t *testing.T) {
 			r := NewRegistry()
 			RegisterIn(r, &snapshotProvider{fakeProvider: fakeProvider{typ: typ}})
 			build := func() *snapshotModel {
-				m, err := r.NewModel(t.Context(), typ, json.RawMessage(`{"key":"k"}`), &model.ProfileConfig{Model: "m"})
+				m, err := r.NewModel(t.Context(), typ, json.RawMessage(`{"region":"r"}`), fakeSecrets, &model.ProfileConfig{Model: "m"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -67,7 +67,7 @@ func TestRegistryCostProviderConcurrent(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		wg.Go(func() {
 			r.UseCostProvider(&snapshotCost{})
-			m, err := r.NewModel(t.Context(), model.ProviderTypeFireworks, json.RawMessage(`{"key":"k"}`), &model.ProfileConfig{Model: "m"})
+			m, err := r.NewModel(t.Context(), model.ProviderTypeFireworks, json.RawMessage(`{"region":"r"}`), fakeSecrets, &model.ProfileConfig{Model: "m"})
 			if err != nil {
 				t.Error(err)
 				return

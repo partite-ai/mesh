@@ -7,6 +7,7 @@ import (
 
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 )
 
@@ -18,13 +19,16 @@ type MatchTag struct {
 }
 
 // A Rule is one entry of a model set: what it matches and the model it
-// selects. It carries the stored JSON of both configs. Err is set when the
-// source of the rule could not read it, for example a provider type this
-// runtime does not know; the rule still matches, and the request that
-// matches it fails with Err, so the other rules keep serving.
+// selects. It carries the stored JSON of both configs. The provider's
+// secrets are read for the model provider with ProviderID when a request
+// matches the rule; a rule with no ProviderID has no secrets. Err is
+// set when the source of the rule could not read it, for example a provider
+// type this runtime does not know; the rule still matches, and the request
+// that matches it fails with Err, so the other rules keep serving.
 type Rule struct {
 	Complexity     optional.Optional[model.Complexity]
 	MatchTags      []MatchTag
+	ProviderID     string
 	ProviderType   model.ProviderType
 	ProviderConfig json.RawMessage
 	ProfileConfig  json.RawMessage
@@ -32,19 +36,21 @@ type Rule struct {
 }
 
 type ruleSet struct {
-	registry *Registry
-	rules    []Rule
+	registry    *Registry
+	credentials credential.Service
+	rules       []Rule
 }
 
 // NewRuleSet returns a model.Set over rules, in order. The first rule whose
 // complexity and tags match wins. A rule with no complexity and no tags
-// matches every request.
-func NewRuleSet(rules []Rule) model.Set {
-	return NewRuleSetIn(Default, rules)
+// matches every request. The secrets of a rule's provider are read from
+// credentials when a request matches it.
+func NewRuleSet(credentials credential.Service, rules []Rule) model.Set {
+	return NewRuleSetIn(Default, credentials, rules)
 }
 
-func NewRuleSetIn(r *Registry, rules []Rule) model.Set {
-	return &ruleSet{registry: r, rules: rules}
+func NewRuleSetIn(r *Registry, credentials credential.Service, rules []Rule) model.Set {
+	return &ruleSet{registry: r, credentials: credentials, rules: rules}
 }
 
 func (s *ruleSet) ModelFor(ctx context.Context, complexity model.Complexity, tags map[string]string) model.Model {
@@ -62,7 +68,11 @@ func (s *ruleSet) ModelFor(ctx context.Context, complexity model.Complexity, tag
 		if err := json.Unmarshal(rule.ProfileConfig, &profile); err != nil {
 			return &errorModel{e: fmt.Errorf("read profile config: %w", err)}
 		}
-		m, err := s.registry.NewModel(ctx, rule.ProviderType, rule.ProviderConfig, &profile)
+		var secrets Secrets = GivenSecrets(nil)
+		if rule.ProviderID != "" {
+			secrets = StoredSecrets(s.credentials, rule.ProviderID)
+		}
+		m, err := s.registry.NewModel(ctx, rule.ProviderType, rule.ProviderConfig, secrets, &profile)
 		if err != nil {
 			return &errorModel{e: err}
 		}

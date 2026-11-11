@@ -45,7 +45,6 @@ var acceptedEfforts = []model.ReasoningEffort{"low", "medium", "high", "xhigh", 
 
 func (anthropicProvider) Type() model.ProviderType               { return model.ProviderTypeAnthropic }
 func (anthropicProvider) SupportedParameters() []model.Parameter { return SupportedParameters() }
-func (anthropicProvider) SecretFields() []string                 { return []string{"apiKey"} }
 
 // SupportedParameters returns a copy of the provider-level parameter list.
 func SupportedParameters() []model.Parameter { return slices.Clone(supportedParameters) }
@@ -89,8 +88,12 @@ func (p anthropicProvider) opts() []option.RequestOption {
 	return []option.RequestOption{option.WithBaseURL(p.baseURL)}
 }
 
-func (p anthropicProvider) NewModel(_ context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	return newModel(c, profile, options, p.opts()...), nil
+func (p anthropicProvider) NewModel(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	return newModel(apiKey, profile, options, p.opts()...), nil
 }
 
 // parametersFor is the provider list narrowed by what the Models API reports
@@ -151,8 +154,12 @@ func thinkingDisplaysListed(info anthropic.ModelInfo) []model.ThinkingDisplay {
 // parametersFor and the thinking values from thinkingTypesListed and
 // thinkingDisplaysListed. The API's max_tokens field is the model's output
 // limit, not a default, so ListModels does not read it.
-func (p anthropicProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	client := newClient(c.ApiKey, p.opts()...)
+func (p anthropicProvider) ListModels(ctx context.Context, _ *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
+	if err != nil {
+		return nil, err
+	}
+	client := newClient(apiKey, p.opts()...)
 	var out []provider.ProviderModel
 	pager := client.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 	for pager.Next() {

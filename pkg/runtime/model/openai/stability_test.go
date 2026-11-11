@@ -7,6 +7,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // toolCallResponse answers with reasoning, text and a function call whose
@@ -22,7 +23,7 @@ func TestPromptBytesAreStable(t *testing.T) {
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
 
-	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{ApiKey: "k"}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	m, err := openAIProvider{baseURL: srv.URL}.NewModel(context.Background(), &ModelProviderConfig{}, provider.GivenSecrets{APIKeySecret: []byte("k")}, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

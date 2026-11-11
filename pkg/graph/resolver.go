@@ -25,30 +25,28 @@ import (
 )
 
 type Resolver struct {
-	db                                   *tx.DB
-	agentVersionQueries                  configuration.AgentVersionQueries
-	agentQueries                         configuration.AgentQueries
-	inputQueries                         configuration.InputQueries
-	linkQueries                          configuration.LinkQueries
-	meshVersionQueries                   configuration.MeshVersionQueries
-	meshQueries                          configuration.MeshQueries
-	inputResponseQueries                 configuration.InputResponseQueries
-	linkResponseQueries                  configuration.LinkResponseQueries
-	mcpConnectionQueries                 configuration.McpConnectionQueries
-	mcpConnectionAgentAssociationQueries configuration.McpConnectionAgentAssociationQueries
-	mcpConnectionSubscriptionQueries     configuration.McpConnectionSubscriptionQueries
-	mcpConnectionTunnelKeyQueries        configuration.McpConnectionTunnelKeyQueries
-	mcpTunnelStore                       *confruntime.McpTunnelStore
-	apiKeyQueries                        configuration.ApiKeyQueries
-	webhookDestinationQueries            configuration.WebhookDestinationQueries
-	webhookHandlerQueries                configuration.WebhookHandlerQueries
-	webhookHandlerArtifactQueries        configuration.WebhookHandlerArtifactQueries
-	modelProviderQueries                 configuration.ModelProviderQueries
-	modelProfileQueries                  configuration.ModelProfileQueries
-	embeddingProfileQueries              configuration.EmbeddingProfileQueries
-
-	providers *provider.Registry
-
+	db                                              *tx.DB
+	agentVersionQueries                             configuration.AgentVersionQueries
+	agentQueries                                    configuration.AgentQueries
+	inputQueries                                    configuration.InputQueries
+	linkQueries                                     configuration.LinkQueries
+	meshVersionQueries                              configuration.MeshVersionQueries
+	meshQueries                                     configuration.MeshQueries
+	inputResponseQueries                            configuration.InputResponseQueries
+	linkResponseQueries                             configuration.LinkResponseQueries
+	mcpConnectionQueries                            configuration.McpConnectionQueries
+	mcpConnectionAgentAssociationQueries            configuration.McpConnectionAgentAssociationQueries
+	mcpConnectionSubscriptionQueries                configuration.McpConnectionSubscriptionQueries
+	mcpConnectionTunnelKeyQueries                   configuration.McpConnectionTunnelKeyQueries
+	mcpTunnelStore                                  *confruntime.McpTunnelStore
+	apiKeyQueries                                   configuration.ApiKeyQueries
+	webhookDestinationQueries                       configuration.WebhookDestinationQueries
+	webhookHandlerQueries                           configuration.WebhookHandlerQueries
+	webhookHandlerArtifactQueries                   configuration.WebhookHandlerArtifactQueries
+	modelProviderQueries                            configuration.ModelProviderQueries
+	modelProfileQueries                             configuration.ModelProfileQueries
+	embeddingProfileQueries                         configuration.EmbeddingProfileQueries
+	providers                                       *provider.Registry
 	memoryStoreQueries                              configuration.MemoryStoreQueries
 	memoryStoreScopeQueries                         configuration.MemoryStoreScopeQueries
 	memoryInteractionProfileQueries                 configuration.MemoryInteractionProfileQueries
@@ -162,14 +160,12 @@ func NewResolver(
 	conversationQueries := conversation.NewConversationQueries(db)
 	conversationRequestQueries := conversation.NewConversationRequestQueries(db)
 	requestOutputQueries := conversation.NewConversationRequestOutputQueries(db)
-
 	installedParticleQueries := configuration.NewInstalledParticleQueries(db)
 	particleArtifactQueries := configuration.NewParticleArtifactQueries(db)
 	particleAgentAssociationQueries := configuration.NewParticleAgentAssociationQueries(db)
 	workspaceQueries := configuration.NewWorkspaceQueries(db)
 	installedParticleMountQueries := configuration.NewInstalledParticleMountQueries(db)
 	workspacePendingDeleteQueries := configuration.NewWorkspacePendingDeleteQueries(db)
-
 	taskDefinitionQueries := configuration.NewTaskDefinitionQueries(db)
 	taskAgentAssociationQueries := configuration.NewTaskAgentAssociationQueries(db)
 

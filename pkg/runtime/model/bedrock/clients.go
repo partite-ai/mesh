@@ -41,14 +41,14 @@ type bedrockProvider struct {
 	httpClient *http.Client
 }
 
-func awsConfig(c *ModelProviderConfig) aws.Config {
-	cfg := aws.Config{Region: c.Region}
-	if c.APIKey != "" {
-		cfg.BearerAuthTokenProvider = bearer.StaticTokenProvider{Token: bearer.Token{Value: c.APIKey}}
+func awsConfig(c *awsCredentials) aws.Config {
+	cfg := aws.Config{Region: c.region}
+	if c.apiKey != "" {
+		cfg.BearerAuthTokenProvider = bearer.StaticTokenProvider{Token: bearer.Token{Value: c.apiKey}}
 		cfg.AuthSchemePreference = []string{"httpBearerAuth"}
 		return cfg
 	}
-	cfg.Credentials = credentials.NewStaticCredentialsProvider(c.StaticKeys.AccessKeyID, c.StaticKeys.SecretAccessKey, "")
+	cfg.Credentials = credentials.NewStaticCredentialsProvider(c.accessKeyID, c.secretAccessKey, "")
 	return cfg
 }
 
@@ -60,7 +60,7 @@ func (p bedrockProvider) awsHTTPClient() aws.HTTPClient {
 }
 
 // controlClient returns a client for the Amazon Bedrock control plane.
-func (p bedrockProvider) controlClient(c *ModelProviderConfig) *bedrock.Client {
+func (p bedrockProvider) controlClient(c *awsCredentials) *bedrock.Client {
 	cfg := awsConfig(c)
 	return bedrock.NewFromConfig(cfg, func(o *bedrock.Options) {
 		// NewFromConfig replaces these with AWS_BEARER_TOKEN_BEDROCK if it is set.
@@ -74,7 +74,7 @@ func (p bedrockProvider) controlClient(c *ModelProviderConfig) *bedrock.Client {
 }
 
 // runtimeClient returns a client for bedrock-runtime.
-func (p bedrockProvider) runtimeClient(c *ModelProviderConfig) *bedrockruntime.Client {
+func (p bedrockProvider) runtimeClient(c *awsCredentials) *bedrockruntime.Client {
 	cfg := awsConfig(c)
 	return bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
 		// NewFromConfig replaces these with AWS_BEARER_TOKEN_BEDROCK if it is set.
@@ -88,7 +88,7 @@ func (p bedrockProvider) runtimeClient(c *ModelProviderConfig) *bedrockruntime.C
 }
 
 // anthropicClient returns an Anthropic SDK client that sends to Amazon Bedrock.
-func (p bedrockProvider) anthropicClient(c *ModelProviderConfig) anthropicsdk.Client {
+func (p bedrockProvider) anthropicClient(c *awsCredentials) anthropicsdk.Client {
 	httpClient := p.httpClient
 	if httpClient == nil {
 		httpClient = sharedClaudeHTTPClient
@@ -99,7 +99,7 @@ func (p bedrockProvider) anthropicClient(c *ModelProviderConfig) anthropicsdk.Cl
 		// WithConfig can use AWS_BEARER_TOKEN_BEDROCK in place of the credential
 		// that it gets. It gets an empty token, and authorize replaces the
 		// Authorization header with the credential of the provider.
-		anthropicbedrock.WithConfig(aws.Config{Region: c.Region, BearerAuthTokenProvider: bearer.StaticTokenProvider{}}),
+		anthropicbedrock.WithConfig(aws.Config{Region: c.region, BearerAuthTokenProvider: bearer.StaticTokenProvider{}}),
 		option.WithMiddleware(authorize(awsConfig(c))),
 		option.WithHTTPClient(httpClient),
 	}

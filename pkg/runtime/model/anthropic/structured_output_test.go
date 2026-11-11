@@ -71,7 +71,7 @@ func answerModel(body *[]byte) model.Model {
 			Request:    r,
 		}, nil
 	})}
-	return newModel(&ModelProviderConfig{ApiKey: "k"},
+	return newModel("k",
 		&model.ProfileConfig{Model: "claude-opus-5-5", MaxTokens: optional.Of(16)},
 		model.ModelOptions{},
 		option.WithHTTPClient(client), option.WithBaseURL("http://anthropic.test"))

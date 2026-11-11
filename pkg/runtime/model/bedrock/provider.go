@@ -25,9 +25,6 @@ func (bedrockProvider) Type() model.ProviderType { return model.ProviderTypeBedr
 func (bedrockProvider) SupportedParameters() []model.Parameter {
 	return anthropic.SupportedParameters()
 }
-func (bedrockProvider) SecretFields() []string {
-	return []string{"apiKey", "staticKeys.secretAccessKey"}
-}
 
 // ValidateProfile applies the rules of the API family of the model. An
 // application inference profile ARN passes, because its family is known only
@@ -64,8 +61,12 @@ func validateConverseProfile(profile *model.ProfileConfig) error {
 	return nil
 }
 
-func (p bedrockProvider) NewModel(ctx context.Context, c *ModelProviderConfig, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
-	baseModelID, err := p.resolve(ctx, c, profile.Model)
+func (p bedrockProvider) NewModel(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig, options model.ModelOptions) (model.Model, error) {
+	creds, err := readCredentials(ctx, c, secrets)
+	if err != nil {
+		return nil, err
+	}
+	baseModelID, err := p.resolve(ctx, creds, profile.Model)
 	if err != nil {
 		return nil, err
 	}
@@ -76,10 +77,10 @@ func (p bedrockProvider) NewModel(ctx context.Context, c *ModelProviderConfig, p
 		options.CostProvider = pricedAs{CostProvider: options.CostProvider, baseModelID: baseModelID}
 	}
 	if familyOf(baseModelID) == familyClaude {
-		return newClaudeModel(p.anthropicClient(c), profile, options, baseModelID), nil
+		return newClaudeModel(p.anthropicClient(creds), profile, options, baseModelID), nil
 	}
 	return &converseModel{
-		client:  p.runtimeClient(c),
+		client:  p.runtimeClient(creds),
 		profile: profile,
 		options: options,
 		// Converse takes an image in a tool result only from Amazon Nova and
@@ -104,8 +105,12 @@ func (bedrockProvider) SupportedEmbeddingParameters() []model.EmbeddingParameter
 	return []model.EmbeddingParameter{model.EmbeddingParameterTaskType}
 }
 
-func (p bedrockProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
-	baseModelID, err := p.resolve(ctx, c, profile.Model)
+func (p bedrockProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets, profile *model.EmbeddingProfileConfig) (model.Embedder, error) {
+	creds, err := readCredentials(ctx, c, secrets)
+	if err != nil {
+		return nil, err
+	}
+	baseModelID, err := p.resolve(ctx, creds, profile.Model)
 	if err != nil {
 		return nil, err
 	}
@@ -116,5 +121,5 @@ func (p bedrockProvider) NewEmbedder(ctx context.Context, c *ModelProviderConfig
 	if err := validateEmbeddingProfile(profile, f); err != nil {
 		return nil, err
 	}
-	return &bedrockEmbedder{client: p.runtimeClient(c), profile: profile, family: f}, nil
+	return &bedrockEmbedder{client: p.runtimeClient(creds), profile: profile, family: f}, nil
 }

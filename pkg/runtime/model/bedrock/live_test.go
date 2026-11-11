@@ -33,24 +33,25 @@ const (
 	liveHaikuID       = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 )
 
-// liveConfig returns the provider config of the live tests, or skips the test
-// if BEDROCK_REGION or BEDROCK_API_KEY is not set.
-func liveConfig(t *testing.T) *ModelProviderConfig {
+// liveConfig returns the provider config of the live tests and its API key,
+// or skips the test if BEDROCK_REGION or BEDROCK_API_KEY is not set.
+func liveConfig(t *testing.T) (*ModelProviderConfig, provider.GivenSecrets) {
 	t.Helper()
 	region, key := os.Getenv("BEDROCK_REGION"), os.Getenv("BEDROCK_API_KEY")
 	if region == "" || key == "" {
 		t.Skip("BEDROCK_REGION and BEDROCK_API_KEY not set")
 	}
-	return &ModelProviderConfig{Region: region, APIKey: key}
+	return &ModelProviderConfig{Region: region}, provider.GivenSecrets{APIKeySecret: []byte(key)}
 }
 
 // This test spends one chat listing and one embedding listing on the account
 // of BEDROCK_API_KEY.
 func TestListingAgainstTheRealAPI(t *testing.T) {
-	raw := rawConfig(liveConfig(t))
+	config, secrets := liveConfig(t)
+	raw := rawConfig(config)
 	ctx := context.Background()
 
-	chat, err := provider.ListModels(ctx, model.ProviderTypeBedrock, raw)
+	chat, err := provider.ListModels(ctx, model.ProviderTypeBedrock, raw, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestListingAgainstTheRealAPI(t *testing.T) {
 		t.Fatalf("got %d Claude and %d Converse models, want at least one of each", claude, converse)
 	}
 
-	embedding, err := provider.ListEmbeddingModels(ctx, model.ProviderTypeBedrock, raw)
+	embedding, err := provider.ListEmbeddingModels(ctx, model.ProviderTypeBedrock, raw, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,17 +82,17 @@ func TestListingAgainstTheRealAPI(t *testing.T) {
 // two short embeddings on the account of BEDROCK_API_KEY. A rejected key
 // spends nothing.
 func TestProbesAgainstTheRealAPI(t *testing.T) {
-	config := liveConfig(t)
+	config, secrets := liveConfig(t)
 	ctx := context.Background()
 	raw := rawConfig(config)
 
-	if err := provider.ProbeCredentials(ctx, model.ProviderTypeBedrock, raw); err != nil {
+	if err := provider.ProbeCredentials(ctx, model.ProviderTypeBedrock, raw, secrets); err != nil {
 		t.Fatalf("good key: %v", err)
 	}
 
-	bad := *config
-	bad.APIKey = config.APIKey[:len(config.APIKey)-1] + flip(config.APIKey[len(config.APIKey)-1])
-	err := provider.ProbeCredentials(ctx, model.ProviderTypeBedrock, rawConfig(&bad))
+	key := string(secrets[APIKeySecret])
+	bad := provider.GivenSecrets{APIKeySecret: []byte(key[:len(key)-1] + flip(key[len(key)-1]))}
+	err := provider.ProbeCredentials(ctx, model.ProviderTypeBedrock, raw, bad)
 	t.Logf("bad key: %v", err)
 	if !errors.Is(err, provider.ErrCredentialsRejected) {
 		t.Fatalf("bad key: %v", err)
@@ -99,7 +100,7 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 
 	for _, id := range []string{liveHaikuID, liveNovaProfileID} {
 		profile := &model.ProfileConfig{Model: id, MaxTokens: optional.Of(16)}
-		if err := provider.ProbeModel(ctx, model.ProviderTypeBedrock, raw, profile); err != nil {
+		if err := provider.ProbeModel(ctx, model.ProviderTypeBedrock, raw, secrets, profile); err != nil {
 			t.Errorf("model %s: %v", id, err)
 		}
 	}
@@ -109,7 +110,7 @@ func TestProbesAgainstTheRealAPI(t *testing.T) {
 		dimensions int
 	}{{"amazon.titan-embed-text-v2:0", 1024}, {"us.cohere.embed-v4:0", 1536}} {
 		profile := &model.EmbeddingProfileConfig{Model: e.id, Dimensions: e.dimensions}
-		if err := provider.ProbeEmbedder(ctx, model.ProviderTypeBedrock, raw, profile); err != nil {
+		if err := provider.ProbeEmbedder(ctx, model.ProviderTypeBedrock, raw, secrets, profile); err != nil {
 			t.Errorf("embedder %s: %v", e.id, err)
 		}
 	}
@@ -131,13 +132,13 @@ func TestStaticKeysAgainstTheRealAPI(t *testing.T) {
 	if region == "" || id == "" || secret == "" {
 		t.Skip("BEDROCK_REGION, BEDROCK_ACCESS_KEY_ID and BEDROCK_SECRET_ACCESS_KEY not set")
 	}
-	config := &ModelProviderConfig{Region: region, StaticKeys: &StaticKeysConfig{AccessKeyID: id, SecretAccessKey: secret}}
-	raw := rawConfig(config)
-	if err := provider.ProbeCredentials(context.Background(), model.ProviderTypeBedrock, raw); err != nil {
+	raw := rawConfig(&ModelProviderConfig{Region: region, StaticKeys: &StaticKeysConfig{AccessKeyID: id}})
+	secrets := provider.GivenSecrets{SecretAccessKeySecret: []byte(secret)}
+	if err := provider.ProbeCredentials(context.Background(), model.ProviderTypeBedrock, raw, secrets); err != nil {
 		t.Fatal(err)
 	}
 	profile := &model.ProfileConfig{Model: liveHaikuID, MaxTokens: optional.Of(16)}
-	if err := provider.ProbeModel(context.Background(), model.ProviderTypeBedrock, raw, profile); err != nil {
+	if err := provider.ProbeModel(context.Background(), model.ProviderTypeBedrock, raw, secrets, profile); err != nil {
 		t.Errorf("model %s: %v", liveHaikuID, err)
 	}
 }
@@ -147,10 +148,14 @@ func TestStaticKeysAgainstTheRealAPI(t *testing.T) {
 // of each kind, the profile calls, and one 16-token generation. The key needs
 // the permission to create and delete inference profiles.
 func TestAnApplicationProfileAgainstTheRealAPI(t *testing.T) {
-	config := liveConfig(t)
+	config, secrets := liveConfig(t)
 	ctx := context.Background()
 	p := bedrockProvider{}
-	client := p.controlClient(config)
+	creds, err := readCredentials(ctx, config, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := p.controlClient(creds)
 
 	system, err := listProfiles(ctx, client, types.InferenceProfileTypeSystemDefined)
 	if err != nil {
@@ -182,7 +187,7 @@ func TestAnApplicationProfileAgainstTheRealAPI(t *testing.T) {
 	})
 	t.Logf("created %s", arn)
 
-	listed, err := p.ListModels(ctx, config)
+	listed, err := p.ListModels(ctx, config, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +200,7 @@ func TestAnApplicationProfileAgainstTheRealAPI(t *testing.T) {
 	}
 
 	profile := &model.ProfileConfig{Model: arn, MaxTokens: optional.Of(16)}
-	if err := provider.ProbeModel(ctx, model.ProviderTypeBedrock, rawConfig(config), profile); err != nil {
+	if err := provider.ProbeModel(ctx, model.ProviderTypeBedrock, rawConfig(config), secrets, profile); err != nil {
 		t.Fatalf("probe by ARN: %v", err)
 	}
 }
@@ -263,11 +268,11 @@ type liveCall struct {
 	model    model.Model
 }
 
-func newLiveCall(t *testing.T, config *ModelProviderConfig, profile *model.ProfileConfig) *liveCall {
+func newLiveCall(t *testing.T, config *ModelProviderConfig, secrets provider.Secrets, profile *model.ProfileConfig) *liveCall {
 	t.Helper()
 	recorder := &modeltest.UsageRecorder{}
 	options := model.ModelOptions{ProviderType: model.ProviderTypeBedrock, CostProvider: recorder}
-	m, err := bedrockProvider{}.NewModel(context.Background(), config, profile, options)
+	m, err := bedrockProvider{}.NewModel(context.Background(), config, secrets, profile, options)
 	if err != nil {
 		t.Fatalf("new model: %v", err)
 	}
@@ -332,18 +337,18 @@ func toolNamed(parts []model.ModelResponsePart, name string) bool {
 // This test spends about 20 short generations on the account of
 // BEDROCK_API_KEY. The prompt caching subtest sends an 8000-token prompt twice.
 func TestClaudeParityAgainstTheRealAPI(t *testing.T) {
-	config := liveConfig(t)
+	config, secrets := liveConfig(t)
 	ctx := context.Background()
 	raw := rawConfig(config)
 
-	listed, err := provider.ListModels(ctx, model.ProviderTypeBedrock, raw)
+	listed, err := provider.ListModels(ctx, model.ProviderTypeBedrock, raw, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var chosen *provider.ListedModel
 	for _, id := range newestFirst(listed) {
 		probe := &model.ProfileConfig{Model: id, MaxTokens: optional.Of(1)}
-		if err := provider.ProbeModel(ctx, model.ProviderTypeBedrock, raw, probe); err != nil {
+		if err := provider.ProbeModel(ctx, model.ProviderTypeBedrock, raw, secrets, probe); err != nil {
 			t.Logf("%s does not answer: %v", id, err)
 			continue
 		}
@@ -361,7 +366,7 @@ func TestClaudeParityAgainstTheRealAPI(t *testing.T) {
 		return &model.ProfileConfig{Model: id, MaxTokens: optional.Of(2048)}
 	}
 	call := func(t *testing.T, profile *model.ProfileConfig) *liveCall {
-		return newLiveCall(t, config, profile)
+		return newLiveCall(t, config, secrets, profile)
 	}
 	ask := func(text string) *model.Request { return model.NewRequest(userPart(text)) }
 	needThinkingType := func(t *testing.T, thinkingType model.ThinkingType) {
@@ -527,7 +532,8 @@ func TestClaudeParityAgainstTheRealAPI(t *testing.T) {
 // of BEDROCK_API_KEY. A model that rejects the output configuration fails the
 // test with the error of AWS.
 func TestConverseStructuredOutputAgainstTheRealAPI(t *testing.T) {
-	raw := rawConfig(liveConfig(t))
+	config, secrets := liveConfig(t)
+	raw := rawConfig(config)
 	ctx := context.Background()
 	schema := objectSchema{
 		"type": "object",
@@ -539,7 +545,7 @@ func TestConverseStructuredOutputAgainstTheRealAPI(t *testing.T) {
 		"additionalProperties": false,
 	}
 
-	m, err := provider.NewModel(ctx, model.ProviderTypeBedrock, raw, &model.ProfileConfig{Model: gptOSSID, MaxTokens: optional.Of(2048)})
+	m, err := provider.NewModel(ctx, model.ProviderTypeBedrock, raw, secrets, &model.ProfileConfig{Model: gptOSSID, MaxTokens: optional.Of(2048)})
 	if err != nil {
 		t.Fatalf("new model: %v", err)
 	}
@@ -604,10 +610,11 @@ func onePagePDF(text string) []byte {
 // This test spends one generation of up to 256 tokens on the account of
 // BEDROCK_API_KEY. A rejected request fails the test with the error of AWS.
 func TestClaudeReadsAPDFAgainstTheRealAPI(t *testing.T) {
-	raw := rawConfig(liveConfig(t))
+	config, secrets := liveConfig(t)
+	raw := rawConfig(config)
 	ctx := context.Background()
 
-	m, err := provider.NewModel(ctx, model.ProviderTypeBedrock, raw, &model.ProfileConfig{Model: liveHaikuID, MaxTokens: optional.Of(256)})
+	m, err := provider.NewModel(ctx, model.ProviderTypeBedrock, raw, secrets, &model.ProfileConfig{Model: liveHaikuID, MaxTokens: optional.Of(256)})
 	if err != nil {
 		t.Fatalf("new model: %v", err)
 	}

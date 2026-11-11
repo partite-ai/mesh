@@ -5,11 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
-	"slices"
 
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
@@ -19,14 +16,12 @@ import (
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
-	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
-	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
-	"github.com/partite-ai/mesh/pkg/runtime/resource"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/runtime/task"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -34,27 +29,8 @@ import (
 )
 
 type MeshProvider struct {
-	rsc *remoteStoreClient
-
-	// db is the local database, where particles keep their KV.
-	db          *tx.DB
-	credentials credential.Service
-
-	// Every mesh runs against these. Each mesh gets its own model set and
-	// tool executors.
-	checkpointer  mesh.Checkpointer
-	dispatcher    mesh.Dispatcher
-	eventHooks    []eventhooks.EventHook
-	maxIterations int
-	mcpGateway    *mcp.Gateway
-
-	maxToolFailures        int
-	maxToolFailuresPerTool int
-
-	particleService *particle.Service
-	particleLoader  particle.Loader
-
-	memoryService *memory.Service
+	rsc         *remoteStoreClient
+	meshBuilder *meshgraph.Builder
 
 	// boundarySource resolves the boundaries of a conversation's mesh, and
 	// decisions keeps the tool calls they refuse.
@@ -86,22 +62,31 @@ func NewMeshProvider(
 		apiToken: apiToken,
 		cache:    cache,
 	}
+	// A nil service is no memory provider at all, not one that is nil.
+	var memoryProvider meshgraph.AgentMemoryProvider
+	if memoryService != nil {
+		memoryProvider = memoryService
+	}
 	return &MeshProvider{
-		rsc:                    rsc,
-		mcpGateway:             mcpGateway,
-		db:                     db,
-		credentials:            credentials,
-		checkpointer:           checkpointer,
-		dispatcher:             dispatcher,
-		eventHooks:             eventHooks,
-		maxIterations:          maxIterations,
-		maxToolFailures:        maxToolFailures,
-		maxToolFailuresPerTool: maxToolFailuresPerTool,
-		particleService:        particleService,
-		particleLoader:         particleLoader,
-		memoryService:          memoryService,
-		boundarySource:         boundarySource,
-		decisions:              decisions,
+		rsc: rsc,
+		meshBuilder: meshgraph.NewBuilder(
+			db,
+			credentials,
+			mcpGateway,
+			particleService,
+			particleLoader,
+			memoryProvider,
+			remoteSkillFileReader{rsc},
+			checkpointer,
+			dispatcher,
+			eventHooks,
+			maxIterations,
+			maxToolFailures,
+			maxToolFailuresPerTool,
+			nil,
+		),
+		boundarySource: boundarySource,
+		decisions:      decisions,
 	}
 }
 
@@ -218,208 +203,134 @@ func (m *MeshProvider) meshVersionInfo(ctx context.Context, meshVersionID mesh.V
 // createMeshFromVersion builds a mesh version with scope applied to its
 // agents and tool calls. A nil scope runs no step or call.
 func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInfo *remotestore.MeshVersionInfo, scope *boundary.ConversationScope) (*mesh.Mesh, error) {
-	var builder mesh.Builder
-
-	// Each kind of tool says what its definitions and calls are, as
-	// boundary rules see them, with the names of the connections, particles
-	// and memory profiles the agents have, filled in as the agents are added.
-	connectionNames := map[string]string{}
-	particleNames := map[string]string{}
-	profileNames := map[string]string{}
-	taskDefUnion := make(map[string]task.TaskDefinition)
-	skillsByAgent := make(map[string][]skill.Skill)
-	toolDescribers := map[string]boundary.ToolDescriber{
-		"mcp":                   mcp.ToolDescriber(m.mcpGateway, connectionNames),
-		resource.ReadToolScheme: mcp.ResourceReaderDescriber,
-		"task":                  task.ToolDescriber(taskDefUnion),
-		"particle":              particle.ToolDescriber(m.particleLoader, particleNames),
-		skill.URLScheme:         skill.ToolDescriber(skillsByAgent),
-	}
-	if m.memoryService != nil {
-		for scheme := range m.memoryService.ToolExecutors() {
-			toolDescribers[scheme] = m.memoryService.ToolDescriber(profileNames)
-		}
-	}
-
-	agentVersionsByID := make(map[string]*remotestore.AgentVersionInfo, len(meshVersionInfo.Agents))
-	for _, agentVersionInfo := range meshVersionInfo.Agents {
-		agentVersionsByID[agentVersionInfo.AgentVersionID] = agentVersionInfo
-	}
-
-	agentNodeBuilders := make(map[string]*mesh.AgentNodeBuilder)
-	addAgentVersion := func(agentVersionInfo *remotestore.AgentVersionInfo) (*mesh.AgentNodeBuilder, error) {
-		if b, ok := agentNodeBuilders[agentVersionInfo.AgentVersionID]; ok {
-			return b, nil
-		}
-
-		selectors := make([]mcp.ConnectionToolSelector, 0, len(agentVersionInfo.McpConnections))
-		for _, conn := range agentVersionInfo.McpConnections {
-			selectors = append(selectors, &mcpConnectionAssociationSelector{assoc: conn})
-			connectionNames[conn.McpConnectionID] = conn.McpConnectionName
-		}
-		sources := []boundary.ContextSource{
-			mcp.NewAgentToolsProvider(m.mcpGateway, selectors, connectionNames),
-		}
-
-		for _, info := range agentVersionInfo.Particles {
-			particleNames[info.InstalledParticleID] = info.InstalledParticleName
-		}
-		if len(agentVersionInfo.Particles) > 0 && m.particleLoader != nil {
-			sources = append(sources, particle.NewAgentToolsProvider(m.particleLoader, remoteParticleAssociations(agentVersionInfo.Particles), particleNames))
-		}
-
-		for _, info := range agentVersionInfo.MemoryProfiles {
-			profileNames[info.MemoryInteractionProfileID] = info.Name
-		}
-		if m.memoryService != nil && len(agentVersionInfo.MemoryProfiles) > 0 {
-			sources = append(sources, m.memoryService.AgentContextProvider(
-				meshVersionInfo.MeshID,
-				memoryProfilesOf(agentVersionInfo.MemoryProfiles)))
-		}
-
-		if len(agentVersionInfo.Tasks) > 0 {
-			defs := make([]task.TaskDefinition, 0, len(agentVersionInfo.Tasks))
-			for _, ti := range agentVersionInfo.Tasks {
-				td, err := taskDefinitionFromInfo(ti)
-				if err != nil {
-					return nil, fmt.Errorf("error parsing task %q: %w", ti.Name, err)
-				}
-				defs = append(defs, td)
-				taskDefUnion[td.Name] = td
-			}
-			sources = append(sources, task.NewConfiguredToolsProvider(defs))
-		}
-
-		skills := make([]skill.Skill, 0, len(agentVersionInfo.Skills))
-		for _, info := range agentVersionInfo.Skills {
-			skills = append(skills, skillFromInfo(info))
-		}
-		if name, ok := skill.DuplicateName(skills); ok {
-			return nil, fmt.Errorf("agent version %s has two skills named %q", agentVersionInfo.AgentVersionID, name)
-		}
-		if len(skills) > 0 {
-			skillsByAgent[agentVersionInfo.AgentVersionID] = skills
-			sources = append(sources, skill.NewContextProvider(agentVersionInfo.AgentVersionID, skills))
-		}
-
-		aimt, err := serializable.TypeFromJsonSchema(bytes.NewReader(agentVersionInfo.InputMessageType))
-		if err != nil {
-			return nil, fmt.Errorf("error parsing agent input message type: %w", err)
-		}
-		aimtm, ok := aimt.(*serializable.TMap)
-		if !ok {
-			return nil, fmt.Errorf("agent input message type must be a map, got %T", aimt)
-		}
-
-		b := builder.AddAgentNode(fmt.Sprintf("agent_version:%v", agentVersionInfo.AgentVersionID), aimtm, agentVersionInfo.Identity, agentVersionInfo.TaskInstructions, agentVersionInfo.Tags, agentVersionInfo.ModelComplexity.ToModelComplexity(), scope.ContextProvider(toolDescribers, append(sources, m.mcpGateway.ResourceReadTool())...))
-		b.SetSendThinkingToUser(agentVersionInfo.SendThinkingToUser.Value())
-		b.SetSendMessagesToUser(agentVersionInfo.SendMessagesToUser.Value())
-		agentNodeBuilders[agentVersionInfo.AgentVersionID] = b
-		return b, nil
-	}
-
-	for _, input := range meshVersionInfo.Inputs {
-		ab, err := addAgentVersion(agentVersionsByID[input.TargetAgent])
-		if err != nil {
-			return nil, err
-		}
-
-		if len(input.Responses) == 0 {
-			return nil, fmt.Errorf("mesh input %q has no responses", input.Name)
-		}
-
-		inputResponses := make([]*mesh.ResponseDescription, 0, len(input.Responses))
-		for _, inputResponse := range input.Responses {
-			rmt, err := serializable.TypeFromJsonSchema(bytes.NewReader(inputResponse.MessageType))
-			if err != nil {
-				return nil, fmt.Errorf("error parsing input response message type for %q: %w", inputResponse.Name, err)
-			}
-			rmtm, ok := rmt.(*serializable.TMap)
-			if !ok {
-				return nil, fmt.Errorf("input response message type must be a map, got %T", rmt)
-			}
-			inputResponses = append(inputResponses, &mesh.ResponseDescription{
-				Name:        inputResponse.Name,
-				Description: inputResponse.Description,
-				MessageType: rmtm,
-			})
-		}
-		inputResponse := inputResponses[0]
-		ib := builder.AddInput(fmt.Sprintf("input:%v", input.InputID), input.Name, ab, inputResponse)
-		for _, inputResponse := range inputResponses[1:] {
-			ib.AddResponse(inputResponse.Name, inputResponse)
-		}
-	}
-
-	for _, link := range meshVersionInfo.Links {
-		from, err := addAgentVersion(agentVersionsByID[link.SourceAgent])
-		if err != nil {
-			return nil, err
-		}
-
-		to, err := addAgentVersion(agentVersionsByID[link.TargetAgent])
-		if err != nil {
-			return nil, err
-		}
-
-		if link.TransfersControl {
-			from.AddTransferLink(fmt.Sprintf("link:%v", link.LinkID), link.Name, link.Description, to)
-		} else {
-
-			linkResponses := make([]*mesh.ResponseDescription, 0, len(link.Responses))
-			for _, lr := range link.Responses {
-				lmt, err := serializable.TypeFromJsonSchema(bytes.NewReader(lr.MessageType))
-				if err != nil {
-					return nil, fmt.Errorf("error parsing link response message type for %q: %w", lr.Name, err)
-				}
-				lmtm, ok := lmt.(*serializable.TMap)
-				if !ok {
-					return nil, fmt.Errorf("link response message type must be a map, got %T", lmt)
-				}
-				linkResponses = append(linkResponses, &mesh.ResponseDescription{
-					Name:        lr.Name,
-					Description: lr.Description,
-					MessageType: lmtm,
-				})
-			}
-
-			linkResponse := linkResponses[0]
-			rlb := from.AddResponseLink(fmt.Sprintf("link:%v", link.LinkID), link.Name, link.Description, to, linkResponse)
-
-			for _, linkResponse := range linkResponses[1:] {
-				rlb.AddResponse(linkResponse.Name, linkResponse)
-			}
-		}
-	}
-
-	taskDefs := make([]task.TaskDefinition, 0, len(taskDefUnion))
-	for _, td := range taskDefUnion {
-		taskDefs = append(taskDefs, td)
-	}
-	toolExecutors := map[string]externaltool.ToolExecutor{
-		"mcp":                   m.mcpGateway,
-		resource.ReadToolScheme: m.mcpGateway.ResourceReadTool(),
-		"task":                  task.NewToolHandler(taskDefs),
-		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, remoteSkillFileReader{m.rsc}),
-	}
-	if m.particleService != nil {
-		toolExecutors["particle"] = particle.NewToolExecutor(m.particleService, m.db)
-	}
-	if m.memoryService != nil {
-		maps.Copy(toolExecutors, m.memoryService.ToolExecutors())
-	}
-	toolHandler := scope.ToolExecutor(externaltool.NewSchemeToolExecutor(toolExecutors), toolDescribers)
-
-	rules, err := rulesOf(ctx, m.credentials, meshVersionInfo.ModelSelectionRules)
+	graph, err := graphOf(meshVersionInfo)
 	if err != nil {
 		return nil, err
 	}
-	modelSet := provider.NewRuleSet(rules)
-	mesh, err := builder.Build(modelSet, toolHandler, m.checkpointer, m.dispatcher, m.eventHooks, m.maxIterations, m.maxToolFailures, m.maxToolFailuresPerTool)
+	return m.meshBuilder.Build(graph, scope)
+}
+
+// graphOf turns the mesh version the cloud sent into the graph a mesh is built
+// from.
+func graphOf(info *remotestore.MeshVersionInfo) (*meshgraph.Graph, error) {
+	graph := &meshgraph.Graph{
+		MeshID:        info.MeshID,
+		AgentVersions: make(map[string]*meshgraph.AgentVersion, len(info.Agents)),
+		ModelSetRules: rulesOf(info.ModelSelectionRules),
+	}
+	for _, agentVersionInfo := range info.Agents {
+		av, err := agentVersionOf(agentVersionInfo)
+		if err != nil {
+			return nil, err
+		}
+		graph.AgentVersions[av.ID] = av
+	}
+	for _, input := range info.Inputs {
+		responses, err := responsesOf(input.Responses)
+		if err != nil {
+			return nil, fmt.Errorf("input %q: %w", input.Name, err)
+		}
+		graph.Inputs = append(graph.Inputs, &meshgraph.Input{
+			ID:             input.InputID,
+			Name:           input.Name,
+			AgentVersionID: input.TargetAgent,
+			Responses:      responses,
+		})
+	}
+	for _, link := range info.Links {
+		responses, err := responsesOf(link.Responses)
+		if err != nil {
+			return nil, fmt.Errorf("link %q: %w", link.Name, err)
+		}
+		graph.Links = append(graph.Links, &meshgraph.Link{
+			ID:                 link.LinkID,
+			Name:               link.Name,
+			Description:        link.Description,
+			FromAgentVersionID: link.SourceAgent,
+			ToAgentVersionID:   link.TargetAgent,
+			TransfersControl:   link.TransfersControl,
+			Responses:          responses,
+		})
+	}
+	return graph, nil
+}
+
+func agentVersionOf(info *remotestore.AgentVersionInfo) (*meshgraph.AgentVersion, error) {
+	inputMessageType, err := mapTypeOf(info.InputMessageType)
+	if err != nil {
+		return nil, fmt.Errorf("agent version %s input message type: %w", info.AgentVersionID, err)
+	}
+	av := &meshgraph.AgentVersion{
+		ID:                 info.AgentVersionID,
+		InputMessageType:   inputMessageType,
+		Identity:           info.Identity,
+		TaskInstructions:   info.TaskInstructions,
+		Tags:               info.Tags,
+		ModelComplexity:    info.ModelComplexity.ToModelComplexity(),
+		SendThinkingToUser: info.SendThinkingToUser.Value(),
+		SendMessagesToUser: info.SendMessagesToUser.Value(),
+		MemoryProfiles:     memoryProfilesOf(info.MemoryProfiles),
+	}
+	for _, conn := range info.McpConnections {
+		av.McpConnections = append(av.McpConnections, &meshgraph.McpConnection{
+			ID:   conn.McpConnectionID,
+			Name: conn.McpConnectionName,
+			ToolFilter: &configuration.McpConnectionToolFilterSpec{
+				FilterType:  conn.FilterType,
+				ToolList:    conn.ToolNames,
+				ToolPattern: conn.ToolNamePattern,
+			},
+		})
+	}
+	for _, p := range info.Particles {
+		av.Particles = append(av.Particles, &meshgraph.Particle{
+			// The install ID is kept as the cloud wrote it: in cloud mode the
+			// mesh has no key for decoding it.
+			InstalledParticleID: particle.ID(p.InstalledParticleID),
+			Name:                p.InstalledParticleName,
+			ToolFilter:          particleToolFilterOf(p),
+		})
+	}
+	for _, ti := range info.Tasks {
+		td, err := taskDefinitionFromInfo(ti)
+		if err != nil {
+			return nil, fmt.Errorf("error parsing task %q: %w", ti.Name, err)
+		}
+		av.Tasks = append(av.Tasks, td)
+	}
+	for _, s := range info.Skills {
+		av.Skills = append(av.Skills, skillFromInfo(s))
+	}
+	return av, nil
+}
+
+func responsesOf(infos []*remotestore.ResponseMessageType) ([]*mesh.ResponseDescription, error) {
+	out := make([]*mesh.ResponseDescription, 0, len(infos))
+	for _, info := range infos {
+		messageType, err := mapTypeOf(info.MessageType)
+		if err != nil {
+			return nil, fmt.Errorf("response %q message type: %w", info.Name, err)
+		}
+		out = append(out, &mesh.ResponseDescription{
+			Name:        info.Name,
+			Description: info.Description,
+			MessageType: messageType,
+		})
+	}
+	return out, nil
+}
+
+// mapTypeOf reads a message type from its JSON schema. It must be a map.
+func mapTypeOf(schema []byte) (*serializable.TMap, error) {
+	t, err := serializable.TypeFromJsonSchema(bytes.NewReader(schema))
 	if err != nil {
 		return nil, err
 	}
-	return mesh, nil
+	m, ok := t.(*serializable.TMap)
+	if !ok {
+		return nil, fmt.Errorf("must be a map, got %T", t)
+	}
+	return m, nil
 }
 
 func skillFromInfo(info *remotestore.SkillInfo) skill.Skill {
@@ -458,69 +369,22 @@ func taskDefinitionFromInfo(info *remotestore.TaskDefinitionInfo) (task.TaskDefi
 	}, nil
 }
 
-// remoteParticleAssociations rewraps the wire DTO into the opaque-ID shape
-// the particle runtime consumes. The install id flows through as a
-// particle.ID without parsing — in cloud mode the mesh has no key for
-// decoding it.
-func remoteParticleAssociations(infos []*remotestore.ParticleAgentAssociationInfo) []*particle.Association {
-	out := make([]*particle.Association, 0, len(infos))
-	for _, info := range infos {
-		var filter *configuration.InstalledParticleToolFilterSpec
-		switch info.FilterType {
-		case configuration.InstalledParticleToolFilterTypeList:
-			filter = &configuration.InstalledParticleToolFilterSpec{
-				FilterType: configuration.InstalledParticleToolFilterTypeList,
-				ToolList:   info.ToolNames,
-			}
-		case configuration.InstalledParticleToolFilterTypePattern:
-			filter = &configuration.InstalledParticleToolFilterSpec{
-				FilterType:  configuration.InstalledParticleToolFilterTypePattern,
-				ToolPattern: info.ToolNamePattern,
-			}
+// particleToolFilterOf is the tool filter of a particle association the cloud
+// sent, or nil for every tool.
+func particleToolFilterOf(info *remotestore.ParticleAgentAssociationInfo) *configuration.InstalledParticleToolFilterSpec {
+	switch info.FilterType {
+	case configuration.InstalledParticleToolFilterTypeList:
+		return &configuration.InstalledParticleToolFilterSpec{
+			FilterType: configuration.InstalledParticleToolFilterTypeList,
+			ToolList:   info.ToolNames,
 		}
-		out = append(out, &particle.Association{
-			InstalledParticleID: particle.ID(info.InstalledParticleID),
-			ToolFilter:          filter,
-		})
+	case configuration.InstalledParticleToolFilterTypePattern:
+		return &configuration.InstalledParticleToolFilterSpec{
+			FilterType:  configuration.InstalledParticleToolFilterTypePattern,
+			ToolPattern: info.ToolNamePattern,
+		}
 	}
-	return out
-}
-
-type mcpConnectionAssociationSelector struct {
-	assoc *remotestore.McpConnectionAssociationInfo
-}
-
-func (m *mcpConnectionAssociationSelector) ConnectionID() string {
-	return m.assoc.McpConnectionID
-}
-
-func (m *mcpConnectionAssociationSelector) SelectTools(tools []*mcp.ToolDefinition) []*mcp.ToolDefinition {
-	switch m.assoc.FilterType {
-	case configuration.McpConnectionToolFilterTypeNone:
-		return tools
-	case configuration.McpConnectionToolFilterTypeList:
-		filtered := make([]*mcp.ToolDefinition, 0, len(m.assoc.ToolNames))
-		for _, tool := range tools {
-			if slices.Contains(m.assoc.ToolNames, tool.Name) {
-				filtered = append(filtered, tool)
-			}
-		}
-		return filtered
-	case configuration.McpConnectionToolFilterTypePattern:
-		pattern, err := regexp.Compile(m.assoc.ToolNamePattern)
-		if err != nil {
-			return nil
-		}
-		filtered := make([]*mcp.ToolDefinition, 0, len(tools))
-		for _, tool := range tools {
-			if pattern.MatchString(tool.Name) {
-				filtered = append(filtered, tool)
-			}
-		}
-		return filtered
-	default:
-		return nil
-	}
+	return nil
 }
 
 // memoryProfilesOf turns the memory interaction profiles the cloud stated into

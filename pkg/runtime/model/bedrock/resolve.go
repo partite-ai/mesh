@@ -3,9 +3,9 @@ package bedrock
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,7 +35,7 @@ var lookups singleflight.Group
 // family and the Claude model rules, and the catalog and the usage record use
 // it. Only an application inference profile ARN needs a call to AWS. The cache
 // keeps that result for each config and ARN.
-func (p bedrockProvider) resolve(ctx context.Context, c *ModelProviderConfig, id string) (string, error) {
+func (p bedrockProvider) resolve(ctx context.Context, c *awsCredentials, id string) (string, error) {
 	if !isApplicationProfileARN(id) {
 		return staticResolve(id)
 	}
@@ -66,7 +66,7 @@ func (p bedrockProvider) resolve(ctx context.Context, c *ModelProviderConfig, id
 
 // lookUpProfile reads an application inference profile and the system
 // profiles, and returns the base model ID of the profile.
-func (p bedrockProvider) lookUpProfile(ctx context.Context, c *ModelProviderConfig, arn string) (string, error) {
+func (p bedrockProvider) lookUpProfile(ctx context.Context, c *awsCredentials, arn string) (string, error) {
 	client := p.controlClient(c)
 	profile, err := client.GetInferenceProfile(ctx, &bedrock.GetInferenceProfileInput{InferenceProfileIdentifier: aws.String(arn)})
 	if err != nil {
@@ -92,12 +92,11 @@ func staticResolve(id string) (string, error) {
 	return id, nil
 }
 
-// resolutionKey hashes the full config and the ARN. Each credential field
-// changes the key, so a lookup for one config never serves another config.
+// resolutionKey hashes the credentials and the ARN. Each credential field
+// changes the key, so a lookup with one credential never serves another.
 // The key holds no plaintext secret.
-func resolutionKey(c *ModelProviderConfig, arn string) [sha256.Size]byte {
-	config, _ := json.Marshal(c)
-	return sha256.Sum256(append(append(config, 0), arn...))
+func resolutionKey(c *awsCredentials, arn string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(strings.Join([]string{c.region, c.apiKey, c.accessKeyID, c.secretAccessKey, arn}, "\x00")))
 }
 
 // profileCache is a bounded FIFO cache of successful lookups. Entries do not

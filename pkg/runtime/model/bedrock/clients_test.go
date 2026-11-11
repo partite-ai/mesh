@@ -19,20 +19,22 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	runtimetypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+
+	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 )
 
 // clientCall makes one request with one client of the provider.
 type clientCall struct {
 	name string
-	do   func(ctx context.Context, p bedrockProvider, c *ModelProviderConfig) error
+	do   func(ctx context.Context, p bedrockProvider, c *awsCredentials) error
 }
 
 var (
-	controlCall = clientCall{"control", func(ctx context.Context, p bedrockProvider, c *ModelProviderConfig) error {
+	controlCall = clientCall{"control", func(ctx context.Context, p bedrockProvider, c *awsCredentials) error {
 		_, err := p.controlClient(c).ListFoundationModels(ctx, &bedrock.ListFoundationModelsInput{})
 		return err
 	}}
-	runtimeCall = clientCall{"runtime", func(ctx context.Context, p bedrockProvider, c *ModelProviderConfig) error {
+	runtimeCall = clientCall{"runtime", func(ctx context.Context, p bedrockProvider, c *awsCredentials) error {
 		_, err := p.runtimeClient(c).Converse(ctx, &bedrockruntime.ConverseInput{
 			ModelId: aws.String("amazon.nova-micro-v1:0"),
 			Messages: []runtimetypes.Message{{
@@ -42,7 +44,7 @@ var (
 		})
 		return err
 	}}
-	anthropicCall = clientCall{"anthropic", func(ctx context.Context, p bedrockProvider, c *ModelProviderConfig) error {
+	anthropicCall = clientCall{"anthropic", func(ctx context.Context, p bedrockProvider, c *awsCredentials) error {
 		client := p.anthropicClient(c)
 		_, err := client.Messages.New(ctx, anthropicsdk.MessageNewParams{
 			Model:     "anthropic.claude-sonnet-4-5-20250929-v1:0",
@@ -56,7 +58,7 @@ var (
 
 // authorizations makes each call against an httptest TLS server. It returns
 // the Authorization header of each request, by client name.
-func authorizations(t *testing.T, c *ModelProviderConfig, calls ...clientCall) map[string]string {
+func authorizations(t *testing.T, c *awsCredentials, calls ...clientCall) map[string]string {
 	t.Helper()
 	var (
 		mu   sync.Mutex
@@ -102,34 +104,47 @@ func authorizations(t *testing.T, c *ModelProviderConfig, calls ...clientCall) m
 	return got
 }
 
+// apiKeyConfig and apiKeySecrets are a provider that uses an API key.
+// staticKeysConfig and staticKeysSecrets are one that uses access keys.
 func apiKeyConfig() *ModelProviderConfig {
-	return &ModelProviderConfig{Region: "us-east-2", APIKey: "k"}
+	return &ModelProviderConfig{Region: "us-east-2"}
 }
 
+var apiKeySecrets = provider.GivenSecrets{APIKeySecret: []byte("k")}
+
 func staticKeysConfig() *ModelProviderConfig {
-	return &ModelProviderConfig{
-		Region:     "us-east-2",
-		StaticKeys: &StaticKeysConfig{AccessKeyID: "AKIATEST", SecretAccessKey: "secret"},
-	}
+	return &ModelProviderConfig{Region: "us-east-2", StaticKeys: &StaticKeysConfig{AccessKeyID: "AKIATEST"}}
+}
+
+var staticKeysSecrets = provider.GivenSecrets{SecretAccessKeySecret: []byte("secret")}
+
+// apiKeyCredentials and staticKeysCredentials are what the two providers
+// sign with.
+func apiKeyCredentials() *awsCredentials {
+	return &awsCredentials{region: "us-east-2", apiKey: "k"}
+}
+
+func staticKeysCredentials() *awsCredentials {
+	return &awsCredentials{region: "us-east-2", accessKeyID: "AKIATEST", secretAccessKey: "secret"}
 }
 
 func TestAuthorization(t *testing.T) {
 	cases := []struct {
 		name       string
 		env        string
-		config     *ModelProviderConfig
+		creds      *awsCredentials
 		calls      []clientCall
 		wantBearer bool
 	}{
-		{"an API key is a bearer token", "", apiKeyConfig(), allCalls, true},
-		{"static keys sign with SigV4", "", staticKeysConfig(), allCalls, false},
-		{"the bearer token in the environment does not reach an API key request", "from-env", apiKeyConfig(), allCalls, true},
-		{"the bearer token in the environment does not reach a static-keys request", "from-env", staticKeysConfig(), allCalls, false},
+		{"an API key is a bearer token", "", apiKeyCredentials(), allCalls, true},
+		{"static keys sign with SigV4", "", staticKeysCredentials(), allCalls, false},
+		{"the bearer token in the environment does not reach an API key request", "from-env", apiKeyCredentials(), allCalls, true},
+		{"the bearer token in the environment does not reach a static-keys request", "from-env", staticKeysCredentials(), allCalls, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AWS_BEARER_TOKEN_BEDROCK", tc.env)
-			for name, auth := range authorizations(t, tc.config, tc.calls...) {
+			for name, auth := range authorizations(t, tc.creds, tc.calls...) {
 				if tc.wantBearer && auth != "Bearer k" {
 					t.Errorf("%s client: Authorization %q, want %q", name, auth, "Bearer k")
 				}
@@ -160,7 +175,7 @@ func TestTheSigV4SignatureOfAClaudeRequestMatchesTheRequestThatArrives(t *testin
 	defer srv.Close()
 
 	p := bedrockProvider{endpoint: srv.URL, httpClient: srv.Client()}
-	if err := anthropicCall.do(context.Background(), p, staticKeysConfig()); err != nil {
+	if err := anthropicCall.do(context.Background(), p, staticKeysCredentials()); err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
@@ -169,7 +184,7 @@ func TestTheSigV4SignatureOfAClaudeRequestMatchesTheRequestThatArrives(t *testin
 }
 
 // resign signs a copy of r that has only the headers that r names as signed,
-// at the time of r, with the keys of staticKeysConfig.
+// at the time of r, with the keys of staticKeysCredentials.
 func resign(t *testing.T, r *http.Request, body []byte) string {
 	t.Helper()
 	_, signed, _ := strings.Cut(r.Header.Get("Authorization"), "SignedHeaders=")
@@ -187,9 +202,9 @@ func resign(t *testing.T, r *http.Request, body []byte) string {
 			req.Header.Set(name, r.Header.Get(name))
 		}
 	}
-	keys := staticKeysConfig().StaticKeys
+	keys := staticKeysCredentials()
 	hash := sha256.Sum256(body)
-	creds := aws.Credentials{AccessKeyID: keys.AccessKeyID, SecretAccessKey: keys.SecretAccessKey}
+	creds := aws.Credentials{AccessKeyID: keys.accessKeyID, SecretAccessKey: keys.secretAccessKey}
 	if err := v4.NewSigner().SignHTTP(context.Background(), creds, req, hex.EncodeToString(hash[:]), "bedrock", "us-east-2", at); err != nil {
 		t.Fatal(err)
 	}
@@ -201,10 +216,10 @@ func resign(t *testing.T, r *http.Request, body []byte) string {
 func TestTheAWSClientsShareOneHTTPClient(t *testing.T) {
 	p := bedrockProvider{}
 	clients := []aws.HTTPClient{
-		p.controlClient(apiKeyConfig()).Options().HTTPClient,
-		p.controlClient(staticKeysConfig()).Options().HTTPClient,
-		p.runtimeClient(apiKeyConfig()).Options().HTTPClient,
-		p.runtimeClient(staticKeysConfig()).Options().HTTPClient,
+		p.controlClient(apiKeyCredentials()).Options().HTTPClient,
+		p.controlClient(staticKeysCredentials()).Options().HTTPClient,
+		p.runtimeClient(apiKeyCredentials()).Options().HTTPClient,
+		p.runtimeClient(staticKeysCredentials()).Options().HTTPClient,
 	}
 	for i, client := range clients {
 		if client != sharedAWSHTTPClient {

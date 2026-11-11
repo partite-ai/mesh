@@ -76,17 +76,21 @@ type accountModelsPage struct {
 // ListModels reads the public catalog, then the user's account when one is
 // set. When the documented route fails, it reads the undocumented
 // OpenAI-shaped route at the inference base instead.
-func (p fireworksProvider) ListModels(ctx context.Context, c *ModelProviderConfig) ([]provider.ProviderModel, error) {
-	out, err := p.listAccount(ctx, c.ApiKey, publicAccount, servedPublicly)
+func (p fireworksProvider) ListModels(ctx context.Context, c *ModelProviderConfig, secrets provider.Secrets) ([]provider.ProviderModel, error) {
+	apiKey, err := provider.ReadSecret(ctx, secrets, APIKeySecret)
 	if err != nil {
-		fallback, fallbackErr := openaicompatible.ListChatModels(ctx, p.inferenceBase, c.ApiKey, nil)
+		return nil, err
+	}
+	out, err := p.listAccount(ctx, apiKey, publicAccount, servedPublicly)
+	if err != nil {
+		fallback, fallbackErr := openaicompatible.ListChatModels(ctx, p.inferenceBase, apiKey, nil)
 		if fallbackErr != nil {
 			return nil, fmt.Errorf("documented route: %w; inference route: %w", err, fallbackErr)
 		}
 		return fallback, nil
 	}
 	if c.AccountID != "" && c.AccountID != publicAccount {
-		own, err := p.listAccount(ctx, c.ApiKey, c.AccountID, servedForAccount)
+		own, err := p.listAccount(ctx, apiKey, c.AccountID, servedForAccount)
 		if err != nil {
 			return nil, err
 		}
