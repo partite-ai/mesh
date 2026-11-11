@@ -163,7 +163,9 @@ func (l *meshSnapshotLoader) LoadMeshSnapshot(ctx context.Context, meshVersionID
 			InputMessageType: MessageType{av.InputMessageType},
 		})
 	}
-	slices.SortFunc(agentSnapshots, func(a, b AgentSnapshot) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(agentSnapshots, func(a, b AgentSnapshot) int {
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.VersionID, b.VersionID))
+	})
 
 	return &MeshSnapshot{
 		ID:             meshRow.ID,

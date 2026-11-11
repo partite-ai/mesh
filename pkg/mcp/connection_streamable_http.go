@@ -299,8 +299,6 @@ func describeHandshakeFailure(err error, offeredBearerChallenge bool) error {
 	return err
 }
 
-// statusRecordingRoundTripper remembers the first failing HTTP status so a
-// handshake error can explain it.
 // maxResponseBody bounds the body of a server's response that is not an event
 // stream. The SDK reads such a body whole, and the transport undoes gzip, so
 // without a bound a server could make the process hold any amount. An event
@@ -329,6 +327,8 @@ func (t *responseLimitRoundTripper) RoundTrip(req *http.Request) (*http.Response
 	return resp, nil
 }
 
+// statusRecordingRoundTripper remembers the first failing HTTP status so a
+// handshake error can explain it.
 type statusRecordingRoundTripper struct {
 	inner http.RoundTripper
 	// code is the first failing status, and sawResponse records whether the

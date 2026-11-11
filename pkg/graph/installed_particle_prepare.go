@@ -186,11 +186,7 @@ func (r *mutationResolver) prepareUpdateInstalledParticle(ctx context.Context, i
 	// reconfiguring credentials on the same artifact preserves any required
 	// ones already configured.
 	if newArtifactID != nil {
-		activeManifest, err := prt.ParseManifest(bytes.NewReader(read.activeArtifact.ManifestJSON))
-		if err != nil {
-			return prepared, err
-		}
-		validPreExisting, err := validPreExistingParticleCredentials(ctx, r.Resolver, install, activeManifest, targetManifest)
+		validPreExisting, err := validPreExistingParticleCredentials(ctx, r.Resolver, install, read.activeArtifact, targetManifest)
 		if err != nil {
 			return prepared, err
 		}

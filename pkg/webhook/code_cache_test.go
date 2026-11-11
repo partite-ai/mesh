@@ -158,6 +158,39 @@ func TestConcurrentMissesCompileOnce(t *testing.T) {
 	}
 }
 
+// A request that waits for a compile another request started gets the
+// component even when the request that started it ends first.
+func TestACompileOutlivesTheRequestThatStartedIt(t *testing.T) {
+	rt := newTestRuntime(t)
+	var reads atomic.Int32
+	code := rustHandlerCode(t, &reads)
+	load := code.LoadCode
+
+	var waitingErr error
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		code.LoadCode = func(ctx context.Context) ([]byte, error) {
+			<-release
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return load(ctx)
+		}
+		startedCtx, cancel := context.WithCancel(context.Background())
+		var wg sync.WaitGroup
+		wg.Go(func() { _, _ = rt.uploadedComponent(startedCtx, code) })
+		synctest.Wait()
+		wg.Go(func() { _, waitingErr = rt.uploadedComponent(context.Background(), code) })
+		synctest.Wait()
+		cancel()
+		close(release)
+		wg.Wait()
+	})
+	if waitingErr != nil {
+		t.Errorf("the waiting request got %v, want the component", waitingErr)
+	}
+}
+
 // A component that is only validated is not kept.
 func TestAValidatedComponentIsNotKept(t *testing.T) {
 	rt := newTestRuntime(t)

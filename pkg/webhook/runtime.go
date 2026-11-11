@@ -352,11 +352,13 @@ func (rt *Runtime) newUploadedInstance(ctx context.Context, code *HandlerCode, o
 
 // uploadedComponent returns the compiled component of a wasm-component
 // handler. Requests that miss the cache for the same code wait for one of
-// them to compile it.
+// them to compile it. The compile does not stop when the request that started
+// it ends, since the others still wait for it.
 func (rt *Runtime) uploadedComponent(ctx context.Context, code *HandlerCode) (*wacogo.Component, error) {
 	if comp, ok := rt.uploadedComponents.Get(code.CodeSHA256); ok {
 		return comp, nil
 	}
+	ctx = context.WithoutCancel(ctx)
 	loaded, err, _ := rt.componentLoads.Do(code.CodeSHA256, func() (any, error) {
 		if comp, ok := rt.uploadedComponents.Get(code.CodeSHA256); ok {
 			return comp, nil
