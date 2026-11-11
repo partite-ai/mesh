@@ -2008,31 +2008,27 @@ func (f *typesConfigForwarder) Get(ctx context.Context, key string) (types.Optio
 
 func (f *typesConfigForwarder) Secret(ctx context.Context, name string) (types.OptionString, error) {
 	var resVal_ types.OptionString
-	var resErr_ error
 	arg0_ := name
 	{
 		callErr_ := f.fns.fnSecret.CallRaw(ctx, f.caller,
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				stack[0] = uint64(f.rh.HandleID())
 				if err_ := lowerFlatString(ctx, caller, callee, f.caller, f.fns.fnSecret.ParamType(1), stack[1:3], arg0_); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				}
+				return nil
 			},
-			func(caller, callee *host.CallContext, stack []uint64) {
+			func(caller, callee *host.CallContext, stack []uint64) error {
 				if v_, err_ := liftMemTypesOptionString(ctx, caller, callee, f.caller, f.fns.fnSecret.ResultType(0), uint32(stack[0])); err_ != nil {
-					resErr_ = err_
-					return
+					return err_
 				} else {
 					resVal_ = v_
 				}
+				return nil
 			},
 		)
 		if callErr_ != nil {
-			return types.OptionString{}, fmt.Errorf("wacogo/witgen: CallRaw failed: %w", callErr_)
-		}
-		if resErr_ != nil {
-			return types.OptionString{}, resErr_
+			return types.OptionString{}, callErr_
 		}
 	}
 	return resVal_, nil
