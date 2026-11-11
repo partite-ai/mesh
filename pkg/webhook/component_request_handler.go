@@ -129,11 +129,7 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 	if rh.code.Type != configuration.WebhookHandlerTypeWasmComponent {
 		return nil, fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
 	}
-	comp, err := rh.runtime.uploadedComponent(ctx, rh.code)
-	if err != nil {
-		return nil, err
-	}
-	hi, err := rh.runtime.newInstance(ctx, comp, output, nil)
+	hi, err := rh.runtime.newUploadedInstance(ctx, rh.code, output)
 	if err != nil {
 		return nil, err
 	}

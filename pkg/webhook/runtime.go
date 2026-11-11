@@ -17,6 +17,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/klauspost/compress/zstd"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/handler"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
 	"github.com/partite-ai/wacogo"
@@ -25,6 +26,7 @@ import (
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
+	"golang.org/x/sync/singleflight"
 )
 
 //go:embed runtimes/script-webhook-handler-js.wasm.zst
@@ -92,7 +94,12 @@ type Runtime struct {
 
 	js *scriptRuntime
 
+	// uploadedComponents are compiled wasm-component handlers, by their
+	// digest. One the cache evicts is closed, which frees its compiled code.
 	uploadedComponents *lru.Cache[string, *wacogo.Component]
+	// componentLoads joins the requests that miss the cache for the same
+	// code, so it is compiled once.
+	componentLoads singleflight.Group
 	// scripts are javascript handler scripts, by their digest.
 	scripts *lru.Cache[string, []byte]
 
@@ -124,7 +131,12 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		engine.Close(ctx)
 		return nil, fmt.Errorf("webhook types factory: %w", err)
 	}
-	uploadedComponents, err := lru.New[string, *wacogo.Component](uploadedComponentCacheSize)
+	uploadedComponents, err := lru.NewWithEvict(uploadedComponentCacheSize, func(_ string, comp *wacogo.Component) {
+		// Instances made from comp keep running until each is closed.
+		if err := comp.Close(context.Background()); err != nil {
+			log.Warn(context.Background(), "failed to free an evicted webhook handler component", "error", err)
+		}
+	})
 	if err != nil {
 		engine.Close(ctx)
 		return nil, err
@@ -217,13 +229,12 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 	if handlerType != configuration.WebhookHandlerTypeWasmComponent {
 		return fmt.Errorf("unsupported webhook handler type: %s", handlerType)
 	}
-	comp, err := rt.uploadedComponent(ctx, &HandlerCode{
-		CodeSHA256: CodeSHA256(code),
-		LoadCode:   func(context.Context) ([]byte, error) { return code, nil },
-	})
+	// A component that is only checked is not kept.
+	comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(code))
 	if err != nil {
-		return err
+		return fmt.Errorf("load webhook handler component: %w", err)
 	}
+	defer comp.Close(context.WithoutCancel(ctx))
 	inst, err := rt.newInstance(ctx, comp, io.Discard, nil)
 	if err != nil {
 		return err
@@ -320,20 +331,51 @@ func (rt *Runtime) newInstance(ctx context.Context, comp *wacogo.Component, outp
 	return hi, nil
 }
 
+// newUploadedInstance instantiates the component of a wasm-component
+// handler. The cache can evict and close the component between reading it and
+// instantiating it; the component is then read again.
+func (rt *Runtime) newUploadedInstance(ctx context.Context, code *HandlerCode, output io.Writer) (*handlerInstance, error) {
+	comp, err := rt.uploadedComponent(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	hi, err := rt.newInstance(ctx, comp, output, nil)
+	if !errors.Is(err, wacogo.ErrComponentClosed) {
+		return hi, err
+	}
+	comp, err = rt.uploadedComponent(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	return rt.newInstance(ctx, comp, output, nil)
+}
+
+// uploadedComponent returns the compiled component of a wasm-component
+// handler. Requests that miss the cache for the same code wait for one of
+// them to compile it.
 func (rt *Runtime) uploadedComponent(ctx context.Context, code *HandlerCode) (*wacogo.Component, error) {
 	if comp, ok := rt.uploadedComponents.Get(code.CodeSHA256); ok {
 		return comp, nil
 	}
-	data, err := loadCode(ctx, code)
+	loaded, err, _ := rt.componentLoads.Do(code.CodeSHA256, func() (any, error) {
+		if comp, ok := rt.uploadedComponents.Get(code.CodeSHA256); ok {
+			return comp, nil
+		}
+		data, err := loadCode(ctx, code)
+		if err != nil {
+			return nil, err
+		}
+		comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(data))
+		if err != nil {
+			return nil, fmt.Errorf("load webhook handler component: %w", err)
+		}
+		rt.uploadedComponents.Add(code.CodeSHA256, comp)
+		return comp, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("load webhook handler component: %w", err)
-	}
-	rt.uploadedComponents.Add(code.CodeSHA256, comp)
-	return comp, nil
+	return loaded.(*wacogo.Component), nil
 }
 
 // script returns the script of a javascript handler.

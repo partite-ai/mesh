@@ -25,6 +25,10 @@ func (noMeshVersions) GetMeshVersion(ctx context.Context, meshVersionID mesh.Ver
 	return nil, nil
 }
 
+func (noMeshVersions) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
+	return "", "", nil
+}
+
 // labeledDestination is a webhook destination that sends to the mesh version
 // with the label "gone".
 type labeledDestination struct{}

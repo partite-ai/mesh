@@ -2,10 +2,16 @@ package webhook
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+
+	"github.com/partite-ai/wacogo"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 )
@@ -68,5 +74,101 @@ func TestHandlerCodeThatDoesNotMatchItsDigestIsRefused(t *testing.T) {
 	rec, input := serve(t, rh, `{}`, nil)
 	if rec.Code != http.StatusInternalServerError || input != nil {
 		t.Errorf("status %d, input %v; want 500 and no call to the mesh", rec.Code, input)
+	}
+}
+
+func rustHandlerCode(t *testing.T, reads *atomic.Int32) *HandlerCode {
+	t.Helper()
+	component, err := os.ReadFile("testdata/rust-handler.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &HandlerCode{
+		Type:       configuration.WebhookHandlerTypeWasmComponent,
+		CodeSHA256: CodeSHA256(component),
+		LoadCode:   countingLoader(component, reads),
+		Config:     map[string]string{"token": "t1"},
+	}
+}
+
+// A component the cache evicts is closed, which frees its compiled code. The
+// next request for the same code compiles it again.
+func TestAnEvictedComponentIsClosed(t *testing.T) {
+	rt := newTestRuntime(t)
+	var reads atomic.Int32
+	code := rustHandlerCode(t, &reads)
+	evicted, err := rt.uploadedComponent(t.Context(), code)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rt.uploadedComponents.Remove(code.CodeSHA256)
+	if _, err := rt.newInstance(t.Context(), evicted, io.Discard, nil); !errors.Is(err, wacogo.ErrComponentClosed) {
+		t.Fatalf("instantiating the evicted component got %v, want it closed", err)
+	}
+
+	rh := rt.NewRequestHandler(code, NewMemoryBudget(1024))
+	if rec, _ := serve(t, rh, `{}`, http.Header{"X-Token": {"t1"}}); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := reads.Load(); got != 2 {
+		t.Errorf("the code was read %d times, want once before the eviction and once after", got)
+	}
+}
+
+// Requests that miss the cache for the same code at the same time compile it
+// once and share it.
+func TestConcurrentMissesCompileOnce(t *testing.T) {
+	rt := newTestRuntime(t)
+	var reads atomic.Int32
+	code := rustHandlerCode(t, &reads)
+	load := code.LoadCode
+
+	const requests = 8
+	got := make([]*wacogo.Component, requests)
+	errs := make([]error, requests)
+	synctest.Test(t, func(t *testing.T) {
+		// The channel is made in the bubble, so a request waiting on it is
+		// blocked as synctest.Wait sees it.
+		release := make(chan struct{})
+		code.LoadCode = func(ctx context.Context) ([]byte, error) {
+			<-release
+			return load(ctx)
+		}
+		var wg sync.WaitGroup
+		for i := range requests {
+			wg.Go(func() { got[i], errs[i] = rt.uploadedComponent(context.Background(), code) })
+		}
+		// Every request has missed the cache and is waiting.
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+	})
+
+	for i := range requests {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if got[i] != got[0] {
+			t.Fatalf("request %d got another component", i)
+		}
+	}
+	if n := reads.Load(); n != 1 {
+		t.Errorf("the code was read %d times, want once", n)
+	}
+}
+
+// A component that is only validated is not kept.
+func TestAValidatedComponentIsNotKept(t *testing.T) {
+	rt := newTestRuntime(t)
+	component, err := os.ReadFile("testdata/rust-handler.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.ValidateHandlerCode(t.Context(), configuration.WebhookHandlerTypeWasmComponent, component); err != nil {
+		t.Fatal(err)
+	}
+	if n := rt.uploadedComponents.Len(); n != 0 {
+		t.Errorf("the cache holds %d components after a validation, want none", n)
 	}
 }
