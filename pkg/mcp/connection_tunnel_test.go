@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -496,4 +497,55 @@ func queuedMethod(t *testing.T, request *QueueRequest) string {
 		t.Fatalf("queued message is %T, want a request", message)
 	}
 	return call.Method
+}
+
+// When no relay has ever served a conversation's subscriptions, the first relay
+// to attach to any of them is the one waited for, not only one on the first
+// subscription.
+func TestTunnelWaitsForAFirstRelayOnAnySubscription(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sessions := NewMemRelaySessionStore(time.Hour)
+		defer sessions.Close()
+		connection := NewTunnelConnection("conn-1", newFakeQueueStore(), sessions, &fakeSubscriptionStore{subscriptions: []*Subscription{
+			{ID: "sub-a", Name: "a"},
+			{ID: "sub-b", Name: "b"},
+		}})
+		request, err := newTransportRequest(context.Background(), connection, "convo-1", nil)
+		if err != nil {
+			t.Fatalf("newTransportRequest: %v", err)
+		}
+		transport, err := connection.newTransport(context.Background(), request)
+		if err != nil {
+			t.Fatalf("newTransport: %v", err)
+		}
+		defer transport.close(context.Background())
+
+		// Starting reads the declared tools, so it waits for a first relay. The
+		// deadline ends a wait on the wrong subscription, in the bubble's time.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var startErr error
+		started := make(chan struct{})
+		go func() {
+			defer close(started)
+			startErr = transport.start(ctx)
+		}()
+		synctest.Wait()
+
+		if _, err := sessions.CreateSession(context.Background(), &TunnelKey{ID: "key-b", ConnectionID: "conn-1", SubscriptionID: "sub-b"},
+			&RelaySession{Tools: []*ToolDefinition{{Name: "from-b"}}}, ""); err != nil {
+			t.Fatalf("CreateSession: %v", err)
+		}
+		<-started
+		if startErr != nil {
+			t.Fatalf("start: %v", startErr)
+		}
+		tools, err := transport.getTools(context.Background())
+		if err != nil {
+			t.Fatalf("getTools: %v", err)
+		}
+		if len(tools) != 1 || tools[0].Name != "from-b" {
+			t.Fatalf("expected the tools of the relay on sub-b, got %v", tools)
+		}
+	})
 }

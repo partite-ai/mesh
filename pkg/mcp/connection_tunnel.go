@@ -274,12 +274,26 @@ func (s *tunnelTransport) newestDeclaration(ctx context.Context) (*RelaySession,
 	}
 
 	// Nothing has ever declared. Wait for a first relay rather than reporting that
-	// the connection serves nothing.
-	declared, err := s.connection.sessionStore.Declaration(ctx, s.connection.id, s.subscriptions[0].ID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read what subscription %s offers: %w", s.subscriptions[0].Name, err)
+	// the connection serves nothing. It may attach to any of the subscriptions,
+	// so wait on all of them and stop waiting on the rest once one declares.
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	type waitResult struct {
+		declared *RelaySession
+		err      error
 	}
-	return declared, nil
+	results := make(chan waitResult, len(s.subscriptions))
+	for _, sub := range s.subscriptions {
+		go func() {
+			declared, err := s.connection.sessionStore.Declaration(waitCtx, s.connection.id, sub.ID)
+			if err != nil {
+				err = fmt.Errorf("failed to read what subscription %s offers: %w", sub.Name, err)
+			}
+			results <- waitResult{declared, err}
+		}()
+	}
+	first := <-results
+	return first.declared, first.err
 }
 
 // alive reports whether the session is still usable. There is no peer connection
