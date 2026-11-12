@@ -144,12 +144,6 @@ func DBErrorTranslator(lookup func(tableName string) *modelg.ModelMetadata) mode
 					message: "A link cannot connect an agent to itself. Please choose different agents for the source and target of the link.",
 					code:    400,
 				}
-			case "chk_unlinked_from_agent_version":
-				return &translatedError{
-					error:   err,
-					message: "The source agent version must already exist in the mesh as an input or link target. Please add the agent version as an input or link target before creating the link.",
-					code:    400,
-				}
 			case "chk_to_agent_version_not_exist":
 				return &translatedError{
 					error:   err,

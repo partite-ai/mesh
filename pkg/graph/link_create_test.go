@@ -23,7 +23,9 @@ func TestALinkThatNamesNoVersionsTakesTheLatest(t *testing.T) {
 	r.agentQueries = configuration.NewAgentQueries(txDB)
 	r.agentVersionQueries = configuration.NewAgentVersionQueries(txDB)
 	r.inputQueries = configuration.NewInputQueries(txDB)
+	r.inputResponseQueries = configuration.NewInputResponseQueries(txDB)
 	r.linkQueries = configuration.NewLinkQueries(txDB)
+	r.linkResponseQueries = configuration.NewLinkResponseQueries(txDB)
 	meshID := routeTestMesh(t, r, txDB, "support")
 
 	newAgent := func(ctx context.Context, name string) (*configuration.AgentVersion, error) {
@@ -48,9 +50,11 @@ func TestALinkThatNamesNoVersionsTakesTheLatest(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := r.inputQueries.CreateInput(ctx, &configuration.InputCreateParams{
-			MeshID: meshID, AgentID: triage.AgentID, Name: "ask",
-		}); err != nil {
+		draft, err := r.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := r.inputQueries.CreateInput(ctx, draft.ID, "ask", triage.ID); err != nil {
 			return nil, err
 		}
 
@@ -77,13 +81,14 @@ func TestALinkThatNamesNoVersionsTakesTheLatest(t *testing.T) {
 	}
 }
 
-// A link that names a mesh or an agent that is not there says which one. The
-// insert alone would write a NULL, which Postgres reports as a row-level
-// security failure.
+// A link that names a mesh or an agent that is not there says which one.
 func TestALinkToSomethingMissingSaysWhatIsMissing(t *testing.T) {
 	r, txDB := routeTestResolver(t)
 	r.agentVersionQueries = configuration.NewAgentVersionQueries(txDB)
+	r.inputQueries = configuration.NewInputQueries(txDB)
+	r.inputResponseQueries = configuration.NewInputResponseQueries(txDB)
 	r.linkQueries = configuration.NewLinkQueries(txDB)
+	r.linkResponseQueries = configuration.NewLinkResponseQueries(txDB)
 	meshID := routeTestMesh(t, r, txDB, "support")
 
 	missingAgent := common.EntityID[configuration.Agent](999)

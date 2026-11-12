@@ -3000,13 +3000,29 @@ type Mutation {
   createMesh(input: NewMesh!): MeshVersion!
   updateMesh(meshID: MeshID!, input: UpdateMesh!): MeshVersion!
   addMeshInput(meshID: MeshID!, input: NewInput!): Input!
+  """
+  Removes an input of the mesh's draft, and every link that no other input
+  reaches any more.
+  """
   removeMeshInput(meshID: MeshID!, name: String!): DeleteResult!
+
+  "Adds a link to the mesh's draft. An input has to reach the agent it starts at."
   addMeshLink(meshID: MeshID!, newLink: NewLink!): Link!
+
+  """
+  Removes a link of the mesh's draft, and every link that no input reaches any
+  more.
+  """
   removeMeshLink(
     meshID: MeshID!
     fromAgentVersionID: AgentVersionID!
     toAgentVersionID: AgentVersionID!
   ): DeleteResult!
+
+  """
+  Removes a link of a mesh draft, and every link that no input reaches any
+  more.
+  """
   removeMeshLinkByStableID(stableID: LinkStableID!): DeleteResult!
 
   updateMeshAgentVersion(

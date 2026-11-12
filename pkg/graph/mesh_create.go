@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -74,6 +75,15 @@ func checkMeshAgentRef(
 type meshAgent struct {
 	id      common.EntityID[configuration.Agent]
 	version common.EntityID[configuration.AgentVersion]
+}
+
+// versionID is the version the agent was created at, or unset for an agent
+// named by identity, which takes the version it is on.
+func (agent meshAgent) versionID() optional.Optional[configuration.AgentVersionID] {
+	if agent.version == 0 {
+		return optional.Uninitialized[configuration.AgentVersionID]()
+	}
+	return optional.Of(agent.version)
 }
 
 // meshAgentOf is the agent one end of an input or a link names, by identity or

@@ -7,6 +7,22 @@ SELECT * FROM mesh_version WHERE id = :id;
 -- name: GetDraftMeshVersion
 SELECT * FROM mesh_version WHERE mesh_id = :mesh_id AND is_draft = true;
 
+-- name: FindDraftMeshVersionsUsingAgent
+SELECT * FROM mesh_version mv
+WHERE mv.is_draft AND (
+    EXISTS (
+        SELECT 1 FROM input
+        INNER JOIN agent_version av ON av.id = input.agent_version_id
+        WHERE input.mesh_version_id = mv.id AND av.agent_id = :agent_id
+    )
+    OR EXISTS (
+        SELECT 1 FROM link
+        INNER JOIN agent_version av ON av.id = link.from_agent_version_id OR av.id = link.to_agent_version_id
+        WHERE link.mesh_version_id = mv.id AND av.agent_id = :agent_id
+    )
+)
+ORDER BY mv.id;
+
 -- name: GetMeshVersionByOrdinal
 SELECT * FROM mesh_version WHERE mesh_id = :mesh_id AND ordinal = :ordinal;
 

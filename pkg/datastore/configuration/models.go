@@ -196,12 +196,6 @@ type Input struct {
 	CreatedAt      time.Time `modelg:"computed"`
 }
 
-type InputCreateParams struct {
-	MeshID  MeshID
-	AgentID AgentID
-	Name    string
-}
-
 type InputUpdateParams struct {
 	NewInputName      optional.Optional[string]
 	NewAgentVersionID optional.Optional[AgentVersionID]
@@ -209,13 +203,10 @@ type InputUpdateParams struct {
 
 type inputQueries interface {
 	Get(ctx context.Context, ID InputID) (*Input, error)
-	CreateInput(ctx context.Context, params *InputCreateParams) (*Input, error)
-	DeleteInput(ctx context.Context, meshID MeshID, name string) (*Input, error)
+	CreateInput(ctx context.Context, meshVersionID MeshVersionID, name string, agentVersionID AgentVersionID) (*Input, error)
+	DeleteInput(ctx context.Context, id InputID) error
 	FindInputsForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error)
-	UpdateInput(ctx context.Context, meshID MeshID, name string, params *InputUpdateParams) (*Input, error)
-	UpdateMeshInputAgentVersions(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error
-	UpdateDraftAgentVersions(ctx context.Context, newAgentVersionID AgentVersionID) error
-	AgentVersionInputCount(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID) (int, error)
+	UpdateInput(ctx context.Context, id InputID, params *InputUpdateParams) (*Input, error)
 }
 
 type InputResponse struct {
@@ -241,12 +232,11 @@ type InputResponseUpdateParams struct {
 }
 
 type inputResponseQueries interface {
-	CreateInputResponse(ctx context.Context, meshID MeshID, inputName string, params *InputResponseCreateParams) (*InputResponse, error)
-	DeleteInputResponse(ctx context.Context, meshID MeshID, inputName string, inputResponseName string) error
-	UpdateInputResponse(ctx context.Context, meshID MeshID, inputName string, inputResponseName string, params *InputResponseUpdateParams) (*InputResponse, error)
+	CreateInputResponse(ctx context.Context, inputID InputID, params *InputResponseCreateParams) (*InputResponse, error)
+	DeleteInputResponse(ctx context.Context, id InputResponseID) error
+	UpdateInputResponse(ctx context.Context, id InputResponseID, params *InputResponseUpdateParams) (*InputResponse, error)
 	FindResponsesForInput(ctx context.Context, inputID InputID) ([]*InputResponse, error)
-	CreateInputResponseForInput(ctx context.Context, inputID InputID, params *InputResponseCreateParams) (*InputResponse, error)
-	DeleteInputResponsesForInput(ctx context.Context, inputID InputID) error
+	FindInputResponsesForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*InputResponse, error)
 }
 
 type Link struct {
@@ -265,15 +255,12 @@ type Link struct {
 type LinkStable struct{}
 
 type LinkCreateParams struct {
-	MeshID             MeshID
-	FromAgentID        AgentID
-	FromAgentVersionID optional.Optional[AgentVersionID]
-	ToAgentID          AgentID
-	ToAgentVersionID   optional.Optional[AgentVersionID]
+	MeshVersionID      MeshVersionID
+	FromAgentVersionID AgentVersionID
+	ToAgentVersionID   AgentVersionID
 	Name               string
 	Description        optional.Optional[string]
 	TransfersControl   bool
-	Responses          optional.Optional[[]*LinkResponseCreateParams]
 }
 
 type LinkUpdateParams struct {
@@ -286,18 +273,13 @@ type LinkUpdateParams struct {
 
 type linkQueries interface {
 	Get(ctx context.Context, ID LinkID) (*Link, error)
+	GetDraftLinkByStableID(ctx context.Context, stableID LinkStableID) (*Link, error)
 	CreateLink(ctx context.Context, params *LinkCreateParams) (*Link, error)
-	DeleteLinkByUniqueKey(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID) (*Link, error)
-	DeleteLinkByStableID(ctx context.Context, stableID LinkStableID) (*Link, error)
+	DeleteLink(ctx context.Context, id LinkID) error
 	FindLinksForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error)
 	FindOutboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error)
 	FindInboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error)
-	UpdateLinkByUniqueKey(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, params *LinkUpdateParams) (*Link, error)
-	UpdateLinkByStableID(ctx context.Context, stableID LinkStableID, params *LinkUpdateParams) (*Link, error)
-	UpdateMeshLinkFromAgentVersions(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error
-	UpdateMeshLinkToAgentVersions(ctx context.Context, meshID MeshID, toAgentVersionID AgentVersionID, newAgentVersionID AgentVersionID) error
-	UpdateDraftAgentVersions(ctx context.Context, newAgentVersionID AgentVersionID) error
-	AgentVersionLinkCount(ctx context.Context, meshID MeshID, agentVersionID AgentVersionID) (int, error)
+	UpdateLink(ctx context.Context, id LinkID, params *LinkUpdateParams) (*Link, error)
 }
 
 type LinkResponse struct {
@@ -323,12 +305,11 @@ type LinkResponseUpdateParams struct {
 }
 
 type linkResponseQueries interface {
-	CreateLinkResponseForLink(ctx context.Context, linkID LinkID, params *LinkResponseCreateParams) (*LinkResponse, error)
-	DeleteLinkResponsesForLink(ctx context.Context, linkID LinkID) error
-	CreateLinkResponse(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, params *LinkResponseCreateParams) (*LinkResponse, error)
-	DeleteLinkResponse(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, linkResponseName string) error
-	UpdateLinkResponse(ctx context.Context, meshID MeshID, fromAgentVersionID AgentVersionID, toAgentVersionID AgentVersionID, linkResponseName string, params *LinkResponseUpdateParams) (*LinkResponse, error)
+	CreateLinkResponse(ctx context.Context, linkID LinkID, params *LinkResponseCreateParams) (*LinkResponse, error)
+	DeleteLinkResponse(ctx context.Context, id LinkResponseID) error
+	UpdateLinkResponse(ctx context.Context, id LinkResponseID, params *LinkResponseUpdateParams) (*LinkResponse, error)
 	FindResponsesForLink(ctx context.Context, linkID LinkID) ([]*LinkResponse, error)
+	FindLinkResponsesForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*LinkResponse, error)
 }
 
 type Mesh struct {
@@ -376,6 +357,7 @@ type meshVersionQueries interface {
 	GetMeshVersionByLabel(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
 	GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error)
 	GetMeshVersionByOrdinal(ctx context.Context, meshID MeshID, ordinal int) (*MeshVersion, error)
+	FindDraftMeshVersionsUsingAgent(ctx context.Context, agentID AgentID) ([]*MeshVersion, error)
 	FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[MeshVersion, int], error)
 	FindAllMeshVersionsCount(ctx context.Context, meshID MeshID, query optional.Optional[string]) (int, error)
 	UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error)

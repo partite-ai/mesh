@@ -278,6 +278,129 @@ func (q *generatedMeshVersionQueries) FindAllMeshVersionsCount(ctx context.Conte
 
 }
 
+func (q *generatedMeshVersionQueries) FindDraftMeshVersionsUsingAgent(ctx context.Context, agentID AgentID) ([]*MeshVersion, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM mesh_version mv "
+	sqlText__ += "WHERE mv.is_draft AND ( "
+	sqlText__ += "EXISTS ( "
+	sqlText__ += "SELECT 1 FROM input "
+	sqlText__ += "INNER JOIN agent_version av ON av.id = input.agent_version_id "
+	sqlText__ += "WHERE input.mesh_version_id = mv.id AND av.agent_id = "
+	sqlText__ += vars__.CreatePlaceholder("agent_id", converters.EntityIDValuer(agentID))
+	sqlText__ += " "
+	sqlText__ += ") "
+	sqlText__ += "OR EXISTS ( "
+	sqlText__ += "SELECT 1 FROM link "
+	sqlText__ += "INNER JOIN agent_version av ON av.id = link.from_agent_version_id OR av.id = link.to_agent_version_id "
+	sqlText__ += "WHERE link.mesh_version_id = mv.id AND av.agent_id = "
+	sqlText__ += vars__.CreatePlaceholder("agent_id", converters.EntityIDValuer(agentID))
+	sqlText__ += " "
+	sqlText__ += ") "
+	sqlText__ += ") "
+	sqlText__ += "ORDER BY mv.id; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*MeshVersion
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ MeshVersion
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.EntityIDScanner(&result__.ModelSetID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__5 := converters.OptionalScanner(&result__.Label, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "mesh_id":
+				targets__[i__] = cvt__1
+
+			case "model_set_id":
+				targets__[i__] = cvt__2
+
+			case "is_draft":
+				targets__[i__] = &result__.IsDraft
+
+			case "ordinal":
+				targets__[i__] = &result__.Ordinal
+
+			case "label":
+				targets__[i__] = cvt__5
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "updated_at":
+				targets__[i__] = &result__.UpdatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedMeshVersionQueries) GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

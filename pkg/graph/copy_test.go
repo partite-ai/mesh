@@ -173,6 +173,58 @@ func TestCopyMesh(t *testing.T) {
 	}
 }
 
+// A mesh whose second link ends at an older agent version than its first
+// link can be copied and frozen. SQLite returns the links by the agent
+// version they end at, so a link can come back before the one that reaches
+// its start.
+func TestCopyAndFreezeAMeshWhoseLaterLinkEndsAtAnOlderAgentVersion(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	set := testModelSet(t, txDB, "copy-order")
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	m := &mutationResolver{r}
+
+	a := copyTestAgent(t, ctx, m, "a", nil)
+	c := copyTestAgent(t, ctx, m, "c", nil)
+	b := copyTestAgent(t, ctx, m, "b", nil)
+	source, err := m.CreateMesh(ctx, model.NewMesh{
+		Name:       "source",
+		ModelSetID: set,
+		Inputs:     graphql.OmittableOf([]*model.NewMeshInput{{Name: "ask", AgentID: graphql.OmittableOf(&a.AgentID)}}),
+		Links: graphql.OmittableOf([]*model.NewMeshLink{
+			{Name: "consult", Description: "ask b", FromAgentID: graphql.OmittableOf(&a.AgentID), ToAgentID: graphql.OmittableOf(&b.AgentID), TransfersControl: true},
+			{Name: "escalate", Description: "ask c", FromAgentID: graphql.OmittableOf(&b.AgentID), ToAgentID: graphql.OmittableOf(&c.AgentID), TransfersControl: true},
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	copied, err := m.CopyMesh(ctx, source.MeshID)
+	if err != nil {
+		t.Fatalf("CopyMesh: %v", err)
+	}
+	if _, err := m.LabelMeshDraft(ctx, source.MeshID, "v1"); err != nil {
+		t.Fatalf("LabelMeshDraft: %v", err)
+	}
+	newDraft, err := r.meshVersionQueries.GetDraftMeshVersion(ctx, source.MeshID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []configuration.MeshVersionID{copied.ID, newDraft.ID} {
+		links, err := r.linkQueries.FindLinksForMeshVersion(ctx, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(links) != 2 {
+			t.Errorf("mesh version %v has %d links, want 2", version, len(links))
+		}
+	}
+}
+
 func mustLatest(t *testing.T, ctx context.Context, r *Resolver, agentID configuration.AgentID) configuration.AgentVersionID {
 	t.Helper()
 	av, err := r.agentVersionQueries.GetLatestAgentVersion(ctx, agentID)

@@ -7,23 +7,6 @@ INSERT INTO input_response (
     updated_at,
     created_at
 ) VALUES (
-    (SELECT id FROM input WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = :mesh_id AND is_draft = true) AND name = :input_name),
-    :name,
-    :description,
-    :message_type,
-    NOW(),
-    NOW()
-) RETURNING *;
-
--- name: CreateInputResponseForInput
-INSERT INTO input_response (
-    input_id,
-    name,
-    description,
-    message_type,
-    updated_at,
-    created_at
-) VALUES (
     :input_id,
     :name,
     :description,
@@ -33,13 +16,7 @@ INSERT INTO input_response (
 ) RETURNING *;
 
 -- name: DeleteInputResponse
-DELETE FROM input_response
-WHERE input_id = (SELECT id FROM input WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = :mesh_id AND is_draft = true) AND name = :input_name)
-  AND name = :input_response_name;
-
--- name: DeleteInputResponsesForInput
-DELETE FROM input_response
-WHERE input_id = :input_id;
+DELETE FROM input_response WHERE id = :id;
 
 -- name: UpdateInputResponse
 UPDATE input_response SET
@@ -56,10 +33,14 @@ UPDATE input_response SET
     --when :message_type.IsSet
     ,message_type = :message_type
     --endwhen
-WHERE 
-    input_id = (SELECT id FROM input WHERE mesh_version_id = (SELECT id FROM mesh_version WHERE mesh_id = :mesh_id AND is_draft = true) AND name = :input_name)
-    AND name = :input_response_name
+WHERE id = :id
 RETURNING *;
 
 -- name: FindResponsesForInput
 SELECT * FROM input_response WHERE input_id = :input_id ORDER BY id ASC;
+
+-- name: FindInputResponsesForMeshVersion
+SELECT input_response.* FROM input_response
+INNER JOIN input ON input.id = input_response.input_id
+WHERE input.mesh_version_id = :mesh_version_id
+ORDER BY input_response.id ASC;

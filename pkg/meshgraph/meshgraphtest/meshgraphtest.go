@@ -158,29 +158,29 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 	})
 	check(err)
 
-	_, err = configuration.NewInputQueries(db).CreateInput(ctx, &configuration.InputCreateParams{MeshID: supportMesh.ID, AgentID: triage.ID, Name: "support"})
+	meshVersion, err := configuration.NewMeshVersionQueries(db).GetDraftMeshVersion(ctx, supportMesh.ID)
+	check(err)
+	support, err := configuration.NewInputQueries(db).CreateInput(ctx, meshVersion.ID, "support", triageVersion.ID)
 	check(err)
 	inputResponses := configuration.NewInputResponseQueries(db)
 	for _, name := range []string{"answer", "escalate"} {
-		_, err = inputResponses.CreateInputResponse(ctx, supportMesh.ID, "support", &configuration.InputResponseCreateParams{Name: name, Description: "The " + name + ".", MessageType: anyMap()})
+		_, err = inputResponses.CreateInputResponse(ctx, support.ID, &configuration.InputResponseCreateParams{Name: name, Description: "The " + name + ".", MessageType: anyMap()})
 		check(err)
 	}
 	linkQueries := configuration.NewLinkQueries(db)
 	askBilling, err := linkQueries.CreateLink(ctx, &configuration.LinkCreateParams{
-		MeshID: supportMesh.ID, FromAgentID: triage.ID, ToAgentID: billing.ID, Name: "ask_billing", Description: optional.Of("Ask billing."),
+		MeshVersionID: meshVersion.ID, FromAgentVersionID: triageVersion.ID, ToAgentVersionID: billingVersion.ID, Name: "ask_billing", Description: optional.Of("Ask billing."),
 	})
 	check(err)
-	_, err = configuration.NewLinkResponseQueries(db).CreateLinkResponseForLink(ctx, askBilling.ID, &configuration.LinkResponseCreateParams{
+	_, err = configuration.NewLinkResponseQueries(db).CreateLinkResponse(ctx, askBilling.ID, &configuration.LinkResponseCreateParams{
 		Name: "billing_answer", Description: "What billing said.", MessageType: anyMap(),
 	})
 	check(err)
 	_, err = linkQueries.CreateLink(ctx, &configuration.LinkCreateParams{
-		MeshID: supportMesh.ID, FromAgentID: billing.ID, ToAgentID: triage.ID, Name: "hand_back", TransfersControl: true,
+		MeshVersionID: meshVersion.ID, FromAgentVersionID: billingVersion.ID, ToAgentVersionID: triageVersion.ID, Name: "hand_back", TransfersControl: true,
 	})
 	check(err)
 
-	meshVersion, err := configuration.NewMeshVersionQueries(db).GetDraftMeshVersion(ctx, supportMesh.ID)
-	check(err)
 	return meshVersion
 }
 
