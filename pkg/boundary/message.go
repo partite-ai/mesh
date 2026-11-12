@@ -100,7 +100,7 @@ func expressionEnd(s string) (int, error) {
 // render is the message with each embedded expression's value in its place:
 // a string as it is, anything else as JSON. An expression that fails, such as
 // one reading a claim the caller's token doesn't have, is ?.
-func (m *messageTemplate) render(vars map[string]any) string {
+func (m *messageTemplate) render(c *check, vars map[string]any) string {
 	if m == nil {
 		return ""
 	}
@@ -110,14 +110,14 @@ func (m *messageTemplate) render(vars map[string]any) string {
 			out.WriteString(part.text)
 			continue
 		}
-		out.WriteString(part.expression.text(vars))
+		out.WriteString(part.expression.text(c, vars))
 	}
 	return out.String()
 }
 
 // text is the expression's value as a message shows it.
-func (e *expression) text(vars map[string]any) string {
-	value, err := e.run(vars)
+func (e *expression) text(c *check, vars map[string]any) string {
+	value, err := e.run(c, vars)
 	if err != nil {
 		return "?"
 	}

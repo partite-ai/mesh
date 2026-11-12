@@ -50,15 +50,21 @@ func (s *BoundarySource) ResolveBoundaryTarget(ctx context.Context, meshVersionI
 	}
 	boundaries := make([]*boundary.Boundary, 0, len(stored.Boundaries))
 	for _, p := range stored.Boundaries {
-		compiled, err := s.compiled.Boundary(p.ID.ExternalRepresentation(), p.UpdatedAt, func() (*boundary.Definition, error) {
-			return s.ReadDefinition(ctx, p)
-		})
+		compiled, err := s.Compile(ctx, p)
 		if err != nil {
 			return boundary.Mesh{}, nil, boundary.CallerAttributes{}, nil, err
 		}
 		boundaries = append(boundaries, compiled)
 	}
 	return stored.Mesh, stored.Route, boundary.NewCallerAttributes(caller, accessPointID, stored.AccessPointTags), boundaries, nil
+}
+
+// Compile returns a stored boundary compiled. It is compiled once for each
+// time it is saved, and kept while the cache has room for it.
+func (s *BoundarySource) Compile(ctx context.Context, stored *configuration.Boundary) (*boundary.Boundary, error) {
+	return s.compiled.Boundary(stored.ID.ExternalRepresentation(), stored.UpdatedAt, func() (*boundary.Definition, error) {
+		return s.ReadDefinition(ctx, stored)
+	})
 }
 
 // StoredBoundaryTarget is a resolved boundary target with the boundaries

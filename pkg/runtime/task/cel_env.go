@@ -18,7 +18,7 @@ func newCELEnv(schema *serializable.TMap, opts ...cel.EnvOption) (*cel.Env, erro
 		cel.CustomTypeAdapter(typeAdapter{}),
 	}
 	for _, prop := range schema.Properties {
-		envOpts = append(envOpts, cel.Variable(prop.Name, celTypeFromSchemaType(prop.Type, "T_"+prop.Name)))
+		envOpts = append(envOpts, cel.Variable(prop.Name, provider.celType(prop.Type)))
 	}
 	return cel.NewEnv(append(envOpts, opts...)...)
 }

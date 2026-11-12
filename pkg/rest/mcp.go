@@ -149,7 +149,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if !existing {
 			decision, resp := a.boundaries.decideResponse(ctx, decisions, boundaryTarget, caller,
 				func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-					return boundary.CheckConversationCreate(boundaries, caller, mesh, route, boundaryConversation)
+					return boundary.CheckConversationCreate(ctx, boundaries, caller, mesh, route, boundaryConversation)
 				})
 			if resp != nil {
 				return mcpResolved{resp: resp}, nil
@@ -470,7 +470,7 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		}
 		decision, err := s.api.boundaries.decide(ctx, s.decisions, conversationTarget(convo), s.caller,
 			func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-				return boundary.CheckRequestCreate(boundaries, caller, mesh, route, convo.BoundaryConversation(), toolName, boundary.NewRequest(s.requestTags))
+				return boundary.CheckRequestCreate(ctx, boundaries, caller, mesh, route, convo.BoundaryConversation(), toolName, boundary.NewRequest(s.requestTags))
 			})
 		if err != nil {
 			return mcpToolRequest{}, err

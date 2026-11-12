@@ -127,7 +127,7 @@ func (c boundaryChecker) listedIntents(ctx context.Context, target boundaryTarge
 	if err != nil {
 		return nil, errors.Enhanced(err).WithUserMessage("error checking boundaries")
 	}
-	return boundary.ListedIntents(boundaries, attributes, mesh, route, conversation, request, intents), nil
+	return boundary.ListedIntents(ctx, boundaries, attributes, mesh, route, conversation, request, intents), nil
 }
 
 // decidedConversationOptions are what a conversation is created with that

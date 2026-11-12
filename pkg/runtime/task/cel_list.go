@@ -40,15 +40,18 @@ func (lv *listValue) ConvertToType(target ref.Type) ref.Val {
 	return types.NewErr("unsupported type conversion from 'list' to '%v'", target)
 }
 
+// Equal compares the list's items with another list's, as CEL compares
+// lists.
 func (lv *listValue) Equal(other ref.Val) ref.Val {
-	olv, ok := other.(*listValue)
-	if !ok {
-		return types.False
+	var err error
+	var items []ref.Val
+	for _, v := range lv.value.Items(&err) {
+		items = append(items, lv.adapter.NativeToValue(v))
 	}
-	if lv.value != olv.value {
-		return types.False
+	if err != nil {
+		return types.NewErr("%s", err.Error())
 	}
-	return types.True
+	return types.NewRefValList(lv.adapter, items).Equal(other)
 }
 
 func (lv *listValue) Type() ref.Type {

@@ -2,6 +2,7 @@ package boundary
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -120,9 +121,24 @@ type evaluatedRule struct {
 	enforced bool
 }
 
+// A check is one check of an action against boundaries: the context that
+// stops it, and how much of checkCostBudget its expressions have left.
+type check struct {
+	ctx       context.Context
+	remaining uint64
+	// nestedSizes are the nested sizes of the values its expressions
+	// compare, so each is measured once.
+	nestedSizes map[nestedValue]uint64
+}
+
+func newCheck(ctx context.Context) *check {
+	return &check{ctx: ctx, remaining: checkCostBudget, nestedSizes: map[nestedValue]uint64{}}
+}
+
 // evaluate checks action against boundaries, with vars. Every rule for the
 // action is evaluated, so the trace shows them all.
-func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decision {
+func evaluate(ctx context.Context, action Action, boundaries []*Boundary, vars map[string]any) *Decision {
+	c := newCheck(ctx)
 	decision := &Decision{
 		ID:         "rbpd_" + rand.Text(),
 		Action:     action,
@@ -156,7 +172,7 @@ func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decis
 			}
 			result := evaluatedRule{boundary: boundary, rule: rule, enforced: !trace.ReportOnly}
 
-			when, failed := rule.when.eval(vars)
+			when, failed := rule.when.eval(c, vars)
 			trace.When = when
 			result.refuses = !failed && when == true
 			result.failed = failed
@@ -165,14 +181,14 @@ func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decis
 		}
 	}
 
-	decideOutcome(decision, evaluated, vars)
+	decideOutcome(c, decision, evaluated, vars)
 	if decision.Refused() {
 		return decision
 	}
 
 	// The rules judged what the caller asked for. What modifications set is
 	// the system's own, so no rule refuses it.
-	if failed := modify(decision, ordered, maps.Clone(vars)); failed != nil {
+	if failed := modify(c, decision, ordered, maps.Clone(vars)); failed != nil {
 		decision.Outcome = Denied
 		decision.Reason = ReasonError
 		decision.Message = ""
@@ -186,7 +202,7 @@ func evaluate(action Action, boundaries []*Boundary, vars map[string]any) *Decis
 // first enforced rule that denies or fails denies; otherwise the first
 // enforced one that asks makes the call wait for approval; otherwise the
 // first report-only one says what would have happened.
-func decideOutcome(decision *Decision, evaluated []evaluatedRule, vars map[string]any) {
+func decideOutcome(c *check, decision *Decision, evaluated []evaluatedRule, vars map[string]any) {
 	// An expression that fails refuses, whatever the rule's effect.
 	denies := func(rule evaluatedRule) bool { return rule.failed || (rule.refuses && rule.rule.Effect == Deny) }
 	asks := func(rule evaluatedRule) bool { return !rule.failed && rule.refuses && rule.rule.Effect == Ask }
@@ -219,7 +235,7 @@ func decideOutcome(decision *Decision, evaluated []evaluatedRule, vars map[strin
 		decision.Reason = ReasonError
 	} else {
 		decision.Reason = ReasonRule
-		decision.Message = refused.rule.message.render(vars)
+		decision.Message = refused.rule.message.render(c, vars)
 	}
 }
 
@@ -228,7 +244,7 @@ func decideOutcome(decision *Decision, evaluated []evaluatedRule, vars map[strin
 // its boundary. Each sees the tags the ones before it
 // set. A report-only boundary makes none. It returns the trace of a
 // modification that failed, which refuses the action.
-func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *ModificationTrace {
+func modify(c *check, decision *Decision, boundaries []*Boundary, vars map[string]any) *ModificationTrace {
 	for _, boundary := range boundaries {
 		if boundary.ReportOnly {
 			continue
@@ -238,10 +254,10 @@ func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *Mo
 				continue
 			}
 			trace := ModificationTrace{Boundary: boundary.Name, Name: modification.Name}
-			when, failed := modification.when.eval(vars)
+			when, failed := modification.when.eval(c, vars)
 			trace.When = when
 			if !failed && when == true {
-				if err := modification.apply(decision, vars); err != nil {
+				if err := modification.apply(c, decision, vars); err != nil {
 					trace.Error = err.Error()
 					failed = true
 				} else {
@@ -260,7 +276,7 @@ func modify(decision *Decision, boundaries []*Boundary, vars map[string]any) *Mo
 // apply makes the modification's changes to decision and to vars, which the
 // next modification reads. Each expression reads vars as they were before
 // any change. A tag set to no values is removed.
-func (m *Modification) apply(decision *Decision, vars map[string]any) error {
+func (m *Modification) apply(c *check, decision *Decision, vars map[string]any) error {
 	target, setsTags := modifiedTags[m.Action]
 	var tags Tags
 	if setsTags && len(m.setTags) > 0 {
@@ -269,7 +285,7 @@ func (m *Modification) apply(decision *Decision, vars map[string]any) error {
 			tags = Tags{}
 		}
 		for _, name := range slices.Sorted(maps.Keys(m.setTags)) {
-			values, err := m.setTags[name].tagValues(vars)
+			values, err := m.setTags[name].tagValues(c, vars)
 			if err != nil {
 				return fmt.Errorf("set_tags %s: %w", name, err)
 			}
@@ -282,7 +298,7 @@ func (m *Modification) apply(decision *Decision, vars map[string]any) error {
 	}
 	var tracing any
 	if m.setTracing != nil {
-		value, failed := m.setTracing.eval(vars)
+		value, failed := m.setTracing.eval(c, vars)
 		if failed {
 			return fmt.Errorf("set_tracing: %v", value)
 		}
@@ -296,7 +312,7 @@ func (m *Modification) apply(decision *Decision, vars map[string]any) error {
 			arguments = map[string]any{}
 		}
 		for _, name := range slices.Sorted(maps.Keys(m.setArguments)) {
-			value, err := m.setArguments[name].jsonValue(vars)
+			value, err := m.setArguments[name].jsonValue(c, vars)
 			if err != nil {
 				return fmt.Errorf("set_arguments %s: %w", name, err)
 			}
@@ -328,8 +344,8 @@ func (m *Modification) apply(decision *Decision, vars map[string]any) error {
 }
 
 // jsonValue evaluates an expression that gives any JSON value.
-func (e *expression) jsonValue(vars map[string]any) (any, error) {
-	out, err := e.run(vars)
+func (e *expression) jsonValue(c *check, vars map[string]any) (any, error) {
+	out, err := e.run(c, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +404,8 @@ func jsonOf(value ref.Val) (any, error) {
 // modifications set on tool, in conversation answering request on mesh.
 // They are taken out of the tool when it is offered, and set when it is
 // called.
-func FixedArguments(boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, tool Tool) []string {
+func FixedArguments(ctx context.Context, boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, tool Tool) []string {
+	c := newCheck(ctx)
 	vars := map[string]any{
 		"mesh":         mesh,
 		"tool":         tool,
@@ -404,7 +421,7 @@ func FixedArguments(boundaries []*Boundary, mesh Mesh, conversation Conversation
 			if modification.Action != ToolCall {
 				continue
 			}
-			if when, failed := modification.when.eval(vars); failed || when != true {
+			if when, failed := modification.when.eval(c, vars); failed || when != true {
 				continue
 			}
 			for name := range modification.setArguments {
@@ -417,8 +434,8 @@ func FixedArguments(boundaries []*Boundary, mesh Mesh, conversation Conversation
 
 // tagValues evaluates an expression that gives a string or a list of
 // strings.
-func (e *expression) tagValues(vars map[string]any) ([]string, error) {
-	out, err := e.run(vars)
+func (e *expression) tagValues(c *check, vars map[string]any) ([]string, error) {
+	out, err := e.run(c, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -457,14 +474,16 @@ func withTags(v any, tags Tags) any {
 	return v
 }
 
-// run evaluates the expression with vars. A variable that is a nil pointer,
-// such as the route of a caller that names a mesh version directly, is null.
+// run evaluates the expression with vars, as part of check c. A variable that
+// is a nil pointer, such as the route of a caller that names a mesh version
+// directly, is null.
 //
 // It first estimates the most the expression can cost with these variables,
-// and refuses one over the limit without running it. CEL checks its cost
-// limit after each function returns, so a function such as replace could
-// otherwise build a result far over the limit first.
-func (e *expression) run(vars map[string]any) (ref.Val, error) {
+// and refuses one over the limit, or over what is left of the check's
+// budget, without running it. CEL checks its cost limit after each function
+// returns, so a function such as replace could otherwise build a result far
+// over the limit first.
+func (e *expression) run(c *check, vars map[string]any) (ref.Val, error) {
 	bound := make(map[string]any, len(vars))
 	for name, value := range vars {
 		if v := reflect.ValueOf(value); v.Kind() == reflect.Pointer && v.IsNil() {
@@ -472,24 +491,30 @@ func (e *expression) run(vars map[string]any) (ref.Val, error) {
 		}
 		bound[name] = value
 	}
-	estimate, err := e.env.EstimateCost(e.checked, inputCost{vars: bound})
+	estimate, err := e.env.EstimateCost(e.checked, inputCost{vars: bound, nestedSizes: c.nestedSizes})
 	if err != nil {
 		return nil, err
 	}
 	if estimate.Max > costLimit {
 		return nil, fmt.Errorf("could cost up to %d with these values, more than the limit of %d", estimate.Max, costLimit)
 	}
-	out, _, err := e.program.Eval(bound)
+	if estimate.Max > c.remaining {
+		return nil, fmt.Errorf("could cost up to %d with these values, more than the %d left of the check's budget of %d", estimate.Max, c.remaining, checkCostBudget)
+	}
+	out, details, err := e.program.ContextEval(c.ctx, bound)
+	if details != nil && details.ActualCost() != nil {
+		c.remaining -= min(*details.ActualCost(), c.remaining)
+	}
 	return out, err
 }
 
 // eval evaluates a boolean expression. A missing expression is true. It
 // returns the error message in place of the value when the expression fails.
-func (e *expression) eval(vars map[string]any) (any, bool) {
+func (e *expression) eval(c *check, vars map[string]any) (any, bool) {
 	if e == nil {
 		return true, false
 	}
-	out, err := e.run(vars)
+	out, err := e.run(c, vars)
 	if err != nil {
 		return "error: " + err.Error(), true
 	}

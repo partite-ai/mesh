@@ -408,3 +408,45 @@ func TestABoundaryWarnsOfUncheckedReads(t *testing.T) {
 		t.Errorf("warnings = %q, %v; want one about route", warnings, err)
 	}
 }
+
+// A boundary's warnings come from the boundary as it was compiled when last
+// saved, so reading them again compiles nothing.
+func TestABoundaryIsCompiledOnceEachTimeItIsSaved(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	created, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Boundary, error) {
+		return r.Mutation().CreateBoundary(ctx, supportOnly("support"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compile := func(stored *configuration.Boundary) *boundary.Boundary {
+		t.Helper()
+		compiled, err := inTx(t, txDB, func(ctx context.Context) (*boundary.Boundary, error) {
+			if _, err := r.Boundary().Warnings(ctx, stored); err != nil {
+				return nil, err
+			}
+			return r.boundarySource.Compile(ctx, stored)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return compiled
+	}
+	first := compile(created)
+	if again := compile(created); again != first {
+		t.Error("reading the boundary again compiled it again")
+	}
+
+	updated, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Boundary, error) {
+		return r.Mutation().UpdateBoundary(ctx, created.ID, model.UpdateBoundary{Description: strOf("changed")})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.UpdatedAt.After(created.UpdatedAt) {
+		t.Skip("the update kept the same time; nothing to compare")
+	}
+	if compile(updated) == first {
+		t.Error("the saved change was not compiled")
+	}
+}

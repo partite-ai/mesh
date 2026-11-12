@@ -18,6 +18,21 @@ import (
 // evaluation slow.
 const costLimit = 100_000
 
+// checkCostBudget bounds the work of one check across every expression it
+// runs, the equal of ten expressions at costLimit.
+const checkCostBudget = 10 * costLimit
+
+// programOptions are how every boundary expression is planned. Literals of
+// constants are built once, when the program is planned: CEL charges nothing
+// for constants, so a large literal inside a loop would otherwise be built
+// again on every iteration for free. A loop checks every 100 iterations
+// whether the check's context is done.
+var programOptions = []cel.ProgramOption{
+	cel.CostLimit(costLimit),
+	cel.EvalOptions(cel.OptOptimize),
+	cel.InterruptCheckFrequency(100),
+}
+
 // maxRules and maxModifications bound how many expressions a check runs for
 // one boundary, since each may cost up to costLimit.
 const (
@@ -464,7 +479,7 @@ func compile(env *cel.Env, source string) (*expression, error) {
 	if checked.OutputType() != cel.BoolType {
 		return nil, fmt.Errorf("must be true or false, not %s", checked.OutputType())
 	}
-	program, err := env.Program(checked, cel.CostLimit(costLimit))
+	program, err := env.Program(checked, programOptions...)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +501,7 @@ func compileTagValue(env *cel.Env, source string) (*expression, error) {
 	default:
 		return nil, fmt.Errorf("must be a string or a list of strings, not %s", checked.OutputType())
 	}
-	program, err := env.Program(checked, cel.CostLimit(costLimit))
+	program, err := env.Program(checked, programOptions...)
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +518,7 @@ func compileValue(env *cel.Env, source string) (*expression, error) {
 	if issues != nil && issues.Err() != nil {
 		return nil, errors.New(oneLine(issues.String()))
 	}
-	program, err := env.Program(checked, cel.CostLimit(costLimit))
+	program, err := env.Program(checked, programOptions...)
 	if err != nil {
 		return nil, err
 	}

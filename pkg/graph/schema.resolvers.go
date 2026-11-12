@@ -294,13 +294,14 @@ func (r *boundaryResolver) Modifications(ctx context.Context, obj *configuration
 
 // Warnings is the resolver for the warnings field.
 func (r *boundaryResolver) Warnings(ctx context.Context, obj *configuration.Boundary) ([]string, error) {
-	definition, err := r.boundaryDefinitions.Read(ctx, obj)
+	// A boundary is compiled once for each time it is saved, not each time
+	// it is read.
+	compiled, err := r.boundarySource.Compile(ctx, obj)
+	if definitionErr, ok := errors.AsType[*boundary.DefinitionError](err); ok {
+		return []string{definitionErr.Error()}, nil
+	}
 	if err != nil {
 		return nil, err
-	}
-	compiled, err := boundary.Compile(obj.ID.ExternalRepresentation(), definition)
-	if err != nil {
-		return []string{err.Error()}, nil
 	}
 	if compiled.Warnings == nil {
 		return []string{}, nil

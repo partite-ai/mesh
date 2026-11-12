@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/cel-go/checker"
 	"github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/overloads"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 )
@@ -19,6 +20,16 @@ import (
 // can't build a huge string first.
 type inputCost struct {
 	vars map[string]any
+	// nestedSizes are the check's nestedSize of each map or slice measured,
+	// shared by the expressions of one check.
+	nestedSizes map[nestedValue]uint64
+}
+
+// nestedValue is a map or slice whose nestedSize is kept: where it is held,
+// and its length, since slices of one array start at one place.
+type nestedValue struct {
+	pointer uintptr
+	length  int
 }
 
 // entries is a path element that reads the items of a list or the values of
@@ -43,6 +54,20 @@ func (c inputCost) EstimateSize(node checker.AstNode) *checker.SizeEstimate {
 
 func (c inputCost) EstimateCallCost(function, overloadID string, target *checker.AstNode, args []checker.AstNode) *checker.CallEstimate {
 	switch overloadID {
+	case overloads.Equals, overloads.NotEquals:
+		if len(args) != 2 {
+			return nil
+		}
+		return c.comparisonCost(args[0], args[1], 1)
+	case overloads.InList:
+		if len(args) != 2 {
+			return nil
+		}
+		items, ok := c.largestSize(args[1])
+		if !ok {
+			return nil
+		}
+		return c.comparisonCost(args[0], args[1], items)
 	case "list_only":
 		if target == nil {
 			return nil
@@ -63,6 +88,83 @@ func (c inputCost) EstimateCallCost(function, overloadID string, target *checker
 		return c.formatCost(*target, args[0])
 	}
 	return nil
+}
+
+// comparisonCost bounds comparing value with other times times. Comparing
+// two values reads at most what the smaller holds, at any depth. CEL charges
+// a list or a map by its entries alone, however much they hold. It returns
+// nil, leaving CEL's own estimate, when neither value is one it can find.
+func (c inputCost) comparisonCost(value, other checker.AstNode, times uint64) *checker.CallEstimate {
+	smallest := uint64(math.MaxUint64)
+	found := false
+	for _, node := range []checker.AstNode{value, other} {
+		values, ok := c.valuesAt(node.Path())
+		if !ok {
+			continue
+		}
+		var largest uint64
+		for _, v := range values {
+			largest = max(largest, c.nestedSize(v))
+		}
+		smallest = min(smallest, largest)
+		found = true
+	}
+	if !found {
+		return nil
+	}
+	times = max(times, 1)
+	if smallest > math.MaxUint64/times {
+		return &checker.CallEstimate{CostEstimate: checker.CostEstimate{Min: 1, Max: math.MaxUint64}}
+	}
+	return &checker.CallEstimate{CostEstimate: checker.CostEstimate{Min: 1, Max: smallest * times}}
+}
+
+// largestSize is the largest size, as size() reads it, of the values node can
+// be.
+func (c inputCost) largestSize(node checker.AstNode) (uint64, bool) {
+	if size := node.ComputedSize(); size != nil {
+		return size.Max, true
+	}
+	if size := c.EstimateSize(node); size != nil {
+		return size.Max, true
+	}
+	return 0, false
+}
+
+// nestedSize is how much comparing v with an equal value reads: one for v
+// and for each value it holds, at any depth, and a tenth of a string's
+// length, as CEL charges for comparing strings.
+func (c inputCost) nestedSize(v any) uint64 {
+	rv := plain(v)
+	switch {
+	case !rv.IsValid():
+		return 1
+	case rv.Kind() == reflect.String:
+		return 1 + uint64(rv.Len())/10
+	case rv.Kind() != reflect.Slice && rv.Kind() != reflect.Map:
+		return 1
+	}
+	if rv.Len() == 0 {
+		return 1
+	}
+	key := nestedValue{pointer: rv.Pointer(), length: rv.Len()}
+	if size, ok := c.nestedSizes[key]; ok {
+		return size
+	}
+	size := uint64(1)
+	if rv.Kind() == reflect.Slice {
+		for i := range rv.Len() {
+			size = addSizes(size, c.nestedSize(rv.Index(i).Interface()))
+		}
+	} else {
+		for iter := rv.MapRange(); iter.Next(); {
+			size = addSizes(size, addSizes(c.nestedSize(iter.Key().Interface()), c.nestedSize(iter.Value().Interface())))
+		}
+	}
+	if c.nestedSizes != nil {
+		c.nestedSizes[key] = size
+	}
+	return size
 }
 
 // formatCost bounds string.format(list). Each clause takes at least two

@@ -284,13 +284,13 @@ func (r *Resolver) explainBoundaryDecision(ctx context.Context, input model.Boun
 	request := boundary.Request{Tags: boundary.TagMap(input.RequestTags.Value())}
 	switch input.Action {
 	case model.BoundaryActionConversationCreate:
-		return boundary.CheckConversationCreate(boundaries, attributes, mesh, route, conversation), nil
+		return boundary.CheckConversationCreate(ctx, boundaries, attributes, mesh, route, conversation), nil
 	case model.BoundaryActionRequestCreate:
 		intent := ""
 		if name := input.Intent.Value(); name != nil {
 			intent = *name
 		}
-		return boundary.CheckRequestCreate(boundaries, attributes, mesh, route, conversation, intent, request), nil
+		return boundary.CheckRequestCreate(ctx, boundaries, attributes, mesh, route, conversation, intent, request), nil
 	case model.BoundaryActionToolCall:
 		tool, err := r.explainedTool(ctx, input.Tool.Value())
 		if err != nil {
@@ -300,13 +300,13 @@ func (r *Resolver) explainBoundaryDecision(ctx context.Context, input model.Boun
 		if input.Arguments.Value() != nil && !ok {
 			return nil, validationError("arguments must be a JSON object")
 		}
-		return boundary.CheckToolCall(boundaries, mesh, conversation, request, tool, boundary.NewJSONObject(arguments)), nil
+		return boundary.CheckToolCall(ctx, boundaries, mesh, conversation, request, tool, boundary.NewJSONObject(arguments)), nil
 	}
 	provided, err := r.explainedProvided(ctx, input)
 	if err != nil {
 		return nil, err
 	}
-	return boundary.CheckProvide(boundaries, mesh, conversation, request, provided), nil
+	return boundary.CheckProvide(ctx, boundaries, mesh, conversation, request, provided), nil
 }
 
 // explainedProvided is what an action that provides an agent something is

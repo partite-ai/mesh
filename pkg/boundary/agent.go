@@ -103,7 +103,7 @@ func (p contextProvider) PrepareAgentContext(ctx context.Context, convo conversa
 	}
 	allowed := func(provided Provided) bool {
 		s := p.scope
-		return !CheckProvide(s.boundaries, s.mesh, s.conversation, req, provided).Refused()
+		return !CheckProvide(ctx, s.boundaries, s.mesh, s.conversation, req, provided).Refused()
 	}
 	contexts := make(agentcontext.Contexts, 0, len(p.sources))
 	for _, source := range p.sources {
@@ -143,7 +143,7 @@ func (c fixedArgumentsContext) ToolDefinitions(ctx context.Context) ([]*external
 			return nil, err
 		}
 		s := c.scope
-		fixed := FixedArguments(s.boundaries, s.mesh, s.conversation, c.request, tool)
+		fixed := FixedArguments(ctx, s.boundaries, s.mesh, s.conversation, c.request, tool)
 		if len(fixed) == 0 {
 			offered = append(offered, def)
 			continue
@@ -276,7 +276,7 @@ func (e toolExecutor) check(ctx context.Context, call *externaltool.CallRequest,
 		return nil, err
 	}
 
-	decision := CheckToolCall(s.boundaries, s.mesh, s.conversation, req, tool, arguments)
+	decision := CheckToolCall(ctx, s.boundaries, s.mesh, s.conversation, req, tool, arguments)
 	if decision.Outcome == Denied {
 		return refusedCall{recorder: s.decisions, decision: decision}, nil
 	}

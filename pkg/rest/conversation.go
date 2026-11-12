@@ -248,7 +248,7 @@ func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *htt
 		newConversation := newConversationAttributes(&body.newConversationSettings)
 		decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
 			func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-				return boundary.CheckConversationCreate(boundaries, caller, mesh, route, newConversation)
+				return boundary.CheckConversationCreate(r.Context(), boundaries, caller, mesh, route, newConversation)
 			})
 		if resp != nil {
 			return nil, resp
@@ -358,7 +358,7 @@ func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runt
 	caller := boundary.CallerFromContext(r.Context())
 	decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
 		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-			return boundary.CheckRequestCreate(boundaries, caller, mesh, route, convo.BoundaryConversation(), intentName, boundary.NewRequest(tags))
+			return boundary.CheckRequestCreate(r.Context(), boundaries, caller, mesh, route, convo.BoundaryConversation(), intentName, boundary.NewRequest(tags))
 		})
 	if resp != nil {
 		return "", resp

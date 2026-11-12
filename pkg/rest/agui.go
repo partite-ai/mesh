@@ -426,7 +426,7 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 	caller := boundary.CallerFromContext(r.Context())
 	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
 		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-			return boundary.CheckRequestCreate(boundaries, caller, mesh, route, convo.BoundaryConversation(), intent.Name, boundary.NewRequest(requestTags))
+			return boundary.CheckRequestCreate(ctx, boundaries, caller, mesh, route, convo.BoundaryConversation(), intent.Name, boundary.NewRequest(requestTags))
 		})
 	if err != nil {
 		return nil, err
@@ -723,7 +723,7 @@ func (a *AGUIAPI) threadConversation(r *http.Request, target pathTarget, threadI
 	attributes.ExternalID = threadID
 	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), boundaryTarget, caller,
 		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-			return boundary.CheckConversationCreate(boundaries, caller, mesh, route, attributes)
+			return boundary.CheckConversationCreate(ctx, boundaries, caller, mesh, route, attributes)
 		})
 	if err != nil {
 		return nil, nil, err

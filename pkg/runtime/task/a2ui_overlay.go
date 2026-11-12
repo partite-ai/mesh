@@ -206,7 +206,10 @@ func evalOverlay(env *cel.Env, expr string, vars map[string]any) (any, bool, err
 	if issues != nil && issues.Err() != nil {
 		return nil, false, issues.Err()
 	}
-	prg, err := env.Program(ast, cel.CostLimit(overlayCostLimit))
+	// OptOptimize builds a literal of constants once, when the program is
+	// planned. CEL charges nothing for constants, so a large literal inside a
+	// loop would otherwise be built again on every iteration for free.
+	prg, err := env.Program(ast, cel.CostLimit(overlayCostLimit), cel.EvalOptions(cel.OptOptimize))
 	if err != nil {
 		return nil, false, err
 	}

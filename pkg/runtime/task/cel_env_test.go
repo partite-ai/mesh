@@ -202,3 +202,69 @@ func TestCELListIterationThatStopsEarlyFinishes(t *testing.T) {
 		t.Errorf("%d reads of the list are still running", n)
 	}
 }
+
+// Lists and maps of the input compare by what they hold, on either side of
+// ==, as CEL's own lists and maps do.
+func TestCELEnvComparesListsAndMapsByContent(t *testing.T) {
+	schema := &serializable.TMap{Properties: serializable.TProperties{
+		{Name: "tags", Type: &serializable.TList{Items: &serializable.TString{}}},
+		{Name: "other", Type: &serializable.TList{Items: &serializable.TString{}}},
+		{Name: "empty", Type: &serializable.TList{Items: &serializable.TString{}}},
+		{Name: "obj", Type: &serializable.TMap{Properties: serializable.TProperties{{Name: "a", Type: &serializable.TString{}}}}},
+		// A property with no type is dyn, so it compares with map literals.
+		{Name: "any"},
+	}}
+	vars := map[string]any{
+		"tags":  serializable.NewList(serializable.VString("a"), serializable.VString("b")),
+		"other": serializable.NewList(serializable.VString("a"), serializable.VString("b")),
+		"empty": serializable.NewList[serializable.Value](),
+		"obj":   serializable.NewMap(serializable.ObjectProperty{Key: "a", Value: serializable.VString("x")}),
+		"any":   serializable.NewMap(serializable.ObjectProperty{Key: "a", Value: serializable.VString("x")}),
+	}
+	for expr, want := range map[string]bool{
+		`tags == ["a", "b"]`:      true,
+		`["a", "b"] == tags`:      true,
+		`tags == other`:           true,
+		`tags == ["a"]`:           false,
+		`tags == []`:              false,
+		`empty == []`:             true,
+		`[] == empty`:             true,
+		`obj == obj`:              true,
+		`any == {"a": "x"}`:       true,
+		`{"a": "x"} == any`:       true,
+		`any == {"a": "y"}`:       false,
+		`"a" in any`:              true,
+		`any.size() == 1`:         true,
+		`any.exists(k, k == "a")`: true,
+	} {
+		if got := evalCEL(t, schema, expr, vars); got != want {
+			t.Errorf("%s = %v, want %v", expr, got, want)
+		}
+	}
+}
+
+// Nested object types are named by the path to them. A nested a.b and a
+// property a_b would get the same name, so one gets a number, and each is
+// checked against its own fields.
+func TestCELEnvNamesNestedObjectTypesApart(t *testing.T) {
+	schema := &serializable.TMap{Properties: serializable.TProperties{
+		{Name: "input", Type: &serializable.TMap{Properties: serializable.TProperties{
+			{Name: "a", Type: &serializable.TMap{Properties: serializable.TProperties{
+				{Name: "b", Type: &serializable.TMap{Properties: serializable.TProperties{{Name: "inner", Type: &serializable.TString{}}}}},
+			}}},
+			{Name: "a_b", Type: &serializable.TMap{Properties: serializable.TProperties{{Name: "count", Type: &serializable.TNumber[serializable.VInt]{}}}}},
+		}}},
+	}}
+	vars := map[string]any{"input": serializable.NewMap(
+		serializable.ObjectProperty{Key: "a", Value: serializable.NewMap(serializable.ObjectProperty{Key: "b", Value: serializable.NewMap(
+			serializable.ObjectProperty{Key: "inner", Value: serializable.VString("x")},
+		)})},
+		serializable.ObjectProperty{Key: "a_b", Value: serializable.NewMap(serializable.ObjectProperty{Key: "count", Value: serializable.VInt(2)})},
+	)}
+	if got := evalCEL(t, schema, `input.a.b.inner == "x"`, vars); got != true {
+		t.Errorf("input.a.b.inner = %v, want true", got)
+	}
+	if got := evalCEL(t, schema, `input.a_b.count + 1 == 3`, vars); got != true {
+		t.Errorf("input.a_b.count + 1 == 3 = %v, want true", got)
+	}
+}

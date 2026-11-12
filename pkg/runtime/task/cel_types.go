@@ -13,6 +13,8 @@ import (
 type typeProvider struct {
 	*types.Registry
 	objectTypes map[string]*serializable.TMap
+	// typeNames is the name of each object type of the schema.
+	typeNames map[*serializable.TMap]string
 }
 
 var _ types.Provider = &typeProvider{}
@@ -22,20 +24,31 @@ func newTypeProvider(root *serializable.TMap) (*typeProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	objectTypes := make(map[string]*serializable.TMap)
-	buildObjectTypeMap(root, "T", objectTypes)
-	return &typeProvider{Registry: registry, objectTypes: objectTypes}, nil
+	p := &typeProvider{Registry: registry, objectTypes: map[string]*serializable.TMap{}, typeNames: map[*serializable.TMap]string{}}
+	p.nameObjectTypes(root, "T")
+	return p, nil
 }
 
-func buildObjectTypeMap(m serializable.Type, typeName string, objectTypes map[string]*serializable.TMap) {
+// nameObjectTypes names each object type in m by the path of property names
+// that leads to it. Two paths can give one name, such as a.b and a_b, so a
+// name already taken gets a number.
+func (p *typeProvider) nameObjectTypes(m serializable.Type, path string) {
 	switch t := m.(type) {
 	case *serializable.TMap:
-		objectTypes[typeName] = t
+		if _, named := p.typeNames[t]; named {
+			return
+		}
+		name := path
+		for n := 2; p.objectTypes[name] != nil; n++ {
+			name = fmt.Sprintf("%s_%d", path, n)
+		}
+		p.objectTypes[name] = t
+		p.typeNames[t] = name
 		for _, property := range t.Properties {
-			buildObjectTypeMap(property.Type, typeName+"_"+property.Name, objectTypes)
+			p.nameObjectTypes(property.Type, path+"_"+property.Name)
 		}
 	case *serializable.TList:
-		buildObjectTypeMap(t.Items, typeName, objectTypes)
+		p.nameObjectTypes(t.Items, path)
 	}
 }
 func (p *typeProvider) FindIdent(identName string) (ref.Val, bool) {
@@ -66,7 +79,7 @@ func (p *typeProvider) FindStructFieldType(structType, fieldName string) (*types
 	if t, ok := p.objectTypes[structType]; ok {
 		if f := t.Properties.Get(fieldName); f != nil {
 			return &types.FieldType{
-				Type: celTypeFromSchemaType(f.Type, structType+"_"+fieldName),
+				Type: p.celType(f.Type),
 				IsSet: func(target any) bool {
 					if target, ok := target.(serializable.VMap); ok {
 						_, ok := target.Get(fieldName)
@@ -98,7 +111,8 @@ func (p *typeProvider) NewValue(structType string, fields map[string]ref.Val) re
 	return p.Registry.NewValue(structType, fields)
 }
 
-func celTypeFromSchemaType(st serializable.Type, namePrefix string) *types.Type {
+// celType is the CEL type of a type of the schema.
+func (p *typeProvider) celType(st serializable.Type) *types.Type {
 	switch st := st.(type) {
 	case *serializable.TString:
 		return types.StringType
@@ -109,9 +123,9 @@ func celTypeFromSchemaType(st serializable.Type, namePrefix string) *types.Type 
 	case *serializable.TNumber[serializable.VFloat]:
 		return types.DoubleType
 	case *serializable.TList:
-		return types.NewListType(celTypeFromSchemaType(st.Items, namePrefix))
+		return types.NewListType(p.celType(st.Items))
 	case *serializable.TMap:
-		return types.NewObjectType(namePrefix)
+		return types.NewObjectType(p.typeNames[st])
 	default:
 		return types.DynType
 	}

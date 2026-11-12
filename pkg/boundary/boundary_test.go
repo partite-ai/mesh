@@ -1,6 +1,7 @@
 package boundary
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -147,13 +148,13 @@ func (s *scenario) check(boundaries []*Boundary) *Decision {
 	caller := NewCallerAttributes(s.Caller, "", nil)
 	switch s.Action {
 	case ConversationCreate:
-		return CheckConversationCreate(boundaries, caller, s.Mesh, nil, s.Conversation)
+		return CheckConversationCreate(context.Background(), boundaries, caller, s.Mesh, nil, s.Conversation)
 	case RequestCreate:
-		return CheckRequestCreate(boundaries, caller, s.Mesh, nil, s.Conversation, s.Intent.Name, s.Request)
+		return CheckRequestCreate(context.Background(), boundaries, caller, s.Mesh, nil, s.Conversation, s.Intent.Name, s.Request)
 	case ToolCall:
-		return CheckToolCall(boundaries, s.Mesh, s.Conversation, s.Request, s.Tool, NewJSONObject(s.Arguments))
+		return CheckToolCall(context.Background(), boundaries, s.Mesh, s.Conversation, s.Request, s.Tool, NewJSONObject(s.Arguments))
 	}
-	return CheckProvide(boundaries, s.Mesh, s.Conversation, s.Request, s.Provided)
+	return CheckProvide(context.Background(), boundaries, s.Mesh, s.Conversation, s.Request, s.Provided)
 }
 
 func supportInput(action Action) *scenario {
@@ -300,7 +301,7 @@ rules:
 	boundaries := []*Boundary{boundary}
 	input := supportInput(RequestCreate)
 	list := func(request Request) []string {
-		return ListedIntents(boundaries, NewCallerAttributes(input.Caller, "", nil), input.Mesh, nil, input.Conversation, request, []string{"chat"})
+		return ListedIntents(t.Context(), boundaries, NewCallerAttributes(input.Caller, "", nil), input.Mesh, nil, input.Conversation, request, []string{"chat"})
 	}
 	if listed := list(Request{Tags: Tags{"ticket": {"T-1"}}}); !slices.Equal(listed, []string{"chat"}) {
 		t.Errorf("with a ticket: listed %v, want chat", listed)
@@ -366,7 +367,7 @@ rules:
 func TestListedIntents(t *testing.T) {
 	boundaries := []*Boundary{mustCompile(t, supportPortal)}
 	input := supportInput(RequestCreate)
-	listed := ListedIntents(boundaries, NewCallerAttributes(input.Caller, "", nil), input.Mesh, nil, input.Conversation, Request{Tags: Tags{}}, []string{"chat", "admin_report"})
+	listed := ListedIntents(t.Context(), boundaries, NewCallerAttributes(input.Caller, "", nil), input.Mesh, nil, input.Conversation, Request{Tags: Tags{}}, []string{"chat", "admin_report"})
 	if !slices.Equal(listed, []string{"chat"}) {
 		t.Errorf("listed %v, want only chat for an agent", listed)
 	}
@@ -508,7 +509,7 @@ rules:
 	boundaries := []*Boundary{boundary}
 	caller := Caller{Kind: CallerAccessPoint, AccessPointID: "ap1"}
 	check := func(tags []*common.Tag) *Decision {
-		return CheckRequestCreate(boundaries, NewCallerAttributes(caller, caller.AccessPointID, tags), Mesh{}, nil, Conversation{}, "chat", Request{})
+		return CheckRequestCreate(context.Background(), boundaries, NewCallerAttributes(caller, caller.AccessPointID, tags), Mesh{}, nil, Conversation{}, "chat", Request{})
 	}
 	if d := check([]*common.Tag{{Name: "tier", Value: "free"}}); !d.Refused() {
 		t.Errorf("free tier: %s, want deny", d.Outcome)
@@ -710,10 +711,10 @@ rules:
 	if d.Outcome != Allowed || d.Arguments["currency"] != "EUR" || d.Arguments["amount"] != 5.0 {
 		t.Errorf("decision %s with %v", d.Outcome, d.Arguments)
 	}
-	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, Conversation{}, Request{}, input.Tool); !slices.Equal(fixed, []string{"currency"}) {
+	if fixed := FixedArguments(t.Context(), []*Boundary{boundary}, Mesh{}, Conversation{}, Request{}, input.Tool); !slices.Equal(fixed, []string{"currency"}) {
 		t.Errorf("fixed %v, want currency", fixed)
 	}
-	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, Conversation{}, Request{}, ClientTaskTool("lookup")); len(fixed) != 0 {
+	if fixed := FixedArguments(t.Context(), []*Boundary{boundary}, Mesh{}, Conversation{}, Request{}, ClientTaskTool("lookup")); len(fixed) != 0 {
 		t.Errorf("another tool has fixed %v", fixed)
 	}
 }
@@ -873,7 +874,7 @@ func TestMissingValuesReadAsMissing(t *testing.T) {
 			t.Errorf("%s: %v", tc.source, err)
 			continue
 		}
-		if got, _ := compiled.eval(tc.vars); got != tc.want {
+		if got, _ := compiled.eval(newCheck(t.Context()), tc.vars); got != tc.want {
 			t.Errorf("%s with route %v: %v, want %v", tc.source, tc.vars["route"], got, tc.want)
 		}
 	}
@@ -884,7 +885,7 @@ func TestMissingValuesReadAsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, failed := compiled.eval(noRoute); !failed {
+	if _, failed := compiled.eval(newCheck(t.Context()), noRoute); !failed {
 		t.Error("reading the name of a missing route didn't fail")
 	}
 }
@@ -904,7 +905,7 @@ func TestOnlyReadsTheOneValueOfAList(t *testing.T) {
 		{[]string{"acme", "globex"}, nil},
 	} {
 		vars := map[string]any{"mesh": Mesh{}, "route": (*Route)(nil), "caller": CallerAttributes{}, "conversation": Conversation{Tags: Tags{"tenant": tc.tenants}}}
-		got, err := compiled.jsonValue(vars)
+		got, err := compiled.jsonValue(newCheck(t.Context()), vars)
 		if tc.want == nil {
 			if err == nil {
 				t.Errorf("%v: got %v, want a failure", tc.tenants, got)

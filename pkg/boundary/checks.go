@@ -1,9 +1,11 @@
 package boundary
 
+import "context"
+
 // CheckConversationCreate decides whether caller may create conversation on
 // mesh, through route when there is one, and what tags it gets.
-func CheckConversationCreate(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation) *Decision {
-	return evaluate(ConversationCreate, boundaries, map[string]any{
+func CheckConversationCreate(ctx context.Context, boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation) *Decision {
+	return evaluate(ctx, ConversationCreate, boundaries, map[string]any{
 		"mesh":         mesh,
 		"route":        route,
 		"conversation": conversation,
@@ -13,8 +15,8 @@ func CheckConversationCreate(boundaries []*Boundary, caller CallerAttributes, me
 
 // CheckRequestCreate decides whether caller may add request, for intent, to
 // conversation on mesh, and what tags it gets.
-func CheckRequestCreate(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation, intent string, request Request) *Decision {
-	return evaluate(RequestCreate, boundaries, map[string]any{
+func CheckRequestCreate(ctx context.Context, boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation, intent string, request Request) *Decision {
+	return evaluate(ctx, RequestCreate, boundaries, map[string]any{
 		"mesh":         mesh,
 		"route":        route,
 		"intent":       Intent{Name: intent},
@@ -26,10 +28,10 @@ func CheckRequestCreate(boundaries []*Boundary, caller CallerAttributes, mesh Me
 
 // ListedIntents returns the intents, in order, for which CheckRequestCreate
 // allows request.
-func ListedIntents(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation, request Request, intents []string) []string {
+func ListedIntents(ctx context.Context, boundaries []*Boundary, caller CallerAttributes, mesh Mesh, route *Route, conversation Conversation, request Request, intents []string) []string {
 	listed := make([]string, 0, len(intents))
 	for _, intent := range intents {
-		if !CheckRequestCreate(boundaries, caller, mesh, route, conversation, intent, request).Refused() {
+		if !CheckRequestCreate(ctx, boundaries, caller, mesh, route, conversation, intent, request).Refused() {
 			listed = append(listed, intent)
 		}
 	}
@@ -38,9 +40,9 @@ func ListedIntents(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, r
 
 // CheckProvide decides whether an agent answering request in conversation on
 // mesh may be provided provided.
-func CheckProvide(boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, provided Provided) *Decision {
+func CheckProvide(ctx context.Context, boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, provided Provided) *Decision {
 	action, name := provided.providedAs()
-	return evaluate(action, boundaries, map[string]any{
+	return evaluate(ctx, action, boundaries, map[string]any{
 		"mesh":         mesh,
 		name:           provided,
 		"conversation": conversation,
@@ -50,8 +52,8 @@ func CheckProvide(boundaries []*Boundary, mesh Mesh, conversation Conversation, 
 
 // CheckToolCall decides whether an agent answering request in conversation on
 // mesh may call tool with arguments.
-func CheckToolCall(boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, tool Tool, arguments JSONObject) *Decision {
-	return evaluate(ToolCall, boundaries, map[string]any{
+func CheckToolCall(ctx context.Context, boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, tool Tool, arguments JSONObject) *Decision {
+	return evaluate(ctx, ToolCall, boundaries, map[string]any{
 		"mesh":         mesh,
 		"tool":         tool,
 		"arguments":    arguments,

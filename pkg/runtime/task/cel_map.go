@@ -17,7 +17,7 @@ type mapValue struct {
 
 var _ ref.Val = &mapValue{}
 var _ traits.FieldTester = &mapValue{}
-var _ traits.Indexer = &mapValue{}
+var _ traits.Mapper = &mapValue{}
 
 func (mv *mapValue) ConvertToNative(target reflect.Type) (interface{}, error) {
 	if reflect.TypeFor[serializable.VMap]().AssignableTo(target) {
@@ -37,15 +37,47 @@ func (mv *mapValue) ConvertToType(target ref.Type) ref.Val {
 	return types.NewErr("unsupported type conversion from 'map' to '%v'", target)
 }
 
+// Equal compares the map's entries with another map's, as CEL compares
+// maps.
 func (mv *mapValue) Equal(other ref.Val) ref.Val {
-	omv, ok := other.(*mapValue)
+	entries := map[ref.Val]ref.Val{}
+	for key, value := range mv.value.Items() {
+		entries[types.String(key)] = mv.adapter.NativeToValue(value)
+	}
+	return types.NewRefValMap(mv.adapter, entries).Equal(other)
+}
+
+func (mv *mapValue) Contains(key ref.Val) ref.Val {
+	_, found := mv.Find(key)
+	return types.Bool(found)
+}
+
+func (mv *mapValue) Find(key ref.Val) (ref.Val, bool) {
+	name, ok := key.(types.String)
 	if !ok {
-		return types.False
+		return nil, false
 	}
-	if mv.value != omv.value {
-		return types.False
+	value, found := mv.value.Get(string(name))
+	if !found {
+		return nil, false
 	}
-	return types.True
+	return mv.adapter.NativeToValue(value), true
+}
+
+func (mv *mapValue) Iterator() traits.Iterator {
+	var keys []ref.Val
+	for key := range mv.value.Items() {
+		keys = append(keys, types.String(key))
+	}
+	return types.NewRefValList(mv.adapter, keys).Iterator()
+}
+
+func (mv *mapValue) Size() ref.Val {
+	n := 0
+	for range mv.value.Items() {
+		n++
+	}
+	return types.Int(n)
 }
 
 func (mv *mapValue) Type() ref.Type {
