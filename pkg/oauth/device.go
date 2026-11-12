@@ -100,6 +100,11 @@ func BeginDeviceAuthorization(
 	if resp.Expiry.IsZero() || resp.Expiry.After(pollUntil) {
 		resp.Expiry = pollUntil
 	}
+	// An interval that isn't positive gets the RFC 8628 default of 5 seconds.
+	// The provider chooses it, and polling with a negative one panics.
+	if resp.Interval <= 0 {
+		resp.Interval = 5
+	}
 
 	// Detached context for the poller — request cancellation shouldn't
 	// terminate the in-flight flow (the user may take minutes to authorize

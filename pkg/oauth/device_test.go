@@ -65,3 +65,50 @@ func TestADeviceFlowStopsWhenItsExchangeWouldExpire(t *testing.T) {
 		})
 	}
 }
+
+// grantingProvider is a device-flow provider that answers the first poll with
+// a token, and grants device codes with the polling interval interval.
+type grantingProvider struct {
+	interval string
+}
+
+func (p grantingProvider) RoundTrip(req *http.Request) (*http.Response, error) {
+	body := `{"access_token":"t","token_type":"Bearer"}`
+	if req.URL.Path == "/device" {
+		body = `{"device_code":"d","user_code":"U","verification_uri":"https://example.com/device","interval":` + p.interval + `}`
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    req,
+	}, nil
+}
+
+// A provider that asks for a polling interval that isn't positive is polled
+// every 5 seconds, the RFC 8628 default, rather than taking the process down.
+func TestADeviceFlowPollsADefaultIntervalWhenTheProviderGivesNoneThatWorks(t *testing.T) {
+	for _, interval := range []string{"0", "-5"} {
+		t.Run(interval, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := oauth.NewMemExchangeStore()
+				defer store.Close()
+				info, err := oauth.BeginDeviceAuthorization(t.Context(), &http.Client{Transport: grantingProvider{interval}}, store, &oauth.DeviceAuthRequest{
+					TokenURL: "https://provider.example/token", DeviceAuthURL: "https://provider.example/device", ClientID: "c",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Interval != 5*time.Second {
+					t.Errorf("interval = %v, want 5s", info.Interval)
+				}
+
+				time.Sleep(5 * time.Second)
+				synctest.Wait()
+				if done, message, err := store.Status(t.Context(), info.ExchangeID); !done || message != "" || err != nil {
+					t.Fatalf("after one interval: done %v, message %q, err %v; want the token granted", done, message, err)
+				}
+			})
+		})
+	}
+}
