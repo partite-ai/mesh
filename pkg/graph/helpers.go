@@ -16,11 +16,9 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/graph/model"
-	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	credentials "github.com/partite-ai/particles/credentials"
 	prt "github.com/partite-ai/particles/runtime"
@@ -1109,44 +1107,18 @@ func stringSliceSetEqual(a, b []string) bool {
 	return true
 }
 
-// With exclude set, traces match by a request not in ids.
-type requestStatusMatch struct {
-	ids     modelg.InValues
-	exclude bool
-}
-
-// Traces store only the encrypted external request ID, so the status filter can't join to
-// conversation_request in SQL. COMPLETE is matched as neither ACTIVE nor CANCELLED, because a list of
-// complete requests would grow with all traffic.
-func (r *queryResolver) requestIDsByStatus(ctx context.Context, status model.RequestStatus) (requestStatusMatch, error) {
-	var statuses []conversation.ConversationRequestStatus
-	exclude := false
+// traceRequestStatusOf is the trace request status that matches a GraphQL
+// request status.
+func traceRequestStatusOf(status model.RequestStatus) (trace.TraceRequestStatus, error) {
 	switch status {
 	case model.RequestStatusActive:
-		statuses = []conversation.ConversationRequestStatus{conversation.ConversationRequestStatusActive}
+		return trace.TraceRequestStatusActive, nil
 	case model.RequestStatusCancelled:
-		statuses = []conversation.ConversationRequestStatus{conversation.ConversationRequestStatusCancelled}
+		return trace.TraceRequestStatusCancelled, nil
 	case model.RequestStatusComplete:
-		statuses = []conversation.ConversationRequestStatus{
-			conversation.ConversationRequestStatusActive,
-			conversation.ConversationRequestStatusCancelled,
-		}
-		exclude = true
-	default:
-		return requestStatusMatch{}, fmt.Errorf("unknown request status %s", status)
+		return trace.TraceRequestStatusComplete, nil
 	}
-	ids := modelg.InValues{}
-	for _, s := range statuses {
-		rows, err := log.Check(r.conversationRequestQueries.FindRequestIDsByStatus(ctx, s)).
-			LogError(ctx, "failed to find requests by status")
-		if err != nil {
-			return requestStatusMatch{}, err
-		}
-		for _, row := range rows {
-			ids = append(ids, row.ID.ExternalRepresentation())
-		}
-	}
-	return requestStatusMatch{ids: ids, exclude: exclude}, nil
+	return "", fmt.Errorf("unknown request status %s", status)
 }
 
 // installedParticleCredentialOwner is the credential owner of an installed

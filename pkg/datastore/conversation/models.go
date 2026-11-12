@@ -161,12 +161,7 @@ func (p *RequestWindowParams) HasExcludedTags() bool {
 	return p.ExcludedTags.HasValue() && len(p.ExcludedTags.Value()) > 0
 }
 
-type RequestIDRow struct {
-	ID ConversationRequestID
-}
-
 type conversationRequestQueries interface {
-	FindRequestIDsByStatus(ctx context.Context, status ConversationRequestStatus) ([]RequestIDRow, error)
 	FindRequestsByWindow(ctx context.Context, params *RequestWindowParams) (common.PagedRowSet[RequestWindowRow, int64], error)
 	FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error)
 	getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error)

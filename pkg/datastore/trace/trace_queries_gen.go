@@ -197,7 +197,7 @@ func (q *generatedTraceQueries) DeleteTrace(ctx context.Context, traceID TraceID
 
 }
 
-func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], conversationRequestIDs optional.Optional[modelg.InValues], excludedConversationRequestIDs optional.Optional[modelg.InValues]) (common.PagedRowSet[Trace, string], error) {
+func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (common.PagedRowSet[Trace, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -311,32 +311,18 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 			}))
 			sqlText__ += " "
 		}
-		if conversationRequestIDs.IsSet() {
+		if requestStatus.IsSet() {
 			beforeWrite__()
 			if needPrefix__ {
 				sqlText__ += "AND "
 			}
 			needPrefix__ = true
 			sqlText__ += "trace.id IN ( "
-			sqlText__ += "SELECT trace_id FROM trace_request WHERE conversation_request_id IN ( "
-			sqlText__ += collectErr__(converters.OptionalTexter(conversationRequestIDs, func(src__ modelg.InValues) modelg.SQLTexter {
-				return src__
-			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
-			sqlText__ += ") "
-			sqlText__ += ") "
-		}
-		if excludedConversationRequestIDs.IsSet() {
-			beforeWrite__()
-			if needPrefix__ {
-				sqlText__ += "AND "
-			}
-			needPrefix__ = true
-			sqlText__ += "trace.id IN ( "
-			sqlText__ += "SELECT trace_id FROM trace_request WHERE conversation_request_id NOT IN ( "
-			sqlText__ += collectErr__(converters.OptionalTexter(excludedConversationRequestIDs, func(src__ modelg.InValues) modelg.SQLTexter {
-				return src__
-			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
-			sqlText__ += ") "
+			sqlText__ += "SELECT trace_id FROM trace_request WHERE status = "
+			sqlText__ += vars__.CreatePlaceholder("request_status", converters.OptionalValuer(requestStatus, func(src__ TraceRequestStatus) driver.Valuer {
+				return basicValuer{src: src__}
+			}))
+			sqlText__ += " "
 			sqlText__ += ") "
 		}
 	}()
@@ -438,7 +424,7 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 
 }
 
-func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], conversationRequestIDs optional.Optional[modelg.InValues], excludedConversationRequestIDs optional.Optional[modelg.InValues]) (int, error) {
+func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -524,32 +510,18 @@ func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query op
 			}))
 			sqlText__ += " "
 		}
-		if conversationRequestIDs.IsSet() {
+		if requestStatus.IsSet() {
 			beforeWrite__()
 			if needPrefix__ {
 				sqlText__ += "AND "
 			}
 			needPrefix__ = true
 			sqlText__ += "trace.id IN ( "
-			sqlText__ += "SELECT trace_id FROM trace_request WHERE conversation_request_id IN ( "
-			sqlText__ += collectErr__(converters.OptionalTexter(conversationRequestIDs, func(src__ modelg.InValues) modelg.SQLTexter {
-				return src__
-			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
-			sqlText__ += ") "
-			sqlText__ += ") "
-		}
-		if excludedConversationRequestIDs.IsSet() {
-			beforeWrite__()
-			if needPrefix__ {
-				sqlText__ += "AND "
-			}
-			needPrefix__ = true
-			sqlText__ += "trace.id IN ( "
-			sqlText__ += "SELECT trace_id FROM trace_request WHERE conversation_request_id NOT IN ( "
-			sqlText__ += collectErr__(converters.OptionalTexter(excludedConversationRequestIDs, func(src__ modelg.InValues) modelg.SQLTexter {
-				return src__
-			}).SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
-			sqlText__ += ") "
+			sqlText__ += "SELECT trace_id FROM trace_request WHERE status = "
+			sqlText__ += vars__.CreatePlaceholder("request_status", converters.OptionalValuer(requestStatus, func(src__ TraceRequestStatus) driver.Valuer {
+				return basicValuer{src: src__}
+			}))
+			sqlText__ += " "
 			sqlText__ += ") "
 		}
 	}()

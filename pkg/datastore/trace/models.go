@@ -54,10 +54,9 @@ type TraceCreateParams struct {
 
 type traceQueries interface {
 	CreateTrace(ctx context.Context, params *TraceCreateParams) (*Trace, error)
-	// The request ID lists hold external conversation.RequestIDs. A list that is set must not be empty:
-	// it would render as IN () or NOT IN ().
-	FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], conversationRequestIDs optional.Optional[modelg.InValues], excludedConversationRequestIDs optional.Optional[modelg.InValues]) (common.PagedRowSet[Trace, string], error)
-	FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], conversationRequestIDs optional.Optional[modelg.InValues], excludedConversationRequestIDs optional.Optional[modelg.InValues]) (int, error)
+	// With requestStatus set, a trace matches when one of its requests has that status.
+	FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (common.PagedRowSet[Trace, string], error)
+	FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (int, error)
 	DeleteTrace(ctx context.Context, traceID TraceID) error
 	FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error)
 	FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error)

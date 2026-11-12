@@ -5509,21 +5509,11 @@ func (r *queryResolver) Traces(ctx context.Context, first int, after *string, or
 			adapter.createdBefore = optional.Of(v.Local())
 		}
 		if status := filter.Status.Value(); status != nil {
-			match, err := r.requestIDsByStatus(ctx, *status)
+			requestStatus, err := traceRequestStatusOf(*status)
 			if err != nil {
 				return nil, err
 			}
-			switch {
-			case match.exclude && len(match.ids) == 0:
-				// Every request is complete, and NOT IN () is invalid SQL.
-			case match.exclude:
-				adapter.excludedRequestIDs = optional.Of(match.ids)
-			case len(match.ids) == 0:
-				// No trace can match, and IN () is invalid SQL.
-				return &model.TraceConnection{PageInfo: &model.PageInfo{}, Edges: []*model.TraceEdge{}}, nil
-			default:
-				adapter.requestIDs = optional.Of(match.ids)
-			}
+			adapter.requestStatus = optional.Of(requestStatus)
 		}
 	}
 	conn, err := log.Check(PaginatedQuery(
