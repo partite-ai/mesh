@@ -109,13 +109,24 @@ func createRequests(t *testing.T, txDB *tx.DB, traceID trace.TraceID, requestIDs
 	}
 }
 
+func setRequestStatus(t *testing.T, txDB *tx.DB, requestID string, status optional.Optional[trace.TraceRequestStatus]) {
+	t.Helper()
+	ctx := context.Background()
+
+	_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, trace.NewTraceRequestQueries(txDB).SetTraceRequestStatus(ctx, conversation.RequestID(requestID), status, nil)
+	})
+	if err != nil {
+		t.Fatalf("set request status: %v", err)
+	}
+}
+
 type traceFilter struct {
 	meshID        optional.Optional[configuration.MeshID]
 	meshVersionID optional.Optional[configuration.MeshVersionID]
 	createdAfter  optional.Optional[time.Time]
 	createdBefore optional.Optional[time.Time]
-	requestIDs    optional.Optional[modelg.InValues]
-	excludedIDs   optional.Optional[modelg.InValues]
+	requestStatus optional.Optional[trace.TraceRequestStatus]
 }
 
 // find returns how many traces the filter lists and how many it counts.
@@ -129,12 +140,12 @@ func find(t *testing.T, txDB *tx.DB, f traceFilter) (listed, counted int) {
 			Limit:   optional.Of(100),
 			Order:   common.OrderDesc,
 			OrderBy: optional.Of(trace.SortColumnCreatedAt),
-		}, f.meshID, f.meshVersionID, f.createdAfter, f.createdBefore, f.requestIDs, f.excludedIDs)
+		}, f.meshID, f.meshVersionID, f.createdAfter, f.createdBefore, f.requestStatus)
 		if err != nil {
 			return struct{}{}, err
 		}
 		listed = len(rows)
-		counted, err = q.FindAllTracesCount(ctx, optional.Uninitialized[string](), f.meshID, f.meshVersionID, f.createdAfter, f.createdBefore, f.requestIDs, f.excludedIDs)
+		counted, err = q.FindAllTracesCount(ctx, optional.Uninitialized[string](), f.meshID, f.meshVersionID, f.createdAfter, f.createdBefore, f.requestStatus)
 		return struct{}{}, err
 	})
 	if err != nil {
@@ -149,10 +160,18 @@ func TestFindAllTracesFilters(t *testing.T) {
 	createTraces(t, txDB, 1, 11, 3)
 	mesh2 := createTraces(t, txDB, 2, 20, 4)
 
+	createRequests(t, txDB, mesh1v10[0], "rreq_a", "rreq_b", "rreq_c")
+	createRequests(t, txDB, mesh1v10[1], "rreq_d")
+	createRequests(t, txDB, mesh2[0], "rreq_e")
+	createRequests(t, txDB, mesh2[1], "rreq_f")
 	// A trace with two matching requests is still one trace.
-	createRequests(t, txDB, mesh1v10[0], "rreq_a", "rreq_b")
-	createRequests(t, txDB, mesh1v10[1], "rreq_c")
-	createRequests(t, txDB, mesh2[0], "rreq_d")
+	setRequestStatus(t, txDB, "rreq_a", optional.Of(trace.TraceRequestStatusComplete))
+	setRequestStatus(t, txDB, "rreq_b", optional.Of(trace.TraceRequestStatusComplete))
+	setRequestStatus(t, txDB, "rreq_c", optional.Of(trace.TraceRequestStatusCancelled))
+	setRequestStatus(t, txDB, "rreq_d", optional.Of(trace.TraceRequestStatusComplete))
+	// rreq_e stays active.
+	// A request recorded before status was kept has no status.
+	setRequestStatus(t, txDB, "rreq_f", optional.Nil[trace.TraceRequestStatus]())
 
 	hourAgo := time.Now().Add(-time.Hour)
 	inAnHour := time.Now().Add(time.Hour)
@@ -177,19 +196,17 @@ func TestFindAllTracesFilters(t *testing.T) {
 			createdAfter:  optional.Of(hourAgo),
 			createdBefore: optional.Of(inAnHour),
 		}, 4},
-		{"requests", traceFilter{requestIDs: optional.Of(modelg.InValues{"rreq_a", "rreq_b", "rreq_d"})}, 2},
-		{"requests of no trace", traceFilter{requestIDs: optional.Of(modelg.InValues{"rreq_none"})}, 0},
-		{"requests on a mesh", traceFilter{
-			meshID:     optional.Of[configuration.MeshID](1),
-			requestIDs: optional.Of(modelg.InValues{"rreq_a", "rreq_c", "rreq_d"}),
-		}, 2},
-		// Matched by rreq_b and rreq_d.
-		{"requests other than", traceFilter{excludedIDs: optional.Of(modelg.InValues{"rreq_a", "rreq_c"})}, 2},
-		{"requests other than all of them", traceFilter{excludedIDs: optional.Of(modelg.InValues{"rreq_a", "rreq_b", "rreq_c", "rreq_d"})}, 0},
-		{"requests other than, on a mesh", traceFilter{
-			meshID:      optional.Of[configuration.MeshID](1),
-			excludedIDs: optional.Of(modelg.InValues{"rreq_b"}),
-		}, 2},
+		{"complete requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusComplete)}, 2},
+		{"cancelled requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusCancelled)}, 1},
+		{"active requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusActive)}, 1},
+		{"complete requests on a mesh", traceFilter{
+			meshID:        optional.Of[configuration.MeshID](2),
+			requestStatus: optional.Of(trace.TraceRequestStatusComplete),
+		}, 0},
+		{"cancelled requests on a mesh", traceFilter{
+			meshID:        optional.Of[configuration.MeshID](1),
+			requestStatus: optional.Of(trace.TraceRequestStatusCancelled),
+		}, 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

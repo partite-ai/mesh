@@ -25,13 +25,9 @@ AND --+when :created_after.IsSet
   trace.created_at >= :created_after
 AND --+when :created_before.IsSet
   trace.created_at <= :created_before
-AND --+when :conversation_request_ids.IsSet
+AND --+when :request_status.IsSet
   trace.id IN (
-    SELECT trace_id FROM trace_request WHERE conversation_request_id IN (:conversation_request_ids!)
-  )
-AND --+when :excluded_conversation_request_ids.IsSet
-  trace.id IN (
-    SELECT trace_id FROM trace_request WHERE conversation_request_id NOT IN (:excluded_conversation_request_ids!)
+    SELECT trace_id FROM trace_request WHERE status = :request_status
   )
 --endwhen
 ;
@@ -64,13 +60,9 @@ AND --+when :created_after.IsSet
   trace.created_at >= :created_after
 AND --+when :created_before.IsSet
   trace.created_at <= :created_before
-AND --+when :conversation_request_ids.IsSet
+AND --+when :request_status.IsSet
   trace.id IN (
-    SELECT trace_id FROM trace_request WHERE conversation_request_id IN (:conversation_request_ids!)
-  )
-AND --+when :excluded_conversation_request_ids.IsSet
-  trace.id IN (
-    SELECT trace_id FROM trace_request WHERE conversation_request_id NOT IN (:excluded_conversation_request_ids!)
+    SELECT trace_id FROM trace_request WHERE status = :request_status
   )
 --endwhen
 ORDER BY
