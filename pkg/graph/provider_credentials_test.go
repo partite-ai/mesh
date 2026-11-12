@@ -152,3 +152,43 @@ func TestResolveCredentialsReportsAnUnknownID(t *testing.T) {
 		t.Fatal("an unknown provider resolved")
 	}
 }
+
+// A delete of several providers that is refused for one in use keeps the API
+// keys of the others, whose rows come back when the delete rolls back.
+func TestARefusedDeleteOfSeveralProvidersKeepsTheirKeys(t *testing.T) {
+	r, txDB, _ := providerResolver(t)
+	unused := storedProvider(t, r, txDB, configuration.ModelProviderTypeAnthropic, "unused-key")
+	inUse, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.ModelProvider, error) {
+		created, err := r.modelProviderQueries.CreateModelProvider(ctx, &configuration.ModelProviderCreateParams{
+			Name: "in-use", ProviderType: configuration.ModelProviderTypeAnthropic, ProviderConfig: json.RawMessage(`{}`),
+		})
+		if err != nil {
+			return nil, err
+		}
+		profile, err := r.modelProfileQueries.CreateModelProfile(ctx, &configuration.ModelProfileCreateParams{
+			Name: "uses-it", ProviderID: created.ID, ProfileConfig: []byte(`{"model":"claude"}`),
+		})
+		if err != nil {
+			return nil, err
+		}
+		// A model set's default profile keeps its provider from being deleted.
+		_, err = configuration.NewModelSetQueries(txDB).CreateModelSet(ctx, &configuration.ModelSetCreateParams{
+			Name: "uses-it", DefaultModelProfileID: profile.ID,
+		})
+		return created, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*model.DeleteResults, error) {
+		return (&mutationResolver{r}).DeleteModelProviders(ctx, []configuration.ModelProviderID{unused.ID, inUse.ID})
+	}); err == nil {
+		t.Fatal("DeleteModelProviders of a provider in use returned no error")
+	}
+
+	key, err := r.credentials.Secret(context.Background(), provider.CredentialKey(unused.ID.ExternalRepresentation()), "apiKey")
+	if err != nil || string(key) != "unused-key" {
+		t.Errorf("the unused provider's API key = %q, %v; want it kept", key, err)
+	}
+}

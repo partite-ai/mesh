@@ -171,7 +171,8 @@ func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType
 
 // deleteWebhookDestination deletes a destination and its handler's code. The
 // handler row goes with the destination, but its artifact has to be deleted
-// here.
+// here. The destination's secrets are the caller's to delete, once every row
+// it deletes is gone.
 func (r *Resolver) deleteWebhookDestination(ctx context.Context, destinationID configuration.WebhookDestinationID) error {
 	handler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, destinationID)
 	if err != nil {
@@ -181,9 +182,6 @@ func (r *Resolver) deleteWebhookDestination(ctx context.Context, destinationID c
 		handler = nil
 	}
 	if err := r.webhookDestinationQueries.DeleteWebhookDestination(ctx, destinationID); err != nil {
-		return err
-	}
-	if err := r.credentials.Delete(ctx, webhook.SecretsCredentialKey(destinationID.ExternalRepresentation())); err != nil {
 		return err
 	}
 	if handler == nil {

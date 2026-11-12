@@ -2731,14 +2731,16 @@ func (r *mutationResolver) DeleteMcpConnections(ctx context.Context, mcpConnecti
 		if err != nil {
 			log.Error(ctx, "failed to delete mcp connection", "mcpConnectionID", mcpConnectionID, "error", err)
 			return nil, err
-
 		}
-		// After the delete, which is refused for a connection in use.
+		results[i] = mcpConnectionID.ExternalRepresentation()
+	}
+	// The credentials go once every row is deleted. A delete that is refused,
+	// such as one of a connection in use, rolls the rows back, and on a local mesh the
+	// credentials are deleted in a database of their own.
+	for _, mcpConnectionID := range mcpConnectionIDs {
 		if err := r.credentials.Delete(ctx, mcp.ConnectionCredentialKey(mcpConnectionID.ExternalRepresentation())); err != nil {
 			return nil, err
 		}
-
-		results[i] = mcpConnectionID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }
@@ -3222,8 +3224,15 @@ func (r *mutationResolver) DeleteWebhookDestinations(ctx context.Context, webhoo
 			log.Error(ctx, "failed to delete webhook destination", "webhookDestinationID", webhookDestinationID, "error", err)
 			return nil, err
 		}
-
 		results[i] = webhookDestinationID.ExternalRepresentation()
+	}
+	// The secrets go once every row is deleted. A refused delete rolls the
+	// rows back, and on a local mesh the secrets are deleted in a database of
+	// their own.
+	for _, webhookDestinationID := range webhookDestinationIDs {
+		if err := r.credentials.Delete(ctx, webhook.SecretsCredentialKey(webhookDestinationID.ExternalRepresentation())); err != nil {
+			return nil, err
+		}
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }
@@ -3306,11 +3315,15 @@ func (r *mutationResolver) DeleteModelProviders(ctx context.Context, modelProvid
 			log.Error(ctx, "failed to delete model provider", "modelProviderID", modelProviderID, "error", err)
 			return nil, fmt.Errorf("failed to delete model provider: %w", err)
 		}
-		// After the delete, which is refused for a provider in use.
+		results[i] = modelProviderID.ExternalRepresentation()
+	}
+	// The credentials go once every row is deleted. A delete that is refused,
+	// such as one of a provider in use, rolls the rows back, and on a local mesh the
+	// credentials are deleted in a database of their own.
+	for _, modelProviderID := range modelProviderIDs {
 		if err := r.credentials.Delete(ctx, provider.CredentialKey(modelProviderID.ExternalRepresentation())); err != nil {
 			return nil, err
 		}
-		results[i] = modelProviderID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{
 		Ids: results,
@@ -3542,11 +3555,15 @@ func (r *mutationResolver) DeleteInstalledParticles(ctx context.Context, install
 			log.Error(ctx, "failed to delete installed particle", "installedParticleID", installedParticleID, "error", err)
 			return nil, err
 		}
-		// After the delete, which is refused for a particle in use.
+		results[i] = installedParticleID.ExternalRepresentation()
+	}
+	// The credentials go once every row is deleted. A delete that is refused,
+	// such as one of a particle in use, rolls the rows back, and on a local mesh the
+	// credentials are deleted in a database of their own.
+	for _, installedParticleID := range installedParticleIDs {
 		if err := r.credentials.DeleteOwner(ctx, installedParticleCredentialOwner(installedParticleID)); err != nil {
 			return nil, err
 		}
-		results[i] = installedParticleID.ExternalRepresentation()
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }
@@ -4641,11 +4658,16 @@ func (r *mutationResolver) DeleteAccessPoints(ctx context.Context, accessPointID
 			log.Error(ctx, "failed to delete access point", "accessPointID", id, "error", err)
 			return nil, err
 		}
+		results = append(results, id.ExternalRepresentation())
+	}
+	// The signing keys go once every row is deleted. A refused delete rolls
+	// the rows back, and on a local mesh the keys are deleted in a database of
+	// their own.
+	for _, id := range accessPointIDs {
 		if err := r.credentials.Delete(ctx, accesspoint.SigningKeysKey(id.ExternalRepresentation())); err != nil {
 			log.Error(ctx, "failed to delete access point signing keys", "accessPointID", id, "error", err)
 			return nil, err
 		}
-		results = append(results, id.ExternalRepresentation())
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }

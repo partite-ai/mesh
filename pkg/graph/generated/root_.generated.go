@@ -15894,9 +15894,9 @@ enum MemoryTagSource {
   FIXED
 
   """
-  The values the tags of the request hold under that key, which are
-  alternatives. A request with no tag under that key produces nothing for this
-  mapping.
+  The values the tags of the request and of its conversation hold under that
+  key, which are alternatives. A request whose tags and conversation's tags
+  have nothing under that key produces nothing for this mapping.
   """
   REQUEST_TAG
 }
