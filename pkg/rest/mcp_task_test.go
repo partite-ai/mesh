@@ -120,3 +120,26 @@ func TestMCPTaskMethodsBuildNoMesh(t *testing.T) {
 		t.Errorf("built the mesh %d times, want none", builds)
 	}
 }
+
+// A tool call sent with an Mcp-Method header for a method that needs no tools
+// reaches a server built without the mesh. The SDK checks the header only on
+// a single request of a recent protocol, so a batch of an older one gets
+// through. The call is refused as an unknown tool instead of crashing the
+// process.
+func TestMCPToolCallUnderAMethodNeedingNoToolsIsRefused(t *testing.T) {
+	store, db := setupConversationStore(t)
+	api := NewMCPAPI(db, &meshBuildCounter{}, store, nil, nil)
+
+	body := `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{"extensions":{"` + mcpTasksExtension + `":{}}},"clientInfo":{"name":"x","version":"1"}}},` +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{}}}]`
+	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/draft", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	r.Header.Set("Mcp-Method", "ping")
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r)
+
+	if !strings.Contains(w.Body.String(), `unknown tool \"x\"`) {
+		t.Fatalf("HTTP %d: %s; want the tool call refused as unknown", w.Code, w.Body.String())
+	}
+}

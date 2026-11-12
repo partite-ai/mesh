@@ -440,6 +440,13 @@ var errMCPConversationOfOtherMesh = errors.Enhanced(errors.New("conversation bel
 
 // startToolRequest starts the request of a tool call, in its conversation.
 func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, arguments json.RawMessage) (mcpToolRequest, error) {
+	// A server built for a method that needs no tools has no mesh and lists no
+	// tools. The method came from the client's Mcp-Method header, which the SDK
+	// doesn't check against a batch or an older protocol's request, so a tool
+	// call can still reach this server.
+	if s.mesh == nil {
+		return mcpToolRequest{}, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", toolName)}
+	}
 	message := serializable.NewMap()
 	if len(arguments) > 0 && string(arguments) != "null" {
 		v, err := serializable.ReadJSON(bytes.NewReader(arguments))
