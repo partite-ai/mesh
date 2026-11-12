@@ -1,4 +1,4 @@
-package download
+package filetransfer
 
 import (
 	"io"
@@ -11,25 +11,25 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
-// Handler streams the file a download token grants access to.
+// DownloadHandler streams the file a download token grants access to.
 //
 // Mount it without an auth middleware in front: the token in the URL is
 // the only credential the request carries, because the process fetching
 // it is not the one that asked for the link.
-type Handler struct {
-	grants GrantStore
+type DownloadHandler struct {
+	grants DownloadGrantStore
 }
 
-// NewHandler returns the handler and the ServeMux pattern to mount it
-// under.
-func NewHandler(grants GrantStore) (string, http.Handler) {
-	return "GET " + MountPath + "/{" + tokenPathValue + "}", &Handler{grants: grants}
+// NewDownloadHandler returns the handler and the ServeMux pattern to mount
+// it under.
+func NewDownloadHandler(grants DownloadGrantStore) (string, http.Handler) {
+	return "GET " + DownloadMountPath + "/{" + tokenPathValue + "}", &DownloadHandler{grants: grants}
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *DownloadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	f, ok := h.grants.Redeem(ctx, r.PathValue(tokenPathValue))
+	f, ok := h.grants.RedeemDownload(ctx, r.PathValue(tokenPathValue))
 	if !ok {
 		// An expired, revoked, or invented token are all "not found":
 		// telling them apart would confirm that a token once existed.

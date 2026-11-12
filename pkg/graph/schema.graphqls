@@ -3367,6 +3367,24 @@ type Mutation {
     bytes: Upload!
   ): OperationResult! @noTransaction
 
+  """
+  Mint a short-lived URL that makes one workspace file from the bytes PUT
+  to it. The body may have a length or be chunked, and the file may be as
+  large as the organization's storage allows. The response is 201 once the
+  file is written; an upload that fails leaves no file. The folder must
+  exist and the file must not.
+
+  The URL authorizes itself, as a download URL does, so it is a bearer
+  credential: treat it as a secret, and expect it to stop working at
+  `expiresAt`.
+  """
+  createWorkspaceFileUpload(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    name: String!
+  ): WorkspaceFileUpload! @noTransaction
+
   createWorkspaceFolder(
     id: WorkspaceID!
     conversationID: String
@@ -3697,6 +3715,16 @@ type WorkspaceFileDownload {
   fileName: String!
   "Size of the file, when the filestore reports one."
   sizeBytes: Int
+}
+
+"""
+A time-limited, unguessable URL for uploading one workspace file.
+"""
+type WorkspaceFileUpload {
+  "PUT the file's bytes here. It carries its own authorization, so anyone holding it can make the file until it expires."
+  url: String!
+  "When the URL stops being redeemable. An upload already underway runs to completion."
+  expiresAt: Time!
 }
 
 """

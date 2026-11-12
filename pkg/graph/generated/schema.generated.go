@@ -36,7 +36,7 @@ type AccessPointResolver interface {
 	Boundaries(ctx context.Context, obj *configuration.AccessPoint) ([]*configuration.Boundary, error)
 }
 type AccessPointClientResolver interface {
-	Claims(ctx context.Context, obj *configuration.AccessPointClient) (any, error)
+	Claims(ctx context.Context, obj *configuration.AccessPointClient) (interface{}, error)
 	RedirectUris(ctx context.Context, obj *configuration.AccessPointClient) ([]string, error)
 	Secrets(ctx context.Context, obj *configuration.AccessPointClient) ([]*configuration.AccessPointClientSecret, error)
 }
@@ -46,7 +46,7 @@ type AccessPointClientSecretResolver interface {
 	LastUsedAt(ctx context.Context, obj *configuration.AccessPointClientSecret) (*time.Time, error)
 }
 type AccessPointIssuerResolver interface {
-	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (any, error)
+	JWKS(ctx context.Context, obj *configuration.AccessPointIssuer) (interface{}, error)
 }
 type AgentResolver interface {
 	Versions(ctx context.Context, obj *configuration.Agent, first int, after *string, order model.Order, query *string) (*model.AgentVersionsConnection, error)
@@ -259,8 +259,8 @@ type MutationResolver interface {
 	DeleteMcpConnectionSubscriptions(ctx context.Context, mcpConnectionSubscriptionIDs []common.EntityID[configuration.McpConnectionSubscription]) (*model.DeleteResults, error)
 	CreateMcpConnectionTunnelKey(ctx context.Context, input model.NewMcpConnectionTunnelKey) (*model.NewMcpConnectionTunnelKeyResult, error)
 	RevokeMcpConnectionTunnelKey(ctx context.Context, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) (*model.McpConnectionTunnelKey, error)
-	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) (*model.McpToolInvocationResult, error)
-	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) (*model.ParticleToolInvocationResult, error)
+	InvokeMcpConnectionTool(ctx context.Context, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) (*model.McpToolInvocationResult, error)
+	InvokeInstalledParticleTool(ctx context.Context, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) (*model.ParticleToolInvocationResult, error)
 	InitiateOAuthExchange(ctx context.Context, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) (*model.OAuthExchangeInitiateResult, error)
 	DeleteAgentVerions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
 	DeleteAgentVersions(ctx context.Context, agentVersionIDs []common.EntityID[configuration.AgentVersion]) (*model.DeleteResults, error)
@@ -304,6 +304,7 @@ type MutationResolver interface {
 	RenameWorkspace(ctx context.Context, id common.EntityID[configuration.Workspace], name string) (*configuration.Workspace, error)
 	DeleteWorkspaces(ctx context.Context, workspaceIDs []common.EntityID[configuration.Workspace]) (*model.DeleteResults, error)
 	UploadWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) (*model.OperationResult, error)
+	CreateWorkspaceFileUpload(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.WorkspaceFileUpload, error)
 	CreateWorkspaceFolder(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error)
 	DeleteWorkspaceFile(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error)
 	SetWorkspaceKeyValue(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, key string, value string) (*model.OperationResult, error)
@@ -469,10 +470,10 @@ type TraceModelResolver interface {
 	TokensCacheWrite(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 	TokensReasoning(ctx context.Context, obj *trace1.TraceModel) (*int, error)
 
-	Metadata(ctx context.Context, obj *trace1.TraceModel) (any, error)
-	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	Metadata(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
+	CostBreakdown(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
 
-	Usage(ctx context.Context, obj *trace1.TraceModel) (any, error)
+	Usage(ctx context.Context, obj *trace1.TraceModel) (interface{}, error)
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *model.TraceRequest) (string, error)
@@ -1154,6 +1155,44 @@ func (ec *executionContext) field_Mutation_createWebhookDestination_args(ctx con
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createWorkspaceFileUpload_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "workspaceID",
+		func(ctx context.Context, v any) (common.EntityID[configuration.Workspace], error) {
+			return ec.unmarshalNWorkspaceID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["workspaceID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "conversationID",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["conversationID"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "folder",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["folder"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg3
 	return args, nil
 }
 
@@ -26512,6 +26551,50 @@ func (ec *executionContext) fieldContext_Mutation_uploadWorkspaceFile(ctx contex
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_createWorkspaceFileUpload(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createWorkspaceFileUpload(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateWorkspaceFileUpload(ctx, fc.Args["workspaceID"].(common.EntityID[configuration.Workspace]), fc.Args["conversationID"].(*string), fc.Args["folder"].(string), fc.Args["name"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.WorkspaceFileUpload) graphql.Marshaler {
+			return ec.marshalNWorkspaceFileUpload2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐWorkspaceFileUpload(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createWorkspaceFileUpload(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceFileUpload(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createWorkspaceFileUpload_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createWorkspaceFolder(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -37381,6 +37464,52 @@ func (ec *executionContext) _WorkspaceFileEdge_cursor(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_WorkspaceFileEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("WorkspaceFileEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceFileUpload_url(ctx context.Context, field graphql.CollectedField, obj *model.WorkspaceFileUpload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceFileUpload_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceFileUpload_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceFileUpload", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceFileUpload_expiresAt(ctx context.Context, field graphql.CollectedField, obj *model.WorkspaceFileUpload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceFileUpload_expiresAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceFileUpload_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceFileUpload", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _WorkspaceFilesConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.WorkspaceFilesConnection) (ret graphql.Marshaler) {
@@ -56162,6 +56291,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createWorkspaceFileUpload":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createWorkspaceFileUpload(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createWorkspaceFolder":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createWorkspaceFolder(ctx, field)
@@ -62279,6 +62415,50 @@ func (ec *executionContext) _WorkspaceFileEdge(ctx context.Context, sel ast.Sele
 			}
 		case "cursor":
 			out.Values[i] = ec._WorkspaceFileEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var workspaceFileUploadImplementors = []string{"WorkspaceFileUpload"}
+
+func (ec *executionContext) _WorkspaceFileUpload(ctx context.Context, sel ast.SelectionSet, obj *model.WorkspaceFileUpload) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, workspaceFileUploadImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("WorkspaceFileUpload")
+		case "url":
+			out.Values[i] = ec._WorkspaceFileUpload_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._WorkspaceFileUpload_expiresAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -68423,6 +68603,20 @@ func (ec *executionContext) unmarshalNWorkspaceFileType2githubᚗcomᚋpartite�
 
 func (ec *executionContext) marshalNWorkspaceFileType2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐWorkspaceFileType(ctx context.Context, sel ast.SelectionSet, v model.WorkspaceFileType) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNWorkspaceFileUpload2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐWorkspaceFileUpload(ctx context.Context, sel ast.SelectionSet, v model.WorkspaceFileUpload) graphql.Marshaler {
+	return ec._WorkspaceFileUpload(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNWorkspaceFileUpload2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐWorkspaceFileUpload(ctx context.Context, sel ast.SelectionSet, v *model.WorkspaceFileUpload) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._WorkspaceFileUpload(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNWorkspaceFilesConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐWorkspaceFilesConnection(ctx context.Context, sel ast.SelectionSet, v model.WorkspaceFilesConnection) graphql.Marshaler {

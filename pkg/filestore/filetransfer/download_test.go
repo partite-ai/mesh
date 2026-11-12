@@ -1,4 +1,4 @@
-package download_test
+package filetransfer_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/partite-ai/mesh/pkg/filestore/download"
+	"github.com/partite-ai/mesh/pkg/filestore/filetransfer"
 )
 
 const body = "the bytes that should come back down the link"
@@ -25,7 +25,7 @@ type fixedGrants struct {
 	closed *bool
 }
 
-func (g fixedGrants) Redeem(_ context.Context, token string) (fs.File, bool) {
+func (g fixedGrants) RedeemDownload(_ context.Context, token string) (fs.File, bool) {
 	if token != g.token {
 		return nil, false
 	}
@@ -49,11 +49,11 @@ func (f *trackedFile) Close() error {
 	return f.File.Close()
 }
 
-func serve(t *testing.T, grants download.GrantStore, rawURL string, header http.Header) *httptest.ResponseRecorder {
+func serve(t *testing.T, grants filetransfer.DownloadGrantStore, rawURL string, header http.Header) *httptest.ResponseRecorder {
 	t.Helper()
 
 	mux := http.NewServeMux()
-	mux.Handle(download.NewHandler(grants))
+	mux.Handle(filetransfer.NewDownloadHandler(grants))
 
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -79,7 +79,7 @@ func newGrants(closed *bool) fixedGrants {
 
 func tokenURL(t *testing.T, token string) string {
 	t.Helper()
-	return download.TokenURL(&url.URL{Scheme: "https", Host: "mesh.example", Path: "/"}, token)
+	return filetransfer.DownloadURL(&url.URL{Scheme: "https", Host: "mesh.example", Path: "/"}, token)
 }
 
 // TestServesTheFile is the whole contract: a bare GET carrying nothing
@@ -167,8 +167,8 @@ func TestUnseekableFileStillStreams(t *testing.T) {
 
 type unseekableGrants struct{ inner fixedGrants }
 
-func (g unseekableGrants) Redeem(ctx context.Context, token string) (fs.File, bool) {
-	f, ok := g.inner.Redeem(ctx, token)
+func (g unseekableGrants) RedeemDownload(ctx context.Context, token string) (fs.File, bool) {
+	f, ok := g.inner.RedeemDownload(ctx, token)
 	if !ok {
 		return nil, false
 	}

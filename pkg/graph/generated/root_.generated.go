@@ -1239,6 +1239,7 @@ type ComplexityRoot struct {
 		CreateSkill                      func(childComplexity int, input model.NewSkill) int
 		CreateWebhookDestination         func(childComplexity int, input model.NewWebhookDestination) int
 		CreateWorkspace                  func(childComplexity int, input model.NewWorkspace) int
+		CreateWorkspaceFileUpload        func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		CreateWorkspaceFolder            func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
 		DeleteAPIKeys                    func(childComplexity int, apiKeyIDs []common.EntityID[configuration.ApiKey]) int
 		DeleteAccessPointClientSecrets   func(childComplexity int, accessPointClientSecretIDs []common.EntityID[configuration.AccessPointClientSecret]) int
@@ -1274,8 +1275,8 @@ type ComplexityRoot struct {
 		DeleteWorkspaces                 func(childComplexity int, workspaceIDs []common.EntityID[configuration.Workspace]) int
 		EditSkillFiles                   func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) int
 		InitiateOAuthExchange            func(childComplexity int, targetURL string, mcpConnectionID *common.EntityID[configuration.McpConnection], clientID *string, clientSecret *string, scopes []string) int
-		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments any) int
-		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments any) int
+		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
+		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshDraft                   func(childComplexity int, meshID common.EntityID[configuration.Mesh], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
@@ -1819,6 +1820,11 @@ type ComplexityRoot struct {
 	WorkspaceFileEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	WorkspaceFileUpload struct {
+		ExpiresAt func(childComplexity int) int
+		URL       func(childComplexity int) int
 	}
 
 	WorkspaceFilesConnection struct {
@@ -7104,6 +7110,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateWorkspace(childComplexity, args["input"].(model.NewWorkspace)), true
 
+	case "Mutation.createWorkspaceFileUpload":
+		if e.ComplexityRoot.Mutation.CreateWorkspaceFileUpload == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createWorkspaceFileUpload_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateWorkspaceFileUpload(childComplexity, args["workspaceID"].(common.EntityID[configuration.Workspace]), args["conversationID"].(*string), args["folder"].(string), args["name"].(string)), true
+
 	case "Mutation.createWorkspaceFolder":
 		if e.ComplexityRoot.Mutation.CreateWorkspaceFolder == nil {
 			break
@@ -7534,7 +7552,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeInstalledParticleTool(childComplexity, args["installedParticleID"].(common.EntityID[configuration.InstalledParticle]), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.invokeMcpConnectionTool":
 		if e.ComplexityRoot.Mutation.InvokeMcpConnectionTool == nil {
@@ -7546,7 +7564,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(any)), true
+		return e.ComplexityRoot.Mutation.InvokeMcpConnectionTool(childComplexity, args["mcpConnectionID"].(*common.EntityID[configuration.McpConnection]), args["overrides"].(*model.McpConnectionSettingsOverrides), args["toolName"].(string), args["arguments"].(interface{})), true
 
 	case "Mutation.labelAgentVersion":
 		if e.ComplexityRoot.Mutation.LabelAgentVersion == nil {
@@ -10704,6 +10722,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkspaceFileEdge.Node(childComplexity), true
+
+	case "WorkspaceFileUpload.expiresAt":
+		if e.ComplexityRoot.WorkspaceFileUpload.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileUpload.ExpiresAt(childComplexity), true
+
+	case "WorkspaceFileUpload.url":
+		if e.ComplexityRoot.WorkspaceFileUpload.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileUpload.URL(childComplexity), true
 
 	case "WorkspaceFilesConnection.edges":
 		if e.ComplexityRoot.WorkspaceFilesConnection.Edges == nil {
@@ -14316,6 +14348,24 @@ type Mutation {
     bytes: Upload!
   ): OperationResult! @noTransaction
 
+  """
+  Mint a short-lived URL that makes one workspace file from the bytes PUT
+  to it. The body may have a length or be chunked, and the file may be as
+  large as the organization's storage allows. The response is 201 once the
+  file is written; an upload that fails leaves no file. The folder must
+  exist and the file must not.
+
+  The URL authorizes itself, as a download URL does, so it is a bearer
+  credential: treat it as a secret, and expect it to stop working at
+  ` + "`" + `expiresAt` + "`" + `.
+  """
+  createWorkspaceFileUpload(
+    workspaceID: WorkspaceID!
+    conversationID: String
+    folder: String! = "/"
+    name: String!
+  ): WorkspaceFileUpload! @noTransaction
+
   createWorkspaceFolder(
     id: WorkspaceID!
     conversationID: String
@@ -14646,6 +14696,16 @@ type WorkspaceFileDownload {
   fileName: String!
   "Size of the file, when the filestore reports one."
   sizeBytes: Int
+}
+
+"""
+A time-limited, unguessable URL for uploading one workspace file.
+"""
+type WorkspaceFileUpload {
+  "PUT the file's bytes here. It carries its own authorization, so anyone holding it can make the file until it expires."
+  url: String!
+  "When the URL stops being redeemable. An upload already underway runs to completion."
+  expiresAt: Time!
 }
 
 """
@@ -19668,6 +19728,16 @@ func (ec *executionContext) childFields_WorkspaceFileEdge(ctx context.Context, f
 		return ec.fieldContext_WorkspaceFileEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFileUpload(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "url":
+		return ec.fieldContext_WorkspaceFileUpload_url(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_WorkspaceFileUpload_expiresAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileUpload", field.Name)
 }
 
 func (ec *executionContext) childFields_WorkspaceFilesConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

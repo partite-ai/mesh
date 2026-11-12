@@ -1,10 +1,11 @@
-package download
+package filetransfer
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"io/fs"
+	"path"
 	"slices"
 	"sort"
 	"sync"
@@ -12,7 +13,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
-	fsdownload "github.com/partite-ai/mesh/pkg/filestore/download"
+	fstransfer "github.com/partite-ai/mesh/pkg/filestore/filetransfer"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/workspace"
 )
@@ -23,8 +24,8 @@ import (
 // guessing 256 bits inside the grant's few-minute lifetime.
 const tokenBytes = 32
 
-// Grant is what a download token redeems to: the coordinates needed to
-// re-open one workspace file. The grant records where the file lives
+// Grant is what a download or upload token redeems to: the coordinates
+// needed to open one workspace file, or to make it. The grant records where the file lives
 // rather than holding it open, so a link nobody ever fetches costs a map
 // entry instead of a file descriptor.
 //
@@ -41,6 +42,11 @@ type Grant struct {
 	// Path locates the file within the workspace's fs.FS. It is an
 	// fs.ValidPath, so it can never climb out of the workspace root.
 	Path string `json:"path"`
+
+	// Upload is set for a grant that makes the file rather than reads it.
+	// An upload grant is never redeemed for a download, nor a download
+	// grant for an upload.
+	Upload bool `json:"upload,omitempty"`
 }
 
 // GrantStore issues download grants and redeems them back into open
@@ -51,7 +57,7 @@ type Grant struct {
 // what a token has to be resolved under varies with where the grants
 // live: a cloud store records the organization a link was issued for and
 // re-establishes it, since the request that redeems a link authenticates
-// as nobody. Implementations do that, then hand the grant to OpenGrant.
+// as nobody. Implementations do that, then hand the grant to OpenDownloadGrant.
 //
 // Redemption is deliberately not single-use: a download process may
 // retry a dropped transfer or issue several ranged requests against one
@@ -60,19 +66,23 @@ type GrantStore interface {
 	// Issue records grant and returns the token that redeems it.
 	Issue(ctx context.Context, grant Grant, ttl time.Duration) (token string, expiresAt time.Time, err error)
 
-	// GrantStore contributes Redeem, which the download handler calls
+	// DownloadGrantStore contributes RedeemDownload, which the download handler calls
 	// with nothing but the token from the URL.
-	fsdownload.GrantStore
+	fstransfer.DownloadGrantStore
+
+	// UploadGrantStore contributes RedeemUpload, which the upload handler calls
+	// with nothing but the token from the URL.
+	fstransfer.UploadGrantStore
 }
 
-// OpenGrant opens the workspace file grant names. Store implementations
-// call it from Redeem once they've resolved a token and put the context
+// OpenDownloadGrant opens the workspace file grant names. Store implementations
+// call it from RedeemDownload once they've resolved a token and put the context
 // in whatever state the lookup needs.
 //
 // It reports false rather than an error because the download handler
 // renders every failure the same way — as a 404 — so the detail is
 // logged here instead.
-func OpenGrant(ctx context.Context, db *tx.DB, registry *workspace.Registry, grant Grant) (fs.File, bool) {
+func OpenDownloadGrant(ctx context.Context, db *tx.DB, registry *workspace.Registry, grant Grant) (fs.File, bool) {
 	// The row lookup needs a transaction; streaming does not, and
 	// holding a pool connection for the length of a transfer would be a
 	// good way to exhaust the pool. So the transaction covers opening
@@ -98,6 +108,21 @@ func OpenGrant(ctx context.Context, db *tx.DB, registry *workspace.Registry, gra
 	}
 
 	return f, true
+}
+
+// OpenUploadGrant opens the folder an upload grant makes its file in, and
+// returns it with the file's name. Store implementations call it from
+// RedeemUpload as they call OpenDownloadGrant from RedeemDownload.
+func OpenUploadGrant(ctx context.Context, db *tx.DB, registry *workspace.Registry, grant Grant) (fs.File, string, bool) {
+	dir, ok := OpenDownloadGrant(ctx, db, registry, Grant{
+		WorkspaceID:    grant.WorkspaceID,
+		ConversationID: grant.ConversationID,
+		Path:           path.Dir(grant.Path),
+	})
+	if !ok {
+		return nil, "", false
+	}
+	return dir, path.Base(grant.Path), true
 }
 
 // MemGrantStore is an in-memory GrantStore, suitable for single-node
@@ -166,16 +191,24 @@ func (s *MemGrantStore) Issue(ctx context.Context, grant Grant, ttl time.Duratio
 	return token, expiresAt, nil
 }
 
-func (s *MemGrantStore) Redeem(ctx context.Context, token string) (fs.File, bool) {
+func (s *MemGrantStore) RedeemDownload(ctx context.Context, token string) (fs.File, bool) {
 	grant, ok := s.lookup(token)
-	if !ok {
+	if !ok || grant.Upload {
 		return nil, false
 	}
-	return OpenGrant(ctx, s.db, s.registry, grant)
+	return OpenDownloadGrant(ctx, s.db, s.registry, grant)
+}
+
+func (s *MemGrantStore) RedeemUpload(ctx context.Context, token string) (fs.File, string, bool) {
+	grant, ok := s.lookup(token)
+	if !ok || !grant.Upload {
+		return nil, "", false
+	}
+	return OpenUploadGrant(ctx, s.db, s.registry, grant)
 }
 
 // lookup returns the live grant token names, if there is one. It is
-// separate from Redeem so the lock is released before any file IO.
+// separate from redeeming so the lock is released before any file IO.
 func (s *MemGrantStore) lookup(token string) (Grant, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

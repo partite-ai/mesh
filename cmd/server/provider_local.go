@@ -29,7 +29,7 @@ import (
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
-	fsdownload "github.com/partite-ai/mesh/pkg/filestore/download"
+	fstransfer "github.com/partite-ai/mesh/pkg/filestore/filetransfer"
 	"github.com/partite-ai/mesh/pkg/graph"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -43,7 +43,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
-	"github.com/partite-ai/mesh/pkg/workspace/download"
+	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 	"github.com/partite-ai/wacogo"
 )
 
@@ -352,7 +352,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		nil,
 	)
 
-	downloadGrants := download.NewMemGrantStore(p.db, p.workspaceRegistry)
+	fileTransferGrants := filetransfer.NewMemGrantStore(p.db, p.workspaceRegistry)
 
 	resolver := graph.NewResolver(
 		p.db,
@@ -366,7 +366,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.particleService,
 		p.webhookRuntime,
 		p.workspaceRegistry,
-		download.NewIssuer(downloadGrants, p.downloadLinkTTL),
+		filetransfer.NewIssuer(fileTransferGrants, p.downloadLinkTTL),
 		p.memoryService,
 		p.publicBaseURL,
 		scopeChecker,
@@ -424,10 +424,11 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
 
-	// Deliberately outside RequireScopeMiddleware: the download token in
-	// the URL is the whole credential, because the process redeeming it
-	// has no API key of its own.
-	mux.Handle(fsdownload.NewHandler(downloadGrants))
+	// Deliberately outside RequireScopeMiddleware: the download and upload
+	// tokens in the URL are the whole credential, because the process
+	// redeeming one has no API key of its own.
+	mux.Handle(fstransfer.NewDownloadHandler(fileTransferGrants))
+	mux.Handle(fstransfer.NewUploadHandler(fileTransferGrants))
 }
 
 func (p *localConfigProvider) Close() {

@@ -1,4 +1,4 @@
-package download_test
+package filetransfer_test
 
 import (
 	"context"
@@ -22,10 +22,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/filestore/disk"
-	fsdownload "github.com/partite-ai/mesh/pkg/filestore/download"
+	fstransfer "github.com/partite-ai/mesh/pkg/filestore/filetransfer"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/workspace"
-	"github.com/partite-ai/mesh/pkg/workspace/download"
+	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 	"github.com/partite-ai/modelg"
 	_ "modernc.org/sqlite"
 	"zombiezen.com/go/sqlite/sqlitex"
@@ -47,7 +47,7 @@ func TestFallbackRoundTrip(t *testing.T) {
 
 	link := h.issue(t, wsID, "", "notes.txt")
 
-	if !strings.HasPrefix(link.URL, "https://mesh.example/"+strings.TrimPrefix(fsdownload.MountPath, "/")+"/") {
+	if !strings.HasPrefix(link.URL, "https://mesh.example/"+strings.TrimPrefix(fstransfer.DownloadMountPath, "/")+"/") {
 		t.Fatalf("URL %q does not point at the fallback handler", link.URL)
 	}
 	if link.FileName != "notes.txt" {
@@ -131,7 +131,7 @@ func TestConversationScopedFile(t *testing.T) {
 // existed.
 func TestExpiredTokenIsNotFound(t *testing.T) {
 	h := newHarness(t, nil)
-	h.issuer = download.NewIssuer(h.grants, time.Nanosecond)
+	h.issuer = filetransfer.NewIssuer(h.grants, time.Nanosecond)
 
 	wsID := h.createWorkspace(t, "expiring", configuration.WorkspaceScopeGlobal)
 	h.writeFile(t, wsID, "", "notes.txt", fileBody)
@@ -149,7 +149,7 @@ func TestExpiredTokenIsNotFound(t *testing.T) {
 func TestUnknownTokenIsNotFound(t *testing.T) {
 	h := newHarness(t, nil)
 
-	resp := h.get(t, "https://mesh.example"+fsdownload.MountPath+"/not-a-real-token")
+	resp := h.get(t, "https://mesh.example"+fstransfer.DownloadMountPath+"/not-a-real-token")
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", resp.StatusCode)
@@ -162,7 +162,7 @@ func TestFolderIsRejected(t *testing.T) {
 	h.writeFile(t, wsID, "", "notes.txt", fileBody)
 
 	wsp := h.loadWorkspace(t, wsID)
-	_, err := h.issuer.Issue(context.Background(), wsp, workspace.AccessContext{}, ".", h.baseURL)
+	_, err := h.issuer.IssueDownload(context.Background(), wsp, workspace.AccessContext{}, ".", h.baseURL)
 	if err == nil {
 		t.Fatal("Issue on the workspace root succeeded, want an error")
 	}
@@ -187,8 +187,8 @@ func TestBackendMintsItsOwnLink(t *testing.T) {
 	if backend.lastOpts.FileName != "notes.txt" {
 		t.Fatalf("backend got FileName %q, want notes.txt", backend.lastOpts.FileName)
 	}
-	if backend.lastOpts.TTL != download.DefaultTTL {
-		t.Fatalf("backend got TTL %v, want %v", backend.lastOpts.TTL, download.DefaultTTL)
+	if backend.lastOpts.TTL != filetransfer.DefaultTTL {
+		t.Fatalf("backend got TTL %v, want %v", backend.lastOpts.TTL, filetransfer.DefaultTTL)
 	}
 	if n := h.grants.Len(); n != 0 {
 		t.Fatalf("%d grants recorded, want 0 — the backend's link needs no handler", n)
@@ -203,7 +203,7 @@ func TestBackendDeclinesFallsBack(t *testing.T) {
 	wsID := h.createWorkspace(t, "declining", configuration.WorkspaceScopeGlobal)
 	link := h.issue(t, wsID, "", "notes.txt")
 
-	if !strings.Contains(link.URL, fsdownload.MountPath) {
+	if !strings.Contains(link.URL, fstransfer.DownloadMountPath) {
 		t.Fatalf("URL = %q, want the fallback handler", link.URL)
 	}
 	if n := h.grants.Len(); n != 1 {
@@ -215,11 +215,11 @@ func TestBackendDeclinesFallsBack(t *testing.T) {
 // never repeat, since the token is the only credential on the URL.
 func TestTokensAreUnguessable(t *testing.T) {
 	ctx := context.Background()
-	store := download.NewMemGrantStore(nil, nil)
+	store := filetransfer.NewMemGrantStore(nil, nil)
 
 	seen := make(map[string]struct{}, 512)
 	for range 512 {
-		token, _, err := store.Issue(ctx, download.Grant{Path: "notes.txt"}, time.Minute)
+		token, _, err := store.Issue(ctx, filetransfer.Grant{Path: "notes.txt"}, time.Minute)
 		if err != nil {
 			t.Fatalf("Issue: %v", err)
 		}
@@ -239,7 +239,7 @@ type harness struct {
 	txDB    *tx.DB
 	reg     *workspace.Registry
 	grants  *countingStore
-	issuer  *download.Issuer
+	issuer  *filetransfer.Issuer
 	mux     *http.ServeMux
 	baseURL *url.URL
 	backend filestore.Backend
@@ -293,16 +293,17 @@ func newHarness(t *testing.T, backend filestore.Backend) *harness {
 		backend,
 	)
 
-	grants := &countingStore{inner: download.NewMemGrantStore(txDB, reg)}
+	grants := &countingStore{inner: filetransfer.NewMemGrantStore(txDB, reg)}
 
 	mux := http.NewServeMux()
-	mux.Handle(fsdownload.NewHandler(grants))
+	mux.Handle(fstransfer.NewDownloadHandler(grants))
+	mux.Handle(fstransfer.NewUploadHandler(grants))
 
 	return &harness{
 		txDB:    txDB,
 		reg:     reg,
 		grants:  grants,
-		issuer:  download.NewIssuer(grants, download.DefaultTTL),
+		issuer:  filetransfer.NewIssuer(grants, filetransfer.DefaultTTL),
 		mux:     mux,
 		baseURL: &url.URL{Scheme: "https", Host: "mesh.example", Path: "/"},
 		backend: backend,
@@ -363,10 +364,10 @@ func (h *harness) writeFile(t *testing.T, id configuration.WorkspaceID, conversa
 	}
 }
 
-func (h *harness) issue(t *testing.T, id configuration.WorkspaceID, conversationID, name string) download.Link {
+func (h *harness) issue(t *testing.T, id configuration.WorkspaceID, conversationID, name string) filetransfer.DownloadLink {
 	t.Helper()
 	wsp := h.loadWorkspace(t, id)
-	link, err := h.issuer.Issue(
+	link, err := h.issuer.IssueDownload(
 		context.Background(),
 		wsp,
 		workspace.AccessContext{ConversationID: conversationID},
@@ -393,20 +394,24 @@ func (h *harness) get(t *testing.T, rawURL string) *http.Response {
 // countingStore wraps a MemGrantStore so a test can assert that the
 // extension path recorded no grant at all.
 type countingStore struct {
-	inner  *download.MemGrantStore
+	inner  *filetransfer.MemGrantStore
 	mu     sync.Mutex
 	issued int
 }
 
-func (s *countingStore) Issue(ctx context.Context, g download.Grant, ttl time.Duration) (string, time.Time, error) {
+func (s *countingStore) Issue(ctx context.Context, g filetransfer.Grant, ttl time.Duration) (string, time.Time, error) {
 	s.mu.Lock()
 	s.issued++
 	s.mu.Unlock()
 	return s.inner.Issue(ctx, g, ttl)
 }
 
-func (s *countingStore) Redeem(ctx context.Context, token string) (fs.File, bool) {
-	return s.inner.Redeem(ctx, token)
+func (s *countingStore) RedeemDownload(ctx context.Context, token string) (fs.File, bool) {
+	return s.inner.RedeemDownload(ctx, token)
+}
+
+func (s *countingStore) RedeemUpload(ctx context.Context, token string) (fs.File, string, bool) {
+	return s.inner.RedeemUpload(ctx, token)
 }
 
 func (s *countingStore) Len() int {
@@ -457,4 +462,97 @@ func (f *linkingFile) DownloadLink(ctx context.Context, opts filestore.DownloadL
 		return filestore.DownloadLink{}, f.backend.err
 	}
 	return *f.backend.link, nil
+}
+
+func (h *harness) issueUpload(t *testing.T, id configuration.WorkspaceID, conversationID, name string) filetransfer.UploadLink {
+	t.Helper()
+	link, err := h.issuer.IssueUpload(context.Background(), h.loadWorkspace(t, id), workspace.AccessContext{ConversationID: conversationID}, name, h.baseURL)
+	if err != nil {
+		t.Fatalf("issue upload link: %v", err)
+	}
+	return link
+}
+
+// put sends body to rawURL chunked, with no length, as a client streaming
+// a body of unknown size does.
+func (h *harness) put(t *testing.T, rawURL string, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPut, rawURL, io.NopCloser(strings.NewReader(body)))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, req)
+	return rec.Result()
+}
+
+// An upload link makes the file from a chunked PUT, with nothing from the
+// client that asked for it, in the conversation's files when it was asked
+// for one.
+func TestUploadRoundTrip(t *testing.T) {
+	h := newHarness(t, nil)
+	wsID := h.createWorkspace(t, "per-conversation", configuration.WorkspaceScopeConversation)
+
+	link := h.issueUpload(t, wsID, "conv-1", "notes.txt")
+	if !strings.HasPrefix(link.URL, "https://mesh.example"+fstransfer.UploadMountPath+"/") {
+		t.Fatalf("URL %q does not point at the upload handler", link.URL)
+	}
+	resp := h.put(t, link.URL, fileBody)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", resp.StatusCode)
+	}
+
+	got := h.get(t, h.issue(t, wsID, "conv-1", "notes.txt").URL)
+	defer got.Body.Close()
+	body, _ := io.ReadAll(got.Body)
+	if string(body) != fileBody {
+		t.Fatalf("uploaded %q, want %q", body, fileBody)
+	}
+	if _, err := h.issuer.IssueDownload(context.Background(), h.loadWorkspace(t, wsID), workspace.AccessContext{ConversationID: "conv-2"}, "notes.txt", h.baseURL); err == nil {
+		t.Error("the file is in another conversation's files too")
+	}
+}
+
+// An upload token can't download, and a download token can't upload.
+func TestUploadAndDownloadTokensDontMix(t *testing.T) {
+	h := newHarness(t, nil)
+	wsID := h.createWorkspace(t, "mixed", configuration.WorkspaceScopeGlobal)
+	h.writeFile(t, wsID, "", "existing.txt", fileBody)
+
+	uploadLink := h.issueUpload(t, wsID, "", "new.txt")
+	uploadToken := uploadLink.URL[strings.LastIndex(uploadLink.URL, "/")+1:]
+	if resp := h.get(t, "https://mesh.example"+fstransfer.DownloadMountPath+"/"+uploadToken); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("downloading with an upload token: status %d, want 404", resp.StatusCode)
+	}
+
+	downloadLink := h.issue(t, wsID, "", "existing.txt")
+	downloadToken := downloadLink.URL[strings.LastIndex(downloadLink.URL, "/")+1:]
+	if resp := h.put(t, "https://mesh.example"+fstransfer.UploadMountPath+"/"+downloadToken, "overwritten"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("uploading with a download token: status %d, want 404", resp.StatusCode)
+	}
+}
+
+// A link isn't issued for a file that exists, and a file made after the
+// link was issued isn't replaced.
+func TestUploadNeverReplacesAFile(t *testing.T) {
+	h := newHarness(t, nil)
+	wsID := h.createWorkspace(t, "existing", configuration.WorkspaceScopeGlobal)
+	h.writeFile(t, wsID, "", "existing.txt", fileBody)
+
+	if _, err := h.issuer.IssueUpload(context.Background(), h.loadWorkspace(t, wsID), workspace.AccessContext{}, "existing.txt", h.baseURL); err == nil {
+		t.Error("issued an upload link for a file that exists")
+	}
+
+	link := h.issueUpload(t, wsID, "", "later.txt")
+	h.writeFile(t, wsID, "", "later.txt", fileBody)
+	if resp := h.put(t, link.URL, "replaced"); resp.StatusCode != http.StatusConflict {
+		t.Errorf("status = %d, want 409", resp.StatusCode)
+	}
+	got := h.get(t, h.issue(t, wsID, "", "later.txt").URL)
+	defer got.Body.Close()
+	if body, _ := io.ReadAll(got.Body); string(body) != fileBody {
+		t.Errorf("the file holds %q, want it untouched", body)
+	}
 }

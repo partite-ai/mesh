@@ -2558,6 +2558,14 @@ type WorkspaceFileEdge struct {
 	Cursor string         `json:"cursor"`
 }
 
+// A time-limited, unguessable URL for uploading one workspace file.
+type WorkspaceFileUpload struct {
+	// PUT the file's bytes here. It carries its own authorization, so anyone holding it can make the file until it expires.
+	URL string `json:"url"`
+	// When the URL stops being redeemable. An upload already underway runs to completion.
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 type WorkspaceFilesConnection struct {
 	PageInfo *PageInfo            `json:"pageInfo"`
 	Edges    []*WorkspaceFileEdge `json:"edges"`

@@ -4083,6 +4083,40 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 	}, nil
 }
 
+// CreateWorkspaceFileUpload is the resolver for the createWorkspaceFileUpload field.
+func (r *mutationResolver) CreateWorkspaceFileUpload(ctx context.Context, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.WorkspaceFileUpload, error) {
+	folder, err := normalizeWorkspacePath(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = normalizeWorkspacePath(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if path.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid file name")
+	}
+
+	wsp, ac, err := r.loadWorkspaceInOwnTransaction(ctx, workspaceID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	link, err := log.Check(
+		r.workspaceFileTransfers.IssueUpload(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
+	).LogError(ctx, "failed to issue workspace file upload link")
+	if err != nil {
+		return nil, err
+	}
+
+	return &model.WorkspaceFileUpload{
+		URL:       link.URL,
+		ExpiresAt: link.ExpiresAt,
+	}, nil
+}
+
 // CreateWorkspaceFolder is the resolver for the createWorkspaceFolder field.
 func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) (*model.OperationResult, error) {
 	folder, err := normalizeWorkspacePath(folder)
@@ -5848,7 +5882,7 @@ func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID c
 	}
 
 	link, err := log.Check(
-		r.workspaceDownloads.Issue(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
+		r.workspaceFileTransfers.IssueDownload(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
 	).LogError(ctx, "failed to issue workspace file download link")
 	if err != nil {
 		return nil, err

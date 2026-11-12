@@ -21,7 +21,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
-	"github.com/partite-ai/mesh/pkg/workspace/download"
+	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 )
 
 type Resolver struct {
@@ -88,7 +88,7 @@ type Resolver struct {
 	skillAgentAssociationQueries                    configuration.SkillAgentAssociationQueries
 	skillFileQueries                                configuration.SkillFileQueries
 	workspaceRegistry                               *workspace.Registry
-	workspaceDownloads                              *download.Issuer
+	workspaceFileTransfers                          *filetransfer.Issuer
 	memoryService                                   *memory.Service
 	accessPointQueries                              configuration.AccessPointQueries
 	accessPointIssuerQueries                        configuration.AccessPointIssuerQueries
@@ -117,7 +117,7 @@ func NewResolver(
 	particleService *particle.Service,
 	webhookRuntime *webhook.Runtime,
 	workspaceRegistry *workspace.Registry,
-	workspaceDownloads *download.Issuer,
+	workspaceFileTransfers *filetransfer.Issuer,
 	memoryService *memory.Service,
 	publicBaseURL *url.URL,
 	scopeChecker authz.ScopeChecker,
@@ -239,7 +239,7 @@ func NewResolver(
 		skillAgentAssociationQueries:    configuration.NewSkillAgentAssociationQueries(db),
 		skillFileQueries:                configuration.NewSkillFileQueries(db),
 		workspaceRegistry:               workspaceRegistry,
-		workspaceDownloads:              workspaceDownloads,
+		workspaceFileTransfers:          workspaceFileTransfers,
 		memoryService:                   memoryService,
 	}
 }
