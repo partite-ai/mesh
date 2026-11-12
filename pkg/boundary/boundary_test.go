@@ -113,6 +113,22 @@ func TestBackgroundActionsCannotReadTheCaller(t *testing.T) {
 	}
 }
 
+// The route is how a user calls in, so only the actions a user calls can read
+// it.
+func TestOnlyActionsAUserCallsCanReadTheRoute(t *testing.T) {
+	for _, action := range []string{"conversation.create", "request.create"} {
+		if _, err := CompileYAML("b", "name: x\nrules:\n  - name: a\n    action: "+action+"\n    effect: deny\n    when: route == null\n"); err != nil {
+			t.Errorf("%s: %v", action, err)
+		}
+	}
+	for _, action := range []string{"skill.provide", "tool.provide", "memory_search.provide", "conversation_history.provide", "tool.call"} {
+		_, err := CompileYAML("b", "name: x\nrules:\n  - name: a\n    action: "+action+"\n    effect: deny\n    when: route == null\n")
+		if err == nil || !strings.Contains(err.Error(), "undeclared reference to 'route'") {
+			t.Errorf("%s: err = %v, want route undeclared", action, err)
+		}
+	}
+}
+
 // scenario is an action and what its check is given.
 type scenario struct {
 	Action       Action
@@ -135,9 +151,9 @@ func (s *scenario) check(boundaries []*Boundary) *Decision {
 	case RequestCreate:
 		return CheckRequestCreate(boundaries, caller, s.Mesh, nil, s.Conversation, s.Intent.Name, s.Request)
 	case ToolCall:
-		return CheckToolCall(boundaries, s.Mesh, nil, s.Conversation, s.Request, s.Tool, NewJSONObject(s.Arguments))
+		return CheckToolCall(boundaries, s.Mesh, s.Conversation, s.Request, s.Tool, NewJSONObject(s.Arguments))
 	}
-	return CheckProvide(boundaries, s.Mesh, nil, s.Conversation, s.Request, s.Provided)
+	return CheckProvide(boundaries, s.Mesh, s.Conversation, s.Request, s.Provided)
 }
 
 func supportInput(action Action) *scenario {
@@ -694,10 +710,10 @@ rules:
 	if d.Outcome != Allowed || d.Arguments["currency"] != "EUR" || d.Arguments["amount"] != 5.0 {
 		t.Errorf("decision %s with %v", d.Outcome, d.Arguments)
 	}
-	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, input.Tool); !slices.Equal(fixed, []string{"currency"}) {
+	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, Conversation{}, Request{}, input.Tool); !slices.Equal(fixed, []string{"currency"}) {
 		t.Errorf("fixed %v, want currency", fixed)
 	}
-	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, nil, Conversation{}, Request{}, ClientTaskTool("lookup")); len(fixed) != 0 {
+	if fixed := FixedArguments([]*Boundary{boundary}, Mesh{}, Conversation{}, Request{}, ClientTaskTool("lookup")); len(fixed) != 0 {
 		t.Errorf("another tool has fixed %v", fixed)
 	}
 }

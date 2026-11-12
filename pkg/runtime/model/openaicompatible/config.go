@@ -43,5 +43,9 @@ func (c *ModelProviderConfig) Validate() error {
 	if parsed.Host == "" {
 		return fmt.Errorf("url %q has no host", parsed.Redacted())
 	}
+	// Errors from the service repeat the URL, and request outputs carry them.
+	if parsed.User != nil {
+		return fmt.Errorf("url %q can't hold credentials; give the token as apiToken", parsed.Redacted())
+	}
 	return nil
 }

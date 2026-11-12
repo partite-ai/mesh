@@ -300,13 +300,13 @@ func (r *Resolver) explainBoundaryDecision(ctx context.Context, input model.Boun
 		if input.Arguments.Value() != nil && !ok {
 			return nil, validationError("arguments must be a JSON object")
 		}
-		return boundary.CheckToolCall(boundaries, mesh, route, conversation, request, tool, boundary.NewJSONObject(arguments)), nil
+		return boundary.CheckToolCall(boundaries, mesh, conversation, request, tool, boundary.NewJSONObject(arguments)), nil
 	}
 	provided, err := r.explainedProvided(ctx, input)
 	if err != nil {
 		return nil, err
 	}
-	return boundary.CheckProvide(boundaries, mesh, route, conversation, request, provided), nil
+	return boundary.CheckProvide(boundaries, mesh, conversation, request, provided), nil
 }
 
 // explainedProvided is what an action that provides an agent something is

@@ -41,7 +41,7 @@ func (v variable) celType() *cel.Type {
 // variables are every variable rules can read, by name.
 var variables = map[string]variable{
 	"mesh":                 {"The mesh version the action is on.", reflect.TypeFor[Mesh]()},
-	"route":                {"The route the conversation came through, or null when the conversation names a mesh version directly. Check with route != null.", reflect.TypeFor[Route]()},
+	"route":                {"The route the conversation is being created or called through, or null when the caller names a mesh version directly. Check with route != null.", reflect.TypeFor[Route]()},
 	"intent":               {"The intent the request is for.", reflect.TypeFor[Intent]()},
 	"skill":                {"The skill an agent could be provided.", reflect.TypeFor[Skill]()},
 	"tool":                 {"The tool an agent could be provided, or for tool.call the tool it called.", reflect.TypeFor[Tool]()},
@@ -55,17 +55,19 @@ var variables = map[string]variable{
 
 // actionVariables are the variables an action's expressions can read, in
 // the order they are listed: what the action is on, the conversation and the
-// request, and the caller of an action made through the API. What an agent
-// is provided, and its tool calls, happen in the background, where there is
-// no caller.
+// request, and the caller and route of an action made through the API. What
+// an agent is provided, and its tool calls, happen in the background, where
+// there is no caller. The route is how a user calls in, so only the actions
+// a user calls have it; a webhook or a schedule starts a conversation the way
+// the configuration says.
 var actionVariables = map[Action][]string{
 	ConversationCreate:         {"mesh", "route", "conversation", "caller"},
 	RequestCreate:              {"mesh", "route", "intent", "conversation", "request", "caller"},
-	SkillProvide:               {"mesh", "route", "skill", "conversation", "request"},
-	ToolProvide:                {"mesh", "route", "tool", "conversation", "request"},
-	MemorySearchProvide:        {"mesh", "route", "memory_search", "conversation", "request"},
-	ConversationHistoryProvide: {"mesh", "route", "conversation_history", "conversation", "request"},
-	ToolCall:                   {"mesh", "route", "tool", "arguments", "conversation", "request"},
+	SkillProvide:               {"mesh", "skill", "conversation", "request"},
+	ToolProvide:                {"mesh", "tool", "conversation", "request"},
+	MemorySearchProvide:        {"mesh", "memory_search", "conversation", "request"},
+	ConversationHistoryProvide: {"mesh", "conversation_history", "conversation", "request"},
+	ToolCall:                   {"mesh", "tool", "arguments", "conversation", "request"},
 }
 
 // modificationWhenVariables are the variables a modification's when can read

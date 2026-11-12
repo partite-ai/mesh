@@ -15,7 +15,7 @@ func TestExpressionWarnings(t *testing.T) {
 		source string
 		want   string // part of the one warning, or empty for none
 	}{
-		{ConversationCreate, ExpressionRuleWhen, `route.name == "beta"`, "route is null when the conversation names a mesh version directly"},
+		{ConversationCreate, ExpressionRuleWhen, `route.name == "beta"`, "route is null when the caller names a mesh version directly"},
 		{ConversationCreate, ExpressionRuleWhen, `has(route.name)`, "route is null"},
 		{ConversationCreate, ExpressionRuleWhen, `route != null && route.name == "beta"`, ""},
 		{ConversationCreate, ExpressionRuleWhen, `null != route && route.name == "beta"`, ""},

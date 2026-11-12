@@ -604,3 +604,21 @@ func TestReplacingAStoredConnectionsSettingsNeedsWrite(t *testing.T) {
 		t.Errorf("read and write, replaced endpoint: %v, %v; want it tested", result, err)
 	}
 }
+
+// A connection's URL can't hold credentials: errors and logs repeat it, and
+// basic and header credentials are given on their own.
+func TestAnMcpConnectionURLCannotHoldCredentials(t *testing.T) {
+	r, _ := configTestResolver(t)
+	m := &mutationResolver{r}
+	settings := &model.McpConnectionHTTPTransportSettings{URL: "https://user:secret@mcp.example/mcp", AuthFlow: model.McpAuthFlowNone}
+
+	_, err := m.prepareCreateMcpConnection(context.Background(), model.NewMcpConnection{
+		Name: "docs", Transport: model.McpTransportHTTP, HTTPTransport: graphql.OmittableOf(settings),
+	})
+	if err == nil || !strings.Contains(err.Error(), "can't hold credentials") {
+		t.Errorf("create: err = %v, want the URL refused", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "secret") {
+		t.Errorf("create: the error repeats the password: %v", err)
+	}
+}

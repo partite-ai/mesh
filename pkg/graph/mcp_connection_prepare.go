@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/partite-ai/optional"
 
@@ -30,6 +31,20 @@ func mcpAuthenticationType(flow model.McpAuthFlow) configuration.McpConnectionAu
 	}
 }
 
+// checkMcpConnectionURL refuses an MCP server URL with credentials in it.
+// Basic and header credentials are given on their own and kept secret.
+func checkMcpConnectionURL(rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return validationError("url must be a URL")
+	}
+	// A URL is shown and logged where a secret must not be.
+	if parsed.User != nil {
+		return validationError("url can't hold credentials; give them as basicCredentials or headerCredentials")
+	}
+	return nil
+}
+
 // createMcpConnectionPrepared is a connection to write, with the credential
 // supplied for it.
 type createMcpConnectionPrepared struct {
@@ -44,6 +59,9 @@ func (r *mutationResolver) prepareCreateMcpConnection(ctx context.Context, input
 		http := input.HTTPTransport.Value()
 		if http == nil {
 			return createMcpConnectionPrepared{}, fmt.Errorf("HTTP transport settings are required for HTTP connections")
+		}
+		if err := checkMcpConnectionURL(http.URL); err != nil {
+			return createMcpConnectionPrepared{}, err
 		}
 		headers, err := configuredHTTPHeaders(http.Headers.Value())
 		if err != nil {
@@ -111,6 +129,9 @@ func (r *mutationResolver) prepareUpdateMcpConnection(ctx context.Context, mcpCo
 			http := input.HTTPTransport.Value()
 			if http == nil {
 				return updateMcpConnectionPrepared{}, fmt.Errorf("HTTP transport settings are required for HTTP connections")
+			}
+			if err := checkMcpConnectionURL(http.URL); err != nil {
+				return updateMcpConnectionPrepared{}, err
 			}
 			headers, err := resolvedHTTPHeaders(http.Headers, existing)
 			if err != nil {

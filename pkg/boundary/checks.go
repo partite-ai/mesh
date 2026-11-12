@@ -38,11 +38,10 @@ func ListedIntents(boundaries []*Boundary, caller CallerAttributes, mesh Mesh, r
 
 // CheckProvide decides whether an agent answering request in conversation on
 // mesh may be provided provided.
-func CheckProvide(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, provided Provided) *Decision {
+func CheckProvide(boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, provided Provided) *Decision {
 	action, name := provided.providedAs()
 	return evaluate(action, boundaries, map[string]any{
 		"mesh":         mesh,
-		"route":        route,
 		name:           provided,
 		"conversation": conversation,
 		"request":      request,
@@ -51,10 +50,9 @@ func CheckProvide(boundaries []*Boundary, mesh Mesh, route *Route, conversation 
 
 // CheckToolCall decides whether an agent answering request in conversation on
 // mesh may call tool with arguments.
-func CheckToolCall(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, tool Tool, arguments JSONObject) *Decision {
+func CheckToolCall(boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, tool Tool, arguments JSONObject) *Decision {
 	return evaluate(ToolCall, boundaries, map[string]any{
 		"mesh":         mesh,
-		"route":        route,
 		"tool":         tool,
 		"arguments":    arguments,
 		"conversation": conversation,

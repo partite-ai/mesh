@@ -68,6 +68,8 @@ func TestCreateAccessPointRefusesBadInput(t *testing.T) {
 		{"lifetime too short", model.NewAccessPoint{Name: "a", ClientTokenLifetimeSeconds: graphql.OmittableOf(&tooShort)}, "clientTokenLifetimeSeconds"},
 		{"lifetime too long", model.NewAccessPoint{Name: "b", ClientTokenLifetimeSeconds: graphql.OmittableOf(&tooLong)}, "clientTokenLifetimeSeconds"},
 		{"relative authorization server", model.NewAccessPoint{Name: "c", AuthorizationServerURL: graphql.OmittableOf(strPtr("/login"))}, "authorizationServerUrl"},
+		{"authorization server with credentials", model.NewAccessPoint{Name: "f", AuthorizationServerURL: graphql.OmittableOf(strPtr("https://user:secret@idp.example"))}, "authorizationServerUrl can't hold credentials"},
+		{"key set URL with credentials", model.NewAccessPoint{Name: "g", Issuers: graphql.OmittableOf([]*model.AccessPointIssuerInput{{Issuer: "https://idp.example", JwksURL: graphql.OmittableOf(strPtr("https://user:secret@idp.example/jwks"))}})}, "jwksUrl can't hold credentials"},
 		{"issuer with no key set", model.NewAccessPoint{Name: "d", Issuers: graphql.OmittableOf([]*model.AccessPointIssuerInput{{Issuer: "https://idp.example"}})}, "exactly one of jwksUrl and jwks"},
 		{"issuer with a bad key set", model.NewAccessPoint{Name: "e", Issuers: graphql.OmittableOf([]*model.AccessPointIssuerInput{{Issuer: "https://idp.example", Jwks: graphql.OmittableOf[any](map[string]any{"keys": []any{}})}})}, "JSON Web Key Set"},
 	} {

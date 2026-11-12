@@ -199,11 +199,13 @@ func (m *MeshProvider) GetConversationMesh(ctx context.Context, convo *convrunti
 	if err != nil {
 		return nil, err
 	}
-	boundaryMesh, route, _, boundaries, err := m.boundarySource.ResolveBoundaryTarget(ctx, string(convo.MeshVersionID), convo.RouteID.Value(), convo.AccessPointID, boundary.Caller{})
+	// The route is how a user called in, and only the actions a user calls
+	// check it, so the steps that run here don't need it.
+	boundaryMesh, _, _, boundaries, err := m.boundarySource.ResolveBoundaryTarget(ctx, string(convo.MeshVersionID), "", convo.AccessPointID, boundary.Caller{})
 	if err != nil {
 		return nil, err
 	}
-	scope := boundary.NewConversationScope(boundaries, boundaryMesh, route, convo.BoundaryConversation(), m.decisions)
+	scope := boundary.NewConversationScope(boundaries, boundaryMesh, convo.BoundaryConversation(), m.decisions)
 	return m.createMeshFromVersion(ctx, mv, scope)
 }
 

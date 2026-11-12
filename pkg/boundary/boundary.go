@@ -89,8 +89,8 @@ type Mesh struct {
 	Draft        bool   `cel:"draft" json:"draft" doc:"Whether the version is the mesh's draft."`
 }
 
-// Route is a route as rules see it. A rule sees route as null when a
-// conversation names a mesh version directly.
+// Route is a route as rules of the actions a user calls see it. A rule sees
+// route as null when the caller names a mesh version directly.
 type Route struct {
 	ID   string `cel:"id" json:"id" doc:"The route's ID."`
 	Name string `cel:"name" json:"name" doc:"The route's name."`

@@ -57,7 +57,7 @@ func newScope(t *testing.T, document string) (*boundary.ConversationScope, *reco
 	t.Helper()
 	decisions := &recordedDecisions{}
 	conversation := boundary.Conversation{Tags: boundary.Tags{"source": {"portal"}}}
-	return boundary.NewConversationScope([]*boundary.Boundary{mustCompile(t, document)}, boundary.Mesh{ID: "m1"}, nil, conversation, decisions), decisions
+	return boundary.NewConversationScope([]*boundary.Boundary{mustCompile(t, document)}, boundary.Mesh{ID: "m1"}, conversation, decisions), decisions
 }
 
 func taskNamed(name string) task.TaskDefinition {

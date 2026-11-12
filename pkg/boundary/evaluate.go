@@ -385,13 +385,12 @@ func jsonOf(value ref.Val) (any, error) {
 }
 
 // FixedArguments are the names of the arguments that tool.call
-// modifications set on tool, in conversation answering request on mesh,
-// through route when there is one. They are taken out of the tool when it is
-// offered, and set when it is called.
-func FixedArguments(boundaries []*Boundary, mesh Mesh, route *Route, conversation Conversation, request Request, tool Tool) []string {
+// modifications set on tool, in conversation answering request on mesh.
+// They are taken out of the tool when it is offered, and set when it is
+// called.
+func FixedArguments(boundaries []*Boundary, mesh Mesh, conversation Conversation, request Request, tool Tool) []string {
 	vars := map[string]any{
 		"mesh":         mesh,
-		"route":        route,
 		"tool":         tool,
 		"conversation": conversation,
 		"request":      request,
@@ -459,8 +458,7 @@ func withTags(v any, tags Tags) any {
 }
 
 // run evaluates the expression with vars. A variable that is a nil pointer,
-// such as the route of a conversation that names a mesh version directly, is
-// null.
+// such as the route of a caller that names a mesh version directly, is null.
 //
 // It first estimates the most the expression can cost with these variables,
 // and refuses one over the limit without running it. CEL checks its cost

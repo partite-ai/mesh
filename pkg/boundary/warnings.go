@@ -13,7 +13,7 @@ import (
 // nullVariables are the variables that are null when what they are is
 // missing, each with when.
 var nullVariables = map[string]string{
-	"route": "the conversation names a mesh version directly",
+	"route": "the caller names a mesh version directly",
 }
 
 // unsetFields are the fields that are unset when what they are is missing,

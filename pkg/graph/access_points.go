@@ -51,6 +51,10 @@ func checkAbsoluteURL(field, value string) error {
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
 		return validationError("%s must be an absolute http or https URL", field)
 	}
+	// A URL is shown and logged where a secret must not be.
+	if parsed.User != nil {
+		return validationError("%s can't hold credentials", field)
+	}
 	return nil
 }
 

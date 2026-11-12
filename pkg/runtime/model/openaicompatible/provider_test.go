@@ -28,7 +28,7 @@ func TestAConfigNeedsAnHTTPURL(t *testing.T) {
 }
 
 func TestAValidationErrorDoesNotRepeatCredentialsInTheURL(t *testing.T) {
-	for _, bad := range []string{"ftp://user:secret@host/v1", "https://user:secret@/v1"} {
+	for _, bad := range []string{"ftp://user:secret@host/v1", "https://user:secret@/v1", "https://user:secret@host/v1"} {
 		err := (&ModelProviderConfig{URL: bad}).Validate()
 		if err == nil {
 			t.Fatalf("%q should not validate", bad)

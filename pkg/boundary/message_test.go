@@ -17,7 +17,7 @@ rules:
     when: tool.name == "refund" && has(arguments.amount) && arguments.amount > 100
     message: 'Refund ${arguments.amount} ${has(arguments.currency) ? arguments.currency : "USD"} for ${tool.name}, tags ${conversation.tags["source"]}, reason ${arguments.reason}, literal $${kept}, map ${ {"a": 1}["a"] }.'
 `)
-	decision := CheckToolCall([]*Boundary{boundary}, Mesh{}, nil, Conversation{Tags: Tags{"source": {"portal"}}}, Request{},
+	decision := CheckToolCall([]*Boundary{boundary}, Mesh{}, Conversation{Tags: Tags{"source": {"portal"}}}, Request{},
 		ClientTaskTool("refund"), NewJSONObject(map[string]any{"amount": 250}))
 	want := `Refund 250 USD for refund, tags ["portal"], reason ?, literal ${kept}, map 1.`
 	if decision.Outcome != Asked || decision.Message != want {
