@@ -10,6 +10,24 @@ import (
 	"strings"
 )
 
+// As returns f as a T, or the first file f wraps that is one, following
+// Unwrap() fs.File as wacogo does. A wrapper's own methods come first, so a
+// file store that wraps another's files keeps the methods it adds and passes
+// on the rest.
+func As[T any](f fs.File) (T, bool) {
+	for {
+		if t, ok := f.(T); ok {
+			return t, true
+		}
+		u, ok := f.(interface{ Unwrap() fs.File })
+		if !ok {
+			var zero T
+			return zero, false
+		}
+		f = u.Unwrap()
+	}
+}
+
 // readDirBatchSize is how many entries ReadDirPage asks a directory for at
 // a time.
 const readDirBatchSize = 1024
@@ -21,7 +39,7 @@ const readDirBatchSize = 1024
 // A directory that can't list in name order is read in full, keeping only
 // n+1 entries at a time.
 func ReadDirPage(dir fs.File, after string, n int, keep func(fs.DirEntry) bool) (page []fs.DirEntry, more bool, err error) {
-	if idf, ok := dir.(IterateDirFile); ok {
+	if idf, ok := As[IterateDirFile](dir); ok {
 		for entry, err := range idf.IterateDir(after) {
 			if err != nil {
 				return nil, false, err
@@ -37,7 +55,7 @@ func ReadDirPage(dir fs.File, after string, n int, keep func(fs.DirEntry) bool) 
 		return page, false, nil
 	}
 
-	rdf, ok := dir.(fs.ReadDirFile)
+	rdf, ok := As[fs.ReadDirFile](dir)
 	if !ok {
 		return nil, false, errors.New("file is not a readable directory")
 	}
@@ -97,7 +115,7 @@ func (h *entriesLargestFirst) Pop() any {
 // nil fallback and a file that can't link itself, there is nothing left
 // to try and the result is ErrDownloadLinkUnavailable.
 func DownloadLinkFor(ctx context.Context, f fs.File, opts DownloadLinkOptions, fallback DownloadLinkIssuer) (DownloadLink, error) {
-	if dl, ok := f.(DownloadLinker); ok {
+	if dl, ok := As[DownloadLinker](f); ok {
 		link, err := dl.DownloadLink(ctx, opts)
 		if err == nil {
 			return link, nil

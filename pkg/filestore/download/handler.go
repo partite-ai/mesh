@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
@@ -61,7 +62,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// ServeContent gives conditional and ranged requests for free, which
 	// is what makes a resumable download work. It needs a seeker; a
 	// filestore whose files can't seek gets a plain copy instead.
-	if seeker, ok := f.(io.ReadSeeker); ok {
+	if seeker, ok := filestore.As[io.ReadSeeker](f); ok {
 		http.ServeContent(w, r, fileName, modTime, seeker)
 		return
 	}

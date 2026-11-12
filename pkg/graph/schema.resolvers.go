@@ -4046,7 +4046,7 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 	}
 	defer dir.Close()
 
-	oa, ok := dir.(filestore.OpenAter)
+	oa, ok := filestore.As[filestore.OpenAter](dir)
 	if !ok {
 		log.Error(ctx, "filesystem does not support file creation")
 		msg := "filesystem does not support file creation"
@@ -4062,7 +4062,7 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 	}
 	defer f.Close()
 
-	w, ok := f.(io.Writer)
+	w, ok := filestore.As[io.Writer](f)
 	if !ok {
 		log.Error(ctx, "file is not writeable")
 		msg := "filesystem does not support file creation"
@@ -4111,7 +4111,7 @@ func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.
 	}
 	defer dir.Close()
 
-	md, ok := dir.(filestore.MkdirAter)
+	md, ok := filestore.As[filestore.MkdirAter](dir)
 	if !ok {
 		log.Error(ctx, "filesystem does not support directory creation")
 		msg := "filesystem does not support directory creation"
@@ -4156,7 +4156,7 @@ func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.En
 	}
 	defer dir.Close()
 
-	rmer, ok := dir.(filestore.RemoveAter)
+	rmer, ok := filestore.As[filestore.RemoveAter](dir)
 	if !ok {
 		return nil, fmt.Errorf("%s is not a folder", folder)
 	}

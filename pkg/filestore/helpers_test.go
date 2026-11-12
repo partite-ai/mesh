@@ -130,3 +130,41 @@ func TestReadDirPageKeepsOnlyAcceptedEntries(t *testing.T) {
 		}
 	}
 }
+
+// wrappingDir wraps another store's directory, adding RemoveAt and passing
+// on the rest through Unwrap.
+type wrappingDir struct {
+	fs.File
+	dir     fs.File
+	removed []string
+}
+
+func (d *wrappingDir) Unwrap() fs.File { return d.dir }
+
+func (d *wrappingDir) RemoveAt(name string) error {
+	d.removed = append(d.removed, name)
+	return nil
+}
+
+// A wrapped directory lists through what it wraps, and keeps its own
+// methods first.
+func TestAsFollowsUnwrap(t *testing.T) {
+	dir := &wrappingDir{dir: &unorderedDir{entries: entriesNamed(t, "b", "a")}}
+	page, _, err := ReadDirPage(dir, "", 10, keepAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names(page), []string{"a", "b"}) {
+		t.Errorf("listed %v, want [a b]", names(page))
+	}
+	rm, ok := As[interface{ RemoveAt(string) error }](dir)
+	if !ok {
+		t.Fatal("the wrapper's own RemoveAt wasn't found")
+	}
+	if err := rm.RemoveAt("a"); err != nil || !slices.Equal(dir.removed, []string{"a"}) {
+		t.Errorf("RemoveAt went to %v, %v; want the wrapper", dir.removed, err)
+	}
+	if _, ok := As[io.Writer](dir); ok {
+		t.Error("found a Writer that neither file has")
+	}
+}
