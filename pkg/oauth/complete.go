@@ -59,7 +59,13 @@ func CompleteAuthorizationCodeExchange(
 
 	token, err := cfg.Exchange(context.WithValue(ctx, oauth2.HTTPClient, httpClient), code, opts...)
 	if err != nil {
-		return fmt.Errorf("exchange code for token: %w", WithoutResponseBody(err))
+		err = WithoutResponseBody(err)
+		// Record the failure so a client polling the exchange sees it
+		// instead of waiting until the exchange expires.
+		if failErr := store.Fail(ctx, state, fmt.Sprintf("token exchange failed: %v", err)); failErr != nil {
+			return fmt.Errorf("exchange code for token: %w (and failed to record it: %v)", err, failErr)
+		}
+		return fmt.Errorf("exchange code for token: %w", err)
 	}
 	return store.Complete(ctx, state, token)
 }

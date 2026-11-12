@@ -67,6 +67,10 @@ func (s *OAuthExchangeStarter) BeginAuthCodeExchange(ctx context.Context, cfg Au
 		ClientID:     cfg.ClientID,
 		ClientSecret: cfg.ClientSecret,
 		Scopes:       cfg.Scopes,
+		// The token request must repeat the redirect_uri from the
+		// authorization request. Providers such as Google reject the
+		// exchange when it is missing.
+		RedirectURL: cfg.RedirectURL,
 	}
 	exchangeID, err = s.store.Store(ctx, exch)
 	if err != nil {
