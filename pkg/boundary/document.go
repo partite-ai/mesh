@@ -25,6 +25,12 @@ const (
 	maxModifications = 1000
 )
 
+// maxExpressionBytes bounds the text of a boundary's expressions. A compiled
+// expression keeps about 80 times its text in memory, the cache keeps
+// compiled boundaries for every check, and a boundary at the limit takes
+// about a quarter of a second to compile.
+const maxExpressionBytes = 32 << 10
+
 // Effect is what a rule does when it applies. A boundary only takes away: a
 // rule refuses an action, or makes a tool call wait for the user to approve
 // it.
@@ -86,6 +92,9 @@ type Boundary struct {
 	// surprise, such as a field of a route they don't check is there. A
 	// boundary with warnings is valid.
 	Warnings []string
+
+	// compiledBytes is about how much memory the compiled boundary holds.
+	compiledBytes int
 }
 
 // Modification is a compiled modification: what the system sets on an
@@ -198,6 +207,33 @@ func (e *DefinitionError) Error() string {
 	return strings.Join(e.Problems, "; ")
 }
 
+// expressionSize is how many bytes of expressions the definition has, and
+// how many expressions: a rule's condition and message, and a
+// modification's condition and each value it sets.
+func (doc *Definition) expressionSize() (expressionBytes, expressions int) {
+	add := func(source string) {
+		if source != "" {
+			expressionBytes += len(source)
+			expressions++
+		}
+	}
+	for _, rule := range doc.Rules {
+		add(rule.When)
+		add(rule.Message)
+	}
+	for _, modification := range doc.Modifications {
+		add(modification.When)
+		add(modification.SetTracing)
+		for _, value := range modification.SetTags {
+			add(value)
+		}
+		for _, value := range modification.SetArguments {
+			add(value)
+		}
+	}
+	return expressionBytes, expressions
+}
+
 // Compile compiles a boundary's definition. One that isn't a valid boundary
 // gets a *DefinitionError listing every problem found.
 func Compile(id string, doc *Definition) (*Boundary, error) {
@@ -214,13 +250,21 @@ func Compile(id string, doc *Definition) (*Boundary, error) {
 		problems = append(problems, fmt.Sprintf("has %d modifications; the limit is %d", len(doc.Modifications), maxModifications))
 		tooLarge = true
 	}
+	expressionBytes, expressions := doc.expressionSize()
+	if expressionBytes > maxExpressionBytes {
+		problems = append(problems, fmt.Sprintf("has %d bytes of expressions; the limit is %d", expressionBytes, maxExpressionBytes))
+		tooLarge = true
+	}
 	// A boundary over the limits isn't compiled, so its size can't make
 	// saving it slow either.
 	if tooLarge {
 		return nil, &DefinitionError{Problems: problems}
 	}
 
-	boundary := &Boundary{ID: id, Name: doc.Name, Description: doc.Description, ReportOnly: doc.ReportOnly}
+	// Measured with cel-go: a compiled expression keeps about 80 bytes for
+	// each byte of its text, and about 10 KB however short it is.
+	boundary := &Boundary{ID: id, Name: doc.Name, Description: doc.Description, ReportOnly: doc.ReportOnly,
+		compiledBytes: 80*expressionBytes + 10_000*expressions}
 	seen := map[string]bool{}
 	for i, written := range doc.Rules {
 		label := fmt.Sprintf("rule %d", i+1)
