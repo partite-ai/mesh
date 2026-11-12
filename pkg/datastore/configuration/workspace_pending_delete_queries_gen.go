@@ -173,40 +173,6 @@ func (q *generatedWorkspacePendingDeleteQueries) DeleteWorkspacePendingDelete(ct
 
 }
 
-func (q *generatedWorkspacePendingDeleteQueries) EnqueueWorkspacePendingDelete(ctx context.Context, workspaceID WorkspaceID, scope WorkspaceScope) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "INSERT INTO workspace_pending_delete ( "
-	sqlText__ += "workspace_id, "
-	sqlText__ += "scope, "
-	sqlText__ += "enqueued_at "
-	sqlText__ += ") VALUES ( "
-	sqlText__ += vars__.CreatePlaceholder("workspace_id", converters.EntityIDValuer(workspaceID))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("scope", scope)
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += "NOW() "
-	sqlText__ += "); "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
 func (q *generatedWorkspacePendingDeleteQueries) MarkWorkspacePendingDeleteFailed(ctx context.Context, id WorkspacePendingDeleteID, lastError string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

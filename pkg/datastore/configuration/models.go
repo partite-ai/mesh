@@ -1319,10 +1319,10 @@ type installedParticleMountQueries interface {
 	DeleteInstalledParticleMountsForInstall(ctx context.Context, installedParticleID InstalledParticleID) error
 }
 
-// WorkspacePendingDelete is a queued cleanup for a workspace the user
-// deleted. The workspace row is gone by the time the worker sees this;
-// the snapshotted id+scope is enough to derive the KV namespace prefix
-// and the fs subpath.
+// WorkspacePendingDelete is a queued cleanup for a deleted workspace. A
+// trigger queues each workspace deleted. The workspace row is gone by the
+// time the worker sees this; the snapshotted id+scope is enough to derive
+// the KV namespace prefix and the fs subpath.
 type WorkspacePendingDelete struct {
 	ID            WorkspacePendingDeleteID `modelg:"pk,computed"`
 	WorkspaceID   WorkspaceID              `modelg:"immutable"`
@@ -1334,7 +1334,6 @@ type WorkspacePendingDelete struct {
 }
 
 type workspacePendingDeleteQueries interface {
-	EnqueueWorkspacePendingDelete(ctx context.Context, workspaceID WorkspaceID, scope WorkspaceScope) error
 	ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, limit int) ([]*WorkspacePendingDelete, error)
 	MarkWorkspacePendingDeleteFailed(ctx context.Context, id WorkspacePendingDeleteID, lastError string) error
 }

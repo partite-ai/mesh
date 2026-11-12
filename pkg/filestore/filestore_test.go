@@ -2,20 +2,19 @@ package filestore
 
 import "testing"
 
-func TestDescriptionValidate(t *testing.T) {
+func TestNamespaceValidate(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		desc    Description
+		ns      Namespace
 		wantErr bool
 	}{
-		{"global ok", Description{Name: "uploads", Scope: ScopeGlobal}, false},
-		{"conversation ok", Description{Name: "uploads", Scope: ScopeConversation, ConversationID: "c1"}, false},
-		{"missing name", Description{Scope: ScopeGlobal}, true},
-		{"unknown scope", Description{Name: "uploads"}, true},
-		{"conversation missing conv id", Description{Name: "uploads", Scope: ScopeConversation}, true},
+		{"one segment", Namespace{"uploads"}, false},
+		{"several segments", Namespace{"conversations", "c1", "42"}, false},
+		{"none", nil, true},
+		{"an empty segment", Namespace{"conversations", "", "42"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.desc.Validate()
+			err := tc.ns.Validate()
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("Validate() error = %v, wantErr %v", err, tc.wantErr)
 			}

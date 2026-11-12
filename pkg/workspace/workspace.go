@@ -92,14 +92,27 @@ func (d *Workspace) FS(ctx context.Context, access AccessContext) (filestore.FS,
 	if d.fsBackend == nil {
 		return nil, perrors.WithMessage(ErrNoFileStore, "This server has no file storage, so workspace files are not available.")
 	}
-	return d.fsBackend.Open(ctx, filestore.Description{
-		// The on-disk path is keyed by id, not name, so a rename never
-		// has to move files. The filestore's escapePathSegment handles
-		// the segment safely.
-		Name:           d.storageKey,
-		Scope:          d.filestoreScope(),
-		ConversationID: access.ConversationID,
-	})
+	// Files are kept by id, not name, so a rename never has to move them.
+	ns := GlobalFilesNamespace(d.storageKey)
+	if d.Scope == configuration.WorkspaceScopeConversation {
+		ns = append(ConversationFilesNamespace(access.ConversationID), d.storageKey)
+	}
+	return d.fsBackend.Open(ctx, ns)
+}
+
+// GlobalFilesNamespace is the file store namespace of a globally scoped
+// workspace's files. Deleting the workspace removes it.
+func GlobalFilesNamespace(storageKey string) filestore.Namespace {
+	return filestore.Namespace{"workspaces", storageKey}
+}
+
+// ConversationFilesNamespace is the file store namespace that holds the
+// files of every conversation-scoped workspace in one conversation, a
+// namespace for each workspace inside it. Deleting the conversation removes
+// it; deleting a workspace doesn't, since the conversation may still refer
+// to its files.
+func ConversationFilesNamespace(conversationID string) filestore.Namespace {
+	return filestore.Namespace{"conversations", conversationID}
 }
 
 // namespace returns the KV namespace prefix for this workspace + access.
@@ -130,19 +143,6 @@ func (d *Workspace) validateAccess(access AccessContext) error {
 		return fmt.Errorf("workspace: unknown scope %d", d.Scope)
 	}
 	return nil
-}
-
-func (d *Workspace) filestoreScope() filestore.Scope {
-	switch d.Scope {
-	case configuration.WorkspaceScopeGlobal:
-		return filestore.ScopeGlobal
-	case configuration.WorkspaceScopeConversation:
-		return filestore.ScopeConversation
-	default:
-		// Caller already passed through validateAccess; an unknown
-		// scope can't reach here.
-		return 0
-	}
 }
 
 // StorageKey is what a workspace in this database keys its KV rows and

@@ -47,7 +47,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
-	"github.com/partite-ai/mesh/pkg/retention"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
@@ -3194,7 +3193,7 @@ func (r *mutationResolver) DeleteConversations(ctx context.Context, conversation
 			log.Error(ctx, "failed to get conversation for delete", "conversationID", conversationID, "error", err)
 			return nil, err
 		}
-		if err := retention.DeleteConversation(ctx, r.conversationQueries, r.conversationPendingDeleteQueries, id); err != nil {
+		if err := r.conversationQueries.DeleteConversation(ctx, id); err != nil {
 			log.Error(ctx, "failed to delete conversation", "conversationID", conversationID, "error", err)
 			return nil, err
 		}
@@ -3993,25 +3992,21 @@ func (r *mutationResolver) RenameWorkspace(ctx context.Context, id common.Entity
 
 // DeleteWorkspaces is the resolver for the deleteWorkspaces field. For
 // each id, in one tx (the resolver runs inside the request's tx, like
-// other bulk-delete mutations): snapshot the scope, enqueue a
-// pending-delete row, drop the workspace row. FK RESTRICT on the kv +
-// mount binding tables makes the mutation error fast on the first id
-// still wired to a particle association — earlier ids in the slice
-// stay deleted and their pending-delete rows stay queued. Missing ids
-// (already gone) are no-ops and don't appear in the result.
+// other bulk-delete mutations): drop the workspace row, which a trigger
+// queues for its data to be removed. FK RESTRICT on the kv + mount
+// binding tables makes the mutation error fast on the first id still
+// wired to a particle association — earlier ids in the slice stay
+// deleted and queued. Missing ids (already gone) are no-ops and don't
+// appear in the result.
 func (r *mutationResolver) DeleteWorkspaces(ctx context.Context, workspaceIDs []common.EntityID[configuration.Workspace]) (*model.DeleteResults, error) {
 	results := make([]string, 0, len(workspaceIDs))
 	for _, id := range workspaceIDs {
-		ds, err := r.workspaceQueries.GetWorkspace(ctx, id)
+		_, err := r.workspaceQueries.GetWorkspace(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			log.Error(ctx, "failed to get workspace for delete", "id", id, "error", err)
-			return nil, err
-		}
-		if err := r.workspacePendingDeleteQueries.EnqueueWorkspacePendingDelete(ctx, ds.ID, ds.Scope); err != nil {
-			log.Error(ctx, "failed to enqueue workspace pending delete", "id", id, "error", err)
 			return nil, err
 		}
 		if err := r.workspaceQueries.DeleteWorkspace(ctx, id); err != nil {

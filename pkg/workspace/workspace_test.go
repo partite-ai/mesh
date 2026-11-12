@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	kvpkg "github.com/partite-ai/particles/kv"
 	"io/fs"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -97,6 +99,60 @@ func TestWorkspaceGlobalRoundTrip(t *testing.T) {
 	}
 	if _, err := fs.Stat(fsys, "."); err != nil {
 		t.Fatalf("Stat .: %v", err)
+	}
+}
+
+// A workspace's KV store holds values of at most 64 KiB, whether set or
+// replaced.
+func TestWorkspaceKVQuota(t *testing.T) {
+	ctx := context.Background()
+	txDB, fsBackend := setup(t)
+	reg := workspace.NewRegistry(
+		configuration.NewWorkspaceQueries(txDB),
+		conversation.NewWorkspaceKVQueries(txDB),
+		fsBackend,
+	)
+	do := func(f func(ctx context.Context) error) error {
+		_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, f(ctx)
+		})
+		return err
+	}
+
+	var ds *workspace.Workspace
+	if err := do(func(ctx context.Context) error {
+		created, err := configuration.NewWorkspaceQueries(txDB).CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{
+			Name:  "quota-test",
+			Scope: configuration.WorkspaceScopeGlobal,
+		})
+		if err != nil {
+			return err
+		}
+		ds, err = reg.Load(ctx, created.ID)
+		return err
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	kv, err := ds.KV(workspace.AccessContext{})
+	if err != nil {
+		t.Fatalf("KV: %v", err)
+	}
+
+	if err := do(func(ctx context.Context) error {
+		return kv.Set(ctx, "big", strings.Repeat("x", 64<<10+1))
+	}); !errors.Is(err, workspace.ErrKVQuota) {
+		t.Errorf("a value over 64 KiB should be refused, got %v", err)
+	}
+	if err := do(func(ctx context.Context) error {
+		return kv.Set(ctx, "just-fits", strings.Repeat("x", 64<<10))
+	}); err != nil {
+		t.Errorf("a value of 64 KiB should fit: %v", err)
+	}
+
+	if err := do(func(ctx context.Context) error {
+		return kv.Set(ctx, "just-fits", strings.Repeat("x", 64<<10+1))
+	}); !errors.Is(err, workspace.ErrKVQuota) {
+		t.Errorf("replacing a value with one over 64 KiB should be refused, got %v", err)
 	}
 }
 
@@ -288,8 +344,8 @@ func TestFSWithoutFileStoreFails(t *testing.T) {
 }
 
 // Deleting a conversation's values removes only that conversation's, and
-// deleting a workspace's values removes them in every conversation, so each
-// value a workspace stores carries its workspace and conversation.
+// deleting a workspace's values removes only the global ones: a
+// conversation-scoped workspace's values go with their conversation.
 func TestWorkspaceValuesAreDeletedByWorkspaceAndConversation(t *testing.T) {
 	ctx := context.Background()
 	txDB, fsBackend := setup(t)
@@ -297,53 +353,53 @@ func TestWorkspaceValuesAreDeletedByWorkspaceAndConversation(t *testing.T) {
 	reg := workspace.NewRegistry(configuration.NewWorkspaceQueries(txDB), kvq, fsBackend)
 
 	_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		var spaces []*workspace.Workspace
-		for _, name := range []string{"notes", "drafts"} {
-			row, err := configuration.NewWorkspaceQueries(txDB).CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: name, Scope: configuration.WorkspaceScopeConversation})
+		load := func(name string, scope configuration.WorkspaceScope) *workspace.Workspace {
+			row, err := configuration.NewWorkspaceQueries(txDB).CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: name, Scope: scope})
 			if err != nil {
-				return struct{}{}, err
+				t.Fatal(err)
 			}
 			wsp, err := reg.Load(ctx, row.ID)
 			if err != nil {
-				return struct{}{}, err
+				t.Fatal(err)
 			}
-			spaces = append(spaces, wsp)
+			return wsp
 		}
-		for _, wsp := range spaces {
-			for _, conv := range []string{"rcnv_a", "rcnv_b"} {
-				store, err := wsp.KV(workspace.AccessContext{ConversationID: conv})
-				if err != nil {
-					return struct{}{}, err
-				}
-				if err := store.Set(ctx, "k", "v"); err != nil {
-					return struct{}{}, err
-				}
-			}
-		}
-		present := func(wsp *workspace.Workspace, conv string) bool {
+		global := load("notes", configuration.WorkspaceScopeGlobal)
+		perConversation := load("drafts", configuration.WorkspaceScopeConversation)
+		kv := func(wsp *workspace.Workspace, conv string) kvpkg.Store {
 			store, err := wsp.KV(workspace.AccessContext{ConversationID: conv})
 			if err != nil {
 				t.Fatal(err)
 			}
+			return store
+		}
+		present := func(store kvpkg.Store) bool {
 			_, ok, err := store.Get(ctx, "k")
 			if err != nil {
 				t.Fatal(err)
 			}
 			return ok
 		}
+		for _, store := range []kvpkg.Store{kv(global, ""), kv(perConversation, "rcnv_a"), kv(perConversation, "rcnv_b")} {
+			if err := store.Set(ctx, "k", "v"); err != nil {
+				return struct{}{}, err
+			}
+		}
 
 		if err := kvq.DeleteByConversationID(ctx, "rcnv_a"); err != nil {
 			return struct{}{}, err
 		}
-		if present(spaces[0], "rcnv_a") || present(spaces[1], "rcnv_a") || !present(spaces[0], "rcnv_b") || !present(spaces[1], "rcnv_b") {
-			t.Error("deleting rcnv_a's values did not leave exactly rcnv_b's")
+		if present(kv(perConversation, "rcnv_a")) || !present(kv(perConversation, "rcnv_b")) || !present(kv(global, "")) {
+			t.Error("deleting rcnv_a's values did not delete exactly rcnv_a's")
 		}
 
-		if err := kvq.DeleteByWorkspaceID(ctx, strconv.FormatInt(int64(spaces[0].ID), 10)); err != nil {
-			return struct{}{}, err
+		for _, wsp := range []*workspace.Workspace{global, perConversation} {
+			if err := kvq.DeleteGlobalByWorkspaceID(ctx, strconv.FormatInt(int64(wsp.ID), 10)); err != nil {
+				return struct{}{}, err
+			}
 		}
-		if present(spaces[0], "rcnv_b") || !present(spaces[1], "rcnv_b") {
-			t.Error("deleting the first workspace's values did not leave exactly the second's")
+		if present(kv(global, "")) || !present(kv(perConversation, "rcnv_b")) {
+			t.Error("deleting the workspaces' values did not delete exactly the global workspace's")
 		}
 		return struct{}{}, nil
 	})

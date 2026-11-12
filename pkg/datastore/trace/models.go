@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -60,7 +61,7 @@ type traceQueries interface {
 	DeleteTrace(ctx context.Context, traceID TraceID) error
 	FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error)
 	FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error)
-	FindIdleTraces(ctx context.Context, idleSince time.Time, limit int) ([]*Trace, error)
+	DeleteIdleTraces(ctx context.Context, idleSince time.Time, limit int) (sql.Result, error)
 }
 
 // TraceRequest represents a user request in a trace

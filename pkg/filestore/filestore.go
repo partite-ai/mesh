@@ -7,36 +7,21 @@ import (
 	"io/fs"
 )
 
-// Scope discriminates a filestore's lifetime/visibility.
-type Scope int
+// A Namespace names a store: a path of segments, such as
+// ["workspaces", "42"]. A store's namespace may sit inside another's, and
+// removing a namespace removes every store inside it. A segment may hold any
+// characters; a backend escapes them.
+type Namespace []string
 
-const (
-	ScopeGlobal Scope = iota + 1
-	ScopeConversation
-)
-
-// Description identifies which filestore to open. ConversationID is
-// required when Scope is ScopeConversation and must be empty otherwise.
-type Description struct {
-	Name           string
-	Scope          Scope
-	ConversationID string
-}
-
-// Validate checks logical invariants. It does not validate the
-// characters in Name or ConversationID; the disk backend escapes those.
-func (d Description) Validate() error {
-	if d.Name == "" {
-		return errors.New("filestore: name is required")
+// Validate checks the namespace has at least one segment, and no empty one.
+func (ns Namespace) Validate() error {
+	if len(ns) == 0 {
+		return errors.New("filestore: a namespace needs at least one segment")
 	}
-	switch d.Scope {
-	case ScopeGlobal:
-	case ScopeConversation:
-		if d.ConversationID == "" {
-			return errors.New("filestore: ConversationID required for conversation scope")
+	for _, segment := range ns {
+		if segment == "" {
+			return errors.New("filestore: a namespace segment can't be empty")
 		}
-	default:
-		return errors.New("filestore: unknown scope")
 	}
 	return nil
 }
@@ -48,19 +33,15 @@ type FS interface {
 	io.Closer
 }
 
-// Backend is the pluggable filestore implementation. Open validates
-// desc, ensures the backing directory tree exists, and returns an
-// fs.FS rooted at it. The fs.File obtained by calling Open(".") on
-// the returned FS is a directory file that satisfies wacogo's
-// OpenAter / MkdirAter / UnlinkAter / RmdirAter / StatAter extension
-// interfaces.
+// Backend is the pluggable filestore implementation. Open validates the
+// namespace, makes its store if it has none, and returns an fs.FS rooted at
+// it. The fs.File obtained by calling Open(".") on the returned FS is a
+// directory file that satisfies wacogo's OpenAter / MkdirAter / UnlinkAter /
+// RmdirAter / StatAter extension interfaces.
 //
-// RemoveWorkspace deletes every store with the given name, global and
-// per conversation. RemoveConversation deletes the stores of every
-// conversation-scoped workspace for one conversation. A missing store is
-// not an error for either.
+// RemoveNamespace deletes the namespace's store and every store inside it. A
+// namespace with no store is not an error.
 type Backend interface {
-	Open(ctx context.Context, desc Description) (FS, error)
-	RemoveWorkspace(ctx context.Context, name string) error
-	RemoveConversation(ctx context.Context, conversationID string) error
+	Open(ctx context.Context, ns Namespace) (FS, error)
+	RemoveNamespace(ctx context.Context, ns Namespace) error
 }

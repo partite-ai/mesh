@@ -61,7 +61,6 @@ type Resolver struct {
 	messageQueries                                  trace.TraceMessageQueries
 	modelTraceQueries                               trace.TraceModelQueries
 	conversationResourceQueries                     conversation.ConversationResourceQueries
-	conversationPendingDeleteQueries                conversation.ConversationPendingDeleteQueries
 	conversationQueries                             conversation.ConversationQueries
 	conversationRequestQueries                      conversation.ConversationRequestQueries
 	requestOutputQueries                            conversation.ConversationRequestOutputQueries
@@ -78,7 +77,6 @@ type Resolver struct {
 	particleAgentAssociationQueries                 configuration.ParticleAgentAssociationQueries
 	workspaceQueries                                configuration.WorkspaceQueries
 	installedParticleMountQueries                   configuration.InstalledParticleMountQueries
-	workspacePendingDeleteQueries                   configuration.WorkspacePendingDeleteQueries
 	particleService                                 *particle.Service
 	webhookRuntime                                  *webhook.Runtime
 	oauthExchangeStore                              oauth.ExchangeStore
@@ -156,7 +154,6 @@ func NewResolver(
 	hopQueries := trace.NewTraceHopQueries(db)
 	modelTraceQueries := trace.NewTraceModelQueries(db)
 	conversationResourceQueries := conversation.NewConversationResourceQueries(db)
-	conversationPendingDeleteQueries := conversation.NewConversationPendingDeleteQueries(db)
 	conversationQueries := conversation.NewConversationQueries(db)
 	conversationRequestQueries := conversation.NewConversationRequestQueries(db)
 	requestOutputQueries := conversation.NewConversationRequestOutputQueries(db)
@@ -165,7 +162,6 @@ func NewResolver(
 	particleAgentAssociationQueries := configuration.NewParticleAgentAssociationQueries(db)
 	workspaceQueries := configuration.NewWorkspaceQueries(db)
 	installedParticleMountQueries := configuration.NewInstalledParticleMountQueries(db)
-	workspacePendingDeleteQueries := configuration.NewWorkspacePendingDeleteQueries(db)
 	taskDefinitionQueries := configuration.NewTaskDefinitionQueries(db)
 	taskAgentAssociationQueries := configuration.NewTaskAgentAssociationQueries(db)
 
@@ -204,48 +200,46 @@ func NewResolver(
 		memoryStoreScopeQueries:              memoryStoreScopeQueries,
 		memoryInteractionProfileQueries:      memoryInteractionProfileQueries,
 		memoryInteractionProfileAgentAssociationQueries: memoryInteractionProfileAgentAssociationQueries,
-		modelSetQueries:                  modelSetQueries,
-		modelSetRuleQueries:              modelSetRuleQueries,
-		traceQueries:                     traceQueries,
-		requestQueries:                   requestQueries,
-		messageQueries:                   messageQueries,
-		hopQueries:                       hopQueries,
-		modelTraceQueries:                modelTraceQueries,
-		snapshotQueries:                  snapshotQueries,
-		conversationResourceQueries:      conversationResourceQueries,
-		conversationPendingDeleteQueries: conversationPendingDeleteQueries,
-		conversationQueries:              conversationQueries,
-		boundaryDecisionQueries:          conversation.NewBoundaryDecisionQueries(db),
-		conversationRequestQueries:       conversationRequestQueries,
-		requestOutputQueries:             requestOutputQueries,
-		mcpConnectionStore:               mcpConnectionStore,
-		oauthClient:                      oauthClient,
-		gateway:                          gateway,
-		db:                               db,
-		mcpRoundTripper:                  mcpRoundTripper,
-		oauthHTTPClient:                  &http.Client{Transport: mcpRoundTripper, Timeout: 30 * time.Second},
-		scopeChecker:                     scopeChecker,
-		routeQueries:                     routeQueries,
-		installedParticleQueries:         installedParticleQueries,
-		webhookHandlerArtifactQueries:    webhookHandlerArtifactQueries,
-		particleArtifactQueries:          particleArtifactQueries,
-		credentials:                      credentials,
-		particleAgentAssociationQueries:  particleAgentAssociationQueries,
-		workspaceQueries:                 workspaceQueries,
-		installedParticleMountQueries:    installedParticleMountQueries,
-		workspacePendingDeleteQueries:    workspacePendingDeleteQueries,
-		particleService:                  particleService,
-		webhookRuntime:                   webhookRuntime,
-		oauthExchangeStore:               oauthExchangeStore,
-		oauthCallbackURL:                 oauthCallbackURL,
-		taskDefinitionQueries:            taskDefinitionQueries,
-		taskDefinitionUIFormQueries:      configuration.NewTaskDefinitionUIFormQueries(db),
-		taskAgentAssociationQueries:      taskAgentAssociationQueries,
-		skillQueries:                     configuration.NewSkillQueries(db),
-		skillAgentAssociationQueries:     configuration.NewSkillAgentAssociationQueries(db),
-		skillFileQueries:                 configuration.NewSkillFileQueries(db),
-		workspaceRegistry:                workspaceRegistry,
-		workspaceDownloads:               workspaceDownloads,
-		memoryService:                    memoryService,
+		modelSetQueries:                 modelSetQueries,
+		modelSetRuleQueries:             modelSetRuleQueries,
+		traceQueries:                    traceQueries,
+		requestQueries:                  requestQueries,
+		messageQueries:                  messageQueries,
+		hopQueries:                      hopQueries,
+		modelTraceQueries:               modelTraceQueries,
+		snapshotQueries:                 snapshotQueries,
+		conversationResourceQueries:     conversationResourceQueries,
+		conversationQueries:             conversationQueries,
+		boundaryDecisionQueries:         conversation.NewBoundaryDecisionQueries(db),
+		conversationRequestQueries:      conversationRequestQueries,
+		requestOutputQueries:            requestOutputQueries,
+		mcpConnectionStore:              mcpConnectionStore,
+		oauthClient:                     oauthClient,
+		gateway:                         gateway,
+		db:                              db,
+		mcpRoundTripper:                 mcpRoundTripper,
+		oauthHTTPClient:                 &http.Client{Transport: mcpRoundTripper, Timeout: 30 * time.Second},
+		scopeChecker:                    scopeChecker,
+		routeQueries:                    routeQueries,
+		installedParticleQueries:        installedParticleQueries,
+		webhookHandlerArtifactQueries:   webhookHandlerArtifactQueries,
+		particleArtifactQueries:         particleArtifactQueries,
+		credentials:                     credentials,
+		particleAgentAssociationQueries: particleAgentAssociationQueries,
+		workspaceQueries:                workspaceQueries,
+		installedParticleMountQueries:   installedParticleMountQueries,
+		particleService:                 particleService,
+		webhookRuntime:                  webhookRuntime,
+		oauthExchangeStore:              oauthExchangeStore,
+		oauthCallbackURL:                oauthCallbackURL,
+		taskDefinitionQueries:           taskDefinitionQueries,
+		taskDefinitionUIFormQueries:     configuration.NewTaskDefinitionUIFormQueries(db),
+		taskAgentAssociationQueries:     taskAgentAssociationQueries,
+		skillQueries:                    configuration.NewSkillQueries(db),
+		skillAgentAssociationQueries:    configuration.NewSkillAgentAssociationQueries(db),
+		skillFileQueries:                configuration.NewSkillFileQueries(db),
+		workspaceRegistry:               workspaceRegistry,
+		workspaceDownloads:              workspaceDownloads,
+		memoryService:                   memoryService,
 	}
 }

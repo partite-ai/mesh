@@ -7,6 +7,8 @@ import (
 	"fmt"
 
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	perrors "github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	kvpkg "github.com/partite-ai/particles/kv"
 )
@@ -26,6 +28,12 @@ type workspaceKVStore struct {
 
 var _ kvpkg.Store = (*workspaceKVStore)(nil)
 
+// ErrKVQuota is returned for a value larger than a workspace takes, or for a
+// key the database refuses by another check on workspace values, such as a
+// limit on keys. A value is at most 64 KiB: KV is for small values, and files
+// are for anything larger.
+var ErrKVQuota = errors.New("workspace: KV quota exceeded")
+
 func (s *workspaceKVStore) Get(ctx context.Context, key string) (string, bool, error) {
 	v, err := s.q.Get(ctx, s.namespace, key)
 	if err != nil {
@@ -43,10 +51,21 @@ func (s *workspaceKVStore) Get(ctx context.Context, key string) (string, bool, e
 }
 
 func (s *workspaceKVStore) Set(ctx context.Context, key, value string) error {
-	if err := s.q.Upsert(ctx, s.namespace, key, value, s.workspaceID, s.conversationID); err != nil {
-		return fmt.Errorf("set: %w", err)
+	err := s.q.Upsert(ctx, s.namespace, key, value, s.workspaceID, s.conversationID)
+	if err == nil {
+		return nil
 	}
-	return nil
+	if checkErr, ok := errors.AsType[*modelg.CheckConstraintError](err); ok {
+		if checkErr.ConstraintName == "workspace_kv_value_too_large" {
+			return perrors.WithMessage(ErrKVQuota, fmt.Sprintf(
+				"The value of %q is %d bytes, and a workspace value can be at most 65,536. Store larger data in the workspace's files.",
+				key, len(value)))
+		}
+		return perrors.WithMessage(ErrKVQuota, fmt.Sprintf(
+			"Setting %q would go past a limit on workspace values (%s). Delete some keys first.",
+			key, checkErr.ConstraintName))
+	}
+	return fmt.Errorf("set: %w", err)
 }
 
 func (s *workspaceKVStore) Delete(ctx context.Context, key string) error {

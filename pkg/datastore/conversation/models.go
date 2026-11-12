@@ -103,15 +103,14 @@ type conversationQueries interface {
 	IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error)
 	IncrementConversationLastResourceNumber(ctx context.Context, id ConversationID) (int64, error)
 	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
-	FindIdleConversations(ctx context.Context, idleSince time.Time, limit int) ([]*Conversation, error)
+	DeleteIdleConversations(ctx context.Context, idleSince time.Time, limit int) (sql.Result, error)
 }
 
 // ConversationPendingDelete is a deleted conversation whose workspace data is
-// still to be removed. ConversationID is the conversation's external id, which
-// is what that data is keyed by.
+// still to be removed. A trigger queues each conversation deleted.
 type ConversationPendingDelete struct {
 	ID             ConversationPendingDeleteID `modelg:"pk,computed"`
-	ConversationID string                      `modelg:"immutable"`
+	ConversationID ConversationID              `modelg:"immutable"`
 	EnqueuedAt     time.Time                   `modelg:"computed"`
 	LastAttemptAt  optional.Optional[time.Time]
 	Attempts       int
@@ -119,7 +118,6 @@ type ConversationPendingDelete struct {
 }
 
 type conversationPendingDeleteQueries interface {
-	EnqueueConversationPendingDelete(ctx context.Context, conversationID string) error
 	ClaimConversationPendingDeletes(ctx context.Context, retryAfter time.Time, maxAttempts int, limit int) ([]*ConversationPendingDelete, error)
 	MarkConversationPendingDeleteFailed(ctx context.Context, id ConversationPendingDeleteID, lastError string) error
 }
@@ -483,7 +481,7 @@ type workspaceKvQueries interface {
 	Get(ctx context.Context, namespace string, key string) ([]byte, error)
 	Delete(ctx context.Context, namespace string, key string) error
 	ListWithPrefix(ctx context.Context, namespace string, prefix string) ([]string, error)
-	DeleteByWorkspaceID(ctx context.Context, workspaceID string) error
+	DeleteGlobalByWorkspaceID(ctx context.Context, workspaceID string) error
 	DeleteByConversationID(ctx context.Context, conversationID string) error
 }
 

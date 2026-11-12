@@ -20,10 +20,12 @@ FROM workspace_kv
 WHERE namespace = :namespace AND key LIKE :prefix || '%'
 ORDER BY key;
 
--- name: DeleteByWorkspaceID
--- Deletes a workspace's values, in every conversation.
+-- name: DeleteGlobalByWorkspaceID
+-- Deletes the values of a globally scoped workspace. The values a
+-- conversation-scoped workspace keeps in each conversation are left for the
+-- conversation's deletion, since the conversation may still refer to them.
 DELETE FROM workspace_kv
-WHERE workspace_id = :workspace_id;
+WHERE workspace_id = :workspace_id AND conversation_id IS NULL;
 
 -- name: DeleteByConversationID
 -- Deletes the values of every conversation-scoped workspace in a

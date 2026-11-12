@@ -1,8 +1,9 @@
 // Package cleanup runs the background drain for deleted workspaces.
 // Deleting a Workspace via GraphQL only enqueues a row in
 // workspace_pending_delete and removes the metadata row; this worker
-// purges the KV namespace and the fs subtree on its own cadence so
-// expensive IO never lands on the delete hotpath.
+// purges the workspace's global KV values and files on its own cadence so
+// expensive IO never lands on the delete hotpath. A conversation-scoped
+// workspace's values and files go with each conversation instead.
 package cleanup
 
 import (
@@ -36,11 +37,11 @@ type Config struct {
 }
 
 // KVDrainer is the narrow slice of conversation.WorkspaceKVQueries the
-// worker uses to purge a deleted workspace's namespace. Defined as an
+// worker uses to purge a deleted workspace's global values. Defined as an
 // interface so tests can inject a failing implementation; the concrete
 // conversation.WorkspaceKVQueries satisfies it without changes.
 type KVDrainer interface {
-	DeleteByWorkspaceID(ctx context.Context, workspaceID string) error
+	DeleteGlobalByWorkspaceID(ctx context.Context, workspaceID string) error
 }
 
 // Worker holds the dependencies for one drain loop. The same Worker
@@ -140,7 +141,7 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 
 	storageKey := workspace.StorageKey(row.WorkspaceID)
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		if err := w.kvq.DeleteByWorkspaceID(ctx, storageKey); err != nil {
+		if err := w.kvq.DeleteGlobalByWorkspaceID(ctx, storageKey); err != nil {
 			return struct{}{}, fmt.Errorf("kv purge: %w", err)
 		}
 		if err := w.pending.DeleteWorkspacePendingDelete(ctx, row.ID); err != nil {
@@ -158,7 +159,7 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 	// the tx would risk leaving orphan files on a tx commit failure
 	// after the rm succeeded.
 	if w.fsBackend != nil {
-		if err := w.fsBackend.RemoveWorkspace(ctx, storageKey); err != nil {
+		if err := w.fsBackend.RemoveNamespace(ctx, workspace.GlobalFilesNamespace(storageKey)); err != nil {
 			log.Error(ctx, "workspace pending delete: fs removal after kv drain failed",
 				"workspace_id", row.WorkspaceID, "scope", row.Scope, "error", err)
 			// Not re-enqueued: a partial-success row stuck forever

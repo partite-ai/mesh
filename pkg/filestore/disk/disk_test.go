@@ -42,118 +42,61 @@ func requireGone(t *testing.T, path string) {
 	}
 }
 
-// open opens the named store, global when conversationID is empty.
-func open(t *testing.T, b *Backend, name, conversationID string) {
+// open opens the store of the namespace.
+func open(t *testing.T, b *Backend, ns ...string) {
 	t.Helper()
-	desc := filestore.Description{Name: name, Scope: filestore.ScopeGlobal}
-	if conversationID != "" {
-		desc = filestore.Description{Name: name, Scope: filestore.ScopeConversation, ConversationID: conversationID}
-	}
-	fsys, err := b.Open(t.Context(), desc)
+	fsys, err := b.Open(t.Context(), filestore.Namespace(ns))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	_ = fsys.Close()
 }
 
-func TestOpenGlobalLayout(t *testing.T) {
+// A store's folder is its namespace's segments, each escaped.
+func TestOpenLayout(t *testing.T) {
 	b, root := newBackend(t)
-	open(t, b, "uploads", "")
-	requireDir(t, filepath.Join(root, "workspaces", "uploads", "global"))
+	open(t, b, "workspaces", "42")
+	open(t, b, "conversations", "conv/with/slash", "..")
+	requireDir(t, filepath.Join(root, "workspaces", "42"))
+	requireDir(t, filepath.Join(root, "conversations", "conv%2Fwith%2Fslash", "%2E."))
 }
 
-// A conversation store sits under its workspace, and is listed under its
-// conversation.
-func TestOpenConversationLayout(t *testing.T) {
+// Removing a namespace removes its store and every store inside it, and
+// leaves the rest alone.
+func TestRemoveNamespace(t *testing.T) {
 	b, root := newBackend(t)
-	open(t, b, "notes", "conv-1")
-	requireDir(t, filepath.Join(root, "workspaces", "notes", "conversations", "conv-1"))
-	requireDir(t, filepath.Join(root, "conversations", "conv-1", "notes"))
-}
+	open(t, b, "conversations", "conv-1", "42")
+	open(t, b, "conversations", "conv-1", "43")
+	open(t, b, "conversations", "conv-2", "42")
+	open(t, b, "workspaces", "42")
 
-// Removing a conversation removes its stores in every workspace it used,
-// and leaves other conversations' stores and global stores alone.
-func TestRemoveConversation(t *testing.T) {
-	b, root := newBackend(t)
-	for _, conv := range []string{"conv-1", "conv-2"} {
-		for _, name := range []string{"notes", "uploads"} {
-			open(t, b, name, conv)
-		}
-	}
-	open(t, b, "notes", "")
-
-	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
-		t.Fatalf("RemoveConversation: %v", err)
-	}
-	requireGone(t, filepath.Join(root, "workspaces", "notes", "conversations", "conv-1"))
-	requireGone(t, filepath.Join(root, "workspaces", "uploads", "conversations", "conv-1"))
-	requireGone(t, filepath.Join(root, "conversations", "conv-1"))
-	requireDir(t, filepath.Join(root, "workspaces", "notes", "conversations", "conv-2"))
-	requireDir(t, filepath.Join(root, "workspaces", "uploads", "conversations", "conv-2"))
-	requireDir(t, filepath.Join(root, "conversations", "conv-2", "notes"))
-	requireDir(t, filepath.Join(root, "workspaces", "notes", "global"))
-
-	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
-		t.Fatalf("RemoveConversation of a missing conversation: %v", err)
-	}
-}
-
-// A conversation can be removed after a workspace it used is gone.
-func TestRemoveConversationAfterItsWorkspace(t *testing.T) {
-	b, root := newBackend(t)
-	open(t, b, "notes", "conv-1")
-	if err := b.RemoveWorkspace(t.Context(), "notes"); err != nil {
-		t.Fatalf("RemoveWorkspace: %v", err)
-	}
-	if err := b.RemoveConversation(t.Context(), "conv-1"); err != nil {
-		t.Fatalf("RemoveConversation: %v", err)
+	if err := b.RemoveNamespace(t.Context(), filestore.Namespace{"conversations", "conv-1"}); err != nil {
+		t.Fatalf("RemoveNamespace: %v", err)
 	}
 	requireGone(t, filepath.Join(root, "conversations", "conv-1"))
-}
+	requireDir(t, filepath.Join(root, "conversations", "conv-2", "42"))
+	requireDir(t, filepath.Join(root, "workspaces", "42"))
 
-// Removing a workspace removes its global store and its store in every
-// conversation, and leaves other workspaces alone.
-func TestRemoveWorkspace(t *testing.T) {
-	b, root := newBackend(t)
-	open(t, b, "notes", "")
-	open(t, b, "notes", "conv-1")
-	open(t, b, "notes", "conv-2")
-	open(t, b, "uploads", "conv-1")
-
-	if err := b.RemoveWorkspace(t.Context(), "notes"); err != nil {
-		t.Fatalf("RemoveWorkspace: %v", err)
-	}
-	requireGone(t, filepath.Join(root, "workspaces", "notes"))
-	requireDir(t, filepath.Join(root, "workspaces", "uploads", "conversations", "conv-1"))
-
-	if err := b.RemoveWorkspace(t.Context(), "notes"); err != nil {
-		t.Fatalf("RemoveWorkspace of a missing workspace: %v", err)
+	if err := b.RemoveNamespace(t.Context(), filestore.Namespace{"conversations", "conv-1"}); err != nil {
+		t.Fatalf("RemoveNamespace of a missing namespace: %v", err)
 	}
 }
 
-func TestOpenEscapesNameAndConversationID(t *testing.T) {
-	b, root := newBackend(t)
-	open(t, b, "weird/name", "conv/with/slash")
-	requireDir(t, filepath.Join(root, "workspaces", "weird%2Fname", "conversations", "conv%2Fwith%2Fslash"))
-	requireDir(t, filepath.Join(root, "conversations", "conv%2Fwith%2Fslash", "weird%2Fname"))
-
-	if err := b.RemoveConversation(t.Context(), "conv/with/slash"); err != nil {
-		t.Fatalf("RemoveConversation: %v", err)
-	}
-	requireGone(t, filepath.Join(root, "workspaces", "weird%2Fname", "conversations", "conv%2Fwith%2Fslash"))
-}
-
-func TestOpenInvalidDescription(t *testing.T) {
+func TestOpenInvalidNamespace(t *testing.T) {
 	b, _ := newBackend(t)
-	_, err := b.Open(t.Context(), filestore.Description{Scope: filestore.ScopeGlobal})
-	if err == nil {
-		t.Fatal("expected error for empty Name")
+	for _, ns := range []filestore.Namespace{nil, {"workspaces", ""}} {
+		if _, err := b.Open(t.Context(), ns); err == nil {
+			t.Errorf("Open(%q) should fail", ns)
+		}
+		if err := b.RemoveNamespace(t.Context(), ns); err == nil {
+			t.Errorf("RemoveNamespace(%q) should fail", ns)
+		}
 	}
 }
 
 func TestOpenReturnsDirectoryAsRootFile(t *testing.T) {
 	b, _ := newBackend(t)
-	fsys, err := b.Open(t.Context(), filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal})
+	fsys, err := b.Open(t.Context(), filestore.Namespace{"uploads"})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -175,10 +118,10 @@ func TestOpenReturnsDirectoryAsRootFile(t *testing.T) {
 }
 
 // openRoot is a test helper: returns the storeDir for an Open(".") on
-// the named global store.
+// the store of a one-segment namespace.
 func openRoot(t *testing.T, b *Backend, name string) *storeDir {
 	t.Helper()
-	fsys, err := b.Open(t.Context(), filestore.Description{Name: name, Scope: filestore.ScopeGlobal})
+	fsys, err := b.Open(t.Context(), filestore.Namespace{name})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -350,9 +293,9 @@ func openFDs(t *testing.T) int {
 // file descriptors.
 func TestAClosedStoreHoldsNoDescriptors(t *testing.T) {
 	b, _ := newBackend(t)
-	desc := filestore.Description{Name: "uploads", Scope: filestore.ScopeGlobal}
+	ns := filestore.Namespace{"uploads"}
 	use := func() {
-		fsys, err := b.Open(t.Context(), desc)
+		fsys, err := b.Open(t.Context(), ns)
 		if err != nil {
 			t.Fatal(err)
 		}

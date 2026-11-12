@@ -75,16 +75,13 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 		t.Fatalf("fs open: %v", err)
 	}
 	// Sanity: the per-store dir exists on disk.
-	storeDir := filepath.Join(fsRoot, "workspaces", strconv.FormatInt(int64(ds.ID), 10), "global")
+	storeDir := filepath.Join(fsRoot, "workspaces", strconv.FormatInt(int64(ds.ID), 10))
 	if _, err := os.Stat(storeDir); err != nil {
 		t.Fatalf("store dir missing pre-drain: %v", err)
 	}
 
-	// Simulate the delete-mutation path: enqueue + delete in one tx.
+	// Deleting the workspace queues it, by a trigger.
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		if err := pendingQueries.EnqueueWorkspacePendingDelete(ctx, ds.ID, ds.Scope); err != nil {
-			return struct{}{}, err
-		}
 		return struct{}{}, dsQueries.DeleteWorkspace(ctx, ds.ID)
 	}); err != nil {
 		t.Fatalf("enqueue+delete: %v", err)
@@ -120,10 +117,10 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 	}
 }
 
-// TestWorker_DrainsConversationScopedKV checks that deleting a
-// conversation-scoped workspace removes its KV rows in every conversation,
-// and leaves another workspace's rows alone.
-func TestWorker_DrainsConversationScopedKV(t *testing.T) {
+// TestWorker_LeavesConversationScopedKV checks that deleting a
+// conversation-scoped workspace leaves its KV rows in each conversation:
+// they go when the conversation does, since it may still refer to them.
+func TestWorker_LeavesConversationScopedKV(t *testing.T) {
 	ctx := context.Background()
 	txDB, fsBackend, _ := setup(t)
 
@@ -163,9 +160,6 @@ func TestWorker_DrainsConversationScopedKV(t *testing.T) {
 				}
 			}
 		}
-		if err := pendingQueries.EnqueueWorkspacePendingDelete(ctx, deleted.ID, deleted.Scope); err != nil {
-			return struct{}{}, err
-		}
 		return struct{}{}, dsQueries.DeleteWorkspace(ctx, deleted.ID)
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -184,8 +178,8 @@ func TestWorker_DrainsConversationScopedKV(t *testing.T) {
 				if err != nil {
 					return struct{}{}, err
 				}
-				if want := ds == kept; found != want {
-					t.Errorf("workspace %s in %s: found = %v, want %v", ds.Name, conv, found, want)
+				if !found {
+					t.Errorf("workspace %s in %s: its value is gone, want it kept for the conversation", ds.Name, conv)
 				}
 			}
 		}
@@ -216,9 +210,6 @@ func TestWorker_FailureBumpsAttempts(t *testing.T) {
 			return struct{}{}, err
 		}
 		dsID = row.ID
-		if err := pendingQueries.EnqueueWorkspacePendingDelete(ctx, dsID, configuration.WorkspaceScopeGlobal); err != nil {
-			return struct{}{}, err
-		}
 		return struct{}{}, dsQueries.DeleteWorkspace(ctx, dsID)
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -333,6 +324,6 @@ var _ = fs.ValidPath
 
 type failingDrainer struct{ err error }
 
-func (d failingDrainer) DeleteByWorkspaceID(ctx context.Context, workspaceID string) error {
+func (d failingDrainer) DeleteGlobalByWorkspaceID(ctx context.Context, workspaceID string) error {
 	return d.err
 }

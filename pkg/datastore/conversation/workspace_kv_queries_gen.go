@@ -92,7 +92,7 @@ func (q *generatedWorkspaceKVQueries) DeleteByConversationID(ctx context.Context
 
 }
 
-func (q *generatedWorkspaceKVQueries) DeleteByWorkspaceID(ctx context.Context, workspaceID string) error {
+func (q *generatedWorkspaceKVQueries) DeleteGlobalByWorkspaceID(ctx context.Context, workspaceID string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -108,7 +108,7 @@ func (q *generatedWorkspaceKVQueries) DeleteByWorkspaceID(ctx context.Context, w
 	sqlText__ += "WHERE workspace_id = "
 	sqlText__ += vars__.CreatePlaceholder("workspace_id", workspaceID)
 	sqlText__ += " "
-	sqlText__ += "; "
+	sqlText__ += "AND conversation_id IS NULL; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return buildErr

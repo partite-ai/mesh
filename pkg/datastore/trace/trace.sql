@@ -95,10 +95,14 @@ FROM
     trace
 WHERE
     conversation_id = :conversation_id;
--- name: FindIdleTraces
--- A trace is idle when it was started before :idle_since and no request was
--- added to it since.
-SELECT * FROM trace
-WHERE last_activity_at < :idle_since
-ORDER BY last_activity_at
-LIMIT :limit;
+-- name: DeleteIdleTraces
+-- Deletes up to :limit idle traces, the longest idle first. A trace is idle
+-- when it was started before :idle_since and no request was added to it
+-- since.
+DELETE FROM trace
+WHERE id IN (
+    SELECT id FROM trace
+    WHERE last_activity_at < :idle_since
+    ORDER BY last_activity_at
+    LIMIT :limit
+);

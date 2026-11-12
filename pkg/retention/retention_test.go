@@ -28,6 +28,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
 var registerStdlibOnce sync.Once
@@ -35,8 +36,8 @@ var registerStdlibOnce sync.Once
 // twoDaysAgo is before the cutoff of a one day retention.
 var twoDaysAgo = time.Now().Add(-48 * time.Hour)
 
-// An idle conversation is deleted with its requests and the data of its
-// workspaces, and its trace is kept. A conversation with a recent request is
+// An idle conversation is deleted with its requests, the cleanup removes the
+// data of its workspaces, and its trace is kept. A conversation with a recent request is
 // kept, though it was started long ago.
 func TestWorkerDeletesIdleConversations(t *testing.T) {
 	db, fsBackend, fsRoot := setup(t)
@@ -49,7 +50,8 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 		addWorkspaceData(t, db, fsBackend, c)
 	}
 
-	retention.NewWorker(db, fsBackend, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewConversationCleanup(db, fsBackend).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		conversations := convdb.NewConversationQueries(db)
@@ -86,10 +88,10 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 		return nil
 	})
 
-	if _, err := os.Stat(filepath.Join(fsRoot, "workspaces", "1", "conversations", idle.ID.ExternalRepresentation())); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fsRoot, "conversations", idle.ID.ExternalRepresentation())); !os.IsNotExist(err) {
 		t.Errorf("idle conversation's files: err = %v, want them removed", err)
 	}
-	if _, err := os.Stat(filepath.Join(fsRoot, "workspaces", "1", "conversations", active.ID.ExternalRepresentation())); err != nil {
+	if _, err := os.Stat(filepath.Join(fsRoot, "conversations", active.ID.ExternalRepresentation(), "1")); err != nil {
 		t.Errorf("active conversation's files: %v", err)
 	}
 }
@@ -97,7 +99,7 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 // An idle trace is deleted, and so is a snapshot no trace uses after that. A
 // trace with a recent request is kept with its snapshot.
 func TestWorkerDeletesIdleTraces(t *testing.T) {
-	db, fsBackend, _ := setup(t)
+	db, _, _ := setup(t)
 	ctx := context.Background()
 
 	idleConversation := createConversation(t, db, twoDaysAgo, twoDaysAgo)
@@ -105,7 +107,7 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	idle := createTrace(t, db, idleConversation, "idle", twoDaysAgo)
 	active := createTrace(t, db, activeConversation, "active", time.Now())
 
-	retention.NewWorker(db, fsBackend, 0, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, 0, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		traces := tracedb.NewTraceQueries(db)
@@ -135,7 +137,7 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 // conversation's resource names is kept, even if a deleted conversation's
 // resource named it too.
 func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
-	db, fsBackend, _ := setup(t)
+	db, _, _ := setup(t)
 	ctx := context.Background()
 
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
@@ -147,7 +149,7 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	neverLinked := createAsset(t, db, twoDaysAgo)
 	recentNeverLinked := createAsset(t, db, time.Now())
 
-	retention.NewWorker(db, fsBackend, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		assets := convdb.NewAssetQueries(db)
@@ -171,7 +173,7 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 // A conversation idle for two days is kept once a request is added to it, or
 // an output of a request it has, and so is a trace once a request is added.
 func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
-	db, fsBackend, _ := setup(t)
+	db, _, _ := setup(t)
 	ctx := context.Background()
 
 	requested := createConversation(t, db, twoDaysAgo, twoDaysAgo)
@@ -200,7 +202,7 @@ func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
 		return err
 	})
 
-	retention.NewWorker(db, fsBackend, 24*time.Hour, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, 24*time.Hour, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		for name, c := range map[string]*convdb.Conversation{"requested": requested, "answered": answered} {
@@ -217,13 +219,13 @@ func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
 
 // With no retention set, nothing is deleted.
 func TestWorkerKeepsEverythingWithoutRetention(t *testing.T) {
-	db, fsBackend, _ := setup(t)
+	db, _, _ := setup(t)
 	ctx := context.Background()
 
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	trace := createTrace(t, db, idle, "snapshot", twoDaysAgo)
 
-	retention.NewWorker(db, fsBackend, 0, 0).RunOnce(ctx)
+	retention.NewWorker(db, 0, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		if _, err := convdb.NewConversationQueries(db).GetConversation(ctx, idle.ID); err != nil {
@@ -375,11 +377,8 @@ func addWorkspaceData(t *testing.T, db *tx.DB, fsBackend filestore.Backend, c *c
 	inTx(t, db, func(ctx context.Context) error {
 		return convdb.NewWorkspaceKVQueries(db).Upsert(ctx, kvNamespace(c), "k", "v", "1", optional.Of(c.ID.ExternalRepresentation()))
 	})
-	if _, err := fsBackend.Open(context.Background(), filestore.Description{
-		Name:           "1",
-		Scope:          filestore.ScopeConversation,
-		ConversationID: c.ID.ExternalRepresentation(),
-	}); err != nil {
+	ns := append(workspace.ConversationFilesNamespace(c.ID.ExternalRepresentation()), "1")
+	if _, err := fsBackend.Open(context.Background(), ns); err != nil {
 		t.Fatal(err)
 	}
 }

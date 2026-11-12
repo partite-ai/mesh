@@ -1,7 +1,7 @@
 // Package retention deletes conversations and traces that have not been used
-// for longer than they are kept, removes the workspace data deleted
-// conversations leave behind, and deletes assets no resource named within a
-// day of being stored.
+// for longer than they are kept, deletes assets no resource named within a
+// day of being stored, and removes the workspace data deleted conversations
+// leave behind.
 package retention
 
 import (
@@ -13,6 +13,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
 const (
@@ -38,46 +39,28 @@ const (
 	unlinkedAssetBatchSize = 100
 )
 
-// DeleteConversation deletes a conversation with its requests, outputs,
-// checkpoints and the rest of what it holds, and queues the removal of its
-// workspace data. Its trace is kept.
-func DeleteConversation(ctx context.Context, conversations convdb.ConversationQueries, pendingDeletes convdb.ConversationPendingDeleteQueries, id convdb.ConversationID) error {
-	if err := pendingDeletes.EnqueueConversationPendingDelete(ctx, id.ExternalRepresentation()); err != nil {
-		return err
-	}
-	return conversations.DeleteConversation(ctx, id)
-}
-
-// Worker deletes idle conversations and traces, removes the workspace data of
-// deleted conversations, and deletes assets no resource named within a day of
-// being stored. A retention
-// of zero keeps that kind forever.
+// Worker deletes idle conversations and traces, and deletes assets no
+// resource named within a day of being stored. A retention of zero keeps that
+// kind forever. A ConversationCleanup removes the workspace data of the
+// conversations it deletes.
 type Worker struct {
-	db             *tx.DB
-	conversations  convdb.ConversationQueries
-	pendingDeletes convdb.ConversationPendingDeleteQueries
-	workspaceKV    convdb.WorkspaceKVQueries
-	assets         convdb.AssetQueries
-	traces         tracedb.TraceQueries
-	snapshots      tracedb.TraceSnapshotQueries
-
-	// fsBackend is nil on a server without a file store.
-	fsBackend filestore.Backend
+	db            *tx.DB
+	conversations convdb.ConversationQueries
+	assets        convdb.AssetQueries
+	traces        tracedb.TraceQueries
+	snapshots     tracedb.TraceSnapshotQueries
 
 	conversationRetention time.Duration
 	traceRetention        time.Duration
 }
 
-func NewWorker(db *tx.DB, fsBackend filestore.Backend, conversationRetention time.Duration, traceRetention time.Duration) *Worker {
+func NewWorker(db *tx.DB, conversationRetention time.Duration, traceRetention time.Duration) *Worker {
 	return &Worker{
 		db:                    db,
 		conversations:         convdb.NewConversationQueries(db),
-		pendingDeletes:        convdb.NewConversationPendingDeleteQueries(db),
-		workspaceKV:           convdb.NewWorkspaceKVQueries(db),
 		assets:                convdb.NewAssetQueries(db),
 		traces:                tracedb.NewTraceQueries(db),
 		snapshots:             tracedb.NewTraceSnapshotQueries(db),
-		fsBackend:             fsBackend,
 		conversationRetention: conversationRetention,
 		traceRetention:        traceRetention,
 	}
@@ -85,6 +68,12 @@ func NewWorker(db *tx.DB, fsBackend filestore.Backend, conversationRetention tim
 
 // Run blocks until ctx is cancelled.
 func (w *Worker) Run(ctx context.Context) {
+	runEvery(ctx, w.RunOnce)
+}
+
+// runEvery runs pass once a minute, after a few seconds' wait, until ctx is
+// cancelled.
+func runEvery(ctx context.Context, pass func(context.Context)) {
 	first := time.NewTimer(startupSkew)
 	defer first.Stop()
 	select {
@@ -96,7 +85,7 @@ func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		w.RunOnce(ctx)
+		pass(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -105,13 +94,11 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// RunOnce does one pass: it deletes what has been idle too long, then removes
-// what deleted conversations left behind.
+// RunOnce does one pass.
 func (w *Worker) RunOnce(ctx context.Context) {
 	if w.conversationRetention > 0 {
 		w.deleteIdleConversations(ctx, time.Now().Add(-w.conversationRetention))
 	}
-	w.drainPendingDeletes(ctx)
 	w.deleteUnlinkedAssets(ctx, time.Now().Add(-unlinkedAssetGrace))
 	if w.traceRetention > 0 {
 		w.deleteIdleTraces(ctx, time.Now().Add(-w.traceRetention))
@@ -120,19 +107,12 @@ func (w *Worker) RunOnce(ctx context.Context) {
 
 func (w *Worker) deleteIdleConversations(ctx context.Context, idleSince time.Time) {
 	for ctx.Err() == nil {
-		// The conversations are found and deleted in one transaction, so a
-		// request added after the search cannot be deleted with them.
-		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int, error) {
-			idle, err := w.conversations.FindIdleConversations(ctx, idleSince, deleteBatchSize)
+		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int64, error) {
+			result, err := w.conversations.DeleteIdleConversations(ctx, idleSince, deleteBatchSize)
 			if err != nil {
 				return 0, err
 			}
-			for _, c := range idle {
-				if err := DeleteConversation(ctx, w.conversations, w.pendingDeletes, c.ID); err != nil {
-					return 0, err
-				}
-			}
-			return len(idle), nil
+			return result.RowsAffected()
 		})
 		if err != nil {
 			log.Error(ctx, "retention: failed to delete idle conversations", "error", err)
@@ -149,17 +129,12 @@ func (w *Worker) deleteIdleConversations(ctx context.Context, idleSince time.Tim
 
 func (w *Worker) deleteIdleTraces(ctx context.Context, idleSince time.Time) {
 	for ctx.Err() == nil {
-		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int, error) {
-			idle, err := w.traces.FindIdleTraces(ctx, idleSince, deleteBatchSize)
+		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int64, error) {
+			result, err := w.traces.DeleteIdleTraces(ctx, idleSince, deleteBatchSize)
 			if err != nil {
 				return 0, err
 			}
-			for _, t := range idle {
-				if err := w.traces.DeleteTrace(ctx, t.ID); err != nil {
-					return 0, err
-				}
-			}
-			return len(idle), nil
+			return result.RowsAffected()
 		})
 		if err != nil {
 			log.Error(ctx, "retention: failed to delete idle traces", "error", err)
@@ -203,7 +178,32 @@ func (w *Worker) deleteUnlinkedAssets(ctx context.Context, storedBefore time.Tim
 	}
 }
 
-func (w *Worker) drainPendingDeletes(ctx context.Context) {
+// A ConversationCleanup removes the workspace data of deleted conversations:
+// the values and files of every conversation-scoped workspace in them.
+type ConversationCleanup struct {
+	db             *tx.DB
+	pendingDeletes convdb.ConversationPendingDeleteQueries
+	workspaceKV    convdb.WorkspaceKVQueries
+	// fsBackend is nil on a server without a file store.
+	fsBackend filestore.Backend
+}
+
+func NewConversationCleanup(db *tx.DB, fsBackend filestore.Backend) *ConversationCleanup {
+	return &ConversationCleanup{
+		db:             db,
+		pendingDeletes: convdb.NewConversationPendingDeleteQueries(db),
+		workspaceKV:    convdb.NewWorkspaceKVQueries(db),
+		fsBackend:      fsBackend,
+	}
+}
+
+// Run blocks until ctx is cancelled.
+func (w *ConversationCleanup) Run(ctx context.Context) {
+	runEvery(ctx, w.RunOnce)
+}
+
+// RunOnce removes what the conversations deleted so far left behind.
+func (w *ConversationCleanup) RunOnce(ctx context.Context) {
 	rows, err := tx.DoTx(ctx, w.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationPendingDelete, error) {
 		return w.pendingDeletes.ClaimConversationPendingDeletes(ctx, time.Now().Add(-drainRetryAfter), drainMaxAttempts, drainBatchSize)
 	})
@@ -225,14 +225,14 @@ func (w *Worker) drainPendingDeletes(ctx context.Context) {
 
 // drain removes the files first. Removing them again is harmless, so if the
 // transaction after fails, the next attempt repeats both.
-func (w *Worker) drain(ctx context.Context, row *convdb.ConversationPendingDelete) error {
+func (w *ConversationCleanup) drain(ctx context.Context, row *convdb.ConversationPendingDelete) error {
 	if w.fsBackend != nil {
-		if err := w.fsBackend.RemoveConversation(ctx, row.ConversationID); err != nil {
+		if err := w.fsBackend.RemoveNamespace(ctx, workspace.ConversationFilesNamespace(row.ConversationID.ExternalRepresentation())); err != nil {
 			return err
 		}
 	}
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		if err := w.workspaceKV.DeleteByConversationID(ctx, row.ConversationID); err != nil {
+		if err := w.workspaceKV.DeleteByConversationID(ctx, row.ConversationID.ExternalRepresentation()); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, w.pendingDeletes.DeleteConversationPendingDelete(ctx, row.ID)
@@ -240,7 +240,7 @@ func (w *Worker) drain(ctx context.Context, row *convdb.ConversationPendingDelet
 	return err
 }
 
-func (w *Worker) markFailed(ctx context.Context, id convdb.ConversationPendingDeleteID, cause error) {
+func (w *ConversationCleanup) markFailed(ctx context.Context, id convdb.ConversationPendingDeleteID, cause error) {
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, w.pendingDeletes.MarkConversationPendingDeleteFailed(ctx, id, cause.Error())
 	})

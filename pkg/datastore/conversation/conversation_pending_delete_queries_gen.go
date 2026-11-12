@@ -91,6 +91,10 @@ func (q *generatedConversationPendingDeleteQueries) ClaimConversationPendingDele
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
 		cvt__3 := converters.OptionalScanner(&result__.LastAttemptAt, func(dst__ *time.Time) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
@@ -106,7 +110,7 @@ func (q *generatedConversationPendingDeleteQueries) ClaimConversationPendingDele
 				targets__[i__] = cvt__0
 
 			case "conversation_id":
-				targets__[i__] = &result__.ConversationID
+				targets__[i__] = cvt__1
 
 			case "enqueued_at":
 				targets__[i__] = &result__.EnqueuedAt
@@ -161,36 +165,6 @@ func (q *generatedConversationPendingDeleteQueries) DeleteConversationPendingDel
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
-func (q *generatedConversationPendingDeleteQueries) EnqueueConversationPendingDelete(ctx context.Context, conversationID string) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "INSERT INTO conversation_pending_delete ( "
-	sqlText__ += "conversation_id, "
-	sqlText__ += "enqueued_at "
-	sqlText__ += ") VALUES ( "
-	sqlText__ += vars__.CreatePlaceholder("conversation_id", conversationID)
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += "NOW() "
-	sqlText__ += "); "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return buildErr

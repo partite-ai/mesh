@@ -496,7 +496,8 @@ func run(ctx context.Context) error {
 
 	// Conversations are kept here in either configuration mode, and so are
 	// traces in local mode.
-	go retention.NewWorker(txDB, filestoreBackend, conf.ConversationRetention, conf.TraceRetention).Run(ctx)
+	go retention.NewWorker(txDB, conf.ConversationRetention, conf.TraceRetention).Run(ctx)
+	go retention.NewConversationCleanup(txDB, filestoreBackend).Run(ctx)
 
 	var scopeChecker authz.ScopeChecker
 
