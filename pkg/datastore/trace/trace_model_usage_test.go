@@ -59,6 +59,28 @@ func TestTraceModelUsageRoundTrip(t *testing.T) {
 		if old.TokensTotal.HasValue() || old.CostTotal.HasValue() || old.Metadata.HasValue() || old.CostBreakdown.HasValue() {
 			t.Fatal("omitted fields did not persist as SQL NULL")
 		}
+		otherHop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "other", ActionID: "action"})
+		if err != nil {
+			return struct{}{}, err
+		}
+		otherMessage, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: otherHop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap()})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if _, err := q.CreateTraceModel(ctx, &trace.TraceModelCreateParams{TraceMessageID: otherMessage.ID, TimeStart: time.Now(), TimeEnd: time.Now()}); err != nil {
+			return struct{}{}, err
+		}
+		models, err := q.FindByHopID(ctx, hop.ID)
+		if err != nil {
+			return struct{}{}, err
+		}
+		found := map[trace.TraceMessageID]bool{}
+		for _, model := range models {
+			found[model.TraceMessageID] = true
+		}
+		if len(models) != 2 || !found[message.ID] || !found[oldMessage.ID] {
+			t.Fatalf("unexpected models for hop: %#v", models)
+		}
 		return struct{}{}, nil
 	})
 	if err != nil {

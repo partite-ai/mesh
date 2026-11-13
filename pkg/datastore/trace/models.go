@@ -217,6 +217,7 @@ type TraceModelCreateParams struct {
 type traceModelQueries interface {
 	CreateTraceModel(ctx context.Context, params *TraceModelCreateParams) (*TraceModel, error)
 	FindByTraceMessageID(ctx context.Context, traceMessageID TraceMessageID) (*TraceModel, error)
+	FindByHopID(ctx context.Context, hopID TraceHopID) ([]*TraceModel, error)
 	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceModel, error)
 }
 
