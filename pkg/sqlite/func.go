@@ -8,23 +8,30 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	sqlite3 "modernc.org/sqlite"
 	"zombiezen.com/go/sqlite"
 )
 
-func RegisterStdlibFunctions() {
-	sqlite3.MustRegisterFunction("partite_gen_random_id",
-		&sqlite3.FunctionImpl{
-			NArgs: 0,
-			Scalar: func(ctx *sqlite3.FunctionContext, args []driver.Value) (driver.Value, error) {
-				var idbytes [16]byte
-				rand.Read(idbytes[:])
+var registerStdlibOnce sync.Once
 
-				return hex.EncodeToString(idbytes[:]), nil
-			},
-		})
+// RegisterStdlibFunctions registers mesh's functions with the database/sql
+// SQLite driver. Calling it again does nothing.
+func RegisterStdlibFunctions() {
+	registerStdlibOnce.Do(func() {
+		sqlite3.MustRegisterFunction("partite_gen_random_id",
+			&sqlite3.FunctionImpl{
+				NArgs: 0,
+				Scalar: func(ctx *sqlite3.FunctionContext, args []driver.Value) (driver.Value, error) {
+					var idbytes [16]byte
+					rand.Read(idbytes[:])
+
+					return hex.EncodeToString(idbytes[:]), nil
+				},
+			})
+	})
 }
 
 func InitConnection(fns ...func(*sqlite.Conn) error) func(*sqlite.Conn) error {

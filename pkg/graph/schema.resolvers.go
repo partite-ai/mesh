@@ -2879,14 +2879,9 @@ func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, inst
 		return nil, fmt.Errorf("failed to render the arguments: %w", err)
 	}
 
-	access, err := probeAccess()
-	if err != nil {
-		return nil, err
-	}
-
 	call, err := tx.DoTx(ctx, r.db, readTransaction, func(ctx context.Context) (*particle.PreparedCall, error) {
-		return r.particleService.PrepareCall(ctx,
-			particle.ID(installedParticleID.ExternalRepresentation()), toolName, argumentsJSON, access)
+		return r.particleService.PrepareTrialCall(ctx,
+			particle.ID(installedParticleID.ExternalRepresentation()), toolName, argumentsJSON)
 	})
 	var output []byte
 	var toolErr error
