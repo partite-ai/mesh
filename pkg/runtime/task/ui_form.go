@@ -157,7 +157,7 @@ func Presentations(forms []UIForm, input serializable.Value) (serializable.VList
 			if err != nil {
 				return nil, err
 			}
-			content, err = serializable.ReadJSON(bytes.NewReader(b))
+			content, err = serializable.ReadRawJSON(bytes.NewReader(b))
 			if err != nil {
 				return nil, err
 			}
@@ -490,7 +490,7 @@ func checkContextValue(value any, want serializable.Type, input *serializable.TM
 			return nil
 		}
 	}
-	literal, err := serializable.ReadDeserializedJSON(value)
+	literal, err := serializable.ReadRawDeserializedJSON(value)
 	if err != nil {
 		return err
 	}

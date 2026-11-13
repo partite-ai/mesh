@@ -204,7 +204,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	}
 
 	if request.OutputSchema != nil && len(resp.Choices[0].Message.ToolCalls) == 0 {
-		value, err := serializable.ReadJSON(strings.NewReader(resp.Choices[0].Message.Content))
+		value, err := serializable.ReadRawJSON(strings.NewReader(resp.Choices[0].Message.Content))
 		if err != nil {
 			return nil, model.NewProviderError(fmt.Errorf("error reading structured output: %w", err))
 		}
@@ -223,7 +223,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 
 	for _, toolCall := range resp.Choices[0].Message.ToolCalls {
 		var input serializable.VMap
-		v, err := serializable.ReadJSON(strings.NewReader(toolCall.Function.Arguments))
+		v, err := serializable.ReadRawJSON(strings.NewReader(toolCall.Function.Arguments))
 		if err != nil {
 			return nil, model.NewProviderError(fmt.Errorf("error reading tool call arguments: %w", err))
 		}

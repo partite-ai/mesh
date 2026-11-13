@@ -157,7 +157,7 @@ func parseInput(raw json.RawMessage) (serializable.VMap, response) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	value, err := serializable.ReadJSON(bytes.NewReader(raw))
+	value, err := serializable.ReadRawJSON(bytes.NewReader(raw))
 	if err != nil {
 		return nil, parameterErrorResponse{"input", "input is not valid JSON"}
 	}

@@ -279,7 +279,7 @@ func (source QuerySource) text(input serializable.Value) (string, error) {
 	if input == nil {
 		return "", nil
 	}
-	text, err := serializable.AppendJSON(nil, input)
+	text, err := serializable.AppendRawJSON(nil, input)
 	if err != nil {
 		return "", fmt.Errorf("memory: read the input of a turn: %w", err)
 	}

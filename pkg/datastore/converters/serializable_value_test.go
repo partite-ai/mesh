@@ -21,7 +21,7 @@ func TestSerializableValueScannerKeepsNullString(t *testing.T) {
 	if err := SerializableValueScanner(&value).Scan([]byte(`"null"`)); err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := serializable.AppendJSON(nil, value)
+	encoded, err := serializable.AppendValueJSON(nil, value)
 	if err != nil {
 		t.Fatal(err)
 	}

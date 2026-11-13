@@ -546,7 +546,7 @@ func (e *userPartEncoder) EncodeToolDefinition(name string, description string, 
 	}
 
 	if schema != nil {
-		schemaValue, err := serializable.ReadDeserializedJSON(schema.EncodeJSONSchema())
+		schemaValue, err := serializable.ReadRawDeserializedJSON(schema.EncodeJSONSchema())
 		if err != nil {
 			fmt.Println("failed to encode tool schema:", err)
 		}

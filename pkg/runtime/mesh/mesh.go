@@ -34,6 +34,38 @@ type Mesh struct {
 	maxToolFailuresPerTool int
 }
 
+// CheckInput checks a value against the type of the named input, and returns
+// it as checked: an object the type says is a reference is one. An edge that
+// resolves references, such as the files a request attaches, checks first.
+func (m *Mesh) CheckInput(inputName string, value serializable.VMap) (serializable.VMap, error) {
+	il, ok := m.inputLinks[inputName]
+	if !ok {
+		return nil, errors.Enhanced(
+			fmt.Errorf("input not found: %s", inputName),
+		).WithUserMessage(
+			fmt.Sprintf("Input not found: %q", inputName),
+		).WithCategory(errors.ErrorCategoryNotFound)
+	}
+	if il.messageType == nil {
+		return value, nil
+	}
+	checked, err := il.messageType.Validate(value)
+	if err == nil {
+		var isMap bool
+		if value, isMap = checked.(serializable.VMap); !isMap {
+			err = errors.New("it is not an object")
+		}
+	}
+	if err != nil {
+		return nil, errors.Enhanced(
+			fmt.Errorf("invalid input for %s: %w", inputName, err),
+		).WithUserMessage(
+			fmt.Sprintf("Schema validation failed for input %q: %s", inputName, err.Error()),
+		).WithCategory(errors.ErrorCategoryValidation)
+	}
+	return value, nil
+}
+
 // Request starts a request: it records the request and its first checkpoints,
 // and schedules the first step. It runs in the caller's write transaction.
 //
@@ -42,25 +74,11 @@ type Mesh struct {
 // already added.
 func (m *Mesh) Request(ctx context.Context, convo conversation.Conversation, inputName string, value serializable.VMap, opts ...conversation.RequestOption) (conversation.RequestID, error) {
 	ctx = trace.ForConversation(ctx, convo)
-	il, ok := m.inputLinks[inputName]
-	if !ok {
-		return "", errors.Enhanced(
-			fmt.Errorf("input not found: %s", inputName),
-		).WithUserMessage(
-			fmt.Sprintf("Input not found: %q", inputName),
-		).WithCategory(errors.ErrorCategoryNotFound)
+	value, err := m.CheckInput(inputName, value)
+	if err != nil {
+		return "", err
 	}
-
-	if il.messageType != nil {
-		_, err := il.messageType.Validate(value)
-		if err != nil {
-			return "", errors.Enhanced(
-				fmt.Errorf("invalid input for %s: %w", inputName, err),
-			).WithUserMessage(
-				fmt.Sprintf("Schema validation failed for input %q: %s", inputName, err.Error()),
-			).WithCategory(errors.ErrorCategoryValidation)
-		}
-	}
+	il := m.inputLinks[inputName]
 
 	requestID, err := convo.AddRequest(ctx, inputName, value, opts...)
 	if err != nil {

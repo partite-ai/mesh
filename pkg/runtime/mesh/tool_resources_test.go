@@ -43,7 +43,7 @@ func TestToolResponseAddsResources(t *testing.T) {
 	if len(convo.added) != 2 || convo.added[0] != image || convo.added[1] != forUser {
 		t.Errorf("added = %v, want both resources", convo.added)
 	}
-	encoded, err := serializable.AppendJSON(nil, serializable.NewList(values...))
+	encoded, err := serializable.AppendRawJSON(nil, serializable.NewList(values...))
 	if err != nil {
 		t.Fatal(err)
 	}

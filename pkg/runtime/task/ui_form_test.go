@@ -305,7 +305,7 @@ func TestPresentationsSendOnlyTheCatalogID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := serializable.AppendJSON(nil, list)
+	b, err := serializable.AppendRawJSON(nil, list)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestPresentations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := serializable.AppendJSON(nil, list)
+	b, err := serializable.AppendRawJSON(nil, list)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestPresentations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := serializable.AppendJSON(nil, empty); string(b) != "[]" {
+	if b, _ := serializable.AppendRawJSON(nil, empty); string(b) != "[]" {
 		t.Errorf("no forms = %s, want []", b)
 	}
 }

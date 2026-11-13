@@ -57,7 +57,7 @@ func setupStore(t *testing.T, opts ...runtime.ConversationStoreOption) (*runtime
 
 func jsonValue(t *testing.T, s string) serializable.Value {
 	t.Helper()
-	v, err := serializable.ReadJSON(bytes.NewReader([]byte(s)))
+	v, err := serializable.ReadRawJSON(bytes.NewReader([]byte(s)))
 	if err != nil {
 		t.Fatalf("read json: %v", err)
 	}

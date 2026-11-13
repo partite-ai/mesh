@@ -15,13 +15,13 @@ func TestAResumeTokenRoundTrips(t *testing.T) {
 		checkpoint.StepToken("cp-1"),
 		checkpoint.ToolCallToken("cp-2", "call-1"),
 	} {
-		raw, err := serializable.AppendJSON(nil, token.Value())
+		raw, err := serializable.AppendValueJSON(nil, token.Value())
 		if err != nil {
-			t.Fatalf("AppendJSON: %v", err)
+			t.Fatalf("AppendValueJSON: %v", err)
 		}
-		value, err := serializable.ReadJSON(bytes.NewReader(raw))
+		value, err := serializable.ReadValueJSON(bytes.NewReader(raw))
 		if err != nil {
-			t.Fatalf("ReadJSON: %v", err)
+			t.Fatalf("ReadValueJSON: %v", err)
 		}
 		got, err := checkpoint.ResumeTokenFrom(value)
 		if err != nil {

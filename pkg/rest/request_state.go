@@ -95,7 +95,7 @@ func outputText(data serializable.Value) string {
 	if text, ok := data.(serializable.VString); ok {
 		return string(text)
 	}
-	encoded, _ := serializable.AppendJSON(nil, data)
+	encoded, _ := serializable.AppendRawJSON(nil, data)
 	return string(encoded)
 }
 

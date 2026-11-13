@@ -73,7 +73,7 @@ func (r serializableResponse) CanCommit() bool {
 func (r serializableResponse) WriteResponse(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	serializable.WriteJSON(w, r.data)
+	serializable.WriteRawJSON(w, r.data)
 }
 
 // contentResponse is the content of a resource, as it is stored. Its media

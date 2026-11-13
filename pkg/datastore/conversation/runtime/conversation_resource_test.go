@@ -184,7 +184,7 @@ func TestConversationResourceKinds(t *testing.T) {
 	if s := link.Summary(); s.Name != "doc" || s.Description != "A document." || s.Size.Value() != 42 {
 		t.Errorf("link summary = %+v", s)
 	}
-	encoded, err := serializable.AppendJSON(nil, link.Meta())
+	encoded, err := serializable.AppendRawJSON(nil, link.Meta())
 	if err != nil || string(encoded) != `{"pages":3}` {
 		t.Errorf("link meta = %s, %v", encoded, err)
 	}

@@ -153,7 +153,7 @@ func (n notedMessageType) EncodeJSONSchema() map[string]any {
 	if err != nil {
 		return encoded
 	}
-	properties, err := serializable.ReadJSON(strings.NewReader(string(propertiesJSON)))
+	properties, err := serializable.ReadRawJSON(strings.NewReader(string(propertiesJSON)))
 	if err != nil {
 		return encoded
 	}

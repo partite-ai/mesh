@@ -24,7 +24,7 @@ func (rh *SimpleRequestHandler) HandleRequest(w http.ResponseWriter, request *ht
 	bodyReader := http.MaxBytesReader(w, request.Body, rh.maxBodySize)
 	defer bodyReader.Close()
 
-	body, err := serializable.ReadJSON(bodyReader)
+	body, err := serializable.ReadRawJSON(bodyReader)
 	if err != nil {
 		log.LogAttrs(request.Context(), slog.LevelError, "error reading request body", slog.Any("error", err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)

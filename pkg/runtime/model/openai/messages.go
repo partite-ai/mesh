@@ -76,7 +76,7 @@ func (m *modelResponseToolCall) getOpenAIPart() responses.ResponseOutputItemUnio
 	if m.item != nil {
 		return *m.item
 	}
-	args, _ := serializable.AppendJSON(nil, m.input)
+	args, _ := serializable.AppendRawJSON(nil, m.input)
 	raw, _ := json.Marshal(map[string]string{
 		"type":      "function_call",
 		"call_id":   m.id,

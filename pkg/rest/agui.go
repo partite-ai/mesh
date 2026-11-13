@@ -439,7 +439,13 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 	if err != nil {
 		return nil, err
 	}
-	message, invalidRefs, err := resolveInputReferences(ctx, convo, message, nil)
+	// The intent's type says where a reference can be, so the message is
+	// checked before its references are.
+	message, err = m.CheckInput(intent.Name, message)
+	if err != nil {
+		return nil, aguiRequestError(err)
+	}
+	invalidRefs, err := invalidInputReferences(ctx, convo, message)
 	if err != nil {
 		return nil, err
 	}
@@ -449,16 +455,22 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 
 	requestID, err := m.Request(ctx, convo, intent.Name, message, conversation.WithRequestTags(requestTags))
 	if err != nil {
-		if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
-			msg := "input message is invalid"
-			if me, ok := errors.AsT[errors.ErrorWithMessage](err); ok {
-				msg = me.ErrorMessage()
-			}
-			return nil, &aguiRunError{"invalid_input", msg}
-		}
-		return nil, err
+		return nil, aguiRequestError(err)
 	}
 	return &aguiRun{convo: convo, requestID: requestID, surfaceEvents: surfaceEvents}, nil
+}
+
+// aguiRequestError is the error a run fails with when its request cannot
+// start. An input the mesh refuses fails as invalid input.
+func aguiRequestError(err error) error {
+	if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
+		msg := "input message is invalid"
+		if me, ok := errors.AsT[errors.ErrorWithMessage](err); ok {
+			msg = me.ErrorMessage()
+		}
+		return &aguiRunError{"invalid_input", msg}
+	}
+	return err
 }
 
 // answerInterrupts completes or cancels the tasks a run's resume entries
@@ -561,7 +573,7 @@ func aguiTaskOutput(raw json.RawMessage) (serializable.Value, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	v, err := serializable.ReadJSON(bytes.NewReader(raw))
+	v, err := serializable.ReadRawJSON(bytes.NewReader(raw))
 	if err != nil {
 		return nil, &aguiRunError{"invalid_task_output", "the answer is not valid JSON"}
 	}
@@ -790,7 +802,7 @@ func aguiIntent(intents []*mesh.IntentDescription, name string) (*mesh.IntentDes
 // fills the intent's text property.
 func aguiInputMessage(intent *mesh.IntentDescription, structuredInput json.RawMessage, messages []aguiMessage) (serializable.VMap, error) {
 	if len(structuredInput) > 0 && string(structuredInput) != "null" {
-		v, err := serializable.ReadJSON(bytes.NewReader(structuredInput))
+		v, err := serializable.ReadRawJSON(bytes.NewReader(structuredInput))
 		if err != nil {
 			return nil, &aguiRunError{"invalid_input", "forwardedProps.input is not valid JSON"}
 		}
@@ -1040,7 +1052,7 @@ func aguiText(v serializable.Value) string {
 	if s, ok := v.(serializable.VString); ok {
 		return string(s)
 	}
-	b, err := serializable.AppendJSON(nil, v)
+	b, err := serializable.AppendRawJSON(nil, v)
 	if err != nil {
 		return ""
 	}

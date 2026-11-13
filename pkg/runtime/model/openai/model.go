@@ -169,7 +169,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 	}
 
 	if request.OutputSchema != nil && !callsTool(resp) {
-		value, err := serializable.ReadJSON(strings.NewReader(resp.OutputText()))
+		value, err := serializable.ReadRawJSON(strings.NewReader(resp.OutputText()))
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
@@ -185,7 +185,7 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 			})
 		case responses.ResponseFunctionToolCall:
 			var input serializable.VMap
-			v, err := serializable.ReadJSON(strings.NewReader(outputItem.Arguments))
+			v, err := serializable.ReadRawJSON(strings.NewReader(outputItem.Arguments))
 			if err != nil {
 				return nil, err
 			}

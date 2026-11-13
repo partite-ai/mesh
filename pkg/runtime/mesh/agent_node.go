@@ -343,7 +343,7 @@ func restoreMessageParts(v serializable.Value) ([]model.MessagePart, error) {
 			description, _ := serializable.GetMapValue[string](data, "description")
 			var schema model.ToolSchema
 			if held, ok := data.Get("schema"); ok && held != nil {
-				raw, err := serializable.AppendJSON(nil, held)
+				raw, err := serializable.AppendRawJSON(nil, held)
 				if err != nil {
 					return nil, fmt.Errorf("failed to read the schema of tool %s: %w", name, err)
 				}
@@ -471,7 +471,7 @@ func (e *messageStateEncoder) EncodeToolDefinition(name string, description stri
 			e.err = fmt.Errorf("failed to save the schema of tool %s: %w", name, err)
 			return
 		}
-		held, err := serializable.ReadJSON(bytes.NewReader(raw))
+		held, err := serializable.ReadRawJSON(bytes.NewReader(raw))
 		if err != nil {
 			e.err = fmt.Errorf("failed to save the schema of tool %s: %w", name, err)
 			return

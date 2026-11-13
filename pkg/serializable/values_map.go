@@ -55,9 +55,9 @@ func (m orderedMap) Encode(enc Encoder) {
 }
 
 // MarshalJSON lets encoding/json write the map, for callers that marshal a
-// value directly instead of calling AppendJSON.
+// value directly instead of calling AppendRawJSON.
 func (m orderedMap) MarshalJSON() ([]byte, error) {
-	return AppendJSON(nil, m)
+	return AppendRawJSON(nil, m)
 }
 
 // AsVMap returns a VMap over a Go map. A Go map has no order, so the keys are

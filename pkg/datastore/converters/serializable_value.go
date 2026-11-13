@@ -30,7 +30,7 @@ func (s *serializableValueScanner[T]) Scan(src any) error {
 		return err
 	}
 
-	v, err := serializable.ReadJSON(bytes.NewReader(b))
+	v, err := serializable.ReadValueJSON(bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -63,5 +63,5 @@ func (v *serializableValueValuer[T]) Value() (driver.Value, error) {
 	case nil:
 		return nil, nil
 	}
-	return serializable.AppendJSON(nil, v.wrapped)
+	return serializable.AppendValueJSON(nil, v.wrapped)
 }

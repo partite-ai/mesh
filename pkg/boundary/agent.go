@@ -164,7 +164,7 @@ func withoutArguments(messageType messagetype.MessageType, names []string) (mess
 	if err != nil {
 		return nil, err
 	}
-	schema, err := serializable.ReadJSON(bytes.NewReader(encoded))
+	schema, err := serializable.ReadRawJSON(bytes.NewReader(encoded))
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func withoutArguments(messageType messagetype.MessageType, names []string) (mess
 		}
 		properties = append(properties, serializable.ObjectProperty{Key: key, Value: value})
 	}
-	narrowed, err := serializable.AppendJSON(nil, serializable.NewMap(properties...))
+	narrowed, err := serializable.AppendRawJSON(nil, serializable.NewMap(properties...))
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +321,7 @@ func callArguments(input serializable.VMap) (JSONObject, error) {
 	if input == nil {
 		return NewJSONObject(nil), nil
 	}
-	encoded, err := serializable.AppendJSON(nil, input)
+	encoded, err := serializable.AppendRawJSON(nil, input)
 	if err != nil {
 		return JSONObject{}, err
 	}
@@ -343,7 +343,7 @@ var approvalResponseSchema = mustReadJSON(`{
 }`)
 
 func mustReadJSON(text string) serializable.Value {
-	value, err := serializable.ReadJSON(strings.NewReader(text))
+	value, err := serializable.ReadRawJSON(strings.NewReader(text))
 	if err != nil {
 		panic(err)
 	}
@@ -426,7 +426,7 @@ func toSerializable(value any) (serializable.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return serializable.ReadJSON(bytes.NewReader(encoded))
+	return serializable.ReadRawJSON(bytes.NewReader(encoded))
 }
 
 // callInput is arguments as a call's input.

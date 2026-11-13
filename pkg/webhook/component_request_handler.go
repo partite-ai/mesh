@@ -70,7 +70,7 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 		return
 	}
 
-	input, err := serializable.ReadJSON(bytes.NewReader(req.body))
+	input, err := serializable.ReadRawJSON(bytes.NewReader(req.body))
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelError, "webhook handler left a body that is not JSON", slog.Any("error", err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)

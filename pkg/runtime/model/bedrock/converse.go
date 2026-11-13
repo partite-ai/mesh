@@ -128,7 +128,7 @@ func structuredAnswer(parts []model.ModelResponsePart) ([]model.ModelResponsePar
 	if !found {
 		return nil, model.NewProviderError(errors.New("error reading structured output: the answer has no JSON object"))
 	}
-	value, err := serializable.ReadJSON(strings.NewReader("{" + document))
+	value, err := serializable.ReadRawJSON(strings.NewReader("{" + document))
 	if err != nil {
 		return nil, model.NewProviderError(fmt.Errorf("error reading structured output: %w", err))
 	}
@@ -250,7 +250,7 @@ func toolInput(block types.ToolUseBlock) (serializable.VMap, error) {
 	if err != nil {
 		return nil, err
 	}
-	value, err := serializable.ReadJSON(bytes.NewReader(encoded))
+	value, err := serializable.ReadRawJSON(bytes.NewReader(encoded))
 	if err != nil {
 		return nil, err
 	}

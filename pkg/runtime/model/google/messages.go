@@ -87,7 +87,7 @@ func (m *modelResponseToolCall) EncodeMessagePart(encoder model.MessagePartEncod
 }
 
 func (m *modelResponseToolCall) getGooglePart() *genai.Part {
-	args, _ := serializable.ToDeserializedJSON(m.input)
+	args, _ := serializable.ToRawDeserializedJSON(m.input)
 	return &genai.Part{
 		FunctionCall: &genai.FunctionCall{
 			ID:   m.geminiID(),

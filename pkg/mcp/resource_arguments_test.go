@@ -98,7 +98,7 @@ func TestResolveResourceArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := serializable.AppendJSON(nil, resolved)
+	encoded, err := serializable.AppendRawJSON(nil, resolved)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,14 +129,18 @@ func TestResolveResourceArgumentsRefusesBadHandles(t *testing.T) {
 	}
 }
 
+// The noted schema keeps every other property as it was, a "$ref" and its
+// siblings included.
 func TestNotedMessageTypeNotesResourceParameters(t *testing.T) {
 	schema, err := messagetype.MessageTypeFromRawJSONSchema(json.RawMessage(`{
 		"type": "object",
 		"properties": {
 			"image": {"type": "string", "description": "The picture."},
 			"report": {"type": "string"},
-			"caption": {"type": "string"}
-		}
+			"caption": {"type": "string"},
+			"spec": {"$ref": "#/$defs/Spec", "description": "The spec."}
+		},
+		"$defs": {"Spec": {"type": "string"}}
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +155,7 @@ func TestNotedMessageTypeNotesResourceParameters(t *testing.T) {
 	}
 	want := `{"image":{"type":"string","description":"The picture. Takes the handle of a resource of type image/png."},` +
 		`"report":{"type":"string","description":"Takes the handle of a resource of one of these types: application/pdf, text/*."},` +
-		`"caption":{"type":"string"}}`
+		`"caption":{"type":"string"},"spec":{"$ref":"#/$defs/Spec","description":"The spec."}}`
 	if string(encoded) != want {
 		t.Errorf("properties = %s\nwant %s", encoded, want)
 	}

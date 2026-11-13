@@ -56,7 +56,7 @@ type outputEncoder struct {
 func (e *outputEncoder) EncodeToolOutput(callID string, output []serializable.Value, isError bool) {
 	var texts []string
 	for _, v := range output {
-		raw, _ := serializable.AppendJSON(nil, v)
+		raw, _ := serializable.AppendRawJSON(nil, v)
 		texts = append(texts, string(raw))
 	}
 	e.outputs = append(e.outputs, fmt.Sprintf("%s:%v:%s", callID, isError, strings.Join(texts, ",")))
@@ -892,7 +892,7 @@ func (c *testConversation) outputOf(id conversation.RequestID, kind conversation
 	defer c.mu.Unlock()
 	for _, out := range c.outputs[id] {
 		if out.OutputType == kind {
-			raw, _ := serializable.AppendJSON(nil, out.Data)
+			raw, _ := serializable.AppendRawJSON(nil, out.Data)
 			return string(raw)
 		}
 	}
@@ -1095,5 +1095,40 @@ func TestARequestFailsWhenTwoToolsHaveOneName(t *testing.T) {
 	}
 	if e.model.Calls() != 0 {
 		t.Errorf("the model was called %d times", e.model.Calls())
+	}
+}
+
+// An input makes a reference only where its type says one can be. Elsewhere an
+// object with a "$ref" key is data, kept as it was sent.
+func TestAnInputMakesReferencesOnlyWhereItsTypeSaysSo(t *testing.T) {
+	var b mesh.Builder
+	an := b.AddAgentNode("agent", &serializable.TMap{
+		Properties:           serializable.TProperties{{Name: "file", Type: &serializable.TReference{}}},
+		AdditionalProperties: optional.Of(true),
+	}, "test agent", "", nil, 0, staticTools{})
+	b.AddInput("ask", "ask", an, answerResponse)
+	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), inmemory.NewDispatcher(), nil, 0, 0, 0)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	read, err := serializable.ReadRawJSON(strings.NewReader(`{"file":{"$ref":"resource://r1"},"schema":{"$ref":"resource://r2"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := m.CheckInput("ask", read.(serializable.VMap))
+	if err != nil {
+		t.Fatalf("CheckInput: %v", err)
+	}
+	if file, _ := serializable.GetMapValue[serializable.VReference](checked, "file"); file == nil || file.ID() != "r1" {
+		t.Errorf("file is %#v, want the reference r1", file)
+	}
+	if schema, _ := serializable.GetMapValue[serializable.VMap](checked, "schema"); schema == nil {
+		t.Errorf("schema is not kept as a map: %#v", checked)
+	}
+
+	notARef, _ := serializable.ReadRawJSON(strings.NewReader(`{"file":{"$ref":"resource://r1","description":"x"}}`))
+	if _, err := m.CheckInput("ask", notARef.(serializable.VMap)); err == nil {
+		t.Error("an object with $ref and other keys was taken as a reference")
 	}
 }

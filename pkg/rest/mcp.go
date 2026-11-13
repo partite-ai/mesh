@@ -477,7 +477,7 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 	}
 	message := serializable.NewMap()
 	if len(arguments) > 0 && string(arguments) != "null" {
-		v, err := serializable.ReadJSON(bytes.NewReader(arguments))
+		v, err := serializable.ReadRawJSON(bytes.NewReader(arguments))
 		if err != nil {
 			return mcpToolRequest{}, &mcpInputError{"the arguments are not valid JSON"}
 		}
@@ -507,7 +507,13 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 			return mcpToolRequest{}, &mcpInputError{refusalText(decision, s.caller)}
 		}
 
-		message, invalidRefs, err := resolveInputReferences(ctx, convo, message, nil)
+		// The tool's type says where a reference can be, so the arguments
+		// are checked before their references are.
+		message, err = m.CheckInput(toolName, message)
+		if err != nil {
+			return mcpToolRequest{}, mcpRequestError(err)
+		}
+		invalidRefs, err := invalidInputReferences(ctx, convo, message)
 		if err != nil {
 			return mcpToolRequest{}, err
 		}
@@ -516,20 +522,26 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		}
 		requestID, err := m.Request(ctx, convo, toolName, message, conversation.WithRequestTags(decidedRequestTags(decision, s.requestTags)))
 		if err != nil {
-			if retryLater, ok := errors.AsT[*errors.RetryLaterError](err); ok {
-				return mcpToolRequest{}, &mcpInputError{retryLater.Message}
-			}
-			if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
-				msg := "the arguments are invalid"
-				if me, ok := errors.AsT[errors.ErrorWithMessage](err); ok {
-					msg = me.ErrorMessage()
-				}
-				return mcpToolRequest{}, &mcpInputError{msg}
-			}
-			return mcpToolRequest{}, err
+			return mcpToolRequest{}, mcpRequestError(err)
 		}
 		return mcpToolRequest{convo: convo, requestID: requestID}, nil
 	})
+}
+
+// mcpRequestError is the error a tool call answers with when its request
+// cannot start. A refusal the client can act on is a tool error.
+func mcpRequestError(err error) error {
+	if retryLater, ok := errors.AsT[*errors.RetryLaterError](err); ok {
+		return &mcpInputError{retryLater.Message}
+	}
+	if ce, ok := errors.AsT[errors.CategorizedError](err); ok && ce.ErrorCategory() == errors.ErrorCategoryValidation {
+		msg := "the arguments are invalid"
+		if me, ok := errors.AsT[errors.ErrorWithMessage](err); ok {
+			msg = me.ErrorMessage()
+		}
+		return &mcpInputError{msg}
+	}
+	return err
 }
 
 // toolConversation returns the conversation a tool call's request is made in,
@@ -735,7 +747,7 @@ func answerMeshTask(ctx context.Context, m *mesh.Mesh, toolRequest mcpToolReques
 	if err != nil {
 		return err
 	}
-	output, err := serializable.ReadJSON(bytes.NewReader(b))
+	output, err := serializable.ReadRawJSON(bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -942,7 +954,7 @@ func readMCPRequestProgress(outputs []conversation.RequestOutput) mcpRequestProg
 func mcpToolResult(output conversation.RequestOutput) *sdk.CallToolResult {
 	switch output.OutputType {
 	case conversation.RequestOutputTypeResponse:
-		b, _ := serializable.AppendJSON(nil, output.Data)
+		b, _ := serializable.AppendRawJSON(nil, output.Data)
 		return &sdk.CallToolResult{
 			Content:           []sdk.Content{&sdk.TextContent{Text: string(b)}},
 			StructuredContent: serializable.JsonMarshaller{Value: output.Data},
@@ -986,7 +998,7 @@ func mcpTaskElicitation(meshTask conversation.RequestOutput) (*sdk.ElicitParams,
 		}
 	}
 	if presentations, ok := data.Details.Get("presentations"); ok && presentations != nil {
-		if list, err := serializable.ToDeserializedJSON(presentations); err == nil {
+		if list, err := serializable.ToRawDeserializedJSON(presentations); err == nil {
 			if l, ok := list.([]any); ok && len(l) > 0 {
 				meta[mcpMetaPresentations] = l
 			}
@@ -1017,7 +1029,7 @@ func mcpTaskOutputSchema(meshTask conversation.RequestOutput) (map[string]any, b
 	if schemaValue == nil {
 		return nil, false
 	}
-	deserialized, err := serializable.ToDeserializedJSON(schemaValue)
+	deserialized, err := serializable.ToRawDeserializedJSON(schemaValue)
 	if err != nil {
 		return nil, false
 	}
@@ -1132,7 +1144,7 @@ func mcpText(v serializable.Value) string {
 	if s, ok := v.(serializable.VString); ok {
 		return string(s)
 	}
-	b, err := serializable.AppendJSON(nil, v)
+	b, err := serializable.AppendRawJSON(nil, v)
 	if err != nil {
 		return ""
 	}

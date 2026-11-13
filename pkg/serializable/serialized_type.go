@@ -9,11 +9,11 @@ func (st serializedType) MarshalJSON() ([]byte, error) {
 	if st.raw.Set {
 		return st.raw.Value, nil
 	}
-	return AppendJSON(nil, st.m)
+	return AppendRawJSON(nil, st.m)
 }
 
 func (st serializedType) AsMap() map[string]any {
-	converted, _ := ToDeserializedJSON(st.m)
+	converted, _ := ToRawDeserializedJSON(st.m)
 	if converted == nil {
 		return nil
 	}

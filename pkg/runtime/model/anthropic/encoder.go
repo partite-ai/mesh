@@ -340,18 +340,18 @@ func (e *dataEncoder) Float(v float64) {
 	e.value = fmt.Sprint(v)
 }
 func (e *dataEncoder) List(v serializable.VList) {
-	js, err := serializable.AppendJSON(nil, v)
+	js, err := serializable.AppendRawJSON(nil, v)
 	e.value = string(js)
 	e.err = err
 }
 func (e *dataEncoder) Map(v serializable.VMap) {
-	js, err := serializable.AppendJSON(nil, v)
+	js, err := serializable.AppendRawJSON(nil, v)
 	e.value = string(js)
 	e.err = err
 }
 
 func (e *dataEncoder) Reference(v serializable.VReference) {
-	js, err := serializable.AppendJSON(nil, v)
+	js, err := serializable.AppendRawJSON(nil, v)
 	e.value = string(js)
 	e.err = err
 }

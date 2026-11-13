@@ -156,7 +156,7 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 	}
 
 	if request.OutputSchema != nil && len(resp.FunctionCalls()) == 0 {
-		value, err := serializable.ReadJSON(strings.NewReader(resp.Text()))
+		value, err := serializable.ReadRawJSON(strings.NewReader(resp.Text()))
 		if err != nil {
 			return nil, fmt.Errorf("error reading structured output: %w", err)
 		}
@@ -171,7 +171,7 @@ func (m *GoogleModel) HandleRequest(ctx context.Context, request *model.Request)
 			})
 		} else if part.FunctionCall != nil {
 			var input serializable.VMap
-			v, err := serializable.ReadDeserializedJSON(part.FunctionCall.Args)
+			v, err := serializable.ReadRawDeserializedJSON(part.FunctionCall.Args)
 			if err != nil {
 				return nil, err
 			}

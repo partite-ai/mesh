@@ -159,7 +159,7 @@ func TypeFromJsonSchema(reader io.Reader) (Type, error) {
 }
 
 func TypeFromJsonSchemaMap(m map[string]any) (Type, error) {
-	v, err := ReadDeserializedJSON(m)
+	v, err := ReadRawDeserializedJSON(m)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read deserialized JSON: %w", err)
 	}

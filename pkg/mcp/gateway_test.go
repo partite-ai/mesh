@@ -130,7 +130,7 @@ func TestResourceLinkIsReturnedAsAResource(t *testing.T) {
 	if s := link.Summary(); s.Name != "main.rs" || s.Description != "entry point" || s.MediaType != "text/x-rust" {
 		t.Errorf("summary = %+v", s)
 	}
-	meta, err := serializable.AppendJSON(nil, link.Meta())
+	meta, err := serializable.AppendRawJSON(nil, link.Meta())
 	if err != nil {
 		t.Fatal(err)
 	}

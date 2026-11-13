@@ -285,7 +285,7 @@ func TestAGUIThreadMessagesEmpty(t *testing.T) {
 // taskOutput is a task output as the task tool handler writes it.
 func taskOutput(t *testing.T, data string) conversation.RequestOutput {
 	t.Helper()
-	v, err := serializable.ReadJSON(strings.NewReader(data))
+	v, err := serializable.ReadRawJSON(strings.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ const a2uiTask = `{"input":{"question":"Ship it?"},"task_type":"confirmation","o
 // taskResponse is the response to a task.
 func taskResponse(t *testing.T, task conversation.RequestOutput, data string) conversation.RequestOutput {
 	t.Helper()
-	v, err := serializable.ReadJSON(strings.NewReader(data))
+	v, err := serializable.ReadRawJSON(strings.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}

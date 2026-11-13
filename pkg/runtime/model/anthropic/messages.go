@@ -213,7 +213,7 @@ func (s serializableJsonWrapper) MarshalJSON() ([]byte, error) {
 	if s.Value == nil {
 		return []byte("null"), nil
 	}
-	data, err := serializable.AppendJSON(nil, s.Value)
+	data, err := serializable.AppendRawJSON(nil, s.Value)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal serializable value: %w", err)
 	}

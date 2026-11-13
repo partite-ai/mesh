@@ -375,7 +375,7 @@ func ToolOutputValueText(value serializable.Value) (string, error) {
 	if text, ok := value.(serializable.VString); ok {
 		return string(text), nil
 	}
-	encoded, err := serializable.AppendJSON(nil, value)
+	encoded, err := serializable.AppendRawJSON(nil, value)
 	if err != nil {
 		return "", err
 	}

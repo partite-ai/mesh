@@ -256,11 +256,11 @@ func restorePart(t *testing.T, part model.ModelResponsePart) model.MessagePart {
 	if err != nil {
 		t.Fatalf("store %T: %v", part, err)
 	}
-	stored, err := serializable.AppendJSON(nil, encoded)
+	stored, err := serializable.AppendValueJSON(nil, encoded)
 	if err != nil {
 		t.Fatalf("write %T: %v", part, err)
 	}
-	read, err := serializable.ReadJSON(bytes.NewReader(stored))
+	read, err := serializable.ReadValueJSON(bytes.NewReader(stored))
 	if err != nil {
 		t.Fatalf("read %T: %v", part, err)
 	}
@@ -273,7 +273,7 @@ func restorePart(t *testing.T, part model.ModelResponsePart) model.MessagePart {
 
 func readJSON(t *testing.T, s string) serializable.Value {
 	t.Helper()
-	v, err := serializable.ReadJSON(strings.NewReader(s))
+	v, err := serializable.ReadRawJSON(strings.NewReader(s))
 	if err != nil {
 		t.Fatalf("read %s: %v", s, err)
 	}

@@ -33,9 +33,9 @@ func TestAUserMessageKeepsTheMemoryItWasGiven(t *testing.T) {
 		Partial:  true,
 	}}).EncodeMessagePart(enc)
 
-	value, err := serializable.ToDeserializedJSON(enc.value())
+	value, err := serializable.ToRawDeserializedJSON(enc.value())
 	if err != nil {
-		t.Fatalf("ToDeserializedJSON() = %v", err)
+		t.Fatalf("ToRawDeserializedJSON() = %v", err)
 	}
 	parts, ok := value.(map[string]any)
 	if !ok {
@@ -104,9 +104,9 @@ func TestAModelResponseEndsTheMemoryOfAUserMessage(t *testing.T) {
 		EncodeMessagePart(enc)
 	enc.EncodeModelResponsePart(nil)
 
-	value, err := serializable.ToDeserializedJSON(enc.value())
+	value, err := serializable.ToRawDeserializedJSON(enc.value())
 	if err != nil {
-		t.Fatalf("ToDeserializedJSON() = %v", err)
+		t.Fatalf("ToRawDeserializedJSON() = %v", err)
 	}
 	parts := value.(map[string]any)
 	if got, ok := parts["memories"].([]any); ok && len(got) != 0 {
@@ -121,9 +121,9 @@ func TestAUserMessageKeepsToolOutputs(t *testing.T) {
 	model.NewToolOutputPart("call-1", []serializable.Value{serializable.VString("Five, seven, five.")}, false).EncodeMessagePart(enc)
 	model.NewToolOutputPart("call-2", []serializable.Value{serializable.VString("There is no skill named \"nope\".")}, true).EncodeMessagePart(enc)
 
-	value, err := serializable.ToDeserializedJSON(enc.value())
+	value, err := serializable.ToRawDeserializedJSON(enc.value())
 	if err != nil {
-		t.Fatalf("ToDeserializedJSON() = %v", err)
+		t.Fatalf("ToRawDeserializedJSON() = %v", err)
 	}
 	outputs, ok := value.(map[string]any)["tool_outputs"].([]any)
 	if !ok || len(outputs) != 2 {
@@ -156,9 +156,9 @@ func TestAnAgentMessageSkipsEmptyThinking(t *testing.T) {
 		enc.EncodeModelResponsePart(thinkingPart{thoughts: thoughts})
 	}
 
-	value, err := serializable.ToDeserializedJSON(enc.value())
+	value, err := serializable.ToRawDeserializedJSON(enc.value())
 	if err != nil {
-		t.Fatalf("ToDeserializedJSON() = %v", err)
+		t.Fatalf("ToRawDeserializedJSON() = %v", err)
 	}
 	thinking, ok := value.(map[string]any)["thinking"].([]any)
 	if !ok || len(thinking) != 1 || thinking[0] != "Count the syllables." {
@@ -182,7 +182,7 @@ func TestUserToolDefinitionsKeepActualURLs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			enc := &userPartEncoder{tools: tc.tools}
 			enc.EncodeToolDefinition("lookup", "Find things", messagetype.MessageTypeFromSerializableType(&serializable.TMap{}))
-			value, err := serializable.ToDeserializedJSON(enc.value())
+			value, err := serializable.ToRawDeserializedJSON(enc.value())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -212,7 +212,7 @@ func TestToolURLLookupSurvivesEncoderResponseReset(t *testing.T) {
 	enc.EncodeToolDefinition("old", "", nil)
 	enc.EncodeModelResponsePart(nil)
 	enc.EncodeToolDefinition("preferences", "", nil)
-	value, err := serializable.ToDeserializedJSON(enc.value())
+	value, err := serializable.ToRawDeserializedJSON(enc.value())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -374,7 +374,16 @@ func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runt
 		attachmentHandles[file.Filename] = added[i].ID()
 	}
 
-	input, invalidRefs, err := resolveInputReferences(r.Context(), convo, input, attachmentHandles)
+	// An attached file is named in the input by an alias for the resource it
+	// became, which is put in place before the check so that a field typed
+	// for a resource takes it. The intent's type then says where a reference
+	// can be, so the input is checked before its references are checked.
+	input = withAttachmentsAsResources(input, attachmentHandles).(serializable.VMap)
+	input, err := m.CheckInput(intentName, input)
+	if err != nil {
+		return "", errorResponse{err}
+	}
+	invalidRefs, err := invalidInputReferences(r.Context(), convo, input)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error reading conversation resources", slog.Any("error", err))
 		return "", errorResponse{err}
@@ -572,7 +581,7 @@ func (a *ConversationAPI) handleCancelRequest(r *http.Request) response {
 
 func (a *ConversationAPI) handleCompleteTask(r *http.Request) response {
 	return a.answerTask(r, func(m *mesh.Mesh, convo *runtime.Conversation, requestID conversation.RequestID, task conversation.RequestOutput) response {
-		output, err := serializable.ReadJSON(http.MaxBytesReader(nil, r.Body, maxJSONBodyBytes))
+		output, err := serializable.ReadRawJSON(http.MaxBytesReader(nil, r.Body, maxJSONBodyBytes))
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelInfo, "error decoding task output", slog.Any("error", err))
 			return bodyReadProblem(err, maxJSONBodyBytes, "the task output is not JSON")
@@ -732,14 +741,14 @@ func (a *ConversationAPI) handleGetResourceContent(r *http.Request) response {
 	return contentResponse{name: cmp.Or(summary.Name, requested.ID()), mediaType: summary.MediaType, data: data}
 }
 
-// resolveInputReferences resolves the references in an input. An input may
-// refer to a file attached with it, by its name, and to a resource of this
-// conversation, by its handle. A handle is a capability, so one that names no
-// resource of this conversation is returned as invalid.
-func resolveInputReferences(ctx context.Context, convo conversation.Conversation, mm serializable.VMap, attachmentHandles map[string]string) (serializable.VMap, []serializable.VReference, error) {
-	resources, err := convo.ResourcesByHandle(ctx, model.ResourceHandles(mm)...)
+// invalidInputReferences returns the references of a checked input that name
+// no resource of this conversation. A handle is a capability, so one of
+// another conversation is invalid, and so is a reference of any other type,
+// such as an attachment alias for a file the request did not attach.
+func invalidInputReferences(ctx context.Context, convo conversation.Conversation, input serializable.VMap) ([]serializable.VReference, error) {
+	resources, err := convo.ResourcesByHandle(ctx, model.ResourceHandles(input)...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	handles := make(map[string]bool, len(resources))
 	for _, existing := range resources {
@@ -749,24 +758,53 @@ func resolveInputReferences(ctx context.Context, convo conversation.Conversation
 	var invalidRefs []serializable.VReference
 	transform := serializable.TransformEncoder{
 		TransformReference: func(ref serializable.VReference) serializable.Value {
-			switch ref.Type() {
-			case "attachment":
-				if handle, ok := attachmentHandles[ref.ID()]; ok {
-					return resource.Reference(handle)
-				}
-				invalidRefs = append(invalidRefs, ref)
-			case resource.ReferenceType:
-				if !handles[ref.ID()] {
-					invalidRefs = append(invalidRefs, ref)
-				}
-			default:
+			if ref.Type() != resource.ReferenceType || !handles[ref.ID()] {
 				invalidRefs = append(invalidRefs, ref)
 			}
 			return ref
 		},
 	}
-	mm.Encode(&transform)
-	return transform.Result.(serializable.VMap), invalidRefs, nil
+	input.Encode(&transform)
+	return invalidRefs, nil
+}
+
+// withAttachmentsAsResources rewrites each object of a raw input that is
+// exactly {"$ref":"attachment://<name>"}, for a file this request attached,
+// to {"$ref":"resource://<handle>"} of the resource the file became. The
+// objects stay plain data: the input's type decides which are references. An
+// object that names a file the request did not attach is left as it was.
+func withAttachmentsAsResources(value serializable.Value, attachmentHandles map[string]string) serializable.Value {
+	if len(attachmentHandles) == 0 {
+		return value
+	}
+	switch v := value.(type) {
+	case serializable.VMap:
+		keys := 0
+		for range v.Items() {
+			keys++
+		}
+		if text, ok := serializable.GetMapValue[serializable.VString](v, "$ref"); ok && keys == 1 {
+			if name, isAlias := strings.CutPrefix(string(text), "attachment://"); isAlias {
+				if handle, attached := attachmentHandles[name]; attached {
+					return serializable.NewMap(serializable.ObjectProperty{Key: "$ref", Value: serializable.VString(resource.ReferenceType + "://" + handle)})
+				}
+			}
+		}
+		properties := make([]serializable.ObjectProperty, 0, keys)
+		for key, item := range v.Items() {
+			properties = append(properties, serializable.ObjectProperty{Key: key, Value: withAttachmentsAsResources(item, attachmentHandles)})
+		}
+		return serializable.NewMap(properties...)
+	case serializable.VList:
+		var iterErr error
+		items := make([]serializable.Value, 0, v.LengthHint())
+		for _, item := range v.Items(&iterErr) {
+			items = append(items, withAttachmentsAsResources(item, attachmentHandles))
+		}
+		return serializable.NewList(items...)
+	default:
+		return value
+	}
 }
 
 // resolveConversation finds the conversation the path names, by its ID or by

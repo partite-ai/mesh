@@ -166,7 +166,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to marshal input value: %w", err)
 	}
-	inputMessage, err := serializable.ReadJSON(bytes.NewReader(inputContent))
+	inputMessage, err := serializable.ReadRawJSON(bytes.NewReader(inputContent))
 	if err != nil {
 		return fmt.Errorf("failed to read input message: %w", err)
 	}
@@ -188,7 +188,7 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("error getting request outputs: %w", err)
 		}
 
-		responseBytes, err := serializable.AppendJSON(nil, output.Data)
+		responseBytes, err := serializable.AppendRawJSON(nil, output.Data)
 		if err != nil {
 			return fmt.Errorf("failed to append json: %w", err)
 		}

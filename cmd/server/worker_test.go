@@ -218,7 +218,7 @@ func (w *workerTest) lastOutput() string {
 		}
 		last = output.Data
 	}
-	raw, _ := serializable.AppendJSON(nil, last)
+	raw, _ := serializable.AppendRawJSON(nil, last)
 	return string(raw)
 }
 

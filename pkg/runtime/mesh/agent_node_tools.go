@@ -34,6 +34,16 @@ func selectTool(def *externaltool.Definition, callID string, args serializable.V
 				return nil, fmt.Errorf("invalid input message for link %s: expected empty arguments", def.Name)
 			}
 		}
+	} else if internal, ok := def.MessageType.(messagetype.InternalMessageType); ok {
+		// Only a serializable type can say where a reference can be, and
+		// the value it checked holds them.
+		checked, err := internal.ToSerializableType().Validate(args)
+		if err != nil {
+			return nil, fmt.Errorf("invalid input message for link %s: %w", def.Name, err)
+		}
+		if inputMessage, ok = checked.(serializable.VMap); !ok {
+			return nil, fmt.Errorf("invalid input message for link %s: it is not an object", def.Name)
+		}
 	} else {
 		err := def.MessageType.Validate(args)
 		if err != nil {

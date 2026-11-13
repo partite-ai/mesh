@@ -320,7 +320,7 @@ modifications:
 	if err := req.Perform(context.Background()); err != nil {
 		t.Fatalf("perform: %v", err)
 	}
-	encoded, err := serializable.AppendJSON(nil, sent)
+	encoded, err := serializable.AppendRawJSON(nil, sent)
 	if err != nil {
 		t.Fatal(err)
 	}

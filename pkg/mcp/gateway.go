@@ -129,7 +129,7 @@ func (g *Gateway) PrepareToolRequest(ctx context.Context, req *externaltool.Call
 			return nil, err
 		}
 	}
-	argJSON, err := serializable.AppendJSON(nil, input)
+	argJSON, err := serializable.AppendRawJSON(nil, input)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal arguments: %w", err)
 	}
@@ -237,7 +237,7 @@ func (r *toolCallRequest) Commit(ctx context.Context, _ conversation.Request, su
 // metaFromAttachment renders stored conversation metadata as the _meta object
 // carried on each tool call.
 func metaFromAttachment(meta serializable.Value) (sdk.Meta, error) {
-	raw, err := serializable.AppendJSON(nil, meta)
+	raw, err := serializable.AppendRawJSON(nil, meta)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal MCP gateway metadata: %w", err)
 	}
@@ -438,7 +438,7 @@ func metaValue(meta sdk.Meta) serializable.VMap {
 	if len(meta) == 0 {
 		return nil
 	}
-	value, err := serializable.ReadDeserializedJSON(map[string]any(meta))
+	value, err := serializable.ReadRawDeserializedJSON(map[string]any(meta))
 	if err != nil {
 		return nil
 	}

@@ -152,7 +152,7 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 	var callHop, resultHop trace.EncodedTraceHopID
 	foundDefinition := false
 	for _, message := range remote.snapshot() {
-		value, err := serializable.ToDeserializedJSON(message.parts)
+		value, err := serializable.ToRawDeserializedJSON(message.parts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,11 +184,11 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 				output := item.(map[string]any)
 				if output["call_id"] == "preferences-1" {
 					resultHop = message.hop
-					raw, err := serializable.ReadDeserializedJSON(output["output"])
+					raw, err := serializable.ReadRawDeserializedJSON(output["output"])
 					if err != nil {
 						t.Fatal(err)
 					}
-					encoded, err := serializable.AppendJSON(nil, raw)
+					encoded, err := serializable.AppendRawJSON(nil, raw)
 					if err != nil {
 						t.Fatal(err)
 					}

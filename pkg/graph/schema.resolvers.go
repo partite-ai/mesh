@@ -6524,7 +6524,7 @@ func (r *traceMessageResolver) Error(ctx context.Context, obj *model.TraceMessag
 
 // MessageParts is the resolver for the messageParts field.
 func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.TraceMessage) (*model.TraceMessageParts, error) {
-	value, err := serializable.ToDeserializedJSON(obj.MessageParts)
+	value, err := serializable.ToRawDeserializedJSON(obj.MessageParts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to deserialize message parts: %w", err)
 	}

@@ -17,7 +17,7 @@ func MarshalSerializableValue(b serializable.Value) graphql.ContextMarshaler {
 			return err
 		}
 
-		return serializable.WriteJSON(w, b)
+		return serializable.WriteRawJSON(w, b)
 	})
 }
 
@@ -57,7 +57,7 @@ func serializableFromAny(v interface{}) (serializable.Value, error) {
 	case float64:
 		return serializable.VFloat(v), nil
 	case json.Number:
-		return serializable.ReadDeserializedJSON(v)
+		return serializable.ReadRawDeserializedJSON(v)
 	case bool:
 		return serializable.VBool(v), nil
 	case nil:

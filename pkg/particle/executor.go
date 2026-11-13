@@ -86,7 +86,7 @@ func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool
 
 		var output []any
 		if len(out) > 0 {
-			v, err := serializable.ReadJSON(bytes.NewReader(out))
+			v, err := serializable.ReadRawJSON(bytes.NewReader(out))
 			if err != nil {
 				return &externaltool.CallResponse{
 					Output:  []any{serializable.VString(fmt.Sprintf("particle tool returned invalid JSON: %v", err))},

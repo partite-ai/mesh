@@ -28,7 +28,7 @@ func (r *recorder) RecordTurn(ctx context.Context, turn conversation.Turn) error
 		return nil
 	}
 
-	content, err := serializable.AppendJSON(nil, turn.Content)
+	content, err := serializable.AppendRawJSON(nil, turn.Content)
 	if err != nil {
 		return fmt.Errorf("memory: read the content of a turn: %w", err)
 	}

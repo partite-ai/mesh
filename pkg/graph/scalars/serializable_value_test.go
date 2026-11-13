@@ -22,7 +22,7 @@ func TestSerializableValueJSONNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := serializable.AppendJSON(nil, value)
+	encoded, err := serializable.AppendRawJSON(nil, value)
 	if err != nil {
 		t.Fatal(err)
 	}

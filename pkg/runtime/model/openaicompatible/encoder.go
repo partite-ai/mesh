@@ -160,7 +160,7 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 		// taken here.
 		e.outputMessage().Content.OfString = param.NewOpt(part.getOpenAIPart().Content)
 	case *modelResponseToolCall:
-		argsText, err := serializable.AppendJSON(nil, part.input)
+		argsText, err := serializable.AppendRawJSON(nil, part.input)
 		if err != nil {
 			e.err = err
 			return
@@ -312,12 +312,12 @@ func (e *dataEncoder) Float(v float64) {
 	e.value = fmt.Sprint(v)
 }
 func (e *dataEncoder) List(v serializable.VList) {
-	js, err := serializable.AppendJSON(nil, v)
+	js, err := serializable.AppendRawJSON(nil, v)
 	e.value = string(js)
 	e.err = err
 }
 func (e *dataEncoder) Map(v serializable.VMap) {
-	js, err := serializable.AppendJSON(nil, v)
+	js, err := serializable.AppendRawJSON(nil, v)
 	e.value = string(js)
 	e.err = err
 }
@@ -467,7 +467,7 @@ func (e *tokenCountEncoder) EncodeModelResponsePart(part model.ModelResponsePart
 	case modelResponsePart:
 		responseText += part.getOpenAIPart().Content
 	case *modelResponseToolCall:
-		v, err := serializable.AppendJSON(nil, part.input)
+		v, err := serializable.AppendRawJSON(nil, part.input)
 		if err != nil {
 			return
 		}

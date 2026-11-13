@@ -73,7 +73,7 @@ func (p *TraceRemoteClient) SetRequestStatus(ctx context.Context, conversationRe
 		Status:                string(status),
 	}
 	if statusData != nil {
-		statusDataJSON, err := serializable.AppendJSON(nil, statusData)
+		statusDataJSON, err := serializable.AppendValueJSON(nil, statusData)
 		if err != nil {
 			return fmt.Errorf("remote trace: encode status data: %w", err)
 		}
@@ -151,7 +151,7 @@ func (p *TraceRemoteClient) FindHopByCheckpoint(ctx context.Context, checkpointI
 }
 
 func (p *TraceRemoteClient) CreateTraceMessage(ctx context.Context, hopID tracesvc.EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (tracesvc.EncodedTraceMessageID, error) {
-	partsJSON, err := serializable.AppendJSON(nil, parts)
+	partsJSON, err := serializable.AppendValueJSON(nil, parts)
 	if err != nil {
 		return "", fmt.Errorf("remote trace: encode message parts: %w", err)
 	}

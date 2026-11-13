@@ -156,7 +156,7 @@ func TestValidateOverlaysCompleted(t *testing.T) {
 // form, filled in for an input.
 func presentationComponents(t *testing.T, form string, input string) (open []string, completed []string) {
 	t.Helper()
-	v, err := serializable.ReadJSON(strings.NewReader(input))
+	v, err := serializable.ReadRawJSON(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func presentationComponents(t *testing.T, form string, input string) (open []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := serializable.AppendJSON(nil, list)
+	b, err := serializable.AppendRawJSON(nil, list)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestPresentationsPassInputValues(t *testing.T) {
 
 func TestPresentationsCheckOverlaidComponents(t *testing.T) {
 	form := withOverlay(t, "choices", "/options", "input.options")
-	v, err := serializable.ReadJSON(strings.NewReader(`{"question": "Which?", "options": ["red"]}`))
+	v, err := serializable.ReadRawJSON(strings.NewReader(`{"question": "Which?", "options": ["red"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -191,11 +191,14 @@ func (t *TMap) Equal(other Type) bool {
 	return t.AdditionalProperties == ot.AdditionalProperties
 }
 
+// Validate returns a new map of what it checked. The map it was given is left
+// as it was.
 func (t *TMap) Validate(value Value) (Value, error) {
 	vm, ok := as[VMap](value)
 	if !ok {
 		return nil, fmt.Errorf("value is not a map")
 	}
+	checked := newOrderedMap(0)
 	present := make(map[string]struct{})
 	for k, v := range vm.Items() {
 		present[k] = struct{}{}
@@ -210,21 +213,14 @@ func (t *TMap) Validate(value Value) (Value, error) {
 			if !t.AdditionalProperties.Value() {
 				return nil, fmt.Errorf("unexpected property %s", k)
 			}
+			checked.set(k, v)
 			continue
 		}
-		if converted, err := tProp.Validate(v); err != nil {
+		converted, err := tProp.Validate(v)
+		if err != nil {
 			return nil, fmt.Errorf("property %s: %w", k, err)
-		} else {
-			om, ok := vm.(orderedMap)
-			if !ok {
-				om = newOrderedMap(0)
-				for k, v := range vm.Items() {
-					om.set(k, v)
-				}
-				vm = om
-			}
-			om.set(k, converted)
 		}
+		checked.set(k, converted)
 	}
 	for _, prop := range t.Properties {
 		if prop.Required {
@@ -233,7 +229,7 @@ func (t *TMap) Validate(value Value) (Value, error) {
 			}
 		}
 	}
-	return vm, nil
+	return checked, nil
 }
 
 func (t *TMap) rawJsonSchema() Optional[[]byte] {
@@ -257,30 +253,25 @@ func (t *TList) Equal(other Type) bool {
 	return t.Items.Equal(ot.Items) && t.MinItems == ot.MinItems && t.MaxItems == ot.MaxItems
 }
 
+// Validate returns a new list of what it checked. The list it was given is
+// left as it was.
 func (t *TList) Validate(value Value) (Value, error) {
 	vl, ok := as[VList](value)
 	if !ok {
 		return nil, fmt.Errorf("value is not a list")
 	}
 
-	sl, ok := vl.(simpleList[Value])
-	if !ok {
-		sl = make(simpleList[Value], 0, vl.LengthHint())
-		var err error
-		for _, v := range vl.Items(&err) {
-			sl = append(sl, v)
-		}
+	sl := make(simpleList[Value], 0, vl.LengthHint())
+	var iterErr error
+	for i, v := range vl.Items(&iterErr) {
+		converted, err := t.Items.Validate(v)
 		if err != nil {
-			return nil, err
-		}
-	}
-
-	for i, v := range sl {
-		if converted, err := t.Items.Validate(v); err != nil {
 			return nil, fmt.Errorf("item %d: %w", i, err)
-		} else {
-			sl[i] = converted
 		}
+		sl = append(sl, converted)
+	}
+	if iterErr != nil {
+		return nil, iterErr
 	}
 
 	if t.MinItems.Set && len(sl) < t.MinItems.Value {
@@ -311,10 +302,26 @@ func (t *TReference) Equal(other Type) bool {
 	return t.ReferenceType == ot.ReferenceType
 }
 
+// Validate makes a reference of an object whose only key is "$ref", which is
+// how a reference is written in raw JSON. Only a schema makes a reference of
+// what was read, and only where it says one can be.
 func (t *TReference) Validate(value Value) (Value, error) {
 	ref, ok := as[VReference](value)
 	if !ok {
-		return nil, fmt.Errorf("value is not a reference")
+		m, isMap := as[VMap](value)
+		if !isMap {
+			return nil, fmt.Errorf("value is not a reference")
+		}
+		keys := 0
+		for range m.Items() {
+			keys++
+		}
+		text, isText := m.Get("$ref")
+		refText, isString := text.(VString)
+		if !isText || !isString || keys != 1 {
+			return nil, fmt.Errorf("value is not a reference")
+		}
+		ref = parseReference(string(refText))
 	}
 
 	if t.ReferenceType != "" {

@@ -230,7 +230,7 @@ func evalOverlay(env *cel.Env, expr string, vars map[string]any) (any, bool, err
 // celToJSON returns a CEL value as a decoded JSON value.
 func celToJSON(val ref.Val) (any, error) {
 	if v, ok := val.Value().(serializable.Value); ok {
-		b, err := serializable.AppendJSON(nil, v)
+		b, err := serializable.AppendRawJSON(nil, v)
 		if err != nil {
 			return nil, err
 		}

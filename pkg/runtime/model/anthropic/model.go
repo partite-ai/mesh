@@ -211,7 +211,7 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		case contentParam.OfToolUse != nil:
 			var input serializable.VMap
 			if raw := content.AsToolUse().Input; len(raw) > 0 {
-				v, err := serializable.ReadJSON(bytes.NewReader(raw))
+				v, err := serializable.ReadRawJSON(bytes.NewReader(raw))
 				if err != nil {
 					return nil, err
 				}
@@ -256,7 +256,7 @@ func structuredOutputOf(message anthropic.Message) (model.ModelResponsePart, err
 	if text.Len() == 0 {
 		return nil, fmt.Errorf("model returned no answer in the shape the request asked for")
 	}
-	v, err := serializable.ReadJSON(strings.NewReader(text.String()))
+	v, err := serializable.ReadRawJSON(strings.NewReader(text.String()))
 	if err != nil {
 		return nil, fmt.Errorf("error reading structured output: %w", err)
 	}

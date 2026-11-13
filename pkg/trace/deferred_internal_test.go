@@ -33,7 +33,7 @@ func TestDeferredUserMessageKeepsToolURLs(t *testing.T) {
 	if len(provider.messages) != 1 {
 		t.Fatalf("messages = %d", len(provider.messages))
 	}
-	value, err := serializable.ToDeserializedJSON(provider.messages[0].parts)
+	value, err := serializable.ToRawDeserializedJSON(provider.messages[0].parts)
 	if err != nil {
 		t.Fatal(err)
 	}

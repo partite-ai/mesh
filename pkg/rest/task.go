@@ -103,7 +103,7 @@ func taskOutputType(task conversation.RequestOutput) (serializable.Type, error) 
 		return nil, errors.New("task has no response schema")
 	}
 	var buf bytes.Buffer
-	if err := serializable.WriteJSON(&buf, schema); err != nil {
+	if err := serializable.WriteRawJSON(&buf, schema); err != nil {
 		return nil, err
 	}
 	return serializable.TypeFromJsonSchema(&buf)

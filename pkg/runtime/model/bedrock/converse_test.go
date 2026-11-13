@@ -91,7 +91,7 @@ func TestConverseReadsTextToolUseAndReasoning(t *testing.T) {
 	if call.GetToolCallID() != "tooluse_1" || call.GetToolName() != "lookup" {
 		t.Errorf("tool use = %s %s, want tooluse_1 lookup", call.GetToolCallID(), call.GetToolName())
 	}
-	input, err := serializable.AppendJSON(nil, call.GetInput())
+	input, err := serializable.AppendRawJSON(nil, call.GetInput())
 	if err != nil {
 		t.Fatal(err)
 	}

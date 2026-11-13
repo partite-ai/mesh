@@ -568,7 +568,7 @@ func TestConverseStructuredOutputAgainstTheRealAPI(t *testing.T) {
 		t.Fatalf("got %d structured parts, want 1: %s", len(structured), describe(parts))
 	}
 	value := structured[0].GetStructuredOutput()
-	encoded, err := serializable.AppendJSON(nil, value)
+	encoded, err := serializable.AppendRawJSON(nil, value)
 	if err != nil {
 		t.Errorf("encode structured value: %v", err)
 	}
