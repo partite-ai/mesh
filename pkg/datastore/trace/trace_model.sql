@@ -56,3 +56,9 @@ JOIN trace_message m ON m.id = mt.trace_message_id
 JOIN trace_hop h ON h.id = m.hop_id
 JOIN trace_request r ON r.id = h.trace_request_id
 WHERE r.trace_id = :trace_id;
+
+-- name: FindByHopID
+SELECT mt.*
+FROM trace_model mt
+JOIN trace_message m ON m.id = mt.trace_message_id
+WHERE m.hop_id = :hop_id;
