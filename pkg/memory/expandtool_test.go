@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/partite-ai/mnemonic"
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/memory"
@@ -403,29 +405,109 @@ func TestReadingAroundARecordOutsideTheSelectionIsRefused(t *testing.T) {
 		t.Fatal("the agent was offered no tool to read around a quote")
 	}
 
-	quoteSaying := func(text string) string {
-		t.Helper()
-		found, err := r.svc.Engine().Recall(t.Context(), mnemonic.Partition(r.storeID.ExternalRepresentation()),
-			mnemonic.RecallQuery{Query: "label printer", Types: []mnemonic.RecordType{mnemonic.RecordChunk}, Budget: 5000})
-		if err != nil {
-			t.Fatalf("Recall: %v", err)
-		}
-		for _, record := range found.Records {
-			if strings.Contains(record.Record.Text, text) {
-				return identityOf(record.Record.Ref)
-			}
-		}
-		t.Fatalf("memory holds no quote of %q", text)
-		return ""
-	}
-
-	others := call(t, r, tool.URL, map[string]any{"quote_id": quoteSaying("jams every few labels"), "before": 1, "after": 1}, bo...)
+	others := call(t, r, tool.URL, map[string]any{"quote_id": quoteSaying(t, r, "jams every few labels"), "before": 1, "after": 1}, bo...)
 	if !others.response.IsError || !strings.Contains(others.text(t), "no longer holds") {
 		t.Errorf("reading around another user's quote answered %q", others.text(t))
 	}
 
-	own := call(t, r, tool.URL, map[string]any{"quote_id": quoteSaying("out of ribbon"), "before": 1, "after": 1}, bo...)
+	own := call(t, r, tool.URL, map[string]any{"quote_id": quoteSaying(t, r, "out of ribbon"), "before": 1, "after": 1}, bo...)
 	if own.response.IsError {
 		t.Errorf("reading around the user's own quote was refused: %s", own.text(t))
+	}
+}
+
+// quoteSaying is the identity of the quote about label printers that holds
+// text.
+func quoteSaying(t *testing.T, r recorded, text string) string {
+	t.Helper()
+	found, err := r.svc.Engine().Recall(t.Context(), mnemonic.Partition(r.storeID.ExternalRepresentation()),
+		mnemonic.RecallQuery{Query: "label printer", Types: []mnemonic.RecordType{mnemonic.RecordChunk}, Budget: 5000})
+	if err != nil {
+		t.Fatalf("Recall: %v", err)
+	}
+	for _, record := range found.Records {
+		if strings.Contains(record.Record.Text, text) {
+			return identityOf(record.Record.Ref)
+		}
+	}
+	t.Fatalf("memory holds no quote of %q", text)
+	return ""
+}
+
+// A memory search the conversation's boundaries refused authorises no
+// reading around: the expand tools read only through the searches and query
+// tools the agent was allowed.
+func TestReadingAroundIsLimitedToWhatTheBoundariesAllowed(t *testing.T) {
+	r := setupRecorded(t, &configuration.MemoryStoreCreateParams{
+		Name:                      "support",
+		IngestConversations:       true,
+		IndexConversationMessages: true,
+		UserNameTagKey:            optional.Of("user"),
+	})
+	r.record(t, saidBy("request:1", "Ada", "my label printer jams every few labels", 1))
+	r.record(t, saidBy("request:2", "Bo", "my label printer is out of ribbon", 1))
+	row, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) (*configuration.MemoryInteractionProfile, error) {
+		return configuration.NewMemoryInteractionProfileQueries(r.db).CreateMemoryInteractionProfile(ctx,
+			&configuration.MemoryInteractionProfileCreateParams{
+				Name: "remembers",
+				ContextInjections: []memory.ContextInjection{chunksOf("everyone",
+					memory.Selection{Kind: memory.SelectionKindAll},
+					memory.QuerySource{Kind: memory.QuerySourceKindFixed, Text: "label printer"})},
+				QueryTools: []memory.QueryTool{searches("my_memory", memory.Selection{
+					Kind: memory.SelectionKindTags,
+					Tags: []memory.SelectionTag{{Source: memory.TagSourceKindRequestTag, TagKey: "user"}},
+				})},
+				AllowExpansion: true,
+			})
+	})
+	if err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+	profiles := memoryProfilesOf(row)
+	bo := []*conversation.Tag{{Name: "user", Value: "Bo"}}
+
+	readAround := func(allowed func(boundary.Provided) bool) *url.URL {
+		t.Helper()
+		defs, err := tx.DoTx(t.Context(), r.db, nil, func(ctx context.Context) ([]*externaltool.Definition, error) {
+			c, err := r.svc.AgentContextProvider(r.meshID.ExternalRepresentation(), profiles).
+				PrepareAllowedContext(ctx, fakeConversation{id: "rcnv_Bo", tags: bo}, "", allowed)
+			if err != nil {
+				return nil, err
+			}
+			return c.ToolDefinitions(ctx)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool := toolNamed(defs, "memory_read_around_quote")
+		if tool == nil {
+			t.Fatal("the agent was offered no tool to read around a quote")
+		}
+		return tool.URL
+	}
+	adas := map[string]any{"quote_id": quoteSaying(t, r, "jams every few labels"), "before": 1, "after": 1}
+	bos := map[string]any{"quote_id": quoteSaying(t, r, "out of ribbon"), "before": 1, "after": 1}
+
+	refused := readAround(func(p boundary.Provided) bool {
+		search, ok := p.(boundary.MemorySearch)
+		return !ok || search.Name != "everyone"
+	})
+	if got := call(t, r, refused, adas, bo...); !got.response.IsError {
+		t.Errorf("reading around a quote only the refused search reads answered %q", got.text(t))
+	}
+	if got := call(t, r, refused, bos, bo...); got.response.IsError {
+		t.Errorf("reading around a quote the allowed query tool reads was refused: %s", got.text(t))
+	}
+
+	allowed := readAround(func(boundary.Provided) bool { return true })
+	if got := call(t, r, allowed, adas, bo...); got.response.IsError {
+		t.Errorf("reading around a quote the allowed search reads was refused: %s", got.text(t))
+	}
+
+	// A URL from before the parts were named names none, so reads nothing.
+	old := &url.URL{Scheme: memory.ExpandURLScheme, Host: allowed.Host, Path: allowed.Path,
+		RawQuery: url.Values{"profile": {string(profiles[0].ID)}}.Encode()}
+	if got := call(t, r, old, bos, bo...); !got.response.IsError {
+		t.Errorf("an expand URL naming only a profile answered %q", got.text(t))
 	}
 }

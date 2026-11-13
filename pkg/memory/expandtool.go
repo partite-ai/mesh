@@ -52,12 +52,20 @@ var expansionToolInputs = map[string]messagetype.MessageType{
 }
 
 // expansionToolURL names one tool that reads around a record. It names the mesh,
-// the tool, and the agent's profiles that allow expansion. A record is read
-// around only when a selection of one of those profiles would read it.
-func expansionToolURL(meshID string, name string, profiles []InteractionProfileID) *url.URL {
+// the tool, and the memory searches and query tools of the agent's profiles
+// that allow expansion, as the agent was given them: profiles holds only the
+// parts the conversation's boundaries allowed. A record is read around only
+// when the selection of one of those parts would read it, so a part the
+// boundaries refused authorises nothing.
+func expansionToolURL(meshID string, name string, profiles []*InteractionProfile) *url.URL {
 	query := url.Values{}
-	for _, id := range profiles {
-		query.Add(expandProfileParameter, string(id))
+	for _, profile := range profiles {
+		for _, injection := range profile.ContextInjections {
+			query.Add(expandSearchParameter, string(profile.ID)+"/"+injection.Name)
+		}
+		for _, tool := range profile.QueryTools {
+			query.Add(expandQueryParameter, string(profile.ID)+"/"+tool.ToolName)
+		}
 	}
 	return &url.URL{
 		Scheme:   ExpandURLScheme,
@@ -68,9 +76,12 @@ func expansionToolURL(meshID string, name string, profiles []InteractionProfileI
 	}
 }
 
-// expandProfileParameter is the query parameter of an expand tool's URL that
-// names a profile allowing expansion. It appears once for each profile.
-const expandProfileParameter = "profile"
+// The query parameters of an expand tool's URL that name a memory search and
+// a query tool, each as <profile id>/<name>. Each appears once for each part.
+const (
+	expandSearchParameter = "search"
+	expandQueryParameter  = "query"
+)
 
 // expansionTool is one tool that reads around what the agent was given.
 func expansionTool(
@@ -78,7 +89,7 @@ func expansionTool(
 	name string,
 	description string,
 	input messagetype.MessageType,
-	profiles []InteractionProfileID,
+	profiles []*InteractionProfile,
 ) *externaltool.Definition {
 	return &externaltool.Definition{
 		URL:         expansionToolURL(meshID, name, profiles),

@@ -511,10 +511,10 @@ func (p *AgentContextProvider) GetAgentToolDefinitions(
 // facts is offered the tool that reads the quote a fact came from and neither
 // of the others.
 func (p *AgentContextProvider) expansionTools(meshID string) []*externaltool.Definition {
-	var expanding []InteractionProfileID
+	var expanding []*InteractionProfile
 	for _, profile := range p.profiles {
 		if profile != nil && profile.AllowExpansion {
-			expanding = append(expanding, profile.ID)
+			expanding = append(expanding, profile)
 		}
 	}
 	if len(expanding) == 0 {

@@ -182,12 +182,15 @@ func (c *toolCall) reply(response *externaltool.CallResponse) error {
 // handleExpandCall runs a tool that reads around a record the agent already
 // holds.
 //
-// A record is read around only when a selection of one of the agent's profiles
-// that allow expansion would read it, resolved against this request as a query
-// tool's is. Record IDs are numbered in order, so without this an agent could
-// read any record of the store, such as another user's, by guessing its ID.
+// A record is read around only when the selection of a memory search or query
+// tool the URL names, of a profile that allows expansion, would read it,
+// resolved against this request as a query tool's is. Record IDs are numbered
+// in order, so without this an agent could read any record of the store, such
+// as another user's, by guessing its ID. The URL names only the parts the
+// conversation's boundaries allowed when the tool was offered; each profile is
+// read as it stands now, so a part since removed reads nothing.
 func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *toolCall) error {
-	meshID, name, profileIDs, err := parseExpandToolURL(req.ToolURL)
+	meshID, name, parts, err := parseExpandToolURL(req.ToolURL)
 	if err != nil {
 		return fmt.Errorf("memory: %w", err)
 	}
@@ -196,7 +199,7 @@ func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *toolCall) erro
 		return err
 	}
 	var readable readableSelections
-	for _, id := range profileIDs {
+	for _, id := range parts.profiles {
 		profile, err := e.service.config.InteractionProfile(ctx, id)
 		if err != nil {
 			return fmt.Errorf("memory: read the memory interaction profile %s: %w", string(id), err)
@@ -206,10 +209,14 @@ func (e *ToolExecutor) handleExpandCall(ctx context.Context, req *toolCall) erro
 		}
 		var selections []Selection
 		for _, injection := range profile.ContextInjections {
-			selections = append(selections, injection.Selection)
+			if parts.named[expandPart{id, expandSearchParameter, injection.Name}] {
+				selections = append(selections, injection.Selection)
+			}
 		}
 		for _, tool := range profile.QueryTools {
-			selections = append(selections, tool.Selection)
+			if parts.named[expandPart{id, expandQueryParameter, tool.ToolName}] {
+				selections = append(selections, tool.Selection)
+			}
 		}
 		for _, selection := range selections {
 			tags, ok, err := e.tagMatchesForCall(ctx, req, selection)
@@ -390,21 +397,48 @@ func parseProfileToolURL(u *url.URL) (string, InteractionProfileID, string, erro
 	return meshID, InteractionProfileID(profile), name, nil
 }
 
-// parseExpandToolURL reads the mesh, the tool name and the profiles allowing
-// expansion off the URL of a tool that reads around a record.
-func parseExpandToolURL(u *url.URL) (string, string, []InteractionProfileID, error) {
+// expandParts are the memory searches and query tools an expand tool's URL
+// names: the profiles they belong to, in the order the URL first names them,
+// and each part.
+type expandParts struct {
+	profiles []InteractionProfileID
+	named    map[expandPart]bool
+}
+
+// expandPart is one memory search or query tool of a profile. kind is the URL
+// parameter that names it: expandSearchParameter or expandQueryParameter.
+type expandPart struct {
+	profile InteractionProfileID
+	kind    string
+	name    string
+}
+
+// parseExpandToolURL reads the mesh, the tool name and the parts that may be
+// read through off the URL of a tool that reads around a record.
+func parseExpandToolURL(u *url.URL) (string, string, expandParts, error) {
+	parts := expandParts{named: map[expandPart]bool{}}
 	meshID, path, err := meshAndPath(u)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", parts, err
 	}
 	if path == "" || strings.Contains(path, "/") {
-		return "", "", nil, fmt.Errorf("%q names no memory tool of a record", u)
+		return "", "", parts, fmt.Errorf("%q names no memory tool of a record", u)
 	}
-	var profiles []InteractionProfileID
-	for _, id := range u.Query()[expandProfileParameter] {
-		profiles = append(profiles, InteractionProfileID(id))
+	query := u.Query()
+	for _, kind := range []string{expandSearchParameter, expandQueryParameter} {
+		for _, value := range query[kind] {
+			profile, name, ok := strings.Cut(value, "/")
+			if !ok || profile == "" {
+				return "", "", parts, fmt.Errorf("%q names a %s of no profile", u, kind)
+			}
+			id := InteractionProfileID(profile)
+			if !slices.Contains(parts.profiles, id) {
+				parts.profiles = append(parts.profiles, id)
+			}
+			parts.named[expandPart{id, kind, name}] = true
+		}
 	}
-	return meshID, path, profiles, nil
+	return meshID, path, parts, nil
 }
 
 // meshAndPath reads the mesh a tool URL names, and what follows it.
