@@ -248,6 +248,45 @@ func TestWorkspaceFilesWithNoTransactionOpen(t *testing.T) {
 	}
 }
 
+// Deleting a file names one entry of the folder. A name that is empty, ".",
+// or more than one path element is refused, so it cannot delete the folder
+// itself or something outside it.
+func TestDeletingAWorkspaceFileNeedsOneName(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	backend, err := disk.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.workspaceRegistry = workspace.NewRegistry(r.workspaceQueries, conversation.NewWorkspaceKVQueries(txDB), backend)
+	m := r.Mutation()
+	ws, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Workspace, error) {
+		return r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "files", Scope: configuration.WorkspaceScopeGlobal})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := m.CreateWorkspaceFolder(ctx, ws.ID, nil, "/", "notes"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/notes", "a.txt", graphql.Upload{File: strings.NewReader("hi"), Filename: "a.txt", Size: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"", ".", "a/..", "x/y"} {
+		if _, err := m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/notes", name); err == nil || !strings.Contains(err.Error(), "invalid file name") {
+			t.Errorf("DeleteWorkspaceFile(%q) = %v, want a refusal", name, err)
+		}
+	}
+	listed, err := r.Query().WorkspaceFiles(ctx, ws.ID, nil, "/notes", nil, 10, nil)
+	if err != nil {
+		t.Fatalf("the folder is gone: %v", err)
+	}
+	if len(listed.Edges) != 1 {
+		t.Errorf("the folder has %d entries, want its file", len(listed.Edges))
+	}
+}
+
 // Workspace files list in name order, and paging carries on after the file
 // the cursor names is deleted.
 func TestWorkspaceFilesPageInNameOrder(t *testing.T) {

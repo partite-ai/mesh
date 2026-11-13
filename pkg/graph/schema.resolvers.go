@@ -3911,13 +3911,9 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 		return nil, err
 	}
 
-	name, err = normalizeWorkspacePath(name)
+	name, err = normalizeWorkspaceName(name)
 	if err != nil {
 		return nil, err
-	}
-
-	if path.Base(name) != name || name == "." {
-		return nil, fmt.Errorf("invalid file name")
 	}
 
 	wsFS, err := r.workspaceFS(ctx, id, conversationID)
@@ -3976,13 +3972,9 @@ func (r *mutationResolver) CreateWorkspaceFileUpload(ctx context.Context, worksp
 		return nil, err
 	}
 
-	name, err = normalizeWorkspacePath(name)
+	name, err = normalizeWorkspaceName(name)
 	if err != nil {
 		return nil, err
-	}
-
-	if path.Base(name) != name || name == "." {
-		return nil, fmt.Errorf("invalid file name")
 	}
 
 	wsp, ac, err := r.loadWorkspaceInOwnTransaction(ctx, workspaceID, conversationID)
@@ -4010,13 +4002,9 @@ func (r *mutationResolver) CreateWorkspaceFolder(ctx context.Context, id common.
 		return nil, err
 	}
 
-	name, err = normalizeWorkspacePath(name)
+	name, err = normalizeWorkspaceName(name)
 	if err != nil {
 		return nil, err
-	}
-
-	if path.Base(name) != name || name == "." {
-		return nil, fmt.Errorf("invalid file name")
 	}
 
 	wsFS, err := r.workspaceFS(ctx, id, conversationID)
@@ -4059,7 +4047,7 @@ func (r *mutationResolver) DeleteWorkspaceFile(ctx context.Context, id common.En
 		return nil, err
 	}
 
-	name, err = normalizeWorkspacePath(name)
+	name, err = normalizeWorkspaceName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -5748,13 +5736,9 @@ func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID c
 		return nil, err
 	}
 
-	name, err = normalizeWorkspacePath(name)
+	name, err = normalizeWorkspaceName(name)
 	if err != nil {
 		return nil, err
-	}
-
-	if path.Base(name) != name || name == "." {
-		return nil, fmt.Errorf("invalid file name")
 	}
 
 	wsp, ac, err := r.loadWorkspaceInOwnTransaction(ctx, workspaceID, conversationID)

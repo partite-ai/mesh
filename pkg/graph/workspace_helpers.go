@@ -64,6 +64,19 @@ func normalizeWorkspacePath(p string) (string, error) {
 	return p, nil
 }
 
+// normalizeWorkspaceName normalizes the name of a file or folder in a folder.
+// It must be one path element: "." would name the folder itself.
+func normalizeWorkspaceName(name string) (string, error) {
+	name, err := normalizeWorkspacePath(name)
+	if err != nil {
+		return "", err
+	}
+	if path.Base(name) != name || name == "." {
+		return "", fmt.Errorf("invalid file name")
+	}
+	return name, nil
+}
+
 // loadWorkspace resolves the workspace along with the access context implied
 // by conversationID. Callers that only need the KV store or the filesystem
 // should use workspaceKV or workspaceFS instead.
