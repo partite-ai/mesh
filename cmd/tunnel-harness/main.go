@@ -120,9 +120,13 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	declared, err := sessionStore.Declaration(ctx, "1", harnessSubscriptionID)
+	// The relay answered the ping, so it has attached and declared.
+	declared, err := sessionStore.PeekDeclaration(ctx, "1", harnessSubscriptionID)
 	if err != nil {
 		return err
+	}
+	if declared == nil {
+		return fmt.Errorf("the relay answered without declaring its tools")
 	}
 
 	for _, tool := range declared.Tools {

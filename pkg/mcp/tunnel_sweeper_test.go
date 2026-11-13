@@ -51,10 +51,6 @@ func (s *attachedStore) LiveSessions(_ context.Context, _, subscriptionID string
 	return s.bySubID[subscriptionID], nil
 }
 
-func (s *attachedStore) Declaration(context.Context, string, string) (*RelaySession, error) {
-	return nil, nil
-}
-
 func (s *attachedStore) PeekDeclaration(context.Context, string, string) (*RelaySession, error) {
 	return nil, nil
 }

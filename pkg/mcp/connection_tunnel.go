@@ -14,6 +14,7 @@ import (
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -220,6 +221,7 @@ func (s *tunnelTransport) start(ctx context.Context) error {
 	// A relay declared what it serves when it attached, so the stored runtime
 	// info stands in for a handshake here. It outlives the relay being attached,
 	// which is what lets a call to an offline relay be queued rather than fail.
+	// Before any relay has attached, starting reports externaltool.ErrToolsNotReady.
 	//
 	// Nothing is cached on the session. A relay that re-declares updates the
 	// subscription's entry in the store, and a session holding a copy would never
@@ -243,7 +245,7 @@ func (s *tunnelTransport) start(ctx context.Context) error {
 // failing.
 func (s *tunnelTransport) declaredTools(ctx context.Context) ([]*ToolDefinition, error) {
 	newest, err := s.newestDeclaration(ctx)
-	if err != nil || newest == nil {
+	if err != nil {
 		return nil, err
 	}
 	return newest.Tools, nil
@@ -252,9 +254,10 @@ func (s *tunnelTransport) declaredTools(ctx context.Context) ([]*ToolDefinition,
 // newestDeclaration picks the most recent declaration across the subscriptions
 // this conversation matches.
 //
-// Every subscription is peeked before anything waits, because one of them having
-// nothing to say is not a reason to block when another has tools. Only a
-// conversation whose subscriptions have all never seen a relay waits for one.
+// When no relay has ever served any of them, it reports
+// externaltool.ErrToolsNotReady rather than waiting for one. A wait would hold
+// whatever is running the conversation for as long as the relay takes, which may
+// be for ever; an agent step that gets the error is tried again later instead.
 func (s *tunnelTransport) newestDeclaration(ctx context.Context) (*RelaySession, error) {
 	var newest *RelaySession
 	for _, sub := range s.subscriptions {
@@ -269,31 +272,10 @@ func (s *tunnelTransport) newestDeclaration(ctx context.Context) (*RelaySession,
 			newest = declared
 		}
 	}
-	if newest != nil {
-		return newest, nil
+	if newest == nil {
+		return nil, fmt.Errorf("%w: no relay has attached to the connection", externaltool.ErrToolsNotReady)
 	}
-
-	// Nothing has ever declared. Wait for a first relay rather than reporting that
-	// the connection serves nothing. It may attach to any of the subscriptions,
-	// so wait on all of them and stop waiting on the rest once one declares.
-	waitCtx, stopWaiting := context.WithCancel(ctx)
-	defer stopWaiting()
-	type waitResult struct {
-		declared *RelaySession
-		err      error
-	}
-	results := make(chan waitResult, len(s.subscriptions))
-	for _, sub := range s.subscriptions {
-		go func() {
-			declared, err := s.connection.sessionStore.Declaration(waitCtx, s.connection.id, sub.ID)
-			if err != nil {
-				err = fmt.Errorf("failed to read what subscription %s offers: %w", sub.Name, err)
-			}
-			results <- waitResult{declared, err}
-		}()
-	}
-	first := <-results
-	return first.declared, first.err
+	return newest, nil
 }
 
 // alive reports whether the session is still usable. There is no peer connection

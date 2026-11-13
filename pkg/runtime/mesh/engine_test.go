@@ -501,6 +501,56 @@ func TestTransientModelErrorsAreRetriedWithBackoff(t *testing.T) {
 	})
 }
 
+// notReadyTools reports its tools not ready the first notReady times they are
+// listed.
+type notReadyTools struct {
+	mu       sync.Mutex
+	notReady int
+}
+
+func (p *notReadyTools) PrepareAgentContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
+	return p, nil
+}
+
+func (p *notReadyTools) ToolDefinitions(context.Context) ([]*externaltool.Definition, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.notReady > 0 {
+		p.notReady--
+		return nil, fmt.Errorf("failed to start a transport: %w", externaltool.ErrToolsNotReady)
+	}
+	return []*externaltool.Definition{toolDef("echo")}, nil
+}
+
+func (p *notReadyTools) ContextParts(context.Context, serializable.Value) ([]model.MessagePart, error) {
+	return nil, nil
+}
+
+// A step whose tools are not ready yet is tried again after a backoff that
+// doubles, instead of waiting for them or failing the request.
+func TestAStepWhoseToolsAreNotReadyIsRetried(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		start := time.Now()
+		e := newEngineWith(t, 0, 0, 0, func(b *mesh.Builder, _ agentcontext.Provider) {
+			oneAgent(b, &notReadyTools{notReady: 3})
+		}, respond(answer("ready")))
+		id := e.request(ctx)
+		e.runner.Drain(ctx)
+
+		if got := e.convo.response(id); got != `{"text":"ready"}` {
+			t.Fatalf("response = %s, error = %q", got, e.convo.errorOf(id))
+		}
+		if e.model.Calls() != 1 {
+			t.Errorf("the model was called %d times, want 1", e.model.Calls())
+		}
+		// 1s, 2s and 4s of backoff.
+		if elapsed := time.Since(start); elapsed < 7*time.Second || elapsed > 8*time.Second {
+			t.Errorf("the request took %s, want 7s", elapsed)
+		}
+	})
+}
+
 // A model error that is not transient ends the request.
 func TestAPermanentModelErrorEndsTheRequest(t *testing.T) {
 	ctx := context.Background()

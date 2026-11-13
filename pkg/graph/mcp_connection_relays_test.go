@@ -30,10 +30,6 @@ func (s *fixedSessionStore) LiveSessions(context.Context, string, string) ([]*mc
 	return s.attached, nil
 }
 
-func (s *fixedSessionStore) Declaration(context.Context, string, string) (*mcp.RelaySession, error) {
-	return nil, nil
-}
-
 func (s *fixedSessionStore) PeekDeclaration(context.Context, string, string) (*mcp.RelaySession, error) {
 	return nil, nil
 }

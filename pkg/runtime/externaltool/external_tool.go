@@ -67,6 +67,11 @@ type ResumeResponse struct {
 // asked to resume one.
 var ErrNeverSuspends = errors.New("the tool never suspends, so there is no call to resume")
 
+// ErrToolsNotReady reports tools that cannot be listed yet but will be, such as
+// those of a tunnel connection no relay has served yet. An agent step that needs
+// them is tried again later instead of waiting for them.
+var ErrToolsNotReady = errors.New("the tools are not ready yet")
+
 // CallResponse represents the response from an external tool call. It contains the output of the
 // tool, each item either a serializable.Value or a resource.Resource, and a boolean indicating
 // whether the call resulted in an error.

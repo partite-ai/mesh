@@ -8,12 +8,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -123,21 +123,6 @@ type fakeSessionStore struct {
 	// a test needs them to differ.
 	declared *RelaySession
 	bySubID  map[string]*RelaySession
-}
-
-// Declaration waits for a first relay when it has none, which is what the real
-// store does: a cold connection blocks for a relay to appear rather than
-// reporting that it serves nothing.
-func (s *fakeSessionStore) Declaration(ctx context.Context, _, subscriptionID string) (*RelaySession, error) {
-	declared := s.declared
-	if s.bySubID != nil {
-		declared = s.bySubID[subscriptionID]
-	}
-	if declared != nil {
-		return declared, nil
-	}
-	<-ctx.Done()
-	return nil, ctx.Err()
 }
 
 func (s *fakeSessionStore) PeekDeclaration(_ context.Context, _, subscriptionID string) (*RelaySession, error) {
@@ -499,53 +484,42 @@ func queuedMethod(t *testing.T, request *QueueRequest) string {
 	return call.Method
 }
 
-// When no relay has ever served a conversation's subscriptions, the first relay
-// to attach to any of them is the one waited for, not only one on the first
-// subscription.
-func TestTunnelWaitsForAFirstRelayOnAnySubscription(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		sessions := NewMemRelaySessionStore(time.Hour)
-		defer sessions.Close()
-		connection := NewTunnelConnection("conn-1", newFakeQueueStore(), sessions, &fakeSubscriptionStore{subscriptions: []*Subscription{
-			{ID: "sub-a", Name: "a"},
-			{ID: "sub-b", Name: "b"},
-		}})
-		request, err := newTransportRequest(context.Background(), connection, "convo-1", nil)
-		if err != nil {
-			t.Fatalf("newTransportRequest: %v", err)
-		}
-		transport, err := connection.newTransport(context.Background(), request)
-		if err != nil {
-			t.Fatalf("newTransport: %v", err)
-		}
-		defer transport.close(context.Background())
+// Before any relay has served a conversation's subscriptions, starting reports
+// that the tools are not ready instead of waiting, and a relay attaching to any
+// of them makes them ready.
+func TestTunnelToolsAreNotReadyBeforeAFirstRelay(t *testing.T) {
+	sessions := NewMemRelaySessionStore(time.Hour)
+	defer sessions.Close()
+	connection := NewTunnelConnection("conn-1", newFakeQueueStore(), sessions, &fakeSubscriptionStore{subscriptions: []*Subscription{
+		{ID: "sub-a", Name: "a"},
+		{ID: "sub-b", Name: "b"},
+	}})
+	request, err := newTransportRequest(context.Background(), connection, "convo-1", nil)
+	if err != nil {
+		t.Fatalf("newTransportRequest: %v", err)
+	}
+	transport, err := connection.newTransport(context.Background(), request)
+	if err != nil {
+		t.Fatalf("newTransport: %v", err)
+	}
+	defer transport.close(context.Background())
 
-		// Starting reads the declared tools, so it waits for a first relay. The
-		// deadline ends a wait on the wrong subscription, in the bubble's time.
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		var startErr error
-		started := make(chan struct{})
-		go func() {
-			defer close(started)
-			startErr = transport.start(ctx)
-		}()
-		synctest.Wait()
+	if err := transport.start(context.Background()); !errors.Is(err, externaltool.ErrToolsNotReady) {
+		t.Fatalf("start: %v, want ErrToolsNotReady", err)
+	}
 
-		if _, err := sessions.CreateSession(context.Background(), &TunnelKey{ID: "key-b", ConnectionID: "conn-1", SubscriptionID: "sub-b"},
-			&RelaySession{Tools: []*ToolDefinition{{Name: "from-b"}}}, ""); err != nil {
-			t.Fatalf("CreateSession: %v", err)
-		}
-		<-started
-		if startErr != nil {
-			t.Fatalf("start: %v", startErr)
-		}
-		tools, err := transport.getTools(context.Background())
-		if err != nil {
-			t.Fatalf("getTools: %v", err)
-		}
-		if len(tools) != 1 || tools[0].Name != "from-b" {
-			t.Fatalf("expected the tools of the relay on sub-b, got %v", tools)
-		}
-	})
+	if _, err := sessions.CreateSession(context.Background(), &TunnelKey{ID: "key-b", ConnectionID: "conn-1", SubscriptionID: "sub-b"},
+		&RelaySession{Tools: []*ToolDefinition{{Name: "from-b"}}}, ""); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if err := transport.start(context.Background()); err != nil {
+		t.Fatalf("start after a relay attached: %v", err)
+	}
+	tools, err := transport.getTools(context.Background())
+	if err != nil {
+		t.Fatalf("getTools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].Name != "from-b" {
+		t.Fatalf("expected the tools of the relay on sub-b, got %v", tools)
+	}
 }

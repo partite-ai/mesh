@@ -22,8 +22,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/trace"
 )
 
-// The backoff for a model error that is retried when the provider gives no time
-// to retry at: it starts at retryBackoffStart and doubles up to retryBackoffCap.
+// The backoff for an error that is retried when nothing gives a time to retry
+// at: it starts at retryBackoffStart and doubles up to retryBackoffCap.
 const (
 	retryBackoffStart = time.Second
 	retryBackoffCap   = time.Minute
@@ -268,11 +268,11 @@ func (s *agentStep) Commit(ctx context.Context) error {
 	})
 }
 
-// commitError records a call that failed. A model error that is retried writes
-// a failure checkpoint and schedules the call again; any other error ends the
+// commitError records a call that failed. An error that is retried writes a
+// failure checkpoint and schedules the call again; any other error ends the
 // request.
 func (s *agentStep) commitError(ctx context.Context, n *nodeContext) error {
-	if !modelErrorIsRetried(s.err) {
+	if !stepErrorIsRetried(s.err) {
 		log.Error(ctx, "failed to handle agent request", "error", s.err)
 		return failRequest(ctx, n, s.err)
 	}
@@ -281,8 +281,8 @@ func (s *agentStep) commitError(ctx context.Context, n *nodeContext) error {
 	if s.cp.Failure != nil {
 		attempt = s.cp.Failure.Attempt + 1
 	}
-	retryAt := modelRetryTime(s.err, attempt)
-	log.Info(ctx, "model call failed, retrying", "error", s.err, "attempt", attempt, "retryAt", retryAt)
+	retryAt := stepRetryTime(s.err, attempt)
+	log.Info(ctx, "agent step failed, retrying", "error", s.err, "attempt", attempt, "retryAt", retryAt)
 
 	parts, err := s.encodeNewParts(s.newParts)
 	if err != nil {
@@ -305,19 +305,21 @@ func (s *agentStep) commitError(ctx context.Context, n *nodeContext) error {
 	return n.dispatch(ctx, checkpoint.StepToken(child), retryAt)
 }
 
-// modelErrorIsRetried reports whether a call that failed with err is tried again: the
-// model provider said the error is transient, or the call ran out of time.
-func modelErrorIsRetried(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+// stepErrorIsRetried reports whether a step that failed with err is tried
+// again: the model provider said the error is transient, the step ran out of
+// time, or the agent's tools are not ready yet. Waiting for tools would hold the
+// step for as long as they take, which may be for ever.
+func stepErrorIsRetried(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, externaltool.ErrToolsNotReady) {
 		return true
 	}
 	var merr model.ModelError
 	return errors.As(err, &merr) && merr.IsTransient()
 }
 
-// modelRetryTime is when to try a call again: when the provider said to, or after a
+// stepRetryTime is when to try a step again: when the model provider said to, or after a
 // backoff that doubles with each failure in a row, up to a cap.
-func modelRetryTime(err error, attempt int) time.Time {
+func stepRetryTime(err error, attempt int) time.Time {
 	now := time.Now()
 	var rerr model.RetryableModelError
 	if errors.As(err, &rerr) && rerr.RetryAt().After(now) {

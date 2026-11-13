@@ -121,14 +121,9 @@ type RelaySessionStore interface {
 	// EndSession ends a session now.
 	EndSession(ctx context.Context, id string) error
 
-	// Declaration returns what a subscription offers: the newest session on it,
-	// which outlives every relay detaching. It waits for a first relay if none has
-	// ever served this subscription.
-	Declaration(ctx context.Context, connectionID, subscriptionID string) (*RelaySession, error)
-
-	// PeekDeclaration is Declaration without the wait: nothing known reports nil.
-	// A conversation matching several subscriptions peeks all of them before
-	// deciding whether it has anything to wait for.
+	// PeekDeclaration returns what a subscription offers: the newest session on
+	// it, which outlives every relay detaching. It reports nil when no relay has
+	// ever served the subscription, and never waits for one.
 	PeekDeclaration(ctx context.Context, connectionID, subscriptionID string) (*RelaySession, error)
 
 	// LiveSessions returns the relays serving a subscription right now, for
@@ -180,9 +175,7 @@ type MemRelaySessionStore struct {
 	// the tools it last offered.
 	declared map[subscriptionKey]*RelaySession
 
-	waiters map[subscriptionKey]chan struct{}
-
-	closed   chan struct{}
+	closed  chan struct{}
 	stopOnce sync.Once
 }
 
@@ -214,7 +207,6 @@ func NewMemRelaySessionStore(idleTimeout time.Duration) *MemRelaySessionStore {
 		sessions:    make(map[string]*memRelaySession),
 		live:        make(map[subscriptionKey]map[string]*memRelaySession),
 		declared:    make(map[subscriptionKey]*RelaySession),
-		waiters:     make(map[subscriptionKey]chan struct{}),
 		closed:      make(chan struct{}),
 	}
 	go s.expire()
@@ -265,11 +257,6 @@ func (s *MemRelaySessionStore) CreateSession(_ context.Context, key *TunnelKey, 
 	}
 	s.live[sk][id] = held
 	s.redeclareLocked(sk)
-
-	if waiter, ok := s.waiters[sk]; ok {
-		close(waiter)
-		delete(s.waiters, sk)
-	}
 
 	return FormatRelaySessionToken(id, secret), nil
 }
@@ -325,35 +312,6 @@ func (s *MemRelaySessionStore) endLocked(id string) {
 		delete(s.live, sk)
 	}
 	s.redeclareLocked(sk)
-}
-
-func (s *MemRelaySessionStore) Declaration(ctx context.Context, connectionID, subscriptionID string) (*RelaySession, error) {
-	sk := subscriptionKey{connectionID, subscriptionID}
-
-	s.mu.Lock()
-	if declared, ok := s.declared[sk]; ok {
-		s.mu.Unlock()
-		return declared, nil
-	}
-
-	// Nothing has ever served this subscription, so wait for a first relay rather
-	// than reporting that the tool does not exist.
-	waiter, ok := s.waiters[sk]
-	if !ok {
-		waiter = make(chan struct{})
-		s.waiters[sk] = waiter
-	}
-	s.mu.Unlock()
-
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-waiter:
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.declared[sk], nil
 }
 
 func (s *MemRelaySessionStore) PeekDeclaration(_ context.Context, connectionID, subscriptionID string) (*RelaySession, error) {
