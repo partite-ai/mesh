@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sync"
 	"time"
@@ -58,11 +60,15 @@ func (s *McpTunnelKeyStore) ResolveTunnelKey(ctx context.Context, kid, secret st
 		Path:   "/tunnelkeys/resolve",
 		Target: &resolved,
 	}, remotestore.TunnelKeyPresentation{KeyID: kid, Secret: secret})
-	if err != nil {
-		// A credential the server will not accept is not a fault to report
-		// upwards: it answers the same for a wrong secret, a revoked key and an
-		// unknown one, so that a caller cannot tell them apart.
+	// The server refuses a credential it will not accept with 401, the same
+	// for a wrong secret, a revoked key and an unknown one, so that a caller
+	// cannot tell them apart. Any other failure is the check not being made,
+	// such as the server being unreachable, and is not a verdict on the key.
+	if status := (*statusError)(nil); errors.As(err, &status) && status.code == http.StatusUnauthorized {
 		return nil, mcp.ErrTunnelKeyInvalid
+	}
+	if err != nil {
+		return nil, fmt.Errorf("check the tunnel key with the configuration server: %w", err)
 	}
 
 	return &mcp.TunnelKey{

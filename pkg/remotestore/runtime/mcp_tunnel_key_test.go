@@ -60,18 +60,37 @@ func TestResolveSendsThePresentedCredentialAndGetsNoKeyMaterial(t *testing.T) {
 	}
 }
 
-// A credential the server will not accept answers the same however it is wrong,
-// so a caller cannot tell a revoked key from an unknown one.
-func TestResolveReportsOneAnswerForEveryRefusal(t *testing.T) {
-	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusForbidden} {
+// The server refuses a credential it will not accept with 401, however it is
+// wrong, so a caller cannot tell a revoked key from an unknown one.
+func TestResolveReportsARefusalAsAnInvalidKey(t *testing.T) {
+	store := keyStoreAgainst(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+
+	_, err := store.ResolveTunnelKey(context.Background(), "KID", "wrong")
+	if !errors.Is(err, mcp.ErrTunnelKeyInvalid) {
+		t.Fatalf("a refusal reported %v, want ErrTunnelKeyInvalid", err)
+	}
+}
+
+// A check that could not be made, such as with the configuration server down,
+// says nothing about the key, so a relay is not told its key is invalid.
+func TestResolveDoesNotReportAnOutageAsAnInvalidKey(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable, http.StatusForbidden, http.StatusNotFound} {
 		store := keyStoreAgainst(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
 		}))
-
-		_, err := store.ResolveTunnelKey(context.Background(), "KID", "wrong")
-		if !errors.Is(err, mcp.ErrTunnelKeyInvalid) {
-			t.Fatalf("status %d reported %v, want ErrTunnelKeyInvalid", status, err)
+		_, err := store.ResolveTunnelKey(context.Background(), "KID", "the-secret")
+		if err == nil || errors.Is(err, mcp.ErrTunnelKeyInvalid) {
+			t.Errorf("status %d reported %v, want an error that is not ErrTunnelKeyInvalid", status, err)
 		}
+	}
+
+	unreachable := keyStoreAgainst(t, http.NotFoundHandler())
+	unreachable.rsc.baseURL = &url.URL{Scheme: "http", Host: "127.0.0.1:1", Path: "/"}
+	_, err := unreachable.ResolveTunnelKey(context.Background(), "KID", "the-secret")
+	if err == nil || errors.Is(err, mcp.ErrTunnelKeyInvalid) {
+		t.Errorf("an unreachable server reported %v, want an error that is not ErrTunnelKeyInvalid", err)
 	}
 }
 
