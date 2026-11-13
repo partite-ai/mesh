@@ -963,7 +963,7 @@ type memoryStoreScopeQueries interface {
 }
 
 // A MemoryInteractionProfile describes how one agent reads and writes memory: what
-// goes in its prompt, and what tools it holds.
+// is put in its prompt, and what tools it holds.
 //
 // A profile takes effect only where the agent runs in a mesh that has memory
 // attached. An agent in a mesh with none holds the profile and nothing comes of
@@ -1302,8 +1302,8 @@ type installedParticleMountQueries interface {
 }
 
 // WorkspacePendingDelete is a queued cleanup for a deleted workspace. A
-// trigger queues each workspace deleted. The workspace row is gone by the
-// time the worker sees this; the snapshotted id+scope is enough to derive
+// trigger queues each workspace deleted. The workspace row is already deleted
+// when the worker reads this; the snapshotted id+scope is enough to derive
 // the KV namespace prefix and the fs subpath.
 type WorkspacePendingDelete struct {
 	ID            WorkspacePendingDeleteID `modelg:"pk,computed"`

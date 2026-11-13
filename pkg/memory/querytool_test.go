@@ -404,7 +404,7 @@ func TestAnAgentOfAMeshWithNoMemoryIsOfferedNoTool(t *testing.T) {
 		t.Errorf("%d tools offered by a mesh with no memory, want none", len(defs))
 	}
 
-	// A call that was in flight when the memory went away is refused rather
+	// A call that was in flight when the mesh's memory store was unset is refused rather
 	// than answered with nothing.
 	got := call(t, r, defs[0].URL, map[string]any{"query": "label printer"})
 	if !got.response.IsError {

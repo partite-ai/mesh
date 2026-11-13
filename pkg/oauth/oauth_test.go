@@ -458,7 +458,7 @@ func TestOAuth_IssuerValidatedBeforeErrorResponse(t *testing.T) {
 }
 
 // A confidential client authenticates the token request with its secret, and the
-// resource parameter goes with it.
+// token request includes the resource parameter.
 func TestOAuth_AuthorizationCodeWithClientSecret(t *testing.T) {
 	ctx := context.Background()
 	provider := newFakeProvider(t, 0)
@@ -637,7 +637,7 @@ func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // The token endpoints are named by whoever configures a flow, so every
-// request goes through the client the caller gives, which can keep them away
+// request is made with the client the caller gives, which can keep them away
 // from internal addresses.
 func TestOAuth_RequestsUseTheGivenClient(t *testing.T) {
 	// The provider's server listens on a real socket, so it starts outside the

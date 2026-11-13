@@ -448,7 +448,7 @@ func TestAReplyForAConversationThatIsGoneIsDropped(t *testing.T) {
 }
 
 // A reply that cannot be read still resumes the call it is for, which then
-// fails, so the run goes on.
+// fails, so the run continues.
 func TestAnUnreadableReplyStillResumesTheCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDeliveryTest(t)

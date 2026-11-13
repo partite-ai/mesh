@@ -51,7 +51,7 @@ type DeviceAuthInfo struct {
 // background goroutine that polls the token endpoint until the provider
 // grants the token, denies it, or the device code expires. Polling stops when
 // the store would no longer keep the exchange, whatever the provider says
-// about the device code, since a result after that has nowhere to go.
+// about the device code, since a result after that could not be stored.
 //
 // The poller writes to the ExchangeStore via Complete or Fail when it
 // resolves. Subsequent calls to ExchangeStore.Status / Consume will see the

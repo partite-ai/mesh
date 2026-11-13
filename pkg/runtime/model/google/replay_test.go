@@ -15,7 +15,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable/serde"
 )
 
-// A function call goes back with the thought signature Gemini put on it, also
+// A function call is sent back with the thought signature Gemini put on it, also
 // after it was stored, and its result names the function it answers.
 func TestAFunctionCallIsReplayedWithItsSignatureAndName(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: toolCallResponse}
@@ -99,7 +99,7 @@ const noIDResponse = `{"candidates":[{"content":{"role":"model","parts":[
 ]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1}}`
 
 // Calls Gemini sent without IDs get IDs of their own, which Gemini never sees.
-// Their responses go back by name in the order of the calls, whatever order
+// Their responses are sent back by name in the order of the calls, whatever order
 // the results came in, and a stored reply keeps the same IDs.
 func TestCallsWithoutIDsAreAnsweredByNameInCallOrder(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: noIDResponse}

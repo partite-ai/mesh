@@ -280,8 +280,8 @@ func TestWebhookHandlerCode(t *testing.T) {
 // A handler's secrets are stored as a credential of its destination, apart
 // from its config. Only their names are read back. An update changes them by
 // name: a string sets one, null deletes one, and the others are kept. Omitting
-// them keeps them all, null in place of the map removes them all, and they go
-// with the handler or the destination.
+// them keeps them all, null in place of the map removes them all, and deleting
+// the handler or the destination deletes them.
 func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 	r := webhookHandlerTestResolver(t)
 	meshID := routeTestMesh(t, r, r.db, "hooks")

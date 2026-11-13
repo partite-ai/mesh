@@ -11,7 +11,7 @@ import (
 
 // modelConversationTurns is what was said in a conversation, for an agent's prompt.
 // Each provider writes the turns in the shape its model reads best, so this
-// decides what goes in and not how it is written.
+// decides what is included and not how it is written.
 //
 // The turns are oldest first, each one saying where it sits in the
 // conversation, who said it and when. The content is what was stored, which is
@@ -49,9 +49,9 @@ func modelSpeakerRole(speaker *mnemonic.Speaker) model.SpeakerRole {
 	return model.SpeakerUser
 }
 
-// modelMemoryRecords turns what a recall returned into the records that go in an
+// modelMemoryRecords turns what a recall returned into the records put in an
 // agent's prompt. Each provider writes them in the shape its model reads best,
-// so this decides what goes in and not how it is written.
+// so this decides what is included and not how it is written.
 //
 // A record includes its ID only when the agent has a tool that takes one, so an
 // ID in a prompt is always one the agent can use.

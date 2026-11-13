@@ -42,7 +42,7 @@ type ConversationTurn struct {
 // conversation into an agent's prompt.
 //
 // It holds the turns rather than the text of them, so each model is given them
-// in the shape it reads best. The part goes in the conversation, before the
+// in the shape it reads best. The part is put in the conversation, before the
 // input it is background for, and not in the system prompt: a turn is what was
 // said to the agent, and giving it the standing of an instruction would let a
 // turn that reads as one outrank the task instructions of the agent.
@@ -74,7 +74,7 @@ func (h conversationHistoryPart) EncodeMessagePart(encoder MessagePartEncoder) {
 // so the gaps between them are as much a part of what the agent reads as the
 // turns are.
 //
-// The content of a turn goes on lines of its own, so that nothing in it can be
+// The content of a turn is written on lines of its own, so that nothing in it can be
 // read as the end of that turn. It is what an encoder calls that has no better
 // shape for a model to read.
 func RenderConversationHistoryXML(turns []ConversationTurn) string {

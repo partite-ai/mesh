@@ -1,6 +1,6 @@
 // Package inmemory holds checkpoints and scheduled work in memory. It keeps
-// the mesh honest about holding no state of its own: everything the mesh
-// stores goes through the interfaces this package implements. It is not a
+// the mesh honest about holding no state of its own: the mesh stores
+// everything through the interfaces this package implements. It is not a
 // production store: nothing is durable, and nothing rolls back.
 package inmemory
 

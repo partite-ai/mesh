@@ -84,8 +84,8 @@ func TestASchemaFromAMapValidates(t *testing.T) {
 	}
 }
 
-// Validating against a schema that refers to itself without going into the
-// value would overflow the stack, which ends the process. It is refused
+// Validating against a schema that refers to itself without reading deeper
+// into the value would overflow the stack, which ends the process. It is refused
 // instead.
 func TestAValueIsNotCheckedAgainstASchemaThatLoops(t *testing.T) {
 	mt, err := MessageTypeFromRawJSONSchema(json.RawMessage(`{"allOf":[{"$ref":"#"}]}`))

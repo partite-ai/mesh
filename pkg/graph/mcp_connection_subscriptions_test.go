@@ -148,7 +148,7 @@ func TestApplySubscriptionSettingsReconcilesTheWholeSet(t *testing.T) {
 		t.Fatalf("expected the renamed catch-all second, got %s %q", subs[1].ID.ExternalRepresentation(), subs[1].Name)
 	}
 
-	// A subscription the list leaves out is gone.
+	// A subscription the list leaves out is deleted.
 	subs = applied(t, r, txDB, connectionID, []*model.McpConnectionSubscriptionSettings{
 		subscriptionSetting(&dev.ID, "development"),
 	})

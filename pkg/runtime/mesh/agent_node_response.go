@@ -15,7 +15,7 @@ import (
 type interpretation struct {
 	actions []*selectedAction
 
-	// followUp are the parts that go after the response in the history: the
+	// followUp are the parts that follow the response in the history: the
 	// output of each tool call that was refused, and a reminder when the model
 	// called no tool at all.
 	followUp []model.MessagePart

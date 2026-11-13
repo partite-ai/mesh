@@ -25,7 +25,7 @@ func (r *redirectingTransport) RoundTrip(req *http.Request) (*http.Response, err
 	return resp, nil
 }
 
-// A particle's requests go through the service's transport, and a redirect
+// A particle's requests are made with the service's transport, and a redirect
 // to a host the manifest doesn't allow is refused.
 func TestAParticlesRequestsUseTheServiceTransport(t *testing.T) {
 	transport := &redirectingTransport{}

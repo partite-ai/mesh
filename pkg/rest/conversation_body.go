@@ -19,7 +19,7 @@ import (
 )
 
 // maxMultipartMemory is how much of a multipart body is held in memory; the
-// rest goes to temporary files.
+// rest is written to temporary files.
 const maxMultipartMemory = 1024 * 1024
 
 // maxJSONBodyBytes bounds a JSON request body. It matches the MCP SDK's
@@ -31,7 +31,7 @@ const maxJSONBodyBytes = 4 << 20
 const maxMultipartBodyBytes = 32 << 20
 
 // bodyReadProblem is the response to a body that could not be read: too large
-// when it went over limit, or else a problem with the body saying message.
+// when it is over limit, or else a problem with the body saying message.
 func bodyReadProblem(err error, limit int64, message string) response {
 	if _, ok := errors.AsT[*http.MaxBytesError](err); ok {
 		return tooLargeResponse{limit}

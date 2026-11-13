@@ -1,6 +1,6 @@
 package graph
 
-// The checks a new mesh goes through before it is written. They live here
+// The checks run on a new mesh before it is written. They live here
 // rather than beside the resolver that calls them because gqlgen rewrites
 // schema.resolvers.go from the schema and drops whatever it does not recognise
 // as a resolver.

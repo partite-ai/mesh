@@ -161,7 +161,7 @@ func (s *agentStep) perform(ctx context.Context) error {
 	var started []model.MessagePart
 	if !s.history.started() {
 		// What the providers put in the prompt, such as what the agent
-		// remembers, goes before the input it was recalled for, and in the
+		// remembers, is put before the input it was recalled for, and in the
 		// conversation rather than the system prompt: a record distilled from
 		// what was said should carry no more weight than what was said. A
 		// system instructions part is the exception, since the encoders put it

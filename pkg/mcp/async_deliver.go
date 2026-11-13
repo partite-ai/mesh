@@ -121,8 +121,8 @@ func (h *AsyncDeliveryHandler) waitForReply(ctx context.Context, w ResponseWatch
 var errUndeliverable = errors.New("undeliverable")
 
 // deliverOne claims the oldest reply that is due and resumes the run waiting
-// for it. A reply whose resume fails is put off, so the replies behind it go
-// on. It reports false when no reply was due.
+// for it. A reply whose resume fails is delayed, so the replies after it are
+// still delivered. It reports false when no reply was due.
 func (h *AsyncDeliveryHandler) deliverOne(ctx context.Context) (bool, error) {
 	reply, err := h.resumeOne(ctx)
 	if reply == nil || err == nil {

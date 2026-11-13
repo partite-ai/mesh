@@ -159,7 +159,7 @@ func (r *Resolver) applySubscriptionSettings(
 		}
 	}
 
-	// Whatever the list left out is gone, along with its keys.
+	// Delete each subscription the list left out, and its keys.
 	for _, sub := range existing {
 		if kept[sub.ID] {
 			continue

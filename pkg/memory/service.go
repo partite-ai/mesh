@@ -100,7 +100,7 @@ func (s *Service) Recorder() conversation.Recorder {
 }
 
 // AgentContextProvider returns what memory adds to one agent version's turns:
-// the tools it can call, and what goes in its prompt.
+// the tools it can call, and what is put in its prompt.
 //
 // It is built from that agent's memory interaction profiles, so the profiles
 // decide what it adds. An agent with no profiles has nothing to add, and

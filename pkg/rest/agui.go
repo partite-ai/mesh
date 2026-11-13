@@ -752,7 +752,7 @@ func (a *AGUIAPI) targetMeshID(ctx context.Context, target pathTarget) (mesh.ID,
 	return meshID, err
 }
 
-// cancelAbandonedRun cancels the request of a run whose client went away. AG-UI
+// cancelAbandonedRun cancels the request of a run whose client disconnected. AG-UI
 // clients stop a run by closing the connection, and none reconnect to it.
 func (a *AGUIAPI) cancelAbandonedRun(ctx context.Context, run *aguiRun) {
 	ctx = context.WithoutCancel(ctx)

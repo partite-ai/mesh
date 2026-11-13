@@ -1,6 +1,6 @@
 package graph
 
-// Every edit to a mesh draft's inputs, links and their responses goes through
+// Every edit to a mesh draft's inputs, links and their responses is made by
 // editMeshDraft. It lives here rather than beside the resolvers that call it
 // because gqlgen rewrites schema.resolvers.go from the schema and drops
 // whatever it does not recognise as a resolver.

@@ -16,7 +16,7 @@ import (
 )
 
 // providerResolver returns a Resolver on a test database. Its provider calls
-// go to the fakes in the returned fakeProbes.
+// are made to the fakes in the returned fakeProbes.
 func providerResolver(t *testing.T) (*Resolver, *tx.DB, *fakeProbes) {
 	t.Helper()
 	r, txDB := subscriptionResolver(t)

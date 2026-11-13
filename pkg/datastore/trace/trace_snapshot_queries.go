@@ -19,7 +19,7 @@ func (q TraceSnapshotQueries) GetSnapshotIDByHash(ctx context.Context, hash stri
 
 // DeleteUnusedSnapshots deletes the snapshots no trace uses. On Postgres it
 // skips a snapshot a trace is being started on: one that a lookup by hash has
-// locked. One it deletes first is gone when the lookup reads it, so the trace
+// locked. When it deletes one first, the lookup does not find it, so the trace
 // gets a snapshot of its own.
 func (q TraceSnapshotQueries) DeleteUnusedSnapshots(ctx context.Context) error {
 	var lock LockMode

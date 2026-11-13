@@ -214,7 +214,7 @@ func (r *Resolver) mcpHTTPConfig(
 
 	if settings.replaceHeaders {
 		// Supplied replaces rather than adds, so a header the caller removed from
-		// the form is gone here too. An empty list sends none.
+		// the form is removed here too. An empty list sends none.
 		config.Headers = nil
 		for _, header := range settings.headers {
 			if header == nil {
@@ -295,7 +295,7 @@ func mcpToolModels(definitions []*mcp.ToolDefinition) []*model.McpConnectionTool
 			Title:       nonEmpty(definition.Title),
 			Description: nonEmpty(definition.Description),
 			// A server that published no schema still has arguments of some shape;
-			// an empty object says "nothing known" without the field going null.
+			// an empty object says "nothing known" without the field being null.
 			InputSchema:  orEmptySchema(definition.InputSchema),
 			OutputSchema: schemaOrNil(definition.OutputSchema),
 			Annotations: &model.McpConnectionToolAnnotations{

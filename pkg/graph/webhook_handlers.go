@@ -169,10 +169,10 @@ func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType
 	return artifact.ID, nil
 }
 
-// deleteWebhookDestination deletes a destination and its handler's code. The
-// handler row goes with the destination, but its artifact has to be deleted
-// here. The destination's secrets are the caller's to delete, once every row
-// it deletes is gone.
+// deleteWebhookDestination deletes a destination and its handler's code.
+// Deleting the destination deletes its handler row, but not the handler's
+// artifact, so the artifact is deleted here. The caller deletes the
+// destination's secrets, after this has deleted the rows.
 func (r *Resolver) deleteWebhookDestination(ctx context.Context, destinationID configuration.WebhookDestinationID) error {
 	handler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, destinationID)
 	if err != nil {

@@ -82,7 +82,7 @@ func names(entries []fs.DirEntry) []string {
 func keepAll(fs.DirEntry) bool { return true }
 
 // Pages of a directory that lists in no order come back in name order, and
-// a cursor whose entry is gone still marks where the next page starts.
+// a cursor whose entry was deleted still marks where the next page starts.
 func TestReadDirPageOrdersAnUnorderedDirectory(t *testing.T) {
 	for _, tc := range []struct {
 		after    string

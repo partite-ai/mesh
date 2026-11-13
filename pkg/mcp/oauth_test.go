@@ -200,7 +200,7 @@ func TestDiscoveryFollowsChallengeToForeignAuthServer(t *testing.T) {
 	}
 }
 
-// With no challenge the client goes straight to the well-known location, and the
+// With no challenge the client requests the well-known location directly, and the
 // path of the endpoint is inserted so one origin can host several servers.
 func TestDiscoveryUsesPathScopedWellKnownWithoutChallenge(t *testing.T) {
 	authServer := newFakeAuthServer(t, "", false)
@@ -590,7 +590,7 @@ func TestInitiateUsesSuppliedClientIDAndSecret(t *testing.T) {
 	if got := parsed.Query().Get("client_id"); got != "configured-client" {
 		t.Errorf("client_id = %q, want the supplied client", got)
 	}
-	// A secret must never travel on the authorization request, which goes through
+	// A secret must never be sent on the authorization request, which is sent through
 	// the user's browser.
 	if got := parsed.Query().Get("client_secret"); got != "" {
 		t.Errorf("client_secret leaked onto the authorization URL: %q", got)

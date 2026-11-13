@@ -432,7 +432,7 @@ func TestTunnelEndpointsDeliverAQueuedMessage(t *testing.T) {
 		t.Fatalf("the request did not travel: %s", envelope.Request)
 	}
 	// The method and the tool name are in the request. Sending them again as
-	// headers told a relay nothing, so the field is gone.
+	// headers told a relay nothing, so the field was removed.
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatalf("decoding the envelope's fields: %v", err)
@@ -494,7 +494,7 @@ func TestTunnelEndpointsPinWorkToTheSessionsOwnDeclaration(t *testing.T) {
 }
 
 // Revocation stops work being claimed even by a relay whose stream is down, and
-// the session it was using is gone.
+// the session it was using is deleted.
 func TestTunnelEndpointsStopServingARevokedKey(t *testing.T) {
 	f := newTunnelEndpoints(t)
 	token := f.createSession(t, declaration)
@@ -507,7 +507,7 @@ func TestTunnelEndpointsStopServingARevokedKey(t *testing.T) {
 		t.Fatalf("a revoked key polled work and got %d, want 401", resp.StatusCode)
 	}
 
-	// The session is genuinely gone, not merely refused this once.
+	// The session is deleted, not only refused this once.
 	if _, err := f.sessions.ResolveSession(context.Background(), sessionIDOf(t, token), "whatever"); err == nil {
 		t.Fatal("the session outlived the key that created it")
 	}
@@ -555,7 +555,7 @@ func TestTunnelEndpointsReplaceALiveSession(t *testing.T) {
 	second := f.createSession(t, fmt.Sprintf(
 		`{"tools":{"tools":[{"name":"restart","inputSchema":{"type":"object"}}]},"previous_session_token":%q}`, first))
 
-	// The replaced session is gone, and its declaration with it.
+	// The replaced session is deleted, and so is its declaration.
 	resp := f.poll(t, first)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -724,7 +724,7 @@ func TestTunnelEndpointsRefuseAStaleReceipt(t *testing.T) {
 
 // Every body a relay sends is read into memory before anything looks at it, and
 // two of them are then stored. An authenticated relay is still a separate process
-// that can go wrong.
+// that can have bugs.
 func TestTunnelEndpointsRefuseAnOversizedBody(t *testing.T) {
 	f := newTunnelEndpoints(t)
 
@@ -821,7 +821,7 @@ func TestTunnelEndpointsAcceptAnEmptyToolList(t *testing.T) {
 }
 
 // A session with nothing holding it open and nothing polling it is a relay that
-// has gone away without saying so, and its declaration stops being current.
+// has stopped without ending its session, and its declaration stops being current.
 func TestTunnelEndpointsExpireAnIdleSession(t *testing.T) {
 	f := newTunnelEndpoints(t)
 	token := f.createSession(t, declaration)

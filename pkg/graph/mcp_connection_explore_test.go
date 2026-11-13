@@ -187,8 +187,8 @@ func TestBrowseToolsOverridesAStoredConnection(t *testing.T) {
 	}
 }
 
-// A call goes to the real server with the arguments given, and what it answers
-// comes back in MCP's own shape.
+// A call is sent to the real server with the arguments given, and its answer
+// is returned in MCP's own shape.
 func TestInvokeToolReturnsTheServersAnswer(t *testing.T) {
 	target := newToolServer(t)
 	resolver := newExploreResolver(t, &fakeMcpConfigStore{})

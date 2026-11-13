@@ -524,8 +524,8 @@ func resolveParticleCredentialList(
 // validPreExistingParticleCredentials returns the set of credentialNames whose
 // configured (method, shape) under activeArtifact is still satisfied under
 // newManifest — i.e. the install can keep using them without the caller
-// resupplying a value. Names whose credential is gone in newManifest, whose
-// method is gone, or whose method shape changed are omitted from the result.
+// resupplying a value. Names whose credential or method newManifest no longer
+// declares, or whose method shape changed, are omitted from the result.
 func validPreExistingParticleCredentials(
 	ctx context.Context,
 	r *Resolver,
@@ -975,9 +975,8 @@ func particleCapabilityAdditionsDiff(acceptedJSON []byte, newManifest prt.Manife
 // the caller must supply when swapping to newManifest. A name appears when:
 //   - the new manifest marks it required and the install hasn't configured
 //     it yet; OR
-//   - the install has it configured but the matching declaration is gone in
-//     the new manifest, the configured method is gone, or the method's
-//     shape changed.
+//   - the install has it configured but the new manifest no longer declares
+//     it or the configured method, or the method's shape changed.
 //
 // Returns an empty slice (non-nil) when no reconfiguration is needed.
 func particleCredentialsNeedingReconfiguration(

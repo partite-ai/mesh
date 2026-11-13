@@ -120,7 +120,7 @@ func (r *Resolver) applyMeshRouteSettings(
 		}
 	}
 
-	// Whatever the list left out is gone.
+	// Delete each route the list left out.
 	for _, route := range existing {
 		if kept[route.ID] {
 			continue

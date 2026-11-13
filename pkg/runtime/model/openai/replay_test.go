@@ -13,7 +13,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable/serde"
 )
 
-// A function call goes back as the API returned it, with its item ID, status
+// A function call is sent back as the API returned it, with its item ID, status
 // and the arguments as the model wrote them, also after it was stored.
 func TestAFunctionCallIsReplayedAsReturned(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: toolCallResponse}

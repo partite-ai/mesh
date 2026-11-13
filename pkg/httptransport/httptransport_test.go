@@ -38,7 +38,7 @@ func (l *pipeListener) Close() error {
 func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
 
 // stalledConn stops carrying anything in either direction once stall is
-// closed, like a peer that went away without closing the connection, until
+// closed, like a peer that stopped responding without closing the connection, until
 // release is closed.
 type stalledConn struct {
 	net.Conn
@@ -67,7 +67,7 @@ func (c *stalledConn) Write(p []byte) (int, error) {
 }
 
 // A call on an HTTP/2 connection whose peer stops answering fails once a ping
-// goes unanswered, rather than waiting forever.
+// is not answered, rather than waiting forever.
 func TestACallOnADeadHTTP2ConnectionFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stall, release := make(chan struct{}), make(chan struct{})

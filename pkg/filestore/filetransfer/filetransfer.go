@@ -49,7 +49,7 @@ type DownloadGrantStore interface {
 	RedeemDownload(ctx context.Context, token string) (fs.File, bool)
 }
 
-// UploadGrantStore resolves an upload token to where its file goes: the
+// UploadGrantStore resolves an upload token to where its file is written: the
 // folder, opened in the file store, and the name of the file to make in it.
 //
 // RedeemUpload returns false for a token that is unknown, expired, or no

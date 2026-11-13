@@ -10,7 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-// An image in a tool result goes in the function response's parts, with no
+// An image in a tool result is put in the function response's parts, with no
 // display name, and its label in the output says which part it is. The Gemini API ignores
 // display names, so a $ref to one fails.
 func TestAnImageInAToolResultIsAMediaPartWithoutAReference(t *testing.T) {

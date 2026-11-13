@@ -11,7 +11,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-// A reply with reasoning, text and two tool calls goes back as one assistant
+// A reply with reasoning, text and two tool calls is sent back as one assistant
 // message that holds all of it, and each tool call appears once.
 func TestAReplyIsReplayedAsOneAssistantMessage(t *testing.T) {
 	rec := &modeltest.RequestRecorder{ContentType: "application/json", Response: `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"Looking.","reasoning_content":"Two lookups.","tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"}},{"id":"c2","type":"function","function":{"name":"g","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`}

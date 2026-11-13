@@ -12,7 +12,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-// The identity, system instructions and task instructions go in one system
+// The identity, system instructions and task instructions are put in one system
 // message at the start, because some chat templates take no other role and
 // no second system message.
 func TestInstructionsAreOneSystemMessageAtTheStart(t *testing.T) {

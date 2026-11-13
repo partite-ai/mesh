@@ -57,7 +57,7 @@ const offlineWaitLimit = 24 * time.Hour
 // which is what the transport exists for — up to offlineWaitLimit. It is wrong
 // once relays are attached and none of them offers that definition, which is
 // what a completed rolling deploy looks like: the call would wait forever for a
-// version that is gone. It is also wrong when no subscription of the connection
+// version no relay offers any more. It is also wrong when no subscription of the connection
 // accepts the call, because the connection was deleted or its subscriptions
 // changed: nothing will ever claim it.
 //

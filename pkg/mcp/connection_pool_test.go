@@ -122,7 +122,7 @@ func TestPoolDoesNotShareUnpoolableConnections(t *testing.T) {
 	t.Fatal("releasing an unpoolable session should destroy it")
 }
 
-// Nothing revives a transport whose peer has gone, so the pool replaces it
+// Nothing revives a transport whose peer dropped it, so the pool replaces it
 // rather than handing it out again.
 func TestPoolReplacesADeadSession(t *testing.T) {
 	pool := NewConnectionPool(time.Minute)

@@ -204,7 +204,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 // batch. The SDK accepts a batch from a client of a protocol before
 // 2025-06-18, which dropped them, and runs every call in it at once, so one
 // POST could start tens of thousands of tool calls. It reports whether the
-// request goes on, with its body put back for the SDK.
+// request is passed on to the SDK, with its body put back.
 func refuseBatch(w http.ResponseWriter, r *http.Request) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sdk.DefaultMaxRequestBodyBytes))
 	if err != nil {
@@ -532,7 +532,7 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 	})
 }
 
-// toolConversation returns the conversation a tool call's request goes in,
+// toolConversation returns the conversation a tool call's request is made in,
 // and its mesh version. That is the conversation with the external ID, when
 // the client named one and it exists, and otherwise a new conversation. The
 // conversation options apply only to a new conversation.
@@ -643,7 +643,7 @@ func (s *mcpMeshServer) awaitToolResult(ctx context.Context, req *sdk.CallToolRe
 			return s.inputRequired(ctx, req, toolRequest, output)
 		}
 	}
-	// The client went away, and an MCP client does not come back to a call.
+	// The client disconnected, and an MCP client does not come back to a call.
 	s.cancelToolRequest(ctx, toolRequest)
 	return nil, ctx.Err()
 }

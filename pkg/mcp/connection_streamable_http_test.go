@@ -414,7 +414,7 @@ func TestToolsListChangedDuringInFlightListIsNotCached(t *testing.T) {
 
 	waitForToolListInvalidation(t, session)
 
-	// The list changed, so the next call must go back to the server rather than
+	// The list changed, so the next call must ask the server again rather than
 	// serve a stale cache.
 	if _, err := session.getTools(context.Background()); err != nil {
 		t.Fatalf("second getTools: %v", err)
@@ -482,7 +482,7 @@ func TestHandshakeFailureExplainsWithdrawnSSETransport(t *testing.T) {
 // property.
 //
 //   - the call carrying the undefined block fails,
-//   - sibling content in the same result goes with it,
+//   - the other content in the same result is not returned either,
 //   - the session stays usable, and tools/list is unaffected.
 //
 // Unknown *fields* are still ignored, so a server adding fields to a defined

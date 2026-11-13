@@ -58,7 +58,7 @@ type scriptInstance struct {
 	memory *instanceMemory
 	output *switchableWriter
 	uses   int
-	// lastUsed is when the instance last went back to the pool.
+	// lastUsed is when the instance was last returned to the pool.
 	lastUsed time.Time
 }
 

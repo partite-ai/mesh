@@ -403,7 +403,7 @@ func (g *Gateway) embeddedResource(ctx context.Context, connectionID string, con
 			lastModified = optional.Of(at)
 		}
 	}
-	// An embedded resource comes with no name, so it goes by the last segment
+	// An embedded resource comes with no name, so it is named by the last segment
 	// of its URI's path, such as main.rs.
 	var name string
 	if u, err := url.Parse(contents.URI); err == nil && u.Path != "" && !strings.HasSuffix(u.Path, "/") {

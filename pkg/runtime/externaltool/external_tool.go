@@ -41,7 +41,7 @@ type CallRequest struct {
 
 // ResumeRequest resumes a tool call from its latest suspension, with the
 // response it waited for. It has no arguments: the call was already prepared
-// with them, and what the tool needs to go on is in State, as it saved it when
+// with them, and what the tool needs to continue is in State, as it saved it when
 // it suspended.
 type ResumeRequest struct {
 	Conversation conversation.Conversation
@@ -82,7 +82,7 @@ type CallResponse struct {
 
 // A ToolExecutor prepares tool calls. PrepareToolRequest prepares a new call,
 // with the agent's arguments. ResumeToolRequest prepares a call that suspended
-// to go on, once the response it waited for came; an executor that wraps
+// to continue, once the response it waited for came; an executor that wraps
 // another and didn't suspend the call itself passes the resume on. Both run
 // in the transaction of the work that makes the call, and only read.
 type ToolExecutor interface {

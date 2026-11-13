@@ -109,7 +109,7 @@ func SigningKeysKey(accessPointID string) credential.Key {
 
 // SigningKeyRotation is when an access point's signing keys get a new key. A
 // replaced key checks for the longest a client token may last, so every token
-// it signed expires before it goes.
+// it signed expires before the key is deleted.
 var SigningKeyRotation = credential.SigningKeyRotation{
 	SignFor:  365 * 24 * time.Hour,
 	CheckFor: MaxClientTokenLifetime,

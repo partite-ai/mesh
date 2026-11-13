@@ -36,7 +36,7 @@ func TestAProviderWithNoKeyIsRefused(t *testing.T) {
 }
 
 // The ANTHROPIC_* variables belong to whoever runs the binary. A provider's
-// requests go to the Anthropic API with only its own key.
+// requests are sent to the Anthropic API with only its own key.
 func TestTheClientIgnoresTheEnvironment(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", "http://operator.example")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "operator-token")

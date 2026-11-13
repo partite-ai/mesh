@@ -94,7 +94,7 @@ type StreamableHTTPConfig struct {
 // Only a stored configuration is poolable; an ad-hoc one answers with no key
 // and is never shared. The key holds a digest of the endpoint and credentials,
 // so a connection whose settings changed opens a new transport, and the old
-// one is reaped when it goes idle. OAuth tokens are not part of it: the
+// one is closed when it has been unused for the idle timeout. OAuth tokens are not part of it: the
 // transport asks for a token on every request.
 func (c *streamableHTTPConnection) poolKey() string {
 	if !c.poolable {
@@ -149,7 +149,7 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 		cfg.RoundTripper = httptransport.Shared
 	}
 
-	// Configured headers go underneath authentication, so a request already
+	// Configured headers are added in a transport under authentication, so a request already
 	// carrying an authorization header keeps it.
 	if len(cfg.Headers) > 0 {
 		cfg.RoundTripper = &staticHeaderTransport{
@@ -176,7 +176,7 @@ func NewStreamableHTTPConnection(cfg StreamableHTTPConfig) *streamableHTTPConnec
 		client = &http.Client{Transport: cfg.RoundTripper}
 	}
 	// Credentials and configured headers are added under the client, so they
-	// go along on every redirect. A redirect is followed only on the
+	// are sent on every redirect. A redirect is followed only on the
 	// endpoint's host, and never from https to http.
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {

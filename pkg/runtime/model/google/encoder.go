@@ -143,7 +143,7 @@ func (e *partEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 
 // EncodeToolOutput writes a tool's output as a function response. Each value
 // is text in a tag that names the call, which is how the model cites it, and a
-// resource is shown by its element. Media goes in the response's parts, and
+// resource is shown by its element. Media is put in the response's parts, and
 // its label says which part it is.
 // The Gemini API ignores a part's display name, so a {"$ref": <display name>}
 // in the output fails.

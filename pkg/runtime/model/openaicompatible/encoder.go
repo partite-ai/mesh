@@ -27,13 +27,13 @@ type partEncoder struct {
 	currentInputMessage     *openai.ChatCompletionUserMessageParam
 	currentOutputMessage    *openai.ChatCompletionAssistantMessageParam
 	// pendingReasoning is the reasoning of the answer being replayed. It
-	// goes on the next assistant message, which the text or tool call part
+	// is put on the next assistant message, which the text or tool call part
 	// of the same answer creates.
 	pendingReasoning map[string]any
 	// pendingToolImages are the images of the tool results being written,
 	// each after its label. A tool message holds text only, and every call of
-	// a reply is answered before any other message, so they go in a user
-	// message after the last of the results.
+	// a reply is answered before any other message, so they are put in a
+	// user message after the last of the results.
 	pendingToolImages []openai.ChatCompletionContentPartUnionParam
 	messages          []openai.ChatCompletionMessageParamUnion
 	err              error
@@ -131,7 +131,7 @@ func (e *partEncoder) EncodeUserPromptPart(data serializable.Value) {
 
 // outputMessage returns the assistant message of the reply being replayed,
 // and starts one if the reply has none yet. The reasoning, text and tool
-// calls of one reply all go on this one message.
+// calls of one reply are all put on this one message.
 func (e *partEncoder) outputMessage() *openai.ChatCompletionAssistantMessageParam {
 	if e.currentOutputMessage == nil {
 		e.writeToolImages()
@@ -334,8 +334,8 @@ const (
 
 // resourceContentRenderMode is how a model behind the chat completions API
 // renders content: images, PDFs and text in a message, up to their size
-// limits. A tool message holds text only, so a tool result's images go in a
-// user message after it, and its other media are not shown.
+// limits. A tool message holds text only, so a tool result's images are put
+// in a user message after it, and its other media are not shown.
 func resourceContentRenderMode(summary resource.Summary, location model.ResourceLocation) model.ResourceContentRenderMode {
 	mediaType := summary.MediaType
 	if location == model.ResourceLocationToolResult {

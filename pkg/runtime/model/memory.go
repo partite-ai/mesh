@@ -51,7 +51,7 @@ type MemoryRecord struct {
 // prompt of an agent.
 //
 // It carries the records rather than rendered text, so each model can be given
-// them in the shape it reads best. The part goes in the conversation, before
+// them in the shape it reads best. The part is put in the conversation, before
 // the input it was recalled for, rather than in the system prompt: a record
 // distilled from what someone said should not outrank the agent's own
 // instructions in a later conversation.

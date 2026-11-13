@@ -157,7 +157,7 @@ func TestQueuedToolReplyBecomesTheToolResult(t *testing.T) {
 	}
 }
 
-// A reply that cannot be read fails the call, so the run goes on.
+// A reply that cannot be read fails the call, so the run continues.
 func TestUnreadableQueuedReplyFailsTheCall(t *testing.T) {
 	gateway := &Gateway{}
 	request := &queuedReplyRequest{gateway: gateway, connectionID: "conn-1",

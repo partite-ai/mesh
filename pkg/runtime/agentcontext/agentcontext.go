@@ -1,5 +1,5 @@
 // Package agentcontext is how an agent node gets what it is given beyond its
-// own configuration: the tools it can call, and the parts that go in its prompt.
+// own configuration: the tools it can call, and the parts put in its prompt.
 package agentcontext
 
 import (
@@ -12,7 +12,7 @@ import (
 )
 
 // A Provider contributes what an agent gets for its turn: the
-// tools it can call, and the parts that go in its prompt.
+// tools it can call, and the parts put in its prompt.
 //
 // It is the extension point for anything an agent reads or acts on that the
 // mesh does not provide itself. A provider returns runtime types, so the

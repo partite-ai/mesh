@@ -33,7 +33,7 @@ type OpenAIModel struct {
 
 // NewChatModel returns a model over the chat completions protocol at baseURL.
 // An empty apiKey sends no Authorization header, and a nil httpClient uses the
-// SDK's client. sendTopK controls whether a set TopK goes out as the top_k
+// SDK's client. sendTopK controls whether a set TopK is sent as the top_k
 // extension field, which not every service accepts.
 func NewChatModel(baseURL, apiKey string, httpClient *http.Client, sendTopK bool, profile *model.ProfileConfig, options model.ModelOptions) model.Model {
 	return &OpenAIModel{

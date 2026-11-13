@@ -153,7 +153,7 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 	}, nil
 }
 
-// particleHTTPClient builds the client a particle's HTTP requests go through.
+// particleHTTPClient builds the client that makes a particle's HTTP requests.
 // It checks each redirect against the manifest's allowed hosts, as the
 // runtime's own client does.
 func (s *Service) particleHTTPClient(policy *prt.HTTPPolicy) prt.HTTPDoer {

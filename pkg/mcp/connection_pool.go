@@ -112,7 +112,7 @@ func (p *ConnectionPool) transport(ctx context.Context, connection Connection, r
 
 // take returns the open transport for a key, if there is a usable one.
 //
-// One whose peer has gone is dropped rather than handed out: nothing revives it,
+// One whose peer dropped it is discarded rather than handed out: nothing revives it,
 // and the caller opens a replacement.
 func (p *ConnectionPool) take(key string) ConnectionTransport {
 	p.mu.Lock()

@@ -43,7 +43,7 @@ type Conversation interface {
 	// output, which ends its output stream.
 	CancelRequest(ctx context.Context, requestID RequestID) error
 	// FailRequest ends an active request with cause as its error, for work that
-	// cannot go on.
+	// cannot continue.
 	FailRequest(ctx context.Context, requestID RequestID, cause error) error
 	GetRequestOutputs(ctx context.Context, requestID RequestID, opts ...GetRequestOutputsOption) iter.Seq2[RequestOutput, error]
 	GetRequestOutput(ctx context.Context, requestID RequestID, outputID RequestOutputID) (RequestOutput, error)

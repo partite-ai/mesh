@@ -48,7 +48,7 @@ func optionalMemoryRecordID[T ~int64](id T) *string {
 
 // optionalScopeID is the scope a record belongs to, and nothing for a record
 // that belongs to none. A scope identity is text the application chose, so it
-// goes out as it stands.
+// is returned unchanged.
 func optionalScopeID(id mnemonic.ScopeID) *string {
 	if id == "" {
 		return nil
@@ -549,7 +549,7 @@ func checkMemoryStoreEmbedding(indexMessages, hasProfile bool, scopes ...memoryS
 }
 
 // clearMemoryScope removes the facts and the observations that a scope
-// produced. It runs before the configuration row goes, because it reads that
+// produced. It runs before the configuration row is deleted, because it reads that
 // row to know what the scope was.
 func (r *Resolver) clearMemoryScope(ctx context.Context, id configuration.MemoryStoreScopeID) error {
 	if r.memoryService == nil {
@@ -602,8 +602,8 @@ func planMemoryStoreScopes(held []*configuration.MemoryStoreScope,
 	// named collects every scope the input mentions, so one named twice is
 	// rejected whichever lists it appears in.
 	named := make(map[configuration.MemoryStoreScopeID]bool)
-	// gone and changed are read when the scopes that are left are worked out.
-	gone := make(map[configuration.MemoryStoreScopeID]bool)
+	// removed and changed are read when the scopes that are left are worked out.
+	removed := make(map[configuration.MemoryStoreScopeID]bool)
 	changed := make(map[configuration.MemoryStoreScopeID]memoryScopeWork)
 
 	claim := func(id configuration.MemoryStoreScopeID) error {
@@ -622,7 +622,7 @@ func planMemoryStoreScopes(held []*configuration.MemoryStoreScope,
 		if err := claim(id); err != nil {
 			return nil, err
 		}
-		gone[id] = true
+		removed[id] = true
 		out.remove = append(out.remove, id)
 	}
 
@@ -658,7 +658,7 @@ func planMemoryStoreScopes(held []*configuration.MemoryStoreScope,
 	// A removed scope does nothing, a changed one does what the change makes of
 	// it, and an untouched one keeps doing what it did.
 	for _, scope := range held {
-		if gone[scope.ID] {
+		if removed[scope.ID] {
 			continue
 		}
 		if work, ok := changed[scope.ID]; ok {
@@ -701,7 +701,7 @@ func (r *Resolver) runMemoryScopePlan(ctx context.Context,
 	storeID configuration.MemoryStoreID, plan *memoryScopePlan,
 ) error {
 	for _, id := range plan.remove {
-		// The records the scope produced go before the row does: the clear
+		// The records the scope produced are deleted before the row is: the clear
 		// reads that row to know what the scope was.
 		if err := r.clearMemoryScope(ctx, id); err != nil {
 			return err

@@ -13,7 +13,7 @@ const (
 	// store is planned when its configuration does not set an interval.
 	//
 	// Extraction runs on the order of minutes: a turn becomes facts while the
-	// conversation it came from is still going. Consolidation runs on the order
+	// conversation it came from is still active. Consolidation runs on the order
 	// of hours, because a pass reads every fact that is pending in a group and
 	// rewrites the observations over them, so a pass over a day of content
 	// costs far less than twelve passes over two hours of it.

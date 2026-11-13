@@ -50,7 +50,7 @@ type ConversationScope struct {
 
 // NewConversationScope is the scope of conversation on mesh, with boundaries
 // the mesh's and those of the access point the conversation was created
-// through. Refused tool calls go to decisions.
+// through. Refused tool calls are recorded in decisions.
 func NewConversationScope(boundaries []*Boundary, mesh Mesh, conversation Conversation, decisions DecisionRecorder) *ConversationScope {
 	return &ConversationScope{boundaries: boundaries, mesh: mesh, conversation: conversation, decisions: decisions}
 }
@@ -229,7 +229,7 @@ func (e toolExecutor) PrepareToolRequest(ctx context.Context, call *externaltool
 
 func (e toolExecutor) ResumeToolRequest(ctx context.Context, resume *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
 	// A suspension of the executor this one wraps is of a call this one let
-	// through, which may already have been made: it goes on as it is.
+	// through, which may already have been made: it is passed on unchanged.
 	if resume.WaitName != approvalWaitName {
 		return e.executor.ResumeToolRequest(ctx, resume)
 	}

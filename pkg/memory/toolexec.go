@@ -649,7 +649,7 @@ func (e *ToolExecutor) handleFactsOfSummary(
 }
 
 // readRecordArgument reads a record ID off a call, and says what
-// went wrong in words the agent can act on.
+// is wrong in words the agent can act on.
 func readRecordArgument(req *toolCall, name string, want mnemonic.RecordType) (mnemonic.RecordRef, error) {
 	id, err := readStringArgument(req.Input, name)
 	if err != nil {

@@ -96,8 +96,8 @@ func TestAUserMessageKeepsTheMemoryItWasGiven(t *testing.T) {
 	}
 }
 
-// A model response part ends the user message that was being gathered, and what
-// memory put in that message goes with it.
+// A model response part ends the user message that was being gathered, and
+// clears the memories that were added to it.
 func TestAModelResponseEndsTheMemoryOfAUserMessage(t *testing.T) {
 	enc := &userPartEncoder{}
 	model.NewMemoryPart("", []model.MemoryRecord{{Kind: model.MemoryFact, Text: "Bob prefers mornings"}}).

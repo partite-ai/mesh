@@ -101,7 +101,7 @@ func TestProgressUpdatesReadAsMessagesUnderUpdates(t *testing.T) {
 		t.Error("the progress update also reads as thinking")
 	}
 
-	// It goes back to the model as the thinking block it was, and survives
+	// It is sent back to the model as the thinking block it was, and survives
 	// the conversation store.
 	stored, err := serde.Encode(parts[1])
 	if err != nil {

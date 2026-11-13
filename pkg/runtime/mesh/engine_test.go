@@ -336,7 +336,7 @@ func TestAToolsImageIsRenderedInItsResult(t *testing.T) {
 	}
 }
 
-// A tool that fails is reported to the agent as an error, and the run goes on.
+// A tool that fails is reported to the agent as an error, and the run continues.
 func TestAToolThatFailsIsReportedToTheAgent(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, 0,
@@ -355,7 +355,7 @@ func TestAToolThatFailsIsReportedToTheAgent(t *testing.T) {
 	}
 }
 
-// A tool that suspends waits until it is resumed, then goes on with the
+// A tool that suspends waits until it is resumed, then continues with the
 // response, and a second response does nothing.
 func TestASuspendedToolCallIsResumedOnce(t *testing.T) {
 	ctx := context.Background()
@@ -563,7 +563,7 @@ func TestAPermanentModelErrorEndsTheRequest(t *testing.T) {
 }
 
 // The calls a request makes to its model are counted from its checkpoints,
-// and a request that would go past the limit ends with an error.
+// and a request that would exceed the limit ends with an error.
 func TestTheIterationLimitEndsARequest(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, 1,

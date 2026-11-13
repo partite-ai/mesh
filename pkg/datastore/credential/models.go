@@ -33,7 +33,7 @@ type Credential struct {
 	TokenGrant        optional.Optional[[]byte]
 	AccessTokenType   optional.Optional[string]
 	AccessTokenExpiry optional.Optional[time.Time]
-	// Version goes up on every change, so a refresh can tell whether another
+	// Version is incremented on every change, so a refresh can tell whether another
 	// one got there first.
 	Version   int64
 	CreatedAt time.Time `modelg:"computed"`

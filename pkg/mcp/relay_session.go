@@ -29,7 +29,7 @@ const RelaySessionTokenPrefix = "pts"
 //
 // A session outlives the relay that made it in one respect: the newest session on
 // a subscription is what that subscription offers, and it keeps offering it after
-// every relay has gone. That is what lets a call to an offline relay wait in the
+// every relay has disconnected. That is what lets a call to an offline relay wait in the
 // queue instead of failing.
 type RelaySession struct {
 	ID string
@@ -52,7 +52,7 @@ type RelaySession struct {
 
 	// Capabilities are the names of the capabilities the relay's server
 	// declared, sorted, such as resources. A request that is not a tool call,
-	// such as a resources/read, goes only to a relay declaring the capability it
+	// such as a resources/read, is given only to a relay declaring the capability it
 	// needs.
 	Capabilities []string
 
@@ -92,7 +92,7 @@ type RelaySession struct {
 // Registration and declaration are one thing here, deliberately. A session is
 // exactly one attached relay, and the tools it declared are exactly what that
 // relay may be given, so splitting them leaves two records of the same fact with
-// two ideas about when the relay went away.
+// two ideas about when the relay disconnected.
 type RelaySessionStore interface {
 	// CreateSession registers a relay and returns the token it presents.
 	//
@@ -149,7 +149,7 @@ var ErrRelaySessionGone = errors.New("the relay session is gone")
 //
 // It is comfortably longer than both the heartbeat and the longest poll, so a
 // relay doing either keeps its session without having to know this number exists.
-// What it bounds is the relay that has gone away without saying so: its
+// What it bounds is the relay that has stopped without ending its session: its
 // declaration stops being current once this elapses.
 const DefaultSessionIdleTimeout = 2 * time.Minute
 
@@ -372,7 +372,7 @@ func (s *MemRelaySessionStore) Close() {
 //
 // There is no event to do this on: a relay that crashes never deletes its
 // session, its polls and heartbeats simply stop. The interval is a quarter of the
-// timeout, so a session is reported gone within a quarter of it either way.
+// timeout, so a session is reported expired within a quarter of it either way.
 func (s *MemRelaySessionStore) expire() {
 	t := time.NewTicker(max(s.idleTimeout/4, time.Millisecond))
 	defer t.Stop()

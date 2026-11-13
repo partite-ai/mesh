@@ -31,7 +31,7 @@ var registerStdlibOnce sync.Once
 
 // TestWorker_DrainsKVAndFS exercises the happy path: a deleted
 // workspace's KV namespace and on-disk subtree are removed by the
-// worker after a single tick, and the pending-delete row is gone.
+// worker after a single tick, and the pending-delete row is deleted.
 func TestWorker_DrainsKVAndFS(t *testing.T) {
 	ctx := context.Background()
 	txDB, fsBackend, fsRoot := setup(t)
@@ -97,7 +97,7 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 		t.Fatalf("post-drain pending count: got %d, want 0", n)
 	}
 
-	// KV rows for the namespace are gone.
+	// KV rows for the namespace are deleted.
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 		keys, err := kvq.ListWithPrefix(ctx, namespaceFor(ds.ID, configuration.WorkspaceScopeGlobal), "")
 		if err != nil {
@@ -111,7 +111,7 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 		t.Fatalf("kv check: %v", err)
 	}
 
-	// FS subtree is gone.
+	// FS subtree is deleted.
 	if _, err := os.Stat(storeDir); !os.IsNotExist(err) {
 		t.Fatalf("store dir still present after drain (err=%v)", err)
 	}
@@ -119,7 +119,7 @@ func TestWorker_DrainsKVAndFS(t *testing.T) {
 
 // TestWorker_LeavesConversationScopedKV checks that deleting a
 // conversation-scoped workspace leaves its KV rows in each conversation:
-// they go when the conversation does, since it may still refer to them.
+// they are deleted after the conversation is, since it may still refer to them.
 func TestWorker_LeavesConversationScopedKV(t *testing.T) {
 	ctx := context.Background()
 	txDB, fsBackend, _ := setup(t)

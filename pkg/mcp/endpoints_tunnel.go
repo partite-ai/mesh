@@ -28,7 +28,7 @@ import (
 const defaultHeartbeatInterval = 15 * time.Second
 
 // Body limits. A relay is authenticated, but it is still a separate process that
-// can go wrong, and every one of these bodies is read into memory before anything
+// can have bugs, and every one of these bodies is read into memory before anything
 // looks at it. Two of them are then stored.
 //
 // A declaration carries a whole tool list, and is stored once for each of a

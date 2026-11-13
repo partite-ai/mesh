@@ -165,7 +165,7 @@ func TestSkillLifecycle(t *testing.T) {
 	}
 
 	// An upload over the skill changes it in place, given as files this time:
-	// one as text and one as an upload. The file left out is gone.
+	// one as text and one as an upload. The file left out is deleted.
 	skillText := "---\nname: haiku\ndescription: Write haiku about nature.\n---\nFive, seven, five syllables.\n"
 	frog := graphql.Upload{File: bytes.NewReader([]byte("A frog jumps in")), Filename: "frog.md"}
 	source := model.SkillSource{Files: graphql.OmittableOf([]*model.SkillSourceFile{
@@ -193,7 +193,7 @@ func TestSkillLifecycle(t *testing.T) {
 		t.Fatalf("skills after removing them = %v", names)
 	}
 
-	// Older versions still use the skill, so it stays until they are gone.
+	// Older versions still use the skill, so it is kept until they are deleted.
 	if _, err := m.DeleteSkills(ctx, []configuration.SkillID{created.ID}); err == nil {
 		t.Error("a skill an older agent version uses was deleted")
 	}

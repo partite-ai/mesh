@@ -32,7 +32,7 @@ var acceptedThinkingDisplays = []model.ThinkingDisplay{thinkingDisplaySummarized
 const thinkingDisplayUpdatesBeta = "thinking-display-updates-2026-08-18"
 
 // The Models API reports adaptive and enabled thinking and the effort levels,
-// but not the rules below, so they go by model ID. Models released later are
+// but not the rules below, so they are chosen by model ID. Models released later are
 // assumed to behave like the newest ones, so the rules name the older models.
 
 // olderGenerations are the model generations before Claude Sonnet 5 and

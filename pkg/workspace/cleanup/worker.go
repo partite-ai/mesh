@@ -3,7 +3,8 @@
 // workspace_pending_delete and removes the metadata row; this worker
 // purges the workspace's global KV values and files on its own cadence so
 // expensive IO never lands on the delete hotpath. A conversation-scoped
-// workspace's values and files go with each conversation instead.
+// workspace's values and files are deleted after its conversation is deleted,
+// by the conversation cleanup in pkg/retention.
 package cleanup
 
 import (

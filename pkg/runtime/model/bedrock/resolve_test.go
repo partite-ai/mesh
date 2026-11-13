@@ -306,7 +306,7 @@ func TestConcurrentColdResolutionsMakeOneLookUp(t *testing.T) {
 	})
 }
 
-// A caller that cancels stops waiting, while the lookup goes on for the other
+// A caller that cancels stops waiting, while the lookup continues for the other
 // callers.
 func TestACanceledFollowerStopsWaitingForTheLookup(t *testing.T) {
 	release := make(chan struct{})

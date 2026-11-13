@@ -12,7 +12,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-// A tool message holds text only, so an image a tool returns goes in a user
+// A tool message holds text only, so an image a tool returns is put in a user
 // message after the results of every call of the reply, after its label. The
 // input after the results joins that message.
 func TestAToolsImageFollowsTheToolResults(t *testing.T) {

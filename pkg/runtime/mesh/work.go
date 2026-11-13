@@ -260,7 +260,7 @@ func catchPanic(ctx context.Context, f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			// The returned error reaches the request, and from there the caller,
-			// so the stack goes to the log instead of into the message.
+			// so the stack is written to the log instead of into the message.
 			log.Error(ctx, "recovered from panic executing action", "panic", r, "stack", string(debug.Stack()))
 			if re, ok := r.(error); ok {
 				err = re

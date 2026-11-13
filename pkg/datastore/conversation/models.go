@@ -415,7 +415,7 @@ type workItemQueries interface {
 	// ListWorkItems returns the first items in the order they come due.
 	ListWorkItems(ctx context.Context, limit int) ([]*WorkItem, error)
 	// TakeWorkItem counts an attempt at an item and returns it. It returns
-	// sql.ErrNoRows when the item is gone.
+	// sql.ErrNoRows when the item was deleted.
 	TakeWorkItem(ctx context.Context, id WorkItemID) (*WorkItem, error)
 	DelayWorkItem(ctx context.Context, id WorkItemID, notBefore time.Time) error
 	DeleteWorkItem(ctx context.Context, id WorkItemID) error

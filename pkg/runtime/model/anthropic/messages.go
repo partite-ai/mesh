@@ -132,7 +132,7 @@ func (m modelResponseThinking) EncodeMessagePart(encoder model.MessagePartEncode
 
 // modelResponseProgressUpdate is a progress update the model wrote between
 // tool calls. It comes back as a thinking block but is written for the user,
-// so it reads as text. It goes back to the model as the thinking block it was.
+// so it reads as text. It is sent back to the model as the thinking block it was.
 type modelResponseProgressUpdate struct {
 	block anthropic.ContentBlockParamUnion
 }

@@ -705,7 +705,7 @@ func (r *memoryFactResolver) Chunk(ctx context.Context, obj *model.MemoryFact) (
 		return nil, err
 	}
 	// Chunks leaves out what the store no longer holds, so an empty answer is
-	// a chunk that is gone rather than a failure.
+	// a chunk that was deleted, not a failure.
 	found, err := engine.Chunks(ctx, partition, []mnemonic.ChunkID{id})
 	if err != nil {
 		return nil, err
@@ -843,7 +843,7 @@ func (r *memoryObservationResolver) Facts(ctx context.Context, obj *model.Memory
 		}
 		ids = append(ids, id)
 	}
-	// FactsByID reads them in one go, in the order they were named, and leaves
+	// FactsByID reads them in one call, in the order they were named, and leaves
 	// out a fact removed since the observation was written.
 	found, err := engine.FactsByID(ctx, partition, ids)
 	if err != nil {
@@ -2735,8 +2735,8 @@ func (r *mutationResolver) DeleteMcpConnections(ctx context.Context, mcpConnecti
 		}
 		results[i] = mcpConnectionID.ExternalRepresentation()
 	}
-	// The credentials go once every row is deleted. A delete that is refused,
-	// such as one of a connection in use, rolls the rows back, and on a local mesh the
+	// The credentials are deleted after every row is deleted. A delete that is
+	// refused, such as one of a connection in use, rolls the rows back, and on a local mesh the
 	// credentials are deleted in a database of their own.
 	for _, mcpConnectionID := range mcpConnectionIDs {
 		if err := r.credentials.Delete(ctx, mcp.ConnectionCredentialKey(mcpConnectionID.ExternalRepresentation())); err != nil {
@@ -3227,9 +3227,9 @@ func (r *mutationResolver) DeleteWebhookDestinations(ctx context.Context, webhoo
 		}
 		results[i] = webhookDestinationID.ExternalRepresentation()
 	}
-	// The secrets go once every row is deleted. A refused delete rolls the
-	// rows back, and on a local mesh the secrets are deleted in a database of
-	// their own.
+	// The secrets are deleted after every row is deleted. A refused delete
+	// rolls the rows back, and on a local mesh the secrets are deleted in a
+	// database of their own.
 	for _, webhookDestinationID := range webhookDestinationIDs {
 		if err := r.credentials.Delete(ctx, webhook.SecretsCredentialKey(webhookDestinationID.ExternalRepresentation())); err != nil {
 			return nil, err
@@ -3318,8 +3318,8 @@ func (r *mutationResolver) DeleteModelProviders(ctx context.Context, modelProvid
 		}
 		results[i] = modelProviderID.ExternalRepresentation()
 	}
-	// The credentials go once every row is deleted. A delete that is refused,
-	// such as one of a provider in use, rolls the rows back, and on a local mesh the
+	// The credentials are deleted after every row is deleted. A delete that is
+	// refused, such as one of a provider in use, rolls the rows back, and on a local mesh the
 	// credentials are deleted in a database of their own.
 	for _, modelProviderID := range modelProviderIDs {
 		if err := r.credentials.Delete(ctx, provider.CredentialKey(modelProviderID.ExternalRepresentation())); err != nil {
@@ -3554,8 +3554,8 @@ func (r *mutationResolver) DeleteInstalledParticles(ctx context.Context, install
 		}
 		results[i] = installedParticleID.ExternalRepresentation()
 	}
-	// The credentials go once every row is deleted. A delete that is refused,
-	// such as one of a particle in use, rolls the rows back, and on a local mesh the
+	// The credentials are deleted after every row is deleted. A delete that is
+	// refused, such as one of a particle in use, rolls the rows back, and on a local mesh the
 	// credentials are deleted in a database of their own.
 	for _, installedParticleID := range installedParticleIDs {
 		if err := r.credentials.DeleteOwner(ctx, installedParticleCredentialOwner(installedParticleID)); err != nil {
@@ -3900,7 +3900,7 @@ func (r *mutationResolver) RenameWorkspace(ctx context.Context, id common.Entity
 // queues for its data to be removed. FK RESTRICT on the kv + mount
 // binding tables makes the mutation error fast on the first id still
 // wired to a particle association — earlier ids in the slice stay
-// deleted and queued. Missing ids (already gone) are no-ops and don't
+// deleted and queued. Missing ids (already deleted) are no-ops and don't
 // appear in the result.
 func (r *mutationResolver) DeleteWorkspaces(ctx context.Context, workspaceIDs []common.EntityID[configuration.Workspace]) (*model.DeleteResults, error) {
 	results := make([]string, 0, len(workspaceIDs))
@@ -4370,7 +4370,7 @@ func (r *mutationResolver) UpdateMemoryStoreScope(ctx context.Context, id common
 func (r *mutationResolver) DeleteMemoryStoreScopes(ctx context.Context, memoryStoreScopeIDs []common.EntityID[configuration.MemoryStoreScope]) (*model.DeleteResults, error) {
 	results := make([]string, len(memoryStoreScopeIDs))
 	for i, id := range memoryStoreScopeIDs {
-		// The records the scope produced go before the row does: the clear
+		// The records the scope produced are deleted before the row is: the clear
 		// reads that row to know what the scope was.
 		if err := r.clearMemoryScope(ctx, id); err != nil {
 			return nil, err
@@ -4541,7 +4541,7 @@ func (r *mutationResolver) DeleteMemoryInteractionProfiles(ctx context.Context, 
 	results := make([]string, len(memoryInteractionProfileIDs))
 	for i, id := range memoryInteractionProfileIDs {
 		// The agents that held the profile lose it. The association restricts
-		// the removal, so it goes first.
+		// the removal, so it is deleted first.
 		if err := r.memoryInteractionProfileAgentAssociationQueries.DeleteMemoryInteractionProfileAgentAssociationsByProfile(ctx, id); err != nil {
 			log.Error(ctx, "failed to remove memory interaction profile from agents", "memoryInteractionProfileID", id, "error", err)
 			return nil, err
@@ -4657,9 +4657,9 @@ func (r *mutationResolver) DeleteAccessPoints(ctx context.Context, accessPointID
 		}
 		results = append(results, id.ExternalRepresentation())
 	}
-	// The signing keys go once every row is deleted. A refused delete rolls
-	// the rows back, and on a local mesh the keys are deleted in a database of
-	// their own.
+	// The signing keys are deleted after every row is deleted. A refused
+	// delete rolls the rows back, and on a local mesh the keys are deleted in a
+	// database of their own.
 	for _, id := range accessPointIDs {
 		if err := r.credentials.Delete(ctx, accesspoint.SigningKeysKey(id.ExternalRepresentation())); err != nil {
 			log.Error(ctx, "failed to delete access point signing keys", "accessPointID", id, "error", err)
@@ -5976,7 +5976,7 @@ func (r *queryResolver) MemoryChunk(ctx context.Context, memoryStoreID common.En
 		return nil, err
 	}
 	// Chunks leaves out what the store no longer holds, so an empty answer is
-	// a chunk that is gone rather than a failure.
+	// a chunk that was deleted, not a failure.
 	found, err := engine.Chunks(ctx, partition, []mnemonic.ChunkID{chunkID})
 	if err != nil {
 		return nil, err

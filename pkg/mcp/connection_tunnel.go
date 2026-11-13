@@ -60,8 +60,8 @@ type QueueRequestStore interface {
 	// waiting. toolHashes is what this relay declared: a call carries the hash of
 	// the definition it was built from, so only a relay offering that exact
 	// definition can claim it. capabilities are what this relay's server
-	// declared: a message that needs one, such as a resources/read, goes only to
-	// a relay declaring it.
+	// declared: a message that needs one, such as a resources/read, is given
+	// only to a relay declaring it.
 	TakeOutboundRequest(ctx context.Context, connectionID string, subscription *Subscription, toolHashes []string, capabilities []string, leaseTime optional.Optional[time.Duration]) (*DeliveredRequest, error)
 
 	// The three ways a delivery ends, all keyed by its receipt. A receipt that no
@@ -279,7 +279,7 @@ func (s *tunnelTransport) newestDeclaration(ctx context.Context) (*RelaySession,
 }
 
 // alive reports whether the session is still usable. There is no peer connection
-// to lose here: requests go through a durable queue, so the session is usable
+// to lose here: requests are sent through a durable queue, so the session is usable
 // until it is destroyed.
 func (s *tunnelTransport) alive() bool {
 	select {
@@ -471,7 +471,7 @@ type DeliveredRequest struct {
 
 // ErrUnknownReceipt reports a receipt that matches no delivered request, because
 // it was already completed, released, or superseded when the lease expired and the
-// request went to another relay.
+// request was given to another relay.
 var ErrUnknownReceipt = errors.New("the receipt does not match a delivered request")
 
 // GenerateReceipt mints an unguessable receipt handle.

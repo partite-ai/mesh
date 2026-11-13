@@ -345,7 +345,8 @@ func TestFSWithoutFileStoreFails(t *testing.T) {
 
 // Deleting a conversation's values removes only that conversation's, and
 // deleting a workspace's values removes only the global ones: a
-// conversation-scoped workspace's values go with their conversation.
+// conversation-scoped workspace's values are deleted only when their
+// conversation's values are.
 func TestWorkspaceValuesAreDeletedByWorkspaceAndConversation(t *testing.T) {
 	ctx := context.Background()
 	txDB, fsBackend := setup(t)

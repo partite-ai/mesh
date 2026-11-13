@@ -8,7 +8,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 )
 
-// The methods of an MCP connection's credential. Each goes with an AuthFlow.
+// The methods of an MCP connection's credential. Each has a matching AuthFlow.
 const (
 	CredentialMethodOAuthAuthorizationCode = "oauth_authorization_code"
 	CredentialMethodOAuthClientCredentials = "oauth_client_credentials"

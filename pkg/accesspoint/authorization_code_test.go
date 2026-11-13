@@ -133,7 +133,7 @@ func TestAuthorizationCodeIsNotAToken(t *testing.T) {
 }
 
 // An unknown client or a redirect URI the client didn't register is refused
-// without a redirect. Other problems go back to the client.
+// without a redirect. Other problems are reported to the client in the redirect.
 func TestAuthorizeRefusals(t *testing.T) {
 	f := newHandlerFixture(t)
 	for _, tc := range []struct {

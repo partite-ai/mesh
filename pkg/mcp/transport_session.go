@@ -81,8 +81,8 @@ func (s *sessionTransport) start(ctx context.Context) error {
 	s.mu.Unlock()
 
 	go func() {
-		// Wait returns once the connection is finished, whether the peer went
-		// away or we closed it ourselves.
+		// Wait returns once the connection is finished, whether the peer closed
+		// it or we did.
 		_ = session.Wait()
 		s.dead.Store(true)
 	}()

@@ -578,7 +578,7 @@ func (e *tokenCountEncoder) EncodeSystemInstructionsPart(sectionName string, tex
 }
 
 // promptCacheKey names the prefix requests share: the tools and the developer
-// instructions. Before GPT-5.6, requests with one key go to the machines that
+// instructions. Before GPT-5.6, requests with one key are routed to the machines that
 // hold its cache, so requests that share the prefix share the cache.
 func (e *partEncoder) promptCacheKey() (string, error) {
 	prefix, err := json.Marshal(struct {

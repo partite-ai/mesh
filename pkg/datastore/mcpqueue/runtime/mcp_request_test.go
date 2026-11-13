@@ -460,7 +460,7 @@ func TestTagsWithSeparatorsDoNotCollide(t *testing.T) {
 	}
 }
 
-// A resources/read goes only to a relay whose server declared the resources
+// A resources/read is claimed only by a relay whose server declared the resources
 // capability. A relay without it passes over the read to the next message.
 func TestClaimMatchesTheRequiredCapability(t *testing.T) {
 	store, _ := setup(t)

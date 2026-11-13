@@ -82,8 +82,8 @@ type LinkChanges struct {
 
 // A DraftEditPlan is what to write for a series of edits. Writing the removals,
 // then the changes, then the new inputs and links, in the order listed, never
-// leaves two inputs with one name or two links with the same ends. The
-// responses of a removed input or link go with it.
+// leaves two inputs with one name or two links with the same ends. Deleting an
+// input or a link deletes its responses.
 type DraftEditPlan struct {
 	RemovedLinks  []configuration.LinkID
 	RemovedInputs []configuration.InputID

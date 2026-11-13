@@ -54,7 +54,7 @@ const (
 )
 
 // InstructionsPart lists an agent's skills and says how to load them. It is a
-// system instructions part, so it goes in the system prompt even though it
+// system instructions part, so it is put in the system prompt even though it
 // comes from a context provider. It returns nil when the agent has no skills.
 func InstructionsPart(skills []Skill) model.MessagePart {
 	if len(skills) == 0 {

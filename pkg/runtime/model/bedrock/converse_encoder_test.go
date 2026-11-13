@@ -92,7 +92,7 @@ func TestReasoningGoesBackOnlyToTheModelThatWroteIt(t *testing.T) {
 	}
 }
 
-// An image a tool returns goes in the tool result as an image block after its
+// An image a tool returns is put in the tool result as an image block after its
 // label, for Amazon Nova. A model that takes no image in a tool result is told
 // it cannot be shown.
 func TestAToolsImageIsAnImageBlockForAModelThatTakesOne(t *testing.T) {

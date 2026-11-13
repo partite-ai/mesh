@@ -67,8 +67,8 @@ type MemoryProfile struct {
 	Name string `cel:"name" json:"name" doc:"The memory interaction profile's name."`
 }
 
-// MemorySearch is one search of a memory interaction profile, whose results go
-// into the agent's prompt.
+// MemorySearch is one search of a memory interaction profile, whose results are
+// put in the agent's prompt.
 type MemorySearch struct {
 	Name    string        `cel:"name" json:"name" doc:"The search's name."`
 	Profile MemoryProfile `cel:"profile" json:"profile" doc:"The memory interaction profile the search is from."`

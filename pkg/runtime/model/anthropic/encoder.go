@@ -66,7 +66,7 @@ func (e *partEncoder) EncodeToolDefinition(name string, description string, sche
 
 // addsToolHere reports whether a tool defined now is added mid-conversation:
 // the model takes tool changes, and the definition follows a user message, as
-// a system message must. Elsewhere a tool goes in the tool list.
+// a system message must. Elsewhere a tool is added to the tool list.
 func (e *partEncoder) addsToolHere() bool {
 	if !e.takesToolChanges || len(e.messages) == 0 {
 		return false
@@ -300,7 +300,7 @@ func (e *partEncoder) CreateRequest(ctx context.Context) (anthropic.MessageNewPa
 	// Two cache breakpoints, both with the default 5 minute TTL. One ends the
 	// tools and system prompt, which change least, so they are read from the
 	// cache whatever happens later in the messages. The one at the top level
-	// goes on the last block, and moves forward as the history grows.
+	// is set on the last block, and moves forward as the history grows.
 	if len(system) > 0 {
 		system[len(system)-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
 	} else if len(e.toolDefs) > 0 && e.toolDefs[len(e.toolDefs)-1].OfTool != nil {

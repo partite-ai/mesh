@@ -128,8 +128,8 @@ func TestARecordIdentityNamesItsRecord(t *testing.T) {
 }
 
 // What a tool reads around a record is written the way an injection writes it,
-// so an agent reads one format whether memory was put in front of it or it went
-// looking.
+// so an agent reads one format whether memory was put in its prompt or it
+// called a tool to read it.
 func TestWhatAnExpansionReadsIsWrittenLikeAnInjection(t *testing.T) {
 	day := time.Date(2026, 9, 14, 14, 30, 0, 0, time.UTC)
 

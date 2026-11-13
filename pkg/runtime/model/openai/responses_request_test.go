@@ -130,7 +130,7 @@ func TestAnIncompleteResponseIsAnError(t *testing.T) {
 	}
 }
 
-// A reasoning item goes back with its encrypted content. One stored without
+// A reasoning item is sent back with its encrypted content. One stored without
 // it refers to a response OpenAI no longer keeps, so it is left out.
 func TestReasoningItemsWithoutEncryptedContentAreLeftOut(t *testing.T) {
 	m, rec := recordedModel(t, toolCallResponse, &model.ProfileConfig{Model: "gpt-6-astra"})

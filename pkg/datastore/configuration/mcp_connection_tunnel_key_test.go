@@ -204,7 +204,7 @@ func TestUnattachedTunnelKeysAreDiscarded(t *testing.T) {
 		t.Fatalf("a key inside the grace period should survive: %v", err)
 	}
 
-	// Past the grace period it goes, and the attached one stays.
+	// Past the grace period it is deleted, and the attached one is kept.
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, keys.DeleteUnattachedMcpConnectionTunnelKeys(ctx, time.Now().Add(time.Hour))
 	}); err != nil {

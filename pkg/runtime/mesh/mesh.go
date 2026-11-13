@@ -100,7 +100,7 @@ const startActionID = "start"
 
 // Resume resumes a suspended tool call, such as one that started a task or
 // one whose reply comes later, with the response it waited for: it records
-// the response, and schedules the call to go on with it. It runs in the
+// the response, and schedules the call to continue with it. It runs in the
 // caller's write transaction, and returns checkpoint.ErrNotDue when the call
 // isn't waiting, already has a result, or its request has ended.
 func (m *Mesh) Resume(ctx context.Context, convo conversation.Conversation, token checkpoint.ResumeToken, response externaltool.ResumeResponse) error {

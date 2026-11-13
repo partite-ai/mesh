@@ -82,7 +82,7 @@ type ConnectionTransport interface {
 	start(ctx context.Context) error
 
 	// alive reports whether the session can still be used. Nothing revives a
-	// session whose peer has gone: an HTTP server that dropped it will not take
+	// session whose peer dropped it: an HTTP server that dropped it will not take
 	// it back, so the session has to be replaced. A cache must not hand out a
 	// session that is not alive.
 	alive() bool

@@ -71,7 +71,7 @@ func (h *DownloadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
 	if _, err := io.Copy(w, f); err != nil {
-		// Too late for a status code — the body is already going out.
+		// Too late for a status code — the body is already being sent.
 		log.Error(ctx, "file download: failed to stream file", "fileName", fileName, "error", err)
 	}
 }

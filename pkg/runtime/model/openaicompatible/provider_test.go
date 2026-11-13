@@ -199,7 +199,7 @@ func (m *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return recorder.Result(), nil
 }
 
-// The user chooses the URL, so requests to it go through the client the
+// The user chooses the URL, so requests to it are made with the client the
 // registry was given, which can keep them away from internal addresses.
 func TestTheRegistryEndpointClientMakesTheRequests(t *testing.T) {
 	r := provider.NewRegistry()

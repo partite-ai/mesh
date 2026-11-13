@@ -56,8 +56,8 @@ func (t responseBodyLimit) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-// PingHTTP2 makes t ping an HTTP/2 connection that goes quiet, and close it
-// when the ping is not answered.
+// PingHTTP2 makes t ping an HTTP/2 connection that has received nothing for
+// a while, and close it when the ping is not answered.
 func PingHTTP2(t *http.Transport) {
 	config := http.HTTP2Config{}
 	if t.HTTP2 != nil {

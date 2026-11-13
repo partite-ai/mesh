@@ -97,7 +97,7 @@ func (c *keySetCache) keySet(ctx context.Context, url, kid string, now time.Time
 		return entry.usable(now)
 	}
 
-	// The fetch is shared, so one caller going away must not fail it for the
+	// The fetch is shared, so one caller cancelling must not fail it for the
 	// others. The HTTP client's timeout bounds it.
 	fetched, err, _ := c.fetches.Do(url, func() (any, error) {
 		return jwk.Fetch(context.WithoutCancel(ctx), url, jwk.WithHTTPClient(c.httpClient), jwk.WithMaxFetchBodySize(keySetMaxBodySize))

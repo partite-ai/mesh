@@ -132,7 +132,7 @@ func (e *converseEncoder) EncodeUserPromptPart(data serializable.Value) {
 
 // EncodeModelResponsePart writes a part of an earlier answer as a block of an
 // assistant message. Bedrock rejects reasoning in the history of some models,
-// so a reasoning part goes back only to the model that wrote it.
+// so a reasoning part is sent back only to the model that wrote it.
 func (e *converseEncoder) EncodeModelResponsePart(part model.ModelResponsePart) {
 	switch part := part.(type) {
 	case converseText:
@@ -252,7 +252,7 @@ func (e *converseEncoder) add(role types.ConversationRole, blocks ...types.Conte
 }
 
 // createInput returns the request for the parts. Identity, system
-// instructions, and task instructions go to one system text block.
+// instructions, and task instructions are written to one system text block.
 func (e *converseEncoder) createInput() (*bedrockruntime.ConverseInput, error) {
 	if e.err != nil {
 		return nil, e.err

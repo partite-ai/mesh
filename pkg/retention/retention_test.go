@@ -313,8 +313,8 @@ func createConversation(t *testing.T, db *tx.DB, startedAt time.Time, lastActivi
 		if err != nil {
 			return err
 		}
-		// The request and output moved last_activity_at to now; it goes back
-		// with them.
+		// The request and output set last_activity_at to now, so it is set
+		// back too.
 		if _, err := db.Exec(ctx, "UPDATE conversation SET created_at = ?, last_activity_at = ? WHERE id = ?", startedAt, lastActivityAt, int64(created.ID)); err != nil {
 			return err
 		}
@@ -357,7 +357,7 @@ func createTrace(t *testing.T, db *tx.DB, c *convdb.Conversation, snapshotHash s
 		if err != nil {
 			return err
 		}
-		// The request moved last_activity_at to now; it goes back with it.
+		// The request set last_activity_at to now, so it is set back too.
 		if _, err := db.Exec(ctx, "UPDATE trace SET created_at = ?, last_activity_at = ? WHERE id = ?", twoDaysAgo, lastActivityAt, int64(created.ID)); err != nil {
 			return err
 		}

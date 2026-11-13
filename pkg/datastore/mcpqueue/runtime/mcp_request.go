@@ -97,7 +97,7 @@ func (s *McpRequestStore) queueSynchronousRequest(
 	defer done()
 
 	// No correlation key: nobody is resumed for this reply, so it stays for the caller
-	// rather than going to the deliverer.
+	// rather than being passed to the deliverer.
 	_, err = s.mcpQueueRequestQueries.CreateMcpQueueRequest(ctx, &mcpqdb.McpQueueRequestCreateParams{
 		RequestType:        mcpqdb.McpRequestTypeRequest,
 		ConnectionID:       connectionID,

@@ -57,8 +57,8 @@ type AuthURLs struct {
 // GetAuthURLs discovers the authorization server for an MCP endpoint. The
 // endpoint names its metadata document in a WWW-Authenticate challenge; failing
 // that the well-known location is used. The authorization server it points at
-// may live on a different origin and under a path, which is why discovery goes
-// through the metadata documents rather than being derived from the MCP URL.
+// may live on a different origin and under a path, which is why discovery reads
+// the metadata documents rather than being derived from the MCP URL.
 func (c *OAuthClient) GetAuthURLs(ctx context.Context, targetURL *url.URL) (*AuthURLs, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -121,7 +121,7 @@ func (c *OAuthClient) GetAuthURLs(ctx context.Context, targetURL *url.URL) (*Aut
 
 // challengeMetadata sends an unauthenticated request so a protected server can
 // name its metadata document and the scopes it needs. Both are optional: RFC
-// 9728 allows a client to go straight to the well-known location.
+// 9728 allows a client to request the well-known location directly.
 func (c *OAuthClient) challengeMetadata(ctx context.Context, targetURL *url.URL) (metadataURL string, scopes []string) {
 	body, err := encodeInitializeRequest(generateRequestID())
 	if err != nil {

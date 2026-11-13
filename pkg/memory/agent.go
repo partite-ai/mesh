@@ -454,7 +454,7 @@ func (p *AgentContextProvider) GetAgentToolDefinitions(
 	var defs []*externaltool.Definition
 
 	// A model calls a tool by name and cannot tell two of one name apart, so a
-	// name that two profiles use goes to the first tool that has it.
+	// name that two profiles use is given to the first tool that has it.
 	nameTaken := make(map[string]bool)
 
 	for _, profile := range p.profiles {

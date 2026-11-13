@@ -12,14 +12,14 @@ import (
 // and check tokens. Each key is a secret whose role is the key's ID.
 const MethodSigningKeys = "signing_keys"
 
-// SigningKeyRotation is when a signing key set gets a new key and lets go of
-// the keys it replaced.
+// SigningKeyRotation is when a signing key set gets a new key and deletes the
+// keys it replaced.
 type SigningKeyRotation struct {
 	// SignFor is how long a key signs before a new one replaces it.
 	SignFor time.Duration
 	// CheckFor is how long a replaced key still checks tokens. It is at least
 	// the lifetime of the tokens the keys sign, so every token a key signed
-	// expires before the key goes.
+	// expires before the key is deleted.
 	CheckFor time.Duration
 }
 

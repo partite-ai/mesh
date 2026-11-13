@@ -239,7 +239,7 @@ func (c *a2uiCatalog) componentProperties(component string) (map[string]bool, bo
 }
 
 // schemaError rewrites a jsonschema-go validation error, which names the
-// schema locations it went through, to name the place in the component and
+// schema locations it checked, to name the place in the component and
 // the reason: "at /text: is not a valid DynamicString".
 func schemaError(text string) error {
 	rest := strings.TrimPrefix(text, "validating root: ")

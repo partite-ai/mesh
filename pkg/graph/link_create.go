@@ -1,6 +1,6 @@
 package graph
 
-// The lookup a new input or link goes through before the draft is edited. It
+// The lookup run on a new input or link before the draft is edited. It
 // lives here rather than beside the resolvers that call it because gqlgen
 // rewrites schema.resolvers.go from the schema and drops whatever it does not
 // recognise as a resolver.
