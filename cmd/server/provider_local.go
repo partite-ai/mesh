@@ -72,13 +72,11 @@ func (p *localMcpQueueProvider) RelaySessionStore() mcp.RelaySessionStore {
 	return store
 }
 
-func (p *localMcpQueueProvider) RegisterMcpQueueAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, changeNotifier changenotifier.ChangeNotifier) {
+func (p *localMcpQueueProvider) RegisterMcpQueueAPIs(mux *http.ServeMux, changeNotifier changenotifier.ChangeNotifier) {
 	mcpRequestStore := p.McpRequestStore(changeNotifier)
 	sessionStore := p.RelaySessionStore()
 	subscriptionStore, keyStore := p.tunnelStores()
 
-	// The relay-facing endpoints authenticate with a tunnel key rather than an API
-	// key scope, so they are not behind the scope checker.
 	mux.Handle("/mcp/tunnel/", mcp.NewMcpTunnelEndpoints(mcpRequestStore, sessionStore, subscriptionStore, keyStore))
 }
 
@@ -420,13 +418,13 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	gqlSrv.AroundRootFields(graph.RootFieldTransactions(p.db))
 
-	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(graph.LimitRequestDuration(graph.LimitRequestBody(gqlSrv))))
+	mux.Handle("POST /graphql", authz.APIKeysMiddleware(p.APIKeyResolver(), baseurl.BaseURLMiddleware(graph.LimitRequestDuration(graph.LimitRequestBody(gqlSrv)))))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
+	// The state in the URL is the callback's credential.
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
 
-	// Deliberately outside RequireScopeMiddleware: the download and upload
-	// tokens in the URL are the whole credential, because the process
-	// redeeming one has no API key of its own.
+	// The download and upload tokens in the URL are the whole credential,
+	// because the process redeeming one has no API key of its own.
 	mux.Handle(fstransfer.NewDownloadHandler(fileTransferGrants))
 	mux.Handle(fstransfer.NewUploadHandler(fileTransferGrants))
 }

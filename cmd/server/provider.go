@@ -25,7 +25,9 @@ type mcpQueueProvider interface {
 	// rather than to wherever configuration lives.
 	RelaySessionStore() mcp.RelaySessionStore
 
-	RegisterMcpQueueAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, changeNotifier changenotifier.ChangeNotifier)
+	// RegisterMcpQueueAPIs registers the relay-facing endpoints, which take no
+	// API key: relays authenticate with a tunnel key.
+	RegisterMcpQueueAPIs(mux *http.ServeMux, changeNotifier changenotifier.ChangeNotifier)
 }
 
 // meshBuilder builds meshes: for the APIs to queue requests on, and for the

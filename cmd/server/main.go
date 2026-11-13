@@ -508,9 +508,11 @@ func run(ctx context.Context) error {
 		scopeChecker = &authz.AllowAllScopeChecker{}
 	}
 
+	// The API's own routes take an API key. Routes that check credentials of
+	// their own, or need none, are registered without the API key middleware.
+	apiKeyResolver := configProvider.APIKeyResolver()
 	mux := http.NewServeMux()
-
-	mcpQueueProvider.RegisterMcpQueueAPIs(mux, scopeChecker, mcpTxp.ChangeNotifier())
+	mcpQueueProvider.RegisterMcpQueueAPIs(mux, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway)
 
 	runtimeAPI := rest.NewConversationAPI(txDB, meshProvider, convoStore, assetStore, boundaries, decisions)
@@ -523,49 +525,42 @@ func run(ctx context.Context) error {
 		convoStore,
 	)
 
-	conversationsAPI := authz.RequireScopeMiddleware(
+	conversationsAPI := authz.APIKeysMiddleware(apiKeyResolver, authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		runtimeAPI,
-	)
+	))
 	// POST /conversations has no trailing slash, which the subtree pattern
 	// alone would redirect.
 	mux.Handle("/conversations", conversationsAPI)
 	mux.Handle("/conversations/", conversationsAPI)
 	aguiAPI := rest.NewAGUIAPI(txDB, meshProvider, convoStore, boundaries, decisions)
-	mux.Handle("/agui/", authz.RequireScopeMiddleware(
+	mux.Handle("/agui/", authz.APIKeysMiddleware(apiKeyResolver, authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		aguiAPI,
-	))
+	)))
 	mcpAPI := rest.NewMCPAPI(txDB, meshProvider, convoStore, boundaries, decisions)
-	mux.Handle("/mcp/meshes/", authz.RequireScopeMiddleware(
+	mux.Handle("/mcp/meshes/", authz.APIKeysMiddleware(apiKeyResolver, authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		mcpAPI,
-	))
-	mux.Handle("/mcp/routes/", authz.RequireScopeMiddleware(
+	)))
+	mux.Handle("/mcp/routes/", authz.APIKeysMiddleware(apiKeyResolver, authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		mcpAPI,
-	))
-	mux.Handle("/notification-channels/", authz.RequireScopeMiddleware(
+	)))
+	mux.Handle("/notification-channels/", authz.APIKeysMiddleware(apiKeyResolver, authz.RequireScopeMiddleware(
 		authz.ScopeMeshConverse,
 		scopeChecker,
 		notificationChannelAPI,
-	))
-	mux.Handle("/webhooks/", webhookAPI)
-
-	apiKeyResolver := configProvider.APIKeyResolver()
-	apiKeyHandler := authz.APIKeysMiddleware(
-		apiKeyResolver,
-		mux,
-	)
+	)))
 
 	// Callers through an access point sign in with a token the access point
-	// checks itself, so the APIs they reach need no scope, and these routes
-	// sit outside the API key middleware, which would take a client's basic
-	// auth at the token endpoint for an API key.
+	// checks itself, so the APIs they reach need no scope or API key. The API
+	// key middleware would take a client's basic auth at the token endpoint for
+	// an API key.
 	accessPointAPI := http.NewServeMux()
 	accessPointAPI.Handle("/conversations", runtimeAPI)
 	accessPointAPI.Handle("/conversations/", runtimeAPI)
@@ -574,16 +569,16 @@ func run(ctx context.Context) error {
 	accessPointAPI.Handle("/agui/", aguiAPI)
 	credentials := configProvider.Credentials()
 	accessPointResolver := configProvider.AccessPointResolver()
-	outerMux := http.NewServeMux()
 	accesspoint.NewResourceServer(
 		accessPointResolver,
 		accesspoint.NewVerifier(&http.Client{Timeout: 10 * time.Second}, credentials),
 		publicBaseURL,
 		accessPointAPI,
-	).Register(outerMux)
-	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(outerMux)
-	outerMux.Handle("/", apiKeyHandler)
-	var rootHandler http.Handler = outerMux
+	).Register(mux)
+	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(mux)
+	// A webhook's sender's Authorization header is the handler's to check.
+	mux.Handle("/webhooks/", webhookAPI)
+	var rootHandler http.Handler = mux
 
 	if conf.RequireAuth {
 		rootHandler = middleware.CORS([]string{"*"})(rootHandler)
