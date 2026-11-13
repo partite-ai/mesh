@@ -637,6 +637,7 @@ func serve(ctx context.Context, port string, handler http.Handler) error {
 	srv := http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       idleTimeout,
 		BaseContext: func(l net.Listener) context.Context {
 			return ctx
 		},
@@ -651,7 +652,14 @@ func serve(ctx context.Context, port string, handler http.Handler) error {
 
 	select {
 	case <-ctx.Done():
-		if err := srv.Shutdown(context.Background()); err != nil {
+		// Requests in flight get shutdownTimeout to finish, and the
+		// connections still open after it are closed.
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); errors.Is(err, context.DeadlineExceeded) {
+			log.Warn(ctx, "requests still in flight at shutdown were cut off", "timeout", shutdownTimeout)
+			return srv.Close()
+		} else if err != nil {
 			return err
 		}
 	case err := <-errChan:
@@ -660,6 +668,17 @@ func serve(ctx context.Context, port string, handler http.Handler) error {
 
 	return nil
 }
+
+// idleTimeout closes a keep-alive connection no request has used for that
+// long. It is longer than the load balancer's 60 seconds, so the balancer
+// never sends a request on a connection the server is closing. Requests have
+// no read timeout, since streams and uploads run as long as they need.
+const idleTimeout = 75 * time.Second
+
+// shutdownTimeout is how long requests in flight get to finish once the
+// server is told to stop. It is inside the 30 seconds ECS waits after SIGTERM
+// before it kills the process.
+const shutdownTimeout = 25 * time.Second
 
 type hasErrorMessage interface {
 	error
