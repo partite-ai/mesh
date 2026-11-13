@@ -48,6 +48,6 @@ type configProvider interface {
 	AccessPointResolver() accesspoint.Resolver
 	BoundarySource() rest.BoundarySource
 	Credentials() credential.Service
-	RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway)
+	RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway, conversations *convruntime.ConversationStore)
 	Close()
 }

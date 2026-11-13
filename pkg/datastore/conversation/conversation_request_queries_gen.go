@@ -516,6 +516,94 @@ func (q *generatedConversationRequestQueries) SetRequestStatus(ctx context.Conte
 
 }
 
+func (q *generatedConversationRequestQueries) findRequestsOfConversationsWithStatus(ctx context.Context, conversationIDs modelg.InValues, status ConversationRequestStatus, forUpdate LockMode) ([]*RequestOfConversation, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT id, conversation_id FROM conversation_request "
+	sqlText__ += "WHERE conversation_id IN ( "
+	sqlText__ += collectErr__(conversationIDs.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") AND status = "
+	sqlText__ += vars__.CreatePlaceholder("status", status)
+	sqlText__ += " "
+	sqlText__ += "ORDER BY id "
+	sqlText__ += collectErr__(func(tctx *modelg.SQLTexterContext) (string, error) { return forUpdate.SQLText(tctx.Mode), nil }(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*RequestOfConversation
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ RequestOfConversation
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "conversation_id":
+				targets__[i__] = cvt__1
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedConversationRequestQueries) getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

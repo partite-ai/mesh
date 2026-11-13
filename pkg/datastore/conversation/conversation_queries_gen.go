@@ -227,7 +227,7 @@ func (q *generatedConversationQueries) CreateConversation(ctx context.Context, p
 
 }
 
-func (q *generatedConversationQueries) DeleteConversation(ctx context.Context, id ConversationID) error {
+func (q *generatedConversationQueries) FindIdleConversationIDs(ctx context.Context, idleSince time.Time, limit int) ([]ConversationID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -239,33 +239,6 @@ func (q *generatedConversationQueries) DeleteConversation(ctx context.Context, i
 	}
 	_ = collectErr__
 
-	sqlText__ += "DELETE FROM conversation WHERE id = "
-	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
-	sqlText__ += " "
-	sqlText__ += "; "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
-func (q *generatedConversationQueries) DeleteIdleConversations(ctx context.Context, idleSince time.Time, limit int) (sql.Result, error) {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "DELETE FROM conversation "
-	sqlText__ += "WHERE id IN ( "
 	sqlText__ += "SELECT id FROM conversation "
 	sqlText__ += "WHERE last_activity_at < "
 	sqlText__ += vars__.CreatePlaceholder("idle_since", idleSince)
@@ -274,13 +247,42 @@ func (q *generatedConversationQueries) DeleteIdleConversations(ctx context.Conte
 	sqlText__ += "LIMIT "
 	sqlText__ += vars__.CreatePlaceholder("limit", limit)
 	sqlText__ += " "
-	sqlText__ += "); "
+	sqlText__ += "; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return nil, buildErr
 	}
-	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return result__, err__
+
+	var allRows__ []ConversationID
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		var result__ ConversationID
+
+		cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		targets__ = []any{
+
+			cvt__,
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, result__)
+
+	}
+
+	return allRows__, nil
 
 }
 
@@ -683,5 +685,58 @@ func (q *generatedConversationQueries) IncrementConversationLastTurnSequence(ctx
 	}
 
 	return result__, sql.ErrNoRows
+
+}
+
+func (q *generatedConversationQueries) deleteConversations(ctx context.Context, ids modelg.InValues) ([]ConversationID, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM conversation WHERE id IN ( "
+	sqlText__ += collectErr__(ids.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") RETURNING id; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []ConversationID
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		var result__ ConversationID
+
+		cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		targets__ = []any{
+
+			cvt__,
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, result__)
+
+	}
+
+	return allRows__, nil
 
 }

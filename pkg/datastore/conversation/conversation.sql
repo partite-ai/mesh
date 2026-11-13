@@ -22,17 +22,16 @@ SET last_resource_number = last_resource_number + 1
 WHERE id = :id
 RETURNING last_resource_number;
 
--- name: DeleteIdleConversations
--- Deletes up to :limit idle conversations, the longest idle first. A
--- conversation is idle when nothing was added to it since :idle_since: it was
--- started before then, and no request or output of a request came after.
-DELETE FROM conversation
-WHERE id IN (
-    SELECT id FROM conversation
-    WHERE last_activity_at < :idle_since
-    ORDER BY last_activity_at
-    LIMIT :limit
-);
+-- name: FindIdleConversationIDs
+-- Up to :limit idle conversations, the longest idle first. A conversation is
+-- idle when nothing was added to it since :idle_since: it was started before
+-- then, and no request or output of a request came after.
+SELECT id FROM conversation
+WHERE last_activity_at < :idle_since
+ORDER BY last_activity_at
+LIMIT :limit;
 
--- name: DeleteConversation
-DELETE FROM conversation WHERE id = :id;
+-- name: deleteConversations
+-- Deletes the conversations with these IDs, and returns the IDs of those
+-- there were.
+DELETE FROM conversation WHERE id IN (:ids!) RETURNING id;

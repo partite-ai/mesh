@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore/disk"
 	"github.com/partite-ai/mesh/pkg/graph/model"
@@ -37,7 +38,7 @@ import (
 func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Helper()
 	base, txDB := subscriptionResolver(t)
-	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, &authz.AllowAllScopeChecker{}), txDB
+	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, convruntime.NewConversationStore(txDB, nil), &authz.AllowAllScopeChecker{}), txDB
 }
 
 // inTx runs fn in a transaction that is committed if fn succeeds. Its context

@@ -19,6 +19,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -50,7 +51,7 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 		addWorkspaceData(t, db, fsBackend, c)
 	}
 
-	retention.NewWorker(db, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil), 24*time.Hour, 0).RunOnce(ctx)
 	retention.NewConversationCleanup(db, fsBackend).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
@@ -107,7 +108,7 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	idle := createTrace(t, db, idleConversation, "idle", twoDaysAgo)
 	active := createTrace(t, db, activeConversation, "active", time.Now())
 
-	retention.NewWorker(db, 0, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil), 0, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		traces := tracedb.NewTraceQueries(db)
@@ -149,7 +150,7 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	neverLinked := createAsset(t, db, twoDaysAgo)
 	recentNeverLinked := createAsset(t, db, time.Now())
 
-	retention.NewWorker(db, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil), 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		assets := convdb.NewAssetQueries(db)
@@ -202,7 +203,7 @@ func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
 		return err
 	})
 
-	retention.NewWorker(db, 24*time.Hour, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil), 24*time.Hour, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		for name, c := range map[string]*convdb.Conversation{"requested": requested, "answered": answered} {
@@ -225,7 +226,7 @@ func TestWorkerKeepsEverythingWithoutRetention(t *testing.T) {
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	trace := createTrace(t, db, idle, "snapshot", twoDaysAgo)
 
-	retention.NewWorker(db, 0, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil), 0, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		if _, err := convdb.NewConversationQueries(db).GetConversation(ctx, idle.ID); err != nil {
@@ -233,6 +234,50 @@ func TestWorkerKeepsEverythingWithoutRetention(t *testing.T) {
 		}
 		if _, err := tracedb.NewTraceQueries(db).FindTraceByID(ctx, trace.ID); err != nil {
 			t.Errorf("trace: %v", err)
+		}
+		return nil
+	})
+}
+
+// cancelHook counts the requests it hears were cancelled.
+type cancelHook struct{ cancelled []conversation.RequestID }
+
+func (h *cancelHook) OnRequestCancelled(_ context.Context, _ conversation.Conversation, requestID conversation.RequestID) error {
+	h.cancelled = append(h.cancelled, requestID)
+	return nil
+}
+
+// An idle conversation with a request still active, such as one waiting on a
+// task, is deleted with the request ending as a cancelled request does, so
+// what the request used is reported.
+func TestAnIdleConversationsActiveRequestIsCancelledBeforeItIsDeleted(t *testing.T) {
+	db, _, _ := setup(t)
+	ctx := context.Background()
+	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
+	var waiting *convdb.ConversationRequest
+	inTx(t, db, func(ctx context.Context) error {
+		var err error
+		waiting, err = convdb.NewConversationRequestQueries(db).CreateConversationRequest(ctx, &convdb.ConversationRequestCreateParams{
+			ConversationID: idle.ID,
+			Request:        serializable.VString("waiting on a task"),
+			Status:         convdb.ConversationRequestStatusActive,
+		})
+		if err != nil {
+			return err
+		}
+		_, err = db.Exec(ctx, "UPDATE conversation SET last_activity_at = ? WHERE id = ?", twoDaysAgo, int64(idle.ID))
+		return err
+	})
+
+	hook := &cancelHook{}
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, convruntime.WithEventHooks(hook)), 24*time.Hour, 0).RunOnce(ctx)
+
+	if len(hook.cancelled) != 1 || hook.cancelled[0] != conversation.RequestID(waiting.ID.ExternalRepresentation()) {
+		t.Errorf("cancelled %v, want only the active request %s", hook.cancelled, waiting.ID.ExternalRepresentation())
+	}
+	inTx(t, db, func(ctx context.Context) error {
+		if _, err := convdb.NewConversationQueries(db).GetConversation(ctx, idle.ID); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("the conversation: err = %v, want it deleted", err)
 		}
 		return nil
 	})

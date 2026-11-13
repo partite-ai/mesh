@@ -24,6 +24,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
@@ -333,7 +334,7 @@ func (p *localConfigProvider) WebhookDestinationResolver() rest.WebhookDestinati
 	return webhookResolver
 }
 
-func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway) {
+func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway, conversations *convruntime.ConversationStore) {
 	oauthExchangeStore := oauth.NewMemExchangeStore()
 	p.oauthExchangeStore = oauthExchangeStore
 
@@ -361,6 +362,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.workspaceRegistry,
 		filetransfer.NewIssuer(fileTransferGrants, p.downloadLinkTTL),
 		p.memoryService,
+		conversations,
 		scopeChecker,
 	)
 	gqlSrv := handler.New(

@@ -205,7 +205,9 @@ func TestGetRequestOutputsNonBlockingInAmbientTransaction(t *testing.T) {
 }
 
 // A stream waiting for a request's next output ends when the conversation is
-// deleted, with an error that reads as a request that was not found.
+// deleted, with an error that reads as a request that was not found. The
+// request is cancelled in the same transaction that deletes it, so the stream
+// never reads the cancelled output.
 func TestAStreamEndsWhenItsConversationIsDeleted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -219,7 +221,8 @@ func TestAStreamEndsWhenItsConversationIsDeleted(t *testing.T) {
 	}
 
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, convdb.NewConversationQueries(txDB).DeleteConversation(ctx, conv.InternalID)
+		_, err := cs.Delete(ctx, []convdb.ConversationID{conv.InternalID})
+		return struct{}{}, err
 	}); err != nil {
 		t.Fatalf("delete conversation: %v", err)
 	}

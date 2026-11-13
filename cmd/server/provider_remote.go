@@ -13,6 +13,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -241,7 +242,7 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 	)
 }
 
-func (p *remoteConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway) {
+func (p *remoteConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecker authz.ScopeChecker, mcpConnectionStore mcp.ConnectionStore, mcpGateway *mcp.Gateway, conversations *convruntime.ConversationStore) {
 }
 
 func (p *remoteConfigProvider) Close() {

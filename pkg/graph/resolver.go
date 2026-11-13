@@ -11,6 +11,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
@@ -61,43 +62,46 @@ type Resolver struct {
 	modelTraceQueries                               trace.TraceModelQueries
 	conversationResourceQueries                     conversation.ConversationResourceQueries
 	conversationQueries                             conversation.ConversationQueries
-	conversationRequestQueries                      conversation.ConversationRequestQueries
-	requestOutputQueries                            conversation.ConversationRequestOutputQueries
-	boundaryDecisionQueries                         conversation.BoundaryDecisionQueries
-	mcpConnectionStore                              mcp.ConnectionStore
-	gateway                                         *mcp.Gateway
-	mcpRoundTripper                                 http.RoundTripper
-	oauthHTTPClient                                 *http.Client
-	scopeChecker                                    authz.ScopeChecker
-	oauthClient                                     *mcp.OAuthClient
-	installedParticleQueries                        configuration.InstalledParticleQueries
-	particleArtifactQueries                         configuration.ParticleArtifactQueries
-	credentials                                     credential.Service
-	particleAgentAssociationQueries                 configuration.ParticleAgentAssociationQueries
-	workspaceQueries                                configuration.WorkspaceQueries
-	installedParticleMountQueries                   configuration.InstalledParticleMountQueries
-	particleService                                 *particle.Service
-	webhookRuntime                                  *webhook.Runtime
-	oauthExchangeStore                              oauth.ExchangeStore
-	oauthCallbackURL                                string
-	taskDefinitionQueries                           configuration.TaskDefinitionQueries
-	taskDefinitionUIFormQueries                     configuration.TaskDefinitionUIFormQueries
-	taskAgentAssociationQueries                     configuration.TaskAgentAssociationQueries
-	skillQueries                                    configuration.SkillQueries
-	skillAgentAssociationQueries                    configuration.SkillAgentAssociationQueries
-	skillFileQueries                                configuration.SkillFileQueries
-	workspaceRegistry                               *workspace.Registry
-	workspaceFileTransfers                          *filetransfer.Issuer
-	memoryService                                   *memory.Service
-	accessPointQueries                              configuration.AccessPointQueries
-	accessPointIssuerQueries                        configuration.AccessPointIssuerQueries
-	accessPointClientQueries                        configuration.AccessPointClientQueries
-	accessPointClientSecretQueries                  configuration.AccessPointClientSecretQueries
-	accessPointClientRedirectUriQueries             configuration.AccessPointClientRedirectUriQueries
-	boundaryQueries                                 configuration.BoundaryQueries
-	boundarySource                                  *confruntime.BoundarySource
-	boundaryDefinitions                             *confruntime.BoundaryDefinitions
-	routeProvider                                   *confruntime.RouteProvider
+	// conversations deletes conversations, ending their active requests
+	// first.
+	conversations                       *convruntime.ConversationStore
+	conversationRequestQueries          conversation.ConversationRequestQueries
+	requestOutputQueries                conversation.ConversationRequestOutputQueries
+	boundaryDecisionQueries             conversation.BoundaryDecisionQueries
+	mcpConnectionStore                  mcp.ConnectionStore
+	gateway                             *mcp.Gateway
+	mcpRoundTripper                     http.RoundTripper
+	oauthHTTPClient                     *http.Client
+	scopeChecker                        authz.ScopeChecker
+	oauthClient                         *mcp.OAuthClient
+	installedParticleQueries            configuration.InstalledParticleQueries
+	particleArtifactQueries             configuration.ParticleArtifactQueries
+	credentials                         credential.Service
+	particleAgentAssociationQueries     configuration.ParticleAgentAssociationQueries
+	workspaceQueries                    configuration.WorkspaceQueries
+	installedParticleMountQueries       configuration.InstalledParticleMountQueries
+	particleService                     *particle.Service
+	webhookRuntime                      *webhook.Runtime
+	oauthExchangeStore                  oauth.ExchangeStore
+	oauthCallbackURL                    string
+	taskDefinitionQueries               configuration.TaskDefinitionQueries
+	taskDefinitionUIFormQueries         configuration.TaskDefinitionUIFormQueries
+	taskAgentAssociationQueries         configuration.TaskAgentAssociationQueries
+	skillQueries                        configuration.SkillQueries
+	skillAgentAssociationQueries        configuration.SkillAgentAssociationQueries
+	skillFileQueries                    configuration.SkillFileQueries
+	workspaceRegistry                   *workspace.Registry
+	workspaceFileTransfers              *filetransfer.Issuer
+	memoryService                       *memory.Service
+	accessPointQueries                  configuration.AccessPointQueries
+	accessPointIssuerQueries            configuration.AccessPointIssuerQueries
+	accessPointClientQueries            configuration.AccessPointClientQueries
+	accessPointClientSecretQueries      configuration.AccessPointClientSecretQueries
+	accessPointClientRedirectUriQueries configuration.AccessPointClientRedirectUriQueries
+	boundaryQueries                     configuration.BoundaryQueries
+	boundarySource                      *confruntime.BoundarySource
+	boundaryDefinitions                 *confruntime.BoundaryDefinitions
+	routeProvider                       *confruntime.RouteProvider
 }
 
 func NewResolver(
@@ -114,6 +118,7 @@ func NewResolver(
 	workspaceRegistry *workspace.Registry,
 	workspaceFileTransfers *filetransfer.Issuer,
 	memoryService *memory.Service,
+	conversations *convruntime.ConversationStore,
 	scopeChecker authz.ScopeChecker,
 ) *Resolver {
 
@@ -203,6 +208,7 @@ func NewResolver(
 		snapshotQueries:                                 snapshotQueries,
 		conversationResourceQueries:                     conversationResourceQueries,
 		conversationQueries:                             conversationQueries,
+		conversations:                                   conversations,
 		boundaryDecisionQueries:                         conversation.NewBoundaryDecisionQueries(db),
 		conversationRequestQueries:                      conversationRequestQueries,
 		requestOutputQueries:                            requestOutputQueries,

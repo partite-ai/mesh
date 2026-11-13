@@ -557,6 +557,30 @@ func (cs *ConversationStore) Get(ctx context.Context, id string) (*Conversation,
 	return cs.conversation(c), nil
 }
 
+// Delete deletes the conversations with these IDs, and returns the IDs of
+// those there were. It runs in the caller's write transaction.
+//
+// An active request of a conversation ends as a cancelled request does: the
+// hooks of its end run, which is how what it used is reported. The hooks are
+// given a conversation with its ID alone. No cancelled output is written,
+// since it would be deleted with the conversation before anyone could read
+// it. The active requests are locked, so a request that ends at the same time
+// runs the hooks of one end only.
+func (cs *ConversationStore) Delete(ctx context.Context, ids []convdb.ConversationID) ([]convdb.ConversationID, error) {
+	active, err := cs.conversationRequestQueries.FindRequestsOfConversationsWithStatus(ctx, ids, convdb.ConversationRequestStatusActive, convdb.LockModeForUpdate)
+	if err != nil {
+		return nil, err
+	}
+	for _, request := range active {
+		convo := &Conversation{InternalID: request.ConversationID, conversationStore: cs}
+		requestID := conversation.RequestID(request.ID.ExternalRepresentation())
+		if err := eventhooks.OnRequestCancelled(eventhooks.WithHooks(ctx, convo, requestID, cs.eventHooks...)); err != nil {
+			return nil, fmt.Errorf("end request %s of conversation %s: %w", requestID, convo.ID(), err)
+		}
+	}
+	return cs.conversationQueries.DeleteConversations(ctx, ids)
+}
+
 // GetByExternalID returns the conversation with a client-supplied external ID.
 func (cs *ConversationStore) GetByExternalID(ctx context.Context, externalID string) (*Conversation, error) {
 	c, err := cs.GetRecordByExternalID(ctx, externalID)

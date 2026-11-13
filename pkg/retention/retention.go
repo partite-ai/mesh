@@ -9,6 +9,7 @@ import (
 	"time"
 
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
@@ -46,18 +47,21 @@ const (
 type Worker struct {
 	db            *tx.DB
 	conversations convdb.ConversationQueries
-	assets        convdb.AssetQueries
-	traces        tracedb.TraceQueries
-	snapshots     tracedb.TraceSnapshotQueries
+	// store deletes conversations, ending their active requests first.
+	store     *convruntime.ConversationStore
+	assets    convdb.AssetQueries
+	traces    tracedb.TraceQueries
+	snapshots tracedb.TraceSnapshotQueries
 
 	conversationRetention time.Duration
 	traceRetention        time.Duration
 }
 
-func NewWorker(db *tx.DB, conversationRetention time.Duration, traceRetention time.Duration) *Worker {
+func NewWorker(db *tx.DB, store *convruntime.ConversationStore, conversationRetention time.Duration, traceRetention time.Duration) *Worker {
 	return &Worker{
 		db:                    db,
 		conversations:         convdb.NewConversationQueries(db),
+		store:                 store,
 		assets:                convdb.NewAssetQueries(db),
 		traces:                tracedb.NewTraceQueries(db),
 		snapshots:             tracedb.NewTraceSnapshotQueries(db),
@@ -107,12 +111,15 @@ func (w *Worker) RunOnce(ctx context.Context) {
 
 func (w *Worker) deleteIdleConversations(ctx context.Context, idleSince time.Time) {
 	for ctx.Err() == nil {
-		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int64, error) {
-			result, err := w.conversations.DeleteIdleConversations(ctx, idleSince, deleteBatchSize)
+		// The store deletes the batch, so the end of each request still
+		// active in it is reported.
+		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (int, error) {
+			idle, err := w.conversations.FindIdleConversationIDs(ctx, idleSince, deleteBatchSize)
 			if err != nil {
 				return 0, err
 			}
-			return result.RowsAffected()
+			removed, err := w.store.Delete(ctx, idle)
+			return len(removed), err
 		})
 		if err != nil {
 			log.Error(ctx, "retention: failed to delete idle conversations", "error", err)

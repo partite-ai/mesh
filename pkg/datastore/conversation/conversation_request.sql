@@ -16,6 +16,12 @@ UPDATE conversation_request SET status = :status WHERE id = :request_id;
 -- name: FindConversationRequestsByConversationID
 SELECT * FROM conversation_request WHERE conversation_id = :conversation_id ORDER BY id ASC;
 
+-- name: findRequestsOfConversationsWithStatus
+-- The requests with :status of the conversations with these IDs.
+SELECT id, conversation_id FROM conversation_request
+WHERE conversation_id IN (:conversation_ids!) AND status = :status
+ORDER BY id :forUpdate!;
+
 -- name: FindRequestsByWindow
 WITH page AS (
     SELECT r.id AS request_id, r.conversation_id, c.mesh_version_id, r.created_at

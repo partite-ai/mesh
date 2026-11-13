@@ -3057,23 +3057,24 @@ func (r *mutationResolver) DeleteTraces(ctx context.Context, traceIDs []common.E
 
 // DeleteConversations is the resolver for the deleteConversations field.
 func (r *mutationResolver) DeleteConversations(ctx context.Context, conversationIDs []string) (*model.DeleteResults, error) {
-	results := make([]string, 0, len(conversationIDs))
+	ids := make([]conversation.ConversationID, 0, len(conversationIDs))
 	for _, conversationID := range conversationIDs {
-		id, err := common.ParseID[conversation.Conversation](conversationID)
-		if err != nil {
-			continue
+		if id, err := common.ParseID[conversation.Conversation](conversationID); err == nil {
+			ids = append(ids, id)
 		}
-		if _, err := r.conversationQueries.GetConversation(ctx, id); errors.Is(err, sql.ErrNoRows) {
-			continue
-		} else if err != nil {
-			log.Error(ctx, "failed to get conversation for delete", "conversationID", conversationID, "error", err)
-			return nil, err
+	}
+	// The store reports the end of each request still active in them.
+	deleted, err := r.conversations.Delete(ctx, ids)
+	if err != nil {
+		log.Error(ctx, "failed to delete conversations", "error", err)
+		return nil, err
+	}
+	// The IDs are reported in the order they were asked for.
+	results := make([]string, 0, len(deleted))
+	for _, id := range ids {
+		if slices.Contains(deleted, id) && !slices.Contains(results, id.ExternalRepresentation()) {
+			results = append(results, id.ExternalRepresentation())
 		}
-		if err := r.conversationQueries.DeleteConversation(ctx, id); err != nil {
-			log.Error(ctx, "failed to delete conversation", "conversationID", conversationID, "error", err)
-			return nil, err
-		}
-		results = append(results, conversationID)
 	}
 	return &model.DeleteResults{Ids: results}, nil
 }

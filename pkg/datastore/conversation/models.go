@@ -103,7 +103,8 @@ type conversationQueries interface {
 	IncrementConversationLastTurnSequence(ctx context.Context, id ConversationID) (int64, error)
 	IncrementConversationLastResourceNumber(ctx context.Context, id ConversationID) (int64, error)
 	GetConversationByExternalID(ctx context.Context, externalID string) (*Conversation, error)
-	DeleteIdleConversations(ctx context.Context, idleSince time.Time, limit int) (sql.Result, error)
+	FindIdleConversationIDs(ctx context.Context, idleSince time.Time, limit int) ([]ConversationID, error)
+	deleteConversations(ctx context.Context, ids modelg.InValues) ([]ConversationID, error)
 }
 
 // ConversationPendingDelete is a deleted conversation whose workspace data is
@@ -165,6 +166,7 @@ func (p *RequestWindowParams) HasExcludedTags() bool {
 type conversationRequestQueries interface {
 	FindRequestsByWindow(ctx context.Context, params *RequestWindowParams) (common.PagedRowSet[RequestWindowRow, int64], error)
 	FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error)
+	findRequestsOfConversationsWithStatus(ctx context.Context, conversationIDs modelg.InValues, status ConversationRequestStatus, forUpdate LockMode) ([]*RequestOfConversation, error)
 	getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error)
 	SetRequestStatus(ctx context.Context, requestID ConversationRequestID, status ConversationRequestStatus) error
 }
@@ -198,6 +200,12 @@ type ConversationAttachment struct {
 type conversationAttachmentQueries interface {
 	CreateOrUpdateConversationAttachment(ctx context.Context, conversationID ConversationID, attachmentID string, data serializable.Value) error
 	getConversationAttachmentForUpdate(ctx context.Context, conversationID ConversationID, attachmentID string, forUpdate LockMode) (*ConversationAttachment, error)
+}
+
+// RequestOfConversation is a request and the conversation it was made in.
+type RequestOfConversation struct {
+	ID             ConversationRequestID
+	ConversationID ConversationID
 }
 
 type LockMode int
