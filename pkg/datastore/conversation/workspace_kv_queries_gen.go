@@ -191,10 +191,12 @@ func (q *generatedWorkspaceKVQueries) ListWithPrefix(ctx context.Context, namesp
 	sqlText__ += "WHERE namespace = "
 	sqlText__ += vars__.CreatePlaceholder("namespace", namespace)
 	sqlText__ += " "
-	sqlText__ += "AND key LIKE "
+	sqlText__ += "AND substr(key, 1, length( "
 	sqlText__ += vars__.CreatePlaceholder("prefix", prefix)
 	sqlText__ += " "
-	sqlText__ += "|| '%' "
+	sqlText__ += ") ) = "
+	sqlText__ += vars__.CreatePlaceholder("prefix", prefix)
+	sqlText__ += " "
 	sqlText__ += "ORDER BY key; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {

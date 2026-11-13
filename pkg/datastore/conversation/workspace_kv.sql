@@ -15,9 +15,11 @@ DELETE FROM workspace_kv
 WHERE namespace = :namespace AND key = :key;
 
 -- name: ListWithPrefix
+-- The prefix is compared as it is, not as a LIKE pattern, so a % or _ in it is
+-- matched as itself, and case is not ignored.
 SELECT key
 FROM workspace_kv
-WHERE namespace = :namespace AND key LIKE :prefix || '%'
+WHERE namespace = :namespace AND substr(key, 1, length(:prefix)) = :prefix
 ORDER BY key;
 
 -- name: DeleteGlobalByWorkspaceID

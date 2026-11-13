@@ -6,6 +6,7 @@ import (
 	"errors"
 	kvpkg "github.com/partite-ai/particles/kv"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -401,6 +402,56 @@ func TestWorkspaceValuesAreDeletedByWorkspaceAndConversation(t *testing.T) {
 		}
 		if present(kv(global, "")) || !present(kv(perConversation, "rcnv_b")) {
 			t.Error("deleting the workspaces' values did not delete exactly the global workspace's")
+		}
+		return struct{}{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A listing's prefix is matched as it is: % and _ match only themselves, and
+// case counts.
+func TestWorkspaceKeysAreListedByTheirExactPrefix(t *testing.T) {
+	ctx := context.Background()
+	txDB, fsBackend := setup(t)
+	reg := workspace.NewRegistry(configuration.NewWorkspaceQueries(txDB), conversation.NewWorkspaceKVQueries(txDB), fsBackend)
+
+	_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		row, err := configuration.NewWorkspaceQueries(txDB).CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "notes", Scope: configuration.WorkspaceScopeGlobal})
+		if err != nil {
+			return struct{}{}, err
+		}
+		wsp, err := reg.Load(ctx, row.ID)
+		if err != nil {
+			return struct{}{}, err
+		}
+		store, err := wsp.KV(workspace.AccessContext{})
+		if err != nil {
+			return struct{}{}, err
+		}
+		for _, key := range []string{"a%b", "axb", "a_c", "abc", "A%z"} {
+			if err := store.Set(ctx, key, "v"); err != nil {
+				return struct{}{}, err
+			}
+		}
+		for _, tc := range []struct {
+			prefix string
+			want   []string
+		}{
+			{"a%", []string{"a%b"}},
+			{"a_", []string{"a_c"}},
+			{"A", []string{"A%z"}},
+			{"a", []string{"a%b", "a_c", "abc", "axb"}},
+		} {
+			keys, err := store.List(ctx, tc.prefix)
+			if err != nil {
+				return struct{}{}, err
+			}
+			slices.Sort(keys)
+			if !slices.Equal(keys, tc.want) {
+				t.Errorf("List(%q) = %q, want %q", tc.prefix, keys, tc.want)
+			}
 		}
 		return struct{}{}, nil
 	})
