@@ -402,7 +402,7 @@ func run(ctx context.Context) error {
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
 			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, workspaceReg, filestoreBackend,
-			conf.DownloadLinkTTL, memorySettings, publicBaseURL)
+			conf.DownloadLinkTTL, memorySettings)
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
@@ -573,10 +573,9 @@ func run(ctx context.Context) error {
 	accesspoint.NewResourceServer(
 		accessPointResolver,
 		accesspoint.NewVerifier(&http.Client{Timeout: 10 * time.Second}, credentials),
-		publicBaseURL,
 		accessPointAPI,
 	).Register(mux)
-	accesspoint.NewAuthorizationServer(accessPointResolver, credentials, publicBaseURL).Register(mux)
+	accesspoint.NewAuthorizationServer(accessPointResolver, credentials).Register(mux)
 	// A webhook's sender's Authorization header is the handler's to check.
 	mux.Handle("/webhooks/", webhookAPI)
 	var rootHandler http.Handler = mux
@@ -597,7 +596,7 @@ func run(ctx context.Context) error {
 	}
 
 	rootHandler = middleware.Logger(logger)(rootHandler)
-	rootHandler = baseurl.BaseURLMiddleware(rootHandler)
+	rootHandler = baseurl.BaseURLMiddleware(publicBaseURL, rootHandler)
 
 	if traceProvider != nil {
 		rootHandler = middleware.TraceProvider(traceProvider)(rootHandler)

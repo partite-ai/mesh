@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"reflect"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -35,13 +37,15 @@ import (
 func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Helper()
 	base, txDB := subscriptionResolver(t)
-	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, &authz.AllowAllScopeChecker{}), txDB
+	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, &authz.AllowAllScopeChecker{}), txDB
 }
 
-// inTx runs fn in a transaction that is committed if fn succeeds.
+// inTx runs fn in a transaction that is committed if fn succeeds. Its context
+// has the base URL the server gives every request.
 func inTx[T any](t *testing.T, txDB *tx.DB, fn func(ctx context.Context) (T, error)) (T, error) {
 	t.Helper()
-	return tx.DoTx(context.Background(), txDB, nil, fn)
+	ctx := baseurl.WithBaseURL(context.Background(), &url.URL{Scheme: "https", Host: "mesh.example", Path: "/"})
+	return tx.DoTx(ctx, txDB, nil, fn)
 }
 
 // A getter asked for a record that does not exist returns null and no error.

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
 
@@ -114,10 +115,11 @@ func TestAWebhookHandlersCodeIsDownloadedOnce(t *testing.T) {
 			t.Fatalf("resolving the destination downloaded the code")
 		}
 		rec := httptest.NewRecorder()
-		handler.HandleRequest(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`)),
-			func(serializable.Value) (conversation.Conversation, conversation.RequestID, error) {
+		baseurl.BaseURLMiddleware(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handler.HandleRequest(w, r, func(serializable.Value) (conversation.Conversation, conversation.RequestID, error) {
 				return nil, "req-1", nil
 			})
+		})).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 		}

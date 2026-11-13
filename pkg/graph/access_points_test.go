@@ -3,7 +3,6 @@ package graph
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +19,6 @@ import (
 func accessPointTestResolver(t *testing.T) *Resolver {
 	t.Helper()
 	r, _ := configTestResolver(t)
-	r.publicBaseURL, _ = url.Parse("https://mesh.example")
 	return r
 }
 

@@ -515,7 +515,7 @@ func TestClientIDMetadataDocument(t *testing.T) {
 		CallbackPath: callbackPath,
 	})
 
-	server := httptest.NewServer(baseurl.BaseURLMiddleware(handler))
+	server := httptest.NewServer(baseurl.BaseURLMiddleware(nil, handler))
 	defer server.Close()
 
 	resp, err := http.Get(server.URL + "/mcp/auth/client-metadata")

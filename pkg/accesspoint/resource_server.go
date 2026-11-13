@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -23,16 +24,11 @@ import (
 type ResourceServer struct {
 	resolver Resolver
 	verifier *Verifier
-
-	// baseURL is the scheme and host access point URLs start with. When it is
-	// nil they are taken from the request.
-	baseURL *url.URL
-
-	api http.Handler
+	api      http.Handler
 }
 
-func NewResourceServer(resolver Resolver, verifier *Verifier, baseURL *url.URL, api http.Handler) *ResourceServer {
-	return &ResourceServer{resolver: resolver, verifier: verifier, baseURL: baseURL, api: api}
+func NewResourceServer(resolver Resolver, verifier *Verifier, api http.Handler) *ResourceServer {
+	return &ResourceServer{resolver: resolver, verifier: verifier, api: api}
 }
 
 // Register adds the resource server's routes to mux.
@@ -102,7 +98,7 @@ func (s *ResourceServer) issuers(r *http.Request, accessPoint *AccessPoint) []Is
 	if !accessPoint.IssuesTokens {
 		return accessPoint.Issuers
 	}
-	self := AccessPointURL(publicBase(s.baseURL, r), accessPoint.ID)
+	self := AccessPointURL(baseurl.BaseURL(r.Context()), accessPoint.ID)
 	keys := SigningKeysKey(accessPoint.ID)
 	return append([]Issuer{{Issuer: self, Audience: self, SigningKeys: &keys}}, accessPoint.Issuers...)
 }
@@ -110,7 +106,7 @@ func (s *ResourceServer) issuers(r *http.Request, accessPoint *AccessPoint) []Is
 // challenge refuses a request without a usable token, pointing the client at
 // the metadata that says where to get one.
 func (s *ResourceServer) challenge(w http.ResponseWriter, r *http.Request, oauthError string) {
-	metadataURL := publicBase(s.baseURL, r).JoinPath("/.well-known/oauth-protected-resource", r.URL.Path)
+	metadataURL := baseurl.BaseURL(r.Context()).JoinPath("/.well-known/oauth-protected-resource", r.URL.Path)
 	value := fmt.Sprintf(`Bearer resource_metadata=%q`, metadataURL.String())
 	if oauthError != "" {
 		value += fmt.Sprintf(`, error=%q`, oauthError)
@@ -121,7 +117,7 @@ func (s *ResourceServer) challenge(w http.ResponseWriter, r *http.Request, oauth
 
 func (s *ResourceServer) serveMetadata(w http.ResponseWriter, r *http.Request) {
 	withAccessPoint(s.resolver, w, r, func(ctx context.Context, accessPoint *AccessPoint) {
-		self := AccessPointURL(publicBase(s.baseURL, r), accessPoint.ID)
+		self := AccessPointURL(baseurl.BaseURL(r.Context()), accessPoint.ID)
 		resource := self
 		if rest := r.PathValue("rest"); rest != "" {
 			resource += "/" + rest

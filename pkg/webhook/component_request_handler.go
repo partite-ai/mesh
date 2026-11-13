@@ -8,7 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
+	"strings"
 
 	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -170,17 +170,21 @@ func (rh *ComponentRequestHandler) handle(ctx context.Context, hi *handlerInstan
 	}
 }
 
-// requestURL rebuilds the URL the sender used.
+// requestURL rebuilds the URL the sender used: the base URL the API is
+// reached at, with the request's path after the base's own, so a prefix a
+// proxy in front of mesh takes off is put back. The path and query keep their
+// escaping, so a handler that checks a signature over the URL sees what was
+// signed.
 func requestURL(ctx context.Context, request *http.Request) string {
 	base := baseurl.BaseURL(ctx)
-	if base == nil {
-		scheme := "http"
-		if request.TLS != nil {
-			scheme = "https"
-		}
-		base = &url.URL{Scheme: scheme, Host: request.Host}
+	sent := *base
+	sent.Path = strings.TrimSuffix(base.Path, "/") + request.URL.Path
+	sent.RawPath = ""
+	if request.URL.RawPath != "" {
+		sent.RawPath = strings.TrimSuffix(base.EscapedPath(), "/") + request.URL.RawPath
 	}
-	return base.ResolveReference(&url.URL{Path: request.URL.Path, RawPath: request.URL.RawPath, RawQuery: request.URL.RawQuery}).String()
+	sent.RawQuery = request.URL.RawQuery
+	return sent.String()
 }
 
 // limitedBuffer keeps the first limit bytes written to it and drops the

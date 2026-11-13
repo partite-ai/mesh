@@ -21,14 +21,7 @@ import (
 )
 
 func (r *Resolver) accessPointURL(ctx context.Context, id configuration.AccessPointID) string {
-	base := r.publicBaseURL
-	if base == nil {
-		base = baseurl.BaseURL(ctx)
-	}
-	if base == nil {
-		base = &url.URL{Path: "/"}
-	}
-	return accesspoint.AccessPointURL(base, id.ExternalRepresentation())
+	return accesspoint.AccessPointURL(baseurl.BaseURL(ctx), id.ExternalRepresentation())
 }
 
 func validationError(format string, args ...any) error {

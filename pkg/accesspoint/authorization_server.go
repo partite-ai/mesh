@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/log"
 )
@@ -24,14 +25,10 @@ const maxTokenRequestBytes = 64 << 10
 type AuthorizationServer struct {
 	resolver    Resolver
 	credentials credential.Service
-
-	// baseURL is the scheme and host access point URLs start with. When it is
-	// nil they are taken from the request.
-	baseURL *url.URL
 }
 
-func NewAuthorizationServer(resolver Resolver, credentials credential.Service, baseURL *url.URL) *AuthorizationServer {
-	return &AuthorizationServer{resolver: resolver, credentials: credentials, baseURL: baseURL}
+func NewAuthorizationServer(resolver Resolver, credentials credential.Service) *AuthorizationServer {
+	return &AuthorizationServer{resolver: resolver, credentials: credentials}
 }
 
 // Register adds the authorization server's routes to mux.
@@ -97,7 +94,7 @@ func (s *AuthorizationServer) serveToken(w http.ResponseWriter, r *http.Request)
 			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 			return
 		}
-		token, err := issueClientToken(key, AccessPointURL(publicBase(s.baseURL, r), client.AccessPointID), client, now)
+		token, err := issueClientToken(key, AccessPointURL(baseurl.BaseURL(r.Context()), client.AccessPointID), client, now)
 		if err != nil {
 			log.Error(ctx, "failed to sign access point token", "access_point_id", client.AccessPointID, "error", err)
 			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
@@ -144,7 +141,7 @@ func (s *AuthorizationServer) serveAuthorize(w http.ResponseWriter, r *http.Requ
 			http.Error(w, "redirect_uri is not registered for the client", http.StatusBadRequest)
 			return
 		}
-		issuer := AccessPointURL(publicBase(s.baseURL, r), client.AccessPointID)
+		issuer := AccessPointURL(baseurl.BaseURL(r.Context()), client.AccessPointID)
 		redirect := func(params url.Values) {
 			params.Set("iss", issuer)
 			if state := query.Get("state"); state != "" {
@@ -230,7 +227,7 @@ func (s *AuthorizationServer) serveMetadata(w http.ResponseWriter, r *http.Reque
 			http.NotFound(w, r)
 			return
 		}
-		issuer := AccessPointURL(publicBase(s.baseURL, r), accessPoint.ID)
+		issuer := AccessPointURL(baseurl.BaseURL(r.Context()), accessPoint.ID)
 		writeJSON(ctx, w, http.StatusOK, map[string]any{
 			"issuer":                                         issuer,
 			"authorization_endpoint":                         issuer + "/oauth/authorize",

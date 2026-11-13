@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 )
 
@@ -92,9 +93,8 @@ func newHandlerFixture(t *testing.T) *handlerFixture {
 		},
 	}
 	f := &handlerFixture{mux: http.NewServeMux(), resolver: resolver}
-	base, _ := url.Parse("https://mesh.example")
-	NewResourceServer(resolver, NewVerifier(http.DefaultClient, credentials), base, recordingAPI(&f.api)).Register(f.mux)
-	NewAuthorizationServer(resolver, credentials, base).Register(f.mux)
+	NewResourceServer(resolver, NewVerifier(http.DefaultClient, credentials), recordingAPI(&f.api)).Register(f.mux)
+	NewAuthorizationServer(resolver, credentials).Register(f.mux)
 	f.token = f.issueToken(t)
 	return f
 }
@@ -108,7 +108,8 @@ func (f *handlerFixture) do(method, target, authorization string, body string) *
 		r.Header.Set("Authorization", authorization)
 	}
 	w := httptest.NewRecorder()
-	f.mux.ServeHTTP(w, r)
+	base, _ := url.Parse("https://mesh.example")
+	baseurl.BaseURLMiddleware(base, f.mux).ServeHTTP(w, r)
 	return w
 }
 
@@ -202,9 +203,8 @@ func TestATokenFromAnUnreachableIssuerIsUnavailable(t *testing.T) {
 	stub.down.Store(true)
 	f.resolver.accessPoint.Issuers = []Issuer{{Issuer: "https://idp.example", JwksURL: stubURL}}
 	f.mux = http.NewServeMux()
-	base, _ := url.Parse("https://mesh.example")
 	credentials, _ := testCredentials(t)
-	NewResourceServer(f.resolver, NewVerifier(&http.Client{Transport: stub}, credentials), base, recordingAPI(&f.api)).Register(f.mux)
+	NewResourceServer(f.resolver, NewVerifier(&http.Client{Transport: stub}, credentials), recordingAPI(&f.api)).Register(f.mux)
 
 	token := issuerToken(t, private, map[string]any{"iss": "https://idp.example", "sub": "u1", "exp": time.Now().Add(time.Hour).Unix()})
 	w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft", "Bearer "+token, "")

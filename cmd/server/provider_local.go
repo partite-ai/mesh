@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -90,7 +89,6 @@ type localConfigProvider struct {
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
 	memoryService      *memory.Service
-	publicBaseURL      *url.URL
 }
 
 // newLocalConfigProvider returns the provider of a mesh configured locally.
@@ -110,7 +108,6 @@ func newLocalConfigProvider(
 	filestoreBackend filestore.Backend,
 	downloadLinkTTL time.Duration,
 	memorySettings memorySettings,
-	publicBaseURL *url.URL,
 ) (_ *localConfigProvider, err error) {
 	sealer, err := credentialSealer(credentialKeyProvider)
 	if err != nil {
@@ -169,7 +166,6 @@ func newLocalConfigProvider(
 		workspaceRegistry: workspaceRegistry,
 		downloadLinkTTL:   downloadLinkTTL,
 		memoryService:     memoryService,
-		publicBaseURL:     publicBaseURL,
 	}, nil
 }
 
@@ -365,7 +361,6 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.workspaceRegistry,
 		filetransfer.NewIssuer(fileTransferGrants, p.downloadLinkTTL),
 		p.memoryService,
-		p.publicBaseURL,
 		scopeChecker,
 	)
 	gqlSrv := handler.New(

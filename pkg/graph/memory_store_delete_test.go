@@ -35,7 +35,7 @@ func memoryTestResolver(t *testing.T) (*Resolver, *memory.Service, store.Store) 
 		t.Fatalf("open the memory service: %v", err)
 	}
 	t.Cleanup(func() { svc.Close() })
-	r := NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, svc, nil, &authz.AllowAllScopeChecker{})
+	r := NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, svc, &authz.AllowAllScopeChecker{})
 	return r, svc, memoryStore
 }
 

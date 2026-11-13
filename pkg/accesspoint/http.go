@@ -17,18 +17,6 @@ func AccessPointURL(baseURL *url.URL, accessPointID string) string {
 	return baseURL.JoinPath("access-points", accessPointID).String()
 }
 
-// publicBase is baseURL, or when it is nil the scheme and host of r.
-func publicBase(baseURL *url.URL, r *http.Request) *url.URL {
-	if baseURL != nil {
-		return baseURL
-	}
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	return &url.URL{Scheme: scheme, Host: r.Host}
-}
-
 // withAccessPoint runs fn in the context of the access point the request
 // names.
 func withAccessPoint(resolver Resolver, w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, accessPoint *AccessPoint)) {

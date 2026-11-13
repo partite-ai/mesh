@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -85,10 +86,12 @@ func serve(t *testing.T, rh RequestHandler, body string, header http.Header) (*h
 	}
 	rec := httptest.NewRecorder()
 	var input serializable.Value
-	rh.HandleRequest(rec, req, func(v serializable.Value) (conversation.Conversation, conversation.RequestID, error) {
-		input = v
-		return nil, "req-1", nil
-	})
+	baseurl.BaseURLMiddleware(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rh.HandleRequest(w, r, func(v serializable.Value) (conversation.Conversation, conversation.RequestID, error) {
+			input = v
+			return nil, "req-1", nil
+		})
+	})).ServeHTTP(rec, req)
 	return rec, input
 }
 
