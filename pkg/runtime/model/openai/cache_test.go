@@ -108,6 +108,11 @@ func TestTakesCacheBreakpoints(t *testing.T) {
 		"gpt-5-mini":   false,
 		"gpt-4.1":      false,
 		"o3":           false,
+
+		// A fine-tuned model caches like the model it was tuned from.
+		"ft:gpt-4o-2024-08-06:acme::Ab12":               false,
+		"ft:o4-mini-2025-04-16:acme::Ef56:ckpt-step-88": false,
+		"ft:gpt-5.6-2026-10-01:acme:support:Cd34":       true,
 	} {
 		if got := takesCacheBreakpoints(modelID); got != want {
 			t.Errorf("takesCacheBreakpoints(%q) = %v, want %v", modelID, got, want)

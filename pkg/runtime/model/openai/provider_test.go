@@ -17,11 +17,17 @@ import (
 )
 
 func TestTheCatalogKeepsChatModelsAndDropsTheRest(t *testing.T) {
-	keep := []string{"gpt-4.1", "gpt-5", "o3", "o4-mini", "o1-pro", "chatgpt-4o-latest"}
+	keep := []string{
+		"gpt-4.1", "gpt-5", "o3", "o4-mini", "o1-pro", "chatgpt-4o-latest",
+		// A fine-tuned model is kept as the model it was tuned from, whatever
+		// its suffix says.
+		"ft:gpt-4o-2024-08-06:acme::Ab12", "ft:gpt-4.1-2025-04-14:acme:image-tagger:Cd34",
+	}
 	drop := []string{
 		"gpt-4o-realtime-preview", "gpt-4o-audio-preview", "gpt-4o-transcribe", "gpt-4o-mini-tts",
 		"gpt-image-1", "gpt-4o-search-preview", "omni-moderation-latest", "text-embedding-3-small",
 		"gpt-3.5-turbo-instruct", "dall-e-3", "whisper-1", "babbage-002",
+		"ft:babbage-002:acme::Gh78",
 	}
 	for _, id := range keep {
 		if !isChatModel(id) {
@@ -86,6 +92,26 @@ func TestAReasoningModelListsBothDisplays(t *testing.T) {
 	}
 	if models[0].ThinkingTypes != nil {
 		t.Fatalf("types %#v, want nil: OpenAI takes no thinkingType", models[0].ThinkingTypes)
+	}
+}
+
+// A fine-tuned model reasons as the model it was tuned from, so one tuned
+// from a model that does not reason refuses a thinking display as its base
+// model does.
+func TestAFineTunedModelReasonsAsItsBaseModel(t *testing.T) {
+	for modelID, want := range map[string]bool{
+		"ft:gpt-4o-2024-08-06:acme::Ab12":               false,
+		"ft:gpt-4.1-2025-04-14:acme:support:Cd34":       false,
+		"ft:o4-mini-2025-04-16:acme::Ef56:ckpt-step-88": true,
+	} {
+		if got := isReasoningModel(modelID); got != want {
+			t.Errorf("isReasoningModel(%q) = %v, want %v", modelID, got, want)
+		}
+	}
+
+	tuned := &model.ProfileConfig{Model: "ft:gpt-4o-2024-08-06:acme::Ab12", ThinkingDisplay: optional.Of(thinkingDisplaySummarized)}
+	if err := (openAIProvider{}).ValidateProfile(tuned); err == nil {
+		t.Fatal("a model tuned from gpt-4o accepted a thinking display")
 	}
 }
 

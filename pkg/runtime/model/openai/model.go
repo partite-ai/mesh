@@ -249,6 +249,7 @@ var noCacheBreakpointModels = []string{
 }
 
 func takesCacheBreakpoints(modelID string) bool {
+	modelID = baseModelID(modelID)
 	if modelID == "gpt-5" {
 		return false
 	}

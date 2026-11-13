@@ -91,12 +91,26 @@ func (openAIProvider) ValidateProfile(profile *model.ProfileConfig) error {
 var nonReasoningModels = []string{"gpt-3", "gpt-4", "chatgpt-", "gpt-5-chat"}
 
 func isReasoningModel(modelID string) bool {
+	modelID = baseModelID(modelID)
 	for _, prefix := range nonReasoningModels {
 		if strings.HasPrefix(modelID, prefix) {
 			return false
 		}
 	}
 	return true
+}
+
+// baseModelID is the model a fine-tuned model was tuned from, which is what
+// it reasons, caches and is listed like. A fine-tuned ID is
+// ft:<base>:<organization>:<suffix>:<id>, with a checkpoint after that when it
+// names one. Any other ID is its own base.
+func baseModelID(modelID string) string {
+	tuned, ok := strings.CutPrefix(modelID, "ft:")
+	if !ok {
+		return modelID
+	}
+	base, _, _ := strings.Cut(tuned, ":")
+	return base
 }
 
 // clientOptions builds the options for a client. openai.NewClient first
