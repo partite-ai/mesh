@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -233,5 +234,38 @@ func TestAStreamEndsWhenItsConversationIsDeleted(t *testing.T) {
 	}
 	if _, more := <-results; more {
 		t.Fatal("the stream continued after its conversation was deleted")
+	}
+}
+
+// A conversation's active requests are found by their IDs alone, in the order
+// they were made, and a request that ended is left out.
+func TestActiveRequestIDsAreTheRequestsStillActive(t *testing.T) {
+	ctx := context.Background()
+	cs, txDB := setupStore(t)
+	conv, first := setupRequest(t, ctx, cs, txDB)
+	ids, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) ([]conversation.RequestID, error) {
+		second, err := cs.AddRequest(ctx, conv.InternalID, jsonValue(t, `{"q":"again"}`), nil)
+		if err != nil {
+			return nil, err
+		}
+		third, err := cs.AddRequest(ctx, conv.InternalID, jsonValue(t, `{"q":"and again"}`), nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := conv.CancelRequest(ctx, conversation.RequestID(second.ID.ExternalRepresentation())); err != nil {
+			return nil, err
+		}
+		active, err := conv.ActiveRequestIDs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		want := []conversation.RequestID{conversation.RequestID(first.ID.ExternalRepresentation()), conversation.RequestID(third.ID.ExternalRepresentation())}
+		if !slices.Equal(active, want) {
+			t.Errorf("active requests %v, want %v", active, want)
+		}
+		return active, nil
+	})
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("ActiveRequestIDs: %v, %v", ids, err)
 	}
 }

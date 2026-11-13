@@ -459,15 +459,11 @@ func aguiTaskOutput(raw json.RawMessage) (serializable.Value, error) {
 // taskRequest returns the active request of a conversation that holds a task,
 // or "" when none does.
 func taskRequest(ctx context.Context, convo *runtime.Conversation, taskID conversation.RequestOutputID) (conversation.RequestID, error) {
-	requests, err := convo.GetRequests(ctx)
+	active, err := convo.ActiveRequestIDs(ctx)
 	if err != nil {
 		return "", err
 	}
-	for _, req := range requests {
-		if req.Status != convdb.ConversationRequestStatusActive {
-			continue
-		}
-		requestID := conversation.RequestID(req.ID.ExternalRepresentation())
+	for _, requestID := range active {
 		_, err := convo.GetRequestOutput(ctx, requestID, taskID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -484,16 +480,12 @@ func taskRequest(ctx context.Context, convo *runtime.Conversation, taskID conver
 // returns the events that delete the surface of the task each request waits
 // on, so the client does not leave a form open that can no longer complete.
 func cancelActiveRequests(ctx context.Context, convo *runtime.Conversation) ([]aguiEvent, error) {
-	requests, err := convo.GetRequests(ctx)
+	active, err := convo.ActiveRequestIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var events []aguiEvent
-	for _, req := range requests {
-		if req.Status != convdb.ConversationRequestStatusActive {
-			continue
-		}
-		requestID := conversation.RequestID(req.ID.ExternalRepresentation())
+	for _, requestID := range active {
 		task, ok, err := shownOpenTask(ctx, convo, requestID)
 		if err != nil {
 			return nil, err

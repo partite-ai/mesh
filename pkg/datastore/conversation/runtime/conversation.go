@@ -54,6 +54,21 @@ func (c *Conversation) ID() string {
 	return c.InternalID.ExternalRepresentation()
 }
 
+// ActiveRequestIDs returns the IDs of the conversation's active requests, in
+// the order they were made. It reads nothing else of them, so a conversation
+// of many requests with large inputs costs no more than one of a few.
+func (c *Conversation) ActiveRequestIDs(ctx context.Context) ([]conversation.RequestID, error) {
+	active, err := c.conversationStore.conversationRequestQueries.FindRequestsOfConversationsWithStatus(ctx, []convdb.ConversationID{c.InternalID}, convdb.ConversationRequestStatusActive, convdb.LockModeNone)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]conversation.RequestID, len(active))
+	for i, request := range active {
+		ids[i] = conversation.RequestID(request.ID.ExternalRepresentation())
+	}
+	return ids, nil
+}
+
 func (c *Conversation) GetRequests(ctx context.Context) ([]*convdb.ConversationRequest, error) {
 	return c.conversationStore.GetConversationRequests(ctx, c.InternalID)
 }
