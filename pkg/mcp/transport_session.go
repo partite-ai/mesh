@@ -13,6 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 )
 
 // sessionTransport adapts an mcp-lite client session to ConnectionTransport.
@@ -119,8 +120,9 @@ func (s *sessionTransport) getTools(ctx context.Context) ([]*ToolDefinition, err
 		}
 
 		var tools []*ToolDefinition
+		var check externaltool.ToolListCheck
 		// The iterator follows nextCursor, so a server that pages its tool list
-		// is read in full.
+		// is read in full, and stopped once the list is over a limit.
 		for tool, err := range session.Tools(ctx, nil) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to list tools: %w", err)
@@ -128,6 +130,9 @@ func (s *sessionTransport) getTools(ctx context.Context) ([]*ToolDefinition, err
 			definition, err := toolDefinitionFromMCP(tool)
 			if err != nil {
 				return nil, err
+			}
+			if err := check.Add(definition.Name, definition.size()); err != nil {
+				return nil, fmt.Errorf("failed to list tools: %w", err)
 			}
 			tools = append(tools, definition)
 		}

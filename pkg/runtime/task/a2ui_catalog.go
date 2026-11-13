@@ -6,14 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/partite-ai/jsonschema-go/jsonschema"
 
-	"github.com/partite-ai/mesh/pkg/jsonschemacheck"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 )
 
 // a2uiBasicCatalogJSON is the A2UI v0.9 basic catalog,
@@ -35,8 +36,11 @@ type a2uiCatalog struct {
 	// document is the catalog definition as decoded JSON. Its refs point into
 	// it.
 	document map[string]any
-	// components are the schemas of the catalog's components, by name.
-	components map[string]*jsonschema.Resolved
+	// schema checks a component held as the only property of an object,
+	// named by its type. The schema's properties are the catalog's
+	// components, so the catalog is resolved once, however many components
+	// it has.
+	schema *jsonschema.Resolved
 }
 
 // catalog returns the form's catalog, or the basic catalog when it has none.
@@ -85,39 +89,27 @@ func parseA2UICatalog(raw []byte) (*a2uiCatalog, error) {
 		}
 	}
 	defs = relinkRefs(defs).(map[string]any)
-	whole := map[string]any{"$defs": defs}
-	if s, ok := document["$schema"]; ok {
-		whole["$schema"] = s
+	properties := make(map[string]any, len(components))
+	for name := range components {
+		properties[name] = map[string]any{"$ref": "#/$defs/" + escapePointerToken("components:"+name)}
 	}
-	b, err := json.Marshal(whole)
+	root := map[string]any{"$defs": defs, "properties": properties}
+	if s, ok := document["$schema"]; ok {
+		root["$schema"] = s
+	}
+	b, err := json.Marshal(root)
 	if err != nil {
 		return nil, err
 	}
-	if err := jsonschemacheck.CheckSafeToValidate(b); err != nil {
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(b, &schema); err != nil {
 		return nil, err
 	}
-
-	c := &a2uiCatalog{document: document, components: make(map[string]*jsonschema.Resolved, len(components))}
-	for name := range components {
-		root := map[string]any{"$defs": defs, "$ref": "#/$defs/" + escapePointerToken("components:"+name)}
-		if s, ok := document["$schema"]; ok {
-			root["$schema"] = s
-		}
-		b, err := json.Marshal(root)
-		if err != nil {
-			return nil, err
-		}
-		var schema jsonschema.Schema
-		if err := json.Unmarshal(b, &schema); err != nil {
-			return nil, fmt.Errorf("component %q: %w", name, err)
-		}
-		resolved, err := schema.Resolve(nil)
-		if err != nil {
-			return nil, fmt.Errorf("component %q: %w", name, err)
-		}
-		c.components[name] = resolved
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return nil, err
 	}
-	return c, nil
+	return &a2uiCatalog{document: document, schema: resolved}, nil
 }
 
 // checkLocalRefs checks that each ref in a catalog points into the catalog.
@@ -179,8 +171,8 @@ func relinkRefs(value any) any {
 // type.
 func (c *a2uiCatalog) validateComponent(component map[string]any) error {
 	name, _ := component["component"].(string)
-	schema, ok := c.components[name]
-	if !ok {
+	components, _ := c.document["components"].(map[string]any)
+	if _, ok := components[name]; !ok {
 		return fmt.Errorf("the catalog has no component %q", name)
 	}
 	// The validator does not name a property the schema does not allow.
@@ -200,8 +192,18 @@ func (c *a2uiCatalog) validateComponent(component map[string]any) error {
 	if err := json.Unmarshal(b, &instance); err != nil {
 		return err
 	}
-	if err := schema.Validate(instance); err != nil {
-		return schemaError(err)
+	err = c.schema.ValidateWith(map[string]any{name: instance}, &jsonschema.ValidateOptions{MaxSteps: messagetype.MaxValidationSteps, MaxDepth: messagetype.MaxValidationDepth})
+	switch {
+	case err != nil && !messagetype.CheckedAgainstSchema(err):
+		return fmt.Errorf("%s could not be checked against the catalog: %w", name, err)
+	case err != nil:
+		// The step into the property that holds the component is not a
+		// place in the component.
+		text := err.Error()
+		if rest, ok := strings.CutPrefix(text, "validating root: validating /properties/"+escapePointerToken(name)+": "); ok {
+			text = "validating root: " + rest
+		}
+		return schemaError(text)
 	}
 	return nil
 }
@@ -239,8 +241,8 @@ func (c *a2uiCatalog) componentProperties(component string) (map[string]bool, bo
 // schemaError rewrites a jsonschema-go validation error, which names the
 // schema locations it went through, to name the place in the component and
 // the reason: "at /text: is not a valid DynamicString".
-func schemaError(err error) error {
-	rest := strings.TrimPrefix(err.Error(), "validating root: ")
+func schemaError(text string) error {
+	rest := strings.TrimPrefix(text, "validating root: ")
 	var path []string
 	var previous, definition string
 	for {
@@ -315,46 +317,53 @@ func (c *a2uiCatalog) schemasAt(component string, tokens []string, branches bool
 	if !ok {
 		return nil
 	}
-	schemas := c.expandSchema(s, branches, 0)
+	schemas := c.expandSchemas([]map[string]any{s}, branches)
 	for _, token := range tokens {
 		var children []map[string]any
 		for _, s := range schemas {
-			for _, child := range schemaChildren(s, token) {
-				children = append(children, c.expandSchema(child, branches, 0)...)
-			}
+			children = append(children, schemaChildren(s, token)...)
 		}
-		schemas = children
+		schemas = c.expandSchemas(children, branches)
 	}
 	return schemas
 }
 
-// maxSchemaDepth bounds how far expandSchema follows refs, for catalogs whose
-// refs loop.
-const maxSchemaDepth = 32
-
-// expandSchema returns a schema and the schemas it is made of: the targets of
-// its refs, its allOf, and with branches, its oneOf and anyOf.
-func (c *a2uiCatalog) expandSchema(s map[string]any, branches bool, depth int) []map[string]any {
-	if depth > maxSchemaDepth {
-		return nil
-	}
-	out := []map[string]any{s}
-	if ref, ok := s["$ref"].(string); ok {
-		if target, ok := c.resolveRef(ref); ok {
-			out = append(out, c.expandSchema(target, branches, depth+1)...)
-		}
-	}
+// expandSchemas returns schemas and the schemas they are made of: the targets
+// of their refs, their allOf, and with branches, their oneOf and anyOf. Each
+// schema is in the result once, however many ways lead to it, so a catalog
+// whose refs loop, or name a schema many times, gives as many schemas as it
+// has.
+func (c *a2uiCatalog) expandSchemas(schemas []map[string]any, branches bool) []map[string]any {
 	keywords := []string{"allOf"}
 	if branches {
 		keywords = append(keywords, "oneOf", "anyOf")
 	}
-	for _, keyword := range keywords {
-		members, _ := s[keyword].([]any)
-		for _, m := range members {
-			if m, ok := m.(map[string]any); ok {
-				out = append(out, c.expandSchema(m, branches, depth+1)...)
+	var out []map[string]any
+	seen := map[uintptr]bool{}
+	var expand func(s map[string]any)
+	expand = func(s map[string]any) {
+		id := reflect.ValueOf(s).Pointer()
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, s)
+		if ref, ok := s["$ref"].(string); ok {
+			if target, ok := c.resolveRef(ref); ok {
+				expand(target)
 			}
 		}
+		for _, keyword := range keywords {
+			members, _ := s[keyword].([]any)
+			for _, m := range members {
+				if m, ok := m.(map[string]any); ok {
+					expand(m)
+				}
+			}
+		}
+	}
+	for _, s := range schemas {
+		expand(s)
 	}
 	return out
 }

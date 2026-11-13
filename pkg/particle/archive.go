@@ -7,6 +7,9 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
+	prt "github.com/partite-ai/particles/runtime"
 )
 
 const maxArtifactUncompressedSize = 256 << 20
@@ -39,4 +42,37 @@ func UnpackParticle(artifactBytes []byte) (fs.FS, error) {
 		total += f.UncompressedSize64
 	}
 	return zr, nil
+}
+
+// maxManifestBytes bounds a manifest, which is stored with its artifact and
+// read again each time the particle's tools are listed.
+const maxManifestBytes = 1 << 20
+
+// ReadManifest reads the manifest.json of an unpacked artifact, as its bytes
+// and as a manifest. It refuses a manifest larger than maxManifestBytes,
+// judged by its size in the archive before it is read, and a tool list over
+// the limits of externaltool.ToolListCheck.
+func ReadManifest(fsys fs.FS) ([]byte, prt.Manifest, error) {
+	info, err := fs.Stat(fsys, "manifest.json")
+	if err != nil {
+		return nil, prt.Manifest{}, fmt.Errorf("read manifest: %w", err)
+	}
+	if info.Size() > maxManifestBytes {
+		return nil, prt.Manifest{}, fmt.Errorf("the manifest is larger than %d bytes", maxManifestBytes)
+	}
+	raw, err := fs.ReadFile(fsys, "manifest.json")
+	if err != nil {
+		return nil, prt.Manifest{}, fmt.Errorf("read manifest: %w", err)
+	}
+	manifest, err := prt.ParseManifest(bytes.NewReader(raw))
+	if err != nil {
+		return nil, prt.Manifest{}, fmt.Errorf("manifest: %w", err)
+	}
+	var check externaltool.ToolListCheck
+	for _, tool := range manifest.Tools {
+		if err := check.Add(tool.Name, len(tool.Name)+len(tool.Description)+len(tool.InputSchema)+len(tool.OutputSchema)); err != nil {
+			return nil, prt.Manifest{}, fmt.Errorf("manifest: %w", err)
+		}
+	}
+	return raw, manifest, nil
 }

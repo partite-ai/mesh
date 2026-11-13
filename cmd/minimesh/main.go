@@ -12,7 +12,7 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/partite-ai/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 
 	"github.com/partite-ai/mesh/pkg/asset/memstore"

@@ -93,7 +93,8 @@ Content-Type: application/json
 
 `tools` is **required**. It is a `tools/list` result: what this relay can serve,
 exactly as the MCP server describes it. An empty list is a fine answer and says
-the relay serves nothing; omitting it is refused with **400**.
+the relay serves nothing; omitting it is refused with **400**. So is a list
+over the limits under [Limits](#limits): every tool needs a name.
 
 It is required because the declaration is the only thing that tells the engine
 what exists. The engine offers those tools to agents while the relay is
@@ -405,11 +406,11 @@ ended. A relay that wants affinity anyway owns every consequence of it.
 |---|---|
 | 200 | Session created, event stream opened, or a message delivered. |
 | 204 | Nothing to do, or the request was recorded. |
-| 400 | Malformed body, missing `tools`, or a lease out of range. |
+| 400 | Malformed body, missing `tools`, a tool list over the limits, or a lease out of range. |
 | 401 | The key was refused, or the session is gone. |
 | 403 | Stop. Do not create another session. |
 | 409 | This delivery is over. Stop working on it. |
-| 413 | The body is over 4 MiB. |
+| 413 | The body is over its limit. |
 | 429 | Back off for `Retry-After`, then continue. |
 | 500 | A fault in the engine. Retry. |
 
@@ -427,7 +428,10 @@ and any of them may arrive from any endpoint.
 
 | | |
 |---|---|
-| Session creation body | 4 MiB |
+| Session creation body | 1 MiB |
+| Tools in a declaration | 1,000 |
+| Tool name | 128 characters |
+| One tool's name, description and schemas | 64 KiB |
 | Answer body | 4 MiB |
 | Receipt | 1024 characters |
 | Lease | 1 second to 1 hour |

@@ -27,6 +27,12 @@ type ToolDefinition struct {
 	ResourceParameters map[string][]string
 }
 
+// size is how many bytes the definition's text and schemas are, as the tool
+// list limits count them.
+func (t *ToolDefinition) size() int {
+	return len(t.Name) + len(t.Title) + len(t.Description) + len(t.InputSchema) + len(t.OutputSchema) + len(t.Annotations.Title)
+}
+
 type ToolAnnotation struct {
 	// Human-readable title for the tool
 	Title string `json:"title,omitempty"`

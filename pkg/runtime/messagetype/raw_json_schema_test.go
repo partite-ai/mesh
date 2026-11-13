@@ -85,9 +85,31 @@ func TestASchemaFromAMapValidates(t *testing.T) {
 }
 
 // Validating against a schema that refers to itself without going into the
-// value would overflow the stack.
-func TestASchemaThatLoopsIsRefused(t *testing.T) {
-	if _, err := MessageTypeFromRawJSONSchema(json.RawMessage(`{"allOf":[{"$ref":"#"}]}`)); err == nil {
-		t.Error("a schema that loops was accepted")
+// value would overflow the stack, which ends the process. It is refused
+// instead.
+func TestAValueIsNotCheckedAgainstASchemaThatLoops(t *testing.T) {
+	mt, err := MessageTypeFromRawJSONSchema(json.RawMessage(`{"allOf":[{"$ref":"#"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mt.Validate(serializable.NewMap()); err == nil || !strings.Contains(err.Error(), "could not be checked") {
+		t.Errorf("got %v, want the value refused as not checkable", err)
+	}
+}
+
+// Each level of this schema applies the next twice, so checking a value takes
+// time exponential in how deep it is. A value 40 levels deep would take days;
+// checking stops instead.
+func TestAValueThatTakesTooLongToCheckIsRefused(t *testing.T) {
+	mt, err := MessageTypeFromRawJSONSchema(json.RawMessage(`{"$defs":{"X":{"type":"object","properties":{"a":{"allOf":[{"$ref":"#/$defs/X"},{"$ref":"#/$defs/X"}]}}}},"$ref":"#/$defs/X"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := serializable.NewMap()
+	for range 40 {
+		value = serializable.NewMap(serializable.ObjectProperty{Key: "a", Value: value})
+	}
+	if err := mt.Validate(value); err == nil || !strings.Contains(err.Error(), "could not be checked") {
+		t.Errorf("got %v, want the value refused as too long to check", err)
 	}
 }

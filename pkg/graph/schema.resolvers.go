@@ -3487,11 +3487,7 @@ func (r *mutationResolver) UploadParticleArtifact(ctx context.Context, bytes gra
 	if err != nil {
 		return nil, err
 	}
-	manifestBytes, err := fs.ReadFile(fsys, "manifest.json")
-	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-	manifest, err := prt.LoadManifest(fsys)
+	manifestBytes, manifest, err := particle.ReadManifest(fsys)
 	if err != nil {
 		return nil, err
 	}

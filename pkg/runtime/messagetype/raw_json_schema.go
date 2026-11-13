@@ -2,11 +2,11 @@ package messagetype
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
-	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/partite-ai/jsonschema-go/jsonschema"
 
-	"github.com/partite-ai/mesh/pkg/jsonschemacheck"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -40,7 +40,40 @@ func (r *rawJSONSchemaMessageType) Validate(value serializable.VMap) error {
 	if e.err != nil {
 		return fmt.Errorf("failed to encode value: %w", e.err)
 	}
-	if err := r.resolved.Validate(e.val); err != nil {
+	return validateAgainst(r.resolved, e.val)
+}
+
+// Bounds on validating a value against a schema, which may come from anyone
+// who configures a mesh or serves it tools.
+const (
+	// MaxValidationSteps bounds how many schemas one validation applies. Some
+	// schemas take time exponential in how deep the value is, such as one
+	// whose properties lead back to it twice through allOf. A million steps
+	// take about 0.15 s.
+	MaxValidationSteps = 1_000_000
+	// MaxValidationDepth bounds how deeply validation recurses. A schema that
+	// leads back to itself for the same value, such as {"$ref": "#"}, would
+	// otherwise recurse until the stack overflowed, which ends the process.
+	// Each level takes about 1.3 KB of stack, so this is 2 MB at most, and
+	// room for values nested a few hundred levels deep.
+	MaxValidationDepth = 1000
+)
+
+// CheckedAgainstSchema reports whether a validation error says something about
+// the value, and not that the value could not be checked within
+// MaxValidationSteps and MaxValidationDepth.
+func CheckedAgainstSchema(err error) bool {
+	return !errors.Is(err, jsonschema.ErrValidationStepLimit) && !errors.Is(err, jsonschema.ErrValidationDepthLimit)
+}
+
+// validateAgainst validates value against schema, within MaxValidationSteps
+// and MaxValidationDepth.
+func validateAgainst(schema *jsonschema.Resolved, value any) error {
+	err := schema.ValidateWith(value, &jsonschema.ValidateOptions{MaxSteps: MaxValidationSteps, MaxDepth: MaxValidationDepth})
+	switch {
+	case err != nil && !CheckedAgainstSchema(err):
+		return fmt.Errorf("the value could not be checked against the schema: %w", err)
+	case err != nil:
 		return fmt.Errorf("value does not match schema: %w", err)
 	}
 	return nil
@@ -54,9 +87,6 @@ func resolveJSONSchema(raw []byte) (*jsonschema.Resolved, error) {
 	var schema jsonschema.Schema
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, fmt.Errorf("failed to read schema: %w", err)
-	}
-	if err := jsonschemacheck.CheckSafeToValidate(raw); err != nil {
-		return nil, err
 	}
 	switch schema.Schema {
 	case "", draft07, draft07Secure, draft202012:

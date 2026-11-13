@@ -19,13 +19,13 @@ require (
 	github.com/codingconcepts/env v0.0.0-20240618133406-5b0845441187
 	github.com/go-test/deep v1.1.1
 	github.com/google/cel-go v0.29.0
-	github.com/google/jsonschema-go v0.4.3
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/iancoleman/strcase v0.3.0
 	github.com/klauspost/compress v1.19.1
 	github.com/lestrrat-go/jwx/v3 v3.1.1
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/openai/openai-go v1.12.0
+	github.com/partite-ai/jsonschema-go v0.0.0-20261113040213-a6d02b70ee40
 	github.com/partite-ai/mcp-lite v0.0.0-20261004050552-6db41744d075
 	github.com/partite-ai/mnemonic v0.0.0-20261112071743-5bdd4ba16460
 	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
@@ -85,6 +85,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
+	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/s2a-go v0.1.9 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.14 // indirect

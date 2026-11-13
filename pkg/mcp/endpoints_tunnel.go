@@ -16,6 +16,7 @@ import (
 	sdkjsonrpc "github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/optional"
 )
 
@@ -30,10 +31,10 @@ const defaultHeartbeatInterval = 15 * time.Second
 // can go wrong, and every one of these bodies is read into memory before anything
 // looks at it. Two of them are then stored.
 //
-// A declaration carries a whole tool list and a response may legitimately be a
-// document, so both get the same generous allowance.
+// A declaration carries a whole tool list, and is stored once for each of a
+// subscription's sessions. A response may legitimately be a document.
 const (
-	maxDeclarationBytes = 4 << 20
+	maxDeclarationBytes = 1 << 20
 	maxResponseBytes    = 4 << 20
 )
 
@@ -337,6 +338,12 @@ func (s *McpTunnelEndpoints) handleCreateSession(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Counted before any is read, so an oversized list costs nothing more.
+	if len(declaration.Tools.Tools) > externaltool.MaxTools {
+		http.Error(w, fmt.Sprintf("the session request has more than %d tools", externaltool.MaxTools), http.StatusBadRequest)
+		return
+	}
+	var check externaltool.ToolListCheck
 	tools := make([]*ToolDefinition, 0, len(declaration.Tools.Tools))
 	for _, raw := range declaration.Tools.Tools {
 		tool, err := decodeTool(raw)
@@ -349,6 +356,10 @@ func (s *McpTunnelEndpoints) handleCreateSession(w http.ResponseWriter, r *http.
 		if err != nil {
 			log.Info(r.Context(), "rejecting a declared tool", "error", err)
 			http.Error(w, "invalid tool definition", http.StatusBadRequest)
+			return
+		}
+		if err := check.Add(definition.Name, definition.size()); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		tools = append(tools, definition)

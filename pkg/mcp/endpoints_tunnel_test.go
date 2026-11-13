@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -790,6 +791,26 @@ func TestTunnelEndpointsRequireADeclaredToolList(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("got %d, want 400", resp.StatusCode)
+	}
+}
+
+// A declaration over the tool list limits is refused, before anything is
+// stored.
+func TestTunnelEndpointsRefuseAToolListOverTheLimits(t *testing.T) {
+	f := newTunnelEndpoints(t)
+
+	tooMany := `{"tools":{"tools":[` + strings.TrimSuffix(strings.Repeat(`{},`, externaltool.MaxTools+1), ",") + `]}}`
+	for name, body := range map[string]string{
+		"too many tools": tooMany,
+		"a tool unnamed": `{"tools":{"tools":[{}]}}`,
+		"a long name":    `{"tools":{"tools":[{"name":"` + strings.Repeat("a", externaltool.MaxToolNameLength+1) + `"}]}}`,
+		"a large tool":   `{"tools":{"tools":[{"name":"echo","description":"` + strings.Repeat("a", externaltool.MaxToolBytes) + `"}]}}`,
+	} {
+		resp := f.postSession(t, body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", name, resp.StatusCode)
+		}
 	}
 }
 

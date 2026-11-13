@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"hash/crc32"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/particle"
@@ -106,5 +107,35 @@ func TestUnpackParticle_AnEntryLargerThanItsHeaderFailsToRead(t *testing.T) {
 	}
 	if _, err := fs.ReadFile(fsys, "manifest.json"); err == nil {
 		t.Fatal("read more than the header's size")
+	}
+}
+
+// A manifest is refused when it is over its size, judged before it is read, or
+// when its tool list is over the limits.
+func TestReadManifestRefusesAManifestOverTheLimits(t *testing.T) {
+	raw := buildZip(t, map[string][]byte{"manifest.json": []byte(`{"name":"hi","version":"1.0.0","tools":[{"name":"t","inputSchema":{"type":"object"}}]}`)})
+	fsys, err := particle.UnpackParticle(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, manifest, err := particle.ReadManifest(fsys); err != nil || len(manifest.Tools) != 1 {
+		t.Fatalf("read %d tools, %v; want 1", len(manifest.Tools), err)
+	}
+
+	// The header claims more than the limit; the data is never read.
+	oversized, err := particle.UnpackParticle(rawZip(t, "manifest.json", 1<<20+1, []byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := particle.ReadManifest(oversized); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("an oversized manifest: %v, want refused", err)
+	}
+
+	unnamed, err := particle.UnpackParticle(buildZip(t, map[string][]byte{"manifest.json": []byte(`{"name":"hi","version":"1.0.0","tools":[{}]}`)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := particle.ReadManifest(unnamed); err == nil {
+		t.Error("a manifest with an unnamed tool was accepted")
 	}
 }

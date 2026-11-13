@@ -11,6 +11,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/errors"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -53,6 +54,8 @@ type fakeMCPServer struct {
 	badToolResult bool
 	// oversizeToolList makes tools/list answer with more than maxResponseBody.
 	oversizeToolList bool
+	// toolCount, when set, makes tools/list answer with that many tools.
+	toolCount int
 }
 
 type recordedRequest struct {
@@ -151,6 +154,13 @@ func (f *fakeMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result = `{"tools":[{"name":"echo","title":"Echo","description":"echoes","inputSchema":{"type":"object"}}]}`
 		if f.oversizeToolList {
 			result = `{"tools":[{"name":"echo","description":"` + strings.Repeat("x", maxResponseBody) + `","inputSchema":{"type":"object"}}]}`
+		}
+		if f.toolCount > 0 {
+			tools := make([]string, f.toolCount)
+			for i := range tools {
+				tools[i] = fmt.Sprintf(`{"name":"t%d","inputSchema":{"type":"object"}}`, i)
+			}
+			result = `{"tools":[` + strings.Join(tools, ",") + `]}`
 		}
 	case "tools/call":
 		if f.badToolResult {
@@ -799,6 +809,21 @@ func TestAnOversizeToolListFails(t *testing.T) {
 	}
 	if tools, err := session.getTools(context.Background()); err == nil {
 		t.Fatalf("listed %d tools from an oversize answer", len(tools))
+	}
+}
+
+// A tool list over the limits fails the listing rather than being held.
+func TestAToolListOverTheLimitsFails(t *testing.T) {
+	for _, count := range []int{externaltool.MaxTools, externaltool.MaxTools + 1} {
+		conn, _ := newTestConnection(t, &fakeMCPServer{negotiatedVersion: "2025-11-25", toolCount: count})
+		session, err := openTransport(context.Background(), conn, nil)
+		if err != nil {
+			t.Fatalf("openTransport: %v", err)
+		}
+		tools, err := session.getTools(context.Background())
+		if over := count > externaltool.MaxTools; over != (err != nil) {
+			t.Errorf("%d tools: listed %d, %v", count, len(tools), err)
+		}
 	}
 }
 

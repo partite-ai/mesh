@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/partite-ai/jsonschema-go/jsonschema"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -66,10 +66,7 @@ func (j *jsonSchemaMessageType) Validate(value serializable.VMap) error {
 	if e.err != nil {
 		return fmt.Errorf("failed to encode value: %w", e.err)
 	}
-	if err := j.resolved.Validate(e.val); err != nil {
-		return fmt.Errorf("value does not match schema: %w", err)
-	}
-	return nil
+	return validateAgainst(j.resolved, e.val)
 }
 
 func (j *jsonSchemaMessageType) EncodeJSONSchema() map[string]any {

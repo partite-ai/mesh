@@ -264,7 +264,7 @@ func TestValidateA2UIFormCustomCatalog(t *testing.T) {
 			catalog: `{"catalogId": "https://example.com/catalog.json", "components": {"FancyConfirm": {
 			  "allOf": [{"$ref": "#/components/FancyConfirm"}]}}}`,
 			components: `[{"id": "root", "component": "FancyConfirm"}]`,
-			wantErr:    `catalog: the schema at "/$defs/components:FancyConfirm" applies to the same value again without going into a property or an item`,
+			wantErr:    `component "root": FancyConfirm could not be checked against the catalog: validation depth limit exceeded: validating the value goes more than 1000 schemas deep`,
 		},
 	}
 	for _, tt := range tests {
