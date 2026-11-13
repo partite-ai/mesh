@@ -387,7 +387,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 	gqlSrv.Use(extension.Introspection{})
 	gqlSrv.SetParserTokenLimit(graph.MaxQueryTokens)
-	gqlSrv.Use(extension.FixedComplexityLimit(graph.MaxQueryComplexity))
+	gqlSrv.Use(graph.OperationValueLimit{Limit: graph.MaxOperationValues})
 
 	gqlSrv.SetErrorPresenter(func(ctx context.Context, err error) *gqlerror.Error {
 		gqe := graphql.DefaultErrorPresenter(ctx, err)
@@ -420,7 +420,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	gqlSrv.AroundRootFields(graph.RootFieldTransactions(p.db))
 
-	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(graph.LimitRequestBody(gqlSrv)))
+	mux.Handle("POST /graphql", baseurl.BaseURLMiddleware(graph.LimitRequestDuration(graph.LimitRequestBody(gqlSrv))))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
 

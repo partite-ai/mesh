@@ -186,6 +186,9 @@ func PaginatedQuery[T, C, E any](ctx context.Context, adapter PaginatedQueryAdap
 }
 
 func OrderByDefaultPaginatedQuery[T, C, E any](ctx context.Context, adapter OrderByDefaultPaginatedQueryAdapter[T, C, E], count int, cursor *C, order model.Order) (*PaginatedConnection[E], error) {
+	if err := CheckPageSize(count); err != nil {
+		return nil, err
+	}
 	fields := graphql.CollectAllFields(ctx)
 
 	var conn PaginatedConnection[E]

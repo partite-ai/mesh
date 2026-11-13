@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
@@ -23,10 +24,14 @@ const (
 	// MaxQueryTokens bounds the tokens of a query document.
 	MaxQueryTokens = 15000
 
-	// MaxQueryComplexity bounds the fields an operation selects. Each field
-	// counts once, and so does each alias of one. The largest operation the
-	// CLI and the Terraform provider send counts 68.
-	MaxQueryComplexity = 500
+	// MaxOperationValues bounds the values one operation outputs, as
+	// OperationValueLimit counts them. The largest operations the web UI, the
+	// CLI and the Terraform provider send come to about 120,000 at pages of
+	// 1000.
+	MaxOperationValues = 250_000
+
+	// MaxRequestDuration bounds how long the server works on one request.
+	MaxRequestDuration = 60 * time.Second
 
 	// MaxConcurrentRootFields is the most root fields of one operation that
 	// run at once.
@@ -66,6 +71,17 @@ func LimitRequestBody(next http.Handler) http.Handler {
 			r.Body = io.NopCloser(bytes.NewReader(data))
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// LimitRequestDuration ends a request's context after MaxRequestDuration.
+// The transaction of each root field runs in that context, so its database
+// work stops with it.
+func LimitRequestDuration(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), MaxRequestDuration)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

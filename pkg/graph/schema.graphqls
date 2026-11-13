@@ -23,6 +23,13 @@ with no transaction either.
 """
 directive @preparedOperation on FIELD_DEFINITION
 
+"""
+How many values the field counts as, in place of 1, toward the most values
+one operation may output. A field that loads much more than it returns counts
+as more. An operation that goes over the limit is stopped with an error.
+"""
+directive @cost(weight: Int!) on FIELD_DEFINITION
+
 scalar Time @jsonSchema(schema: { type: "string", format: "date-time" })
 scalar SerializableType @jsonSchema(schemaRef: PARTITE_VALUE_SCHEMA)
 scalar SerializableTMap @jsonSchema(schemaRef: PARTITE_OBJECT_SCHEMA)
@@ -1387,7 +1394,7 @@ type Trace
   createdAt: Time!
 
   meshSnapshot: MeshSnapshot!
-  requests: [TraceRequest!]!
+  requests: [TraceRequest!]! @cost(weight: 100)
   resources: [Resource!]!
 }
 
