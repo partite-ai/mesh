@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -244,5 +247,198 @@ func TestIssuerKeySetIsFetchedAgainForANewKey(t *testing.T) {
 	}
 	if fetches.Load() != 2 {
 		t.Fatalf("fetches = %d, want 2", fetches.Load())
+	}
+}
+
+// publicKeyAs returns the public key of private under another kid, or with
+// none when kid is empty.
+func publicKeyAs(t *testing.T, private jwk.Key, kid string) jwk.Key {
+	t.Helper()
+	public, err := private.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kid == "" {
+		if err := public.Remove(jwk.KeyIDKey); err != nil {
+			t.Fatal(err)
+		}
+		return public
+	}
+	if err := public.Set(jwk.KeyIDKey, kid); err != nil {
+		t.Fatal(err)
+	}
+	return public
+}
+
+// keySetJSON encodes keys as a key set.
+func keySetJSON(t *testing.T, keys ...jwk.Key) json.RawMessage {
+	t.Helper()
+	set := jwk.NewSet()
+	for _, key := range keys {
+		if err := set.AddKey(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	encoded, err := json.Marshal(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+// A token that names its key is checked against that key alone, so one that
+// names another key of the set, or a key the set lacks, is refused. A token
+// that names none is checked against every key of a small set only.
+func TestATokenIsCheckedAgainstTheKeyItNames(t *testing.T) {
+	signer, _ := rsaKeys(t, "signer")
+	other, _ := rsaKeys(t, "other")
+	claims := map[string]any{"iss": "https://idp.example", "sub": "alice", "exp": epoch.Add(time.Hour)}
+	verifier := NewVerifier(http.DefaultClient, nil)
+	verify := func(jwks json.RawMessage, key jwk.Key) error {
+		_, err := verifier.Verify(context.Background(), []Issuer{{Issuer: "https://idp.example", JWKS: jwks}}, issuerToken(t, key, claims), epoch)
+		return err
+	}
+
+	// A set of many keys, the signer's among them.
+	many := []jwk.Key{publicKeyAs(t, signer, "signer"), publicKeyAs(t, other, "other")}
+	for i := range maxKeysTriedWithoutKid {
+		many = append(many, publicKeyAs(t, other, fmt.Sprintf("decoy-%d", i)))
+	}
+	if err := verify(keySetJSON(t, many...), signer); err != nil {
+		t.Errorf("a token naming its key in a large set: %v", err)
+	}
+
+	signerNamedOther, err := signer.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := signerNamedOther.Set(jwk.KeyIDKey, "other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(keySetJSON(t, publicKeyAs(t, signer, "signer"), publicKeyAs(t, other, "other")), signerNamedOther); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("a token naming another key of the set: err = %v, want ErrInvalidToken", err)
+	}
+
+	signerNamedMissing, err := signer.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := signerNamedMissing.Set(jwk.KeyIDKey, "missing"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(keySetJSON(t, publicKeyAs(t, signer, "signer")), signerNamedMissing); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("a token naming a key the set lacks: err = %v, want ErrInvalidToken", err)
+	}
+
+	unnamed, err := signer.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unnamed.Remove(jwk.KeyIDKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(keySetJSON(t, publicKeyAs(t, other, "other"), publicKeyAs(t, signer, "")), unnamed); err != nil {
+		t.Errorf("a token naming no key in a small set: %v", err)
+	}
+	if err := verify(keySetJSON(t, many...), unnamed); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("a token naming no key in a set of %d: err = %v, want ErrInvalidToken", len(many), err)
+	}
+}
+
+// An inline key set is bounded when it is saved, and one stored before the
+// bound is refused when a token is checked, before it is parsed.
+func TestInlineKeySetsAreBounded(t *testing.T) {
+	signer, _ := rsaKeys(t, "signer")
+	keys := make([]jwk.Key, 0, maxInlineKeySetKeys+1)
+	for i := range maxInlineKeySetKeys + 1 {
+		keys = append(keys, publicKeyAs(t, signer, fmt.Sprintf("k%d", i)))
+	}
+	if err := CheckInlineKeySet(keySetJSON(t, keys[:maxInlineKeySetKeys]...)); err != nil {
+		t.Errorf("a set of %d keys: %v", maxInlineKeySetKeys, err)
+	}
+	if err := CheckInlineKeySet(keySetJSON(t, keys...)); err == nil {
+		t.Errorf("a set of %d keys was accepted", len(keys))
+	}
+	if err := CheckInlineKeySet([]byte(`{"keys":[]}`)); err == nil {
+		t.Error("an empty set was accepted")
+	}
+	// A set of one good key, made larger than the bound by a field of its key.
+	paddedKey := publicKeyAs(t, signer, "signer")
+	if err := paddedKey.Set("x-pad", strings.Repeat("x", maxInlineKeySetBytes)); err != nil {
+		t.Fatal(err)
+	}
+	padded := keySetJSON(t, paddedKey)
+	if err := CheckInlineKeySet(padded); err == nil {
+		t.Error("a set over the size bound was accepted")
+	}
+
+	claims := map[string]any{"iss": "https://idp.example", "sub": "alice", "exp": epoch.Add(time.Hour)}
+	_, err := NewVerifier(http.DefaultClient, nil).Verify(context.Background(), []Issuer{{Issuer: "https://idp.example", JWKS: padded}}, issuerToken(t, signer, claims), epoch)
+	if !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("a stored set over the size bound: err = %v, want ErrInvalidToken", err)
+	}
+}
+
+// oversizedRSAKey is a public RSA key over maxRSAKeyBits, named kid, or with
+// no kid when kid is empty. Its modulus is random: nothing is signed with it.
+func oversizedRSAKey(t *testing.T, kid string) jwk.Key {
+	t.Helper()
+	n := make([]byte, (maxRSAKeyBits+64)/8)
+	if _, err := rand.Read(n); err != nil {
+		t.Fatal(err)
+	}
+	n[0] |= 0x80
+	fields := map[string]string{"kty": "RSA", "n": base64.RawURLEncoding.EncodeToString(n), "e": "AQAB"}
+	if kid != "" {
+		fields["kid"] = kid
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := jwk.ParseKey(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// An RSA key over the size bound is refused when a key set is saved, and
+// checks no token: a token naming it is refused, and a token naming no key is
+// checked against the other keys of the set.
+func TestOversizedRSAKeysCheckNoToken(t *testing.T) {
+	signer, _ := rsaKeys(t, "signer")
+	if err := CheckInlineKeySet(keySetJSON(t, publicKeyAs(t, signer, "signer"), oversizedRSAKey(t, "big"))); err == nil {
+		t.Error("a set with an oversized RSA key was accepted")
+	}
+
+	claims := map[string]any{"iss": "https://idp.example", "sub": "alice", "exp": epoch.Add(time.Hour)}
+	verifier := NewVerifier(http.DefaultClient, nil)
+	verify := func(jwks json.RawMessage, key jwk.Key) error {
+		_, err := verifier.Verify(context.Background(), []Issuer{{Issuer: "https://idp.example", JWKS: jwks}}, issuerToken(t, key, claims), epoch)
+		return err
+	}
+
+	namingBig, err := signer.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := namingBig.Set(jwk.KeyIDKey, "big"); err != nil {
+		t.Fatal(err)
+	}
+	err = verify(keySetJSON(t, oversizedRSAKey(t, "big")), namingBig)
+	if !errors.Is(err, ErrInvalidToken) || !strings.Contains(err.Error(), "over 8192 bits") {
+		t.Errorf("a token naming an oversized key: err = %v, want it refused for the key's size", err)
+	}
+
+	unnamed, err := signer.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unnamed.Remove(jwk.KeyIDKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(keySetJSON(t, oversizedRSAKey(t, ""), publicKeyAs(t, signer, "")), unnamed); err != nil {
+		t.Errorf("a token naming no key, with an oversized key in the set: %v", err)
 	}
 }

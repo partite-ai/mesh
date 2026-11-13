@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
-	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -88,9 +87,8 @@ func (r *Resolver) setAccessPointIssuers(ctx context.Context, id configuration.A
 			if err != nil {
 				return err
 			}
-			set, err := jwk.Parse(encoded)
-			if err != nil || set.Len() == 0 {
-				return validationError("jwks must be a JSON Web Key Set with at least one key")
+			if err := accesspoint.CheckInlineKeySet(encoded); err != nil {
+				return validationError("%s", err.Error())
 			}
 			storedJWKS = optional.Of(json.RawMessage(encoded))
 		}

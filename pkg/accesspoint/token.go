@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,6 +32,58 @@ var ErrIssuerUnreachable = errors.New("the token's issuer can't be reached")
 // ReservedClaims are set by mesh on the tokens it issues, so a client's claims
 // may not name them.
 var ReservedClaims = []string{"iss", "sub", "aud", "exp", "nbf", "iat", "jti"}
+
+// maxKeysTriedWithoutKid is the most keys a token that names none is checked
+// against. Checking a signature costs, so a token with no kid is refused when
+// its issuer has more keys than this; one that names its key is checked
+// against that key alone.
+const maxKeysTriedWithoutKid = 16
+
+// maxInlineKeySetKeys and maxInlineKeySetBytes bound a key set given inline
+// for an issuer. An inline set is parsed on every request, and issuers have a
+// few keys.
+const (
+	maxInlineKeySetKeys  = 16
+	maxInlineKeySetBytes = 64 * 1024
+)
+
+// maxRSAKeyBits is the largest RSA modulus a key that checks tokens may have.
+// Checking a signature costs more the larger the key, and issuers use keys of
+// 2048 to 4096 bits. Go refuses a public exponent over 2^31-1 itself.
+const maxRSAKeyBits = 8192
+
+// rsaKeyTooLarge reports whether key is an RSA key with a modulus over
+// maxRSAKeyBits.
+func rsaKeyTooLarge(key jwk.Key) bool {
+	rsaKey, ok := key.(interface{ N() ([]byte, bool) })
+	if !ok {
+		return false
+	}
+	n, _ := rsaKey.N()
+	return new(big.Int).SetBytes(n).BitLen() > maxRSAKeyBits
+}
+
+// CheckInlineKeySet reports whether encoded is a key set an issuer may be
+// given inline: a JSON Web Key Set with at least one key and no more than the
+// bounds allow.
+func CheckInlineKeySet(encoded []byte) error {
+	if len(encoded) > maxInlineKeySetBytes {
+		return fmt.Errorf("jwks must be at most %d KB", maxInlineKeySetBytes/1024)
+	}
+	set, err := jwk.Parse(encoded)
+	if err != nil || set.Len() == 0 {
+		return errors.New("jwks must be a JSON Web Key Set with at least one key")
+	}
+	if set.Len() > maxInlineKeySetKeys {
+		return fmt.Errorf("jwks may have at most %d keys", maxInlineKeySetKeys)
+	}
+	for i := range set.Len() {
+		if key, _ := set.Key(i); rsaKeyTooLarge(key) {
+			return fmt.Errorf("jwks may have RSA keys of at most %d bits", maxRSAKeyBits)
+		}
+	}
+	return nil
+}
 
 // Caller is who a checked token says is calling.
 type Caller struct {
@@ -118,13 +171,43 @@ func (v *Verifier) Verify(ctx context.Context, issuers []Issuer, token string, n
 		return nil, fmt.Errorf("%w: issuer %q is not trusted", ErrInvalidToken, iss)
 	}
 	issuer := issuers[i]
-	set, err := v.keySet(ctx, issuer, tokenKeyID(token), now)
+	kid := tokenKeyID(token)
+	set, err := v.keySet(ctx, issuer, kid, now)
 	if err != nil {
 		return nil, err
 	}
+	// A token that names its key is checked against that key alone, and one
+	// that names none against every key of a small set. A key too large to
+	// check cheaply checks no token.
+	candidates := jwk.NewSet()
+	if kid != "" {
+		key, ok := set.LookupKeyID(kid)
+		if !ok {
+			return nil, fmt.Errorf("%w: issuer %q has no key %q", ErrInvalidToken, iss, kid)
+		}
+		if rsaKeyTooLarge(key) {
+			return nil, fmt.Errorf("%w: key %q of issuer %q is an RSA key over %d bits", ErrInvalidToken, kid, iss, maxRSAKeyBits)
+		}
+		if err := candidates.AddKey(key); err != nil {
+			return nil, err
+		}
+	} else {
+		if set.Len() > maxKeysTriedWithoutKid {
+			return nil, fmt.Errorf("%w: the token names no key, and issuer %q has more than %d", ErrInvalidToken, iss, maxKeysTriedWithoutKid)
+		}
+		for i := range set.Len() {
+			key, _ := set.Key(i)
+			if rsaKeyTooLarge(key) {
+				continue
+			}
+			if err := candidates.AddKey(key); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	verified, err := jwt.Parse([]byte(token),
-		jwt.WithKeySet(set, jws.WithInferAlgorithmFromKey(true), jws.WithRequireKid(false)),
+		jwt.WithKeySet(candidates, jws.WithInferAlgorithmFromKey(true), jws.WithRequireKid(false)),
 		jwt.WithValidate(true),
 		jwt.WithIssuer(iss),
 		jwt.WithRequiredClaim(jwt.ExpirationKey),
@@ -174,6 +257,11 @@ func (v *Verifier) keySet(ctx context.Context, issuer Issuer, kid string, now ti
 		}
 		return set, nil
 	default:
+		// A set saved before inline sets were bounded is refused before it is
+		// parsed, since it is parsed on every request.
+		if len(issuer.JWKS) > maxInlineKeySetBytes {
+			return nil, fmt.Errorf("%w: issuer %q has an inline key set over %d KB", ErrInvalidToken, issuer.Issuer, maxInlineKeySetBytes/1024)
+		}
 		return jwk.Parse(issuer.JWKS)
 	}
 }
