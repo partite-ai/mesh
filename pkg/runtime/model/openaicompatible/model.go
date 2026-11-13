@@ -192,6 +192,17 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		return nil, model.NewProviderError(errors.New("model replied with no answer"))
 	}
 
+	// An answer the model did not finish is not taken, whatever it holds:
+	// tool arguments or structured output cut short do not parse, and text
+	// cut short is not the answer the model meant to give. Neither is
+	// transient, because asking again gets the same answer.
+	switch reason := resp.Choices[0].FinishReason; reason {
+	case "length":
+		return nil, fmt.Errorf("the model did not finish its answer: finish reason %s: %w", reason, model.ErrOutputTokenLimit)
+	case "content_filter":
+		return nil, fmt.Errorf("the model did not finish its answer: finish reason %s", reason)
+	}
+
 	if request.OutputSchema != nil && len(resp.Choices[0].Message.ToolCalls) == 0 {
 		value, err := serializable.ReadJSON(strings.NewReader(resp.Choices[0].Message.Content))
 		if err != nil {

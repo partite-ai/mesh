@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -304,25 +305,42 @@ func TestAStructuredAnswerIsReadFromText(t *testing.T) {
 	}
 }
 
-func TestAStructuredAnswerThatStopsEarlyIsAnError(t *testing.T) {
-	cases := []struct {
-		stopReason string
+// An answer the model did not finish is an error whatever it holds, with or
+// without an output schema, so a tool call cut short is never run and cut
+// text is never taken as the answer. Only the token limit wraps
+// ErrOutputTokenLimit, because a larger limit does not help a filtered
+// answer. None is a ProviderError, because asking again gets the same answer.
+func TestAnUnfinishedAnswerIsAnError(t *testing.T) {
+	contents := map[string]string{
+		"text":     `[{"text":"{\"answer\":\"te"}]`,
+		"tool use": `[{"toolUse":{"toolUseId":"t1","name":"lookup","input":{}}}]`,
+	}
+	stops := []struct {
+		reason     string
 		tokenLimit bool
 	}{
 		{"max_tokens", true},
 		{"content_filtered", false},
 		{"guardrail_intervened", false},
+		{"model_context_window_exceeded", false},
 	}
-	for _, tc := range cases {
-		t.Run(tc.stopReason, func(t *testing.T) {
-			_, err := answerStructured(t, `{"answer":"te`, tc.stopReason)
-			var providerErr *model.ProviderError
-			if err == nil || errors.As(err, &providerErr) || errors.Is(err, model.ErrOutputTokenLimit) != tc.tokenLimit {
-				t.Fatalf("got %v (%T), want a plain error, token limit = %v", err, err, tc.tokenLimit)
+	for name, content := range contents {
+		for _, stop := range stops {
+			for _, schema := range []model.ToolSchema{nil, answerSchema} {
+				t.Run(name+"/"+stop.reason+"/"+strconv.FormatBool(schema != nil), func(t *testing.T) {
+					answer := `{"output":{"message":{"role":"assistant","content":` + content + `}},"stopReason":"` + stop.reason + `","usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`
+					p, _ := converseServer(t, answer)
+					m := newTestModel(t, p, &model.ProfileConfig{Model: novaID}, model.ModelOptions{})
+					parts, err := m.HandleRequest(context.Background(), &model.Request{Parts: []model.MessagePart{hello()}, OutputSchema: schema})
+					var providerErr *model.ProviderError
+					if err == nil || parts != nil || errors.As(err, &providerErr) || errors.Is(err, model.ErrOutputTokenLimit) != stop.tokenLimit {
+						t.Fatalf("got %#v, %v (%T), want a plain error, token limit = %v", parts, err, err, stop.tokenLimit)
+					}
+					if !strings.Contains(err.Error(), stop.reason) {
+						t.Errorf("error %q does not name the stop reason", err)
+					}
+				})
 			}
-			if !tc.tokenLimit && !strings.Contains(err.Error(), tc.stopReason) {
-				t.Errorf("error %q does not name the stop reason", err)
-			}
-		})
+		}
 	}
 }

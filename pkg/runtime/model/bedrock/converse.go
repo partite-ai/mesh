@@ -62,14 +62,23 @@ func (m *converseModel) HandleRequest(ctx context.Context, request *model.Reques
 		return nil, awsError(err)
 	}
 	trace.SetModelUsage(ctx, model.CompleteModelUsage(ctx, m.options, converseUsage(output, m.profile.Model)))
+
+	// An answer the model did not finish is not taken, whatever it holds: a
+	// tool call cut short has incomplete input, and text cut short is not the
+	// answer the model meant to give. A filtered answer does not wrap
+	// ErrOutputTokenLimit, because a larger limit does not help.
+	switch output.StopReason {
+	case types.StopReasonMaxTokens:
+		return nil, fmt.Errorf("the model did not finish its answer: stop reason %s: %w", output.StopReason, model.ErrOutputTokenLimit)
+	case types.StopReasonContentFiltered, types.StopReasonGuardrailIntervened, types.StopReasonModelContextWindowExceeded:
+		return nil, fmt.Errorf("the model did not finish its answer: stop reason %s", output.StopReason)
+	}
+
 	parts, err := m.responseParts(output)
 	if err != nil {
 		return nil, err
 	}
 	if request.OutputSchema != nil && !callsTool(parts) {
-		if err := structuredStopError(output.StopReason); err != nil {
-			return nil, err
-		}
 		return structuredAnswer(parts)
 	}
 	return parts, nil
@@ -102,19 +111,6 @@ func callsTool(parts []model.ModelResponsePart) bool {
 		}
 	}
 	return false
-}
-
-// structuredStopError reports a stop reason that leaves no complete structured
-// answer. A filtered answer does not wrap ErrOutputTokenLimit, because a new
-// try does not help.
-func structuredStopError(reason types.StopReason) error {
-	switch reason {
-	case types.StopReasonMaxTokens:
-		return fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s: %w", reason, model.ErrOutputTokenLimit)
-	case types.StopReasonContentFiltered, types.StopReasonGuardrailIntervened:
-		return fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s", reason)
-	}
-	return nil
 }
 
 // structuredAnswer reads the text of an answer to a request with an output

@@ -178,6 +178,16 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 		return nil, fmt.Errorf("error streaming response: %w", err)
 	}
 
+	// An answer the model did not finish is not taken, whatever it holds: a
+	// tool call cut short arrives with no arguments, and text cut short is
+	// not the answer the model meant to give.
+	switch message.StopReason {
+	case anthropic.StopReasonMaxTokens:
+		return nil, fmt.Errorf("the model did not finish its answer: stop reason %s: %w", message.StopReason, model.ErrOutputTokenLimit)
+	case anthropic.StopReasonRefusal, anthropic.StopReasonModelContextWindowExceeded:
+		return nil, fmt.Errorf("the model did not finish its answer: stop reason %s", message.StopReason)
+	}
+
 	if request.OutputSchema != nil && message.StopReason != anthropic.StopReasonToolUse {
 		part, err := structuredOutputOf(message)
 		if err != nil {
@@ -235,15 +245,8 @@ func (m *AnthropicModel) HandleRequest(ctx context.Context, request *model.Reque
 }
 
 // structuredOutputOf reads the answer of a request that named an output schema.
-// The answer is the text of the message. A message that stopped for a refusal
-// or at the token limit may not hold the whole answer, so it did not answer.
+// The answer is the text of the message.
 func structuredOutputOf(message anthropic.Message) (model.ModelResponsePart, error) {
-	switch message.StopReason {
-	case anthropic.StopReasonMaxTokens:
-		return nil, fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s: %w", message.StopReason, model.ErrOutputTokenLimit)
-	case anthropic.StopReasonRefusal:
-		return nil, fmt.Errorf("model returned no answer in the shape the request asked for: stop reason %s", message.StopReason)
-	}
 	var text strings.Builder
 	for _, content := range message.Content {
 		if content.Type == "text" {
