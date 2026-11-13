@@ -23,17 +23,25 @@ const (
 )
 
 // credentialSealer returns the sealer of a local mesh's credentials, with the
-// key from keyProvider.
+// key from keyProvider. It opens a secret with the scheme it was sealed with,
+// so secrets stored under the other provider stay readable. A mesh set to none
+// never touches the keychain, so it refuses a secret the keychain sealed and
+// says so.
 func credentialSealer(keyProvider string) (credential.Sealer, error) {
+	plaintextScheme := credential.SealingScheme{Name: "plaintext", SealedWith: credential.PlaintextSealed, Sealer: prtsqlite.PlaintextSealer{}}
+	// A secret the keychain sealed has no marker, so its scheme is last and
+	// takes what the others do not.
+	keychainScheme := credential.SealingScheme{Name: "keychain", SealedWith: func([]byte) bool { return true }}
 	switch keyProvider {
 	case "keychain":
 		keyring, err := prtsqlite.NewKeyringSealer(credentialKeychainService, credentialKeychainName)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the credential key from the keychain (set CREDENTIAL_KEY_PROVIDER=none to store credentials unsealed): %w", err)
 		}
-		return keyring, nil
+		keychainScheme.Sealer = keyring
+		return credential.NewSchemeSealer(keyring, plaintextScheme, keychainScheme), nil
 	case "none":
-		return prtsqlite.PlaintextSealer{}, nil
+		return credential.NewSchemeSealer(prtsqlite.PlaintextSealer{}, plaintextScheme, keychainScheme), nil
 	}
 	return nil, fmt.Errorf("invalid CREDENTIAL_KEY_PROVIDER: %s, must be one of: keychain, none", keyProvider)
 }
