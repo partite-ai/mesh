@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -200,5 +201,34 @@ func TestGetRequestOutputsNonBlockingInAmbientTransaction(t *testing.T) {
 	}
 	if len(outputs) != 1 || outputs[0].OutputType != conversation.RequestOutputTypeMessage {
 		t.Fatalf("outputs: %+v", outputs)
+	}
+}
+
+// A stream waiting for a request's next output ends when the conversation is
+// deleted, with an error that reads as a request that was not found.
+func TestAStreamEndsWhenItsConversationIsDeleted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
+	results := streamOutputs(ctx, cs, conv, req, runtime.LoadInNewTx(txDB))
+	if first := <-results; first.err != nil {
+		t.Fatalf("first output: %v", first.err)
+	}
+
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, convdb.NewConversationQueries(txDB).DeleteConversation(ctx, conv.InternalID)
+	}); err != nil {
+		t.Fatalf("delete conversation: %v", err)
+	}
+
+	end := <-results
+	if !errors.Is(end.err, sql.ErrNoRows) {
+		t.Fatalf("the stream ended with %v, want a request that was not found", end.err)
+	}
+	if _, more := <-results; more {
+		t.Fatal("the stream continued after its conversation was deleted")
 	}
 }

@@ -168,6 +168,9 @@ func (a *ConversationAPI) waitForRequest(ctx context.Context, convo *runtime.Con
 				if waitCtx.Err() != nil && ctx.Err() == nil {
 					break
 				}
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, notFoundResponse{"request not found"}
+				}
 				log.LogAttrs(ctx, slog.LevelError, "error waiting for request", slog.Any("error", err))
 				return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error waiting for request")}
 			}

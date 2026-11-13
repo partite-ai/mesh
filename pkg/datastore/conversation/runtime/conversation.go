@@ -622,6 +622,11 @@ func LoadInNewTx(db *tx.DB) conversation.GetRequestOutputsOption {
 // GetRequestOutputs streams outputs for a request. It reads in the caller's transaction unless
 // GetRequestOutputsOptionWrapLoad says otherwise. If you're making a blocking call with a sqlite db, you most likely
 // want to use LoadInNewTx.
+// errRequestDeleted ends the stream of a request that was deleted, such as by
+// deleting its conversation. A caller reads it as a request that was not
+// found.
+var errRequestDeleted = fmt.Errorf("the request was deleted: %w", sql.ErrNoRows)
+
 func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	return func(yield func(conversation.RequestOutput, error) bool) {
 		nonblocking := false
@@ -641,6 +646,29 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 			wrapLoad = func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 		}
 
+		// The watchers are made before the request is read, so an output or a
+		// delete that comes between the two still wakes the stream.
+		var w changenotifier.Watcher
+		waitCtx := ctx
+		if !nonblocking {
+			w = cs.changeNotifier.Watch(changenotifier.EventTypeInsert, "conversation_request_output", changenotifier.RelatedIdEq("request_id", requestID))
+			defer w.Close()
+
+			// Deleting the conversation deletes the request and its outputs,
+			// and nothing adds an output after that, so the wait ends when
+			// the request is deleted.
+			deleted := cs.changeNotifier.Watch(changenotifier.EventTypeDelete, "conversation_request", changenotifier.IdEq(requestID))
+			defer deleted.Close()
+			var stopWaiting context.CancelCauseFunc
+			waitCtx, stopWaiting = context.WithCancelCause(ctx)
+			defer stopWaiting(nil)
+			go func() {
+				if deleted.Wait(waitCtx) == nil {
+					stopWaiting(errRequestDeleted)
+				}
+			}()
+		}
+
 		var req *convdb.ConversationRequest
 		err := wrapLoad(ctx, func(ctx context.Context) error {
 			var err error
@@ -650,11 +678,6 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 		if err != nil {
 			yield(conversation.RequestOutput{}, err)
 			return
-		}
-		var w changenotifier.Watcher
-		if !nonblocking {
-			w = cs.changeNotifier.Watch(changenotifier.EventTypeInsert, "conversation_request_output", changenotifier.RelatedIdEq("request_id", req.ID))
-			defer w.Close()
 		}
 
 		// Fetch the full history (afterID: 0)- the terminal-event check must see every output, or a resumed stream
@@ -710,7 +733,10 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 		}
 
 		for {
-			if err := w.Wait(ctx); err != nil {
+			if err := w.Wait(waitCtx); err != nil {
+				if cause := context.Cause(waitCtx); cause != nil {
+					err = cause
+				}
 				yield(conversation.RequestOutput{}, err)
 				return
 			}
