@@ -42,8 +42,9 @@ type ClientIDMetadataConfig struct {
 }
 
 // NewClientIDMetadataHandler serves the deployment's client metadata document.
-// The redirect URI and client URI are derived from the request's base URL, so
-// they match what the authorization request sends.
+// The redirect URI and client URI are derived from the request's base URL, as
+// the authorization request derives its own, so the two match. It needs the
+// request's base URL, which the server sets for every request.
 func NewClientIDMetadataHandler(config ClientIDMetadataConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		base := baseurl.BaseURL(r.Context())
@@ -57,9 +58,7 @@ func NewClientIDMetadataHandler(config ClientIDMetadataConfig) http.Handler {
 			ResponseTypes:           []string{"code"},
 			TokenEndpointAuthMethod: "none",
 			ApplicationType:         "web",
-		}
-		if base != nil {
-			document.ClientURI = base.String()
+			ClientURI:               base.String(),
 		}
 
 		w.Header().Set("Content-Type", "application/json")

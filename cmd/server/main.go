@@ -21,6 +21,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
@@ -596,6 +597,7 @@ func run(ctx context.Context) error {
 	}
 
 	rootHandler = middleware.Logger(logger)(rootHandler)
+	rootHandler = baseurl.BaseURLMiddleware(rootHandler)
 
 	if traceProvider != nil {
 		rootHandler = middleware.TraceProvider(traceProvider)(rootHandler)

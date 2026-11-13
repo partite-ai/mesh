@@ -19,7 +19,6 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
-	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
@@ -418,7 +417,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	gqlSrv.AroundRootFields(graph.RootFieldTransactions(p.db))
 
-	mux.Handle("POST /graphql", authz.APIKeysMiddleware(p.APIKeyResolver(), baseurl.BaseURLMiddleware(graph.LimitRequestDuration(graph.LimitRequestBody(gqlSrv)))))
+	mux.Handle("POST /graphql", authz.APIKeysMiddleware(p.APIKeyResolver(), graph.LimitRequestDuration(graph.LimitRequestBody(gqlSrv))))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	// The state in the URL is the callback's credential.
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
