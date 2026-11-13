@@ -94,6 +94,10 @@ func (r *requestResource) VerifyHmac(ctx context.Context, algorithm types.HmacAl
 	return hmac.Equal(mac.Sum(nil), expected), nil
 }
 
+// maxRSAKeyBits is the largest RSA key VerifySignature takes, the same as
+// crypto/tls takes.
+const maxRSAKeyBits = 8192
+
 func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.SignatureAlgorithm, publicKey []uint8, signedData []types.SignedSegment, signature []uint8) (bool, error) {
 	message := r.joinSignedData(signedData)
 
@@ -104,6 +108,12 @@ func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.S
 	parsedKey, err := parsePublicKey(publicKey)
 	if err != nil {
 		return false, err
+	}
+	// RSA verification takes time quadratic in the size of the key, and a
+	// host call can't be interrupted, so a handler could pass a key of
+	// megabytes and hold a CPU for hours.
+	if rsaKey, ok := parsedKey.(*rsa.PublicKey); ok && rsaKey.N.BitLen() > maxRSAKeyBits {
+		return false, fmt.Errorf("the rsa key is larger than %d bits", maxRSAKeyBits)
 	}
 
 	switch algorithm {
