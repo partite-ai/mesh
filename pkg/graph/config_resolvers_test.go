@@ -432,6 +432,31 @@ func TestMemoryScopeChangeKeepsItsModelProfiles(t *testing.T) {
 	}
 }
 
+// A change to a sliced scope can't leave it with no match, the key it slices
+// by: the memory engine refuses such a scope, and with it every scope of the
+// store. An unsliced scope may drop its match, and then reads every document.
+func TestMemoryScopeChangeKeepsASlicedScopesMatch(t *testing.T) {
+	sliced := &configuration.MemoryStoreScope{Kind: configuration.MemoryStoreScopeKindSliced, Key: "customer", Match: "customer"}
+	unsliced := &configuration.MemoryStoreScope{Kind: configuration.MemoryStoreScopeKindUnsliced, Key: "team", Value: "all", Match: "team"}
+	empty, other := "", "account"
+	for _, tc := range []struct {
+		name   string
+		scope  *configuration.MemoryStoreScope
+		change model.UpdateMemoryStoreScope
+		ok     bool
+	}{
+		{"empty the match of a sliced scope", sliced, model.UpdateMemoryStoreScope{Match: graphql.OmittableOf(&empty)}, false},
+		{"clear the match of a sliced scope", sliced, model.UpdateMemoryStoreScope{Match: graphql.OmittableOf[*string](nil)}, false},
+		{"change the match of a sliced scope", sliced, model.UpdateMemoryStoreScope{Match: graphql.OmittableOf(&other)}, true},
+		{"leave the match of a sliced scope", sliced, model.UpdateMemoryStoreScope{}, true},
+		{"clear the match of an unsliced scope", unsliced, model.UpdateMemoryStoreScope{Match: graphql.OmittableOf[*string](nil)}, true},
+	} {
+		if err := checkMemoryScopeChange(tc.scope, tc.change); (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok %v", tc.name, err, tc.ok)
+		}
+	}
+}
+
 // An uploaded artifact keeps the SHA-256 of its file, and an install reports
 // the name and method of each credential configured on it, in name order.
 func TestParticleHashAndCredentials(t *testing.T) {

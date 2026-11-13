@@ -392,9 +392,13 @@ func checkMemoryScopeInput(in *model.NewMemoryStoreScope) error {
 		in.ConsolidationEnabled, in.ConsolidationModelProfileID.Value() != nil)
 }
 
-// checkMemoryScopeChange reports a change that would leave a scope extracting
-// or consolidating with no model profile to do it with.
+// checkMemoryScopeChange reports a change that would leave a sliced scope with
+// no match, or a scope extracting or consolidating with no model profile to do
+// it with.
 func checkMemoryScopeChange(held *configuration.MemoryStoreScope, in model.UpdateMemoryStoreScope) error {
+	if held.Kind == configuration.MemoryStoreScopeKindSliced && in.Match.IsSet() && stringOf(in.Match) == "" {
+		return fmt.Errorf("a sliced scope with no match, which is the key it slices by")
+	}
 	extract, consolidate := held.ExtractionEnabled, held.ConsolidationEnabled
 	if on := in.ExtractionEnabled.Value(); on != nil {
 		extract = *on
