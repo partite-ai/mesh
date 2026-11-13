@@ -19,6 +19,7 @@ import (
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -132,7 +133,7 @@ func newDeliveryTest(t *testing.T, queueFirst ...func(ctx context.Context, d *de
 		db:      db,
 		queueDB: queueDB,
 		store:   convruntime.NewConversationStore(db, notifier),
-		queue:   mcpqruntime.NewMcpRequestStore(queueDB, queueNotifier),
+		queue:   mcpqruntime.NewMcpRequestStore(queueDB, queueNotifier, mcpqdb.NewMcpQueueRequestQueries(queueDB)),
 	}
 
 	var b mesh.Builder
@@ -474,7 +475,7 @@ func TestASynchronousTunnelCallInsideAWriteTransaction(t *testing.T) {
 	defer cancel()
 	db, _ := openDB(t, "mesh.db", convmigrations.Migrate)
 	queueDB, queueNotifier := openDB(t, "mcpqueue.db", mcpqmigrations.Migrate)
-	queue := mcpqruntime.NewMcpRequestStore(queueDB, queueNotifier)
+	queue := mcpqruntime.NewMcpRequestStore(queueDB, queueNotifier, mcpqdb.NewMcpQueueRequestQueries(queueDB))
 
 	go func() {
 		delivered, err := queue.TakeOutboundRequest(ctx, "conn-1", nil, nil, nil, optional.Of(time.Minute))

@@ -14,6 +14,7 @@ import (
 	_ "modernc.org/sqlite" // Import the SQLite driver
 	"zombiezen.com/go/sqlite/sqlitex"
 
+	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -70,7 +71,7 @@ func run(ctx context.Context) error {
 	txp := sqlite.NewSqliteTXProvider(modelg.NewSqliteDB(sqlitePool))
 	mcpqDb := tx.NewDB(txp)
 
-	mcpRequestStore := mcpqruntime.NewMcpRequestStore(mcpqDb, txp.ChangeNotifier())
+	mcpRequestStore := mcpqruntime.NewMcpRequestStore(mcpqDb, txp.ChangeNotifier(), mcpqdb.NewMcpQueueRequestQueries(mcpqDb))
 
 	sessionStore := mcp.NewMemRelaySessionStore(0)
 

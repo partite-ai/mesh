@@ -61,8 +61,13 @@ const defaultLease = 30 * time.Second
 // longest the engine will hold a poll open however long one asks for. A proxy
 // gives up on a connection that stays silent too long, and the cloud's load
 // balancer does after 60 seconds, so maxWait stays under that.
+//
+// minWait is the shortest: a poll that finds nothing waits at least that long
+// before it answers, so a relay that asks for no wait does not poll in a tight
+// loop.
 const (
 	defaultWait = 30 * time.Second
+	minWait     = time.Second
 	maxWait     = 50 * time.Second
 )
 
@@ -713,10 +718,11 @@ func (s *McpTunnelEndpoints) subscription(ctx context.Context, session *RelaySes
 
 // readWait reads how long the engine may hold this poll open.
 //
-// A wait past the cap is shortened rather than refused. The engine may answer
-// sooner than asked whatever a relay names, so a relay has to handle an empty
-// answer at any time regardless — which makes shortening one the honest thing to
-// do, and refusing it pedantry.
+// A wait past the cap is shortened, and one under minWait is lengthened, rather
+// than refused. The engine may answer sooner than asked whatever a relay names,
+// so a relay has to handle an empty answer at any time regardless — which makes
+// shortening one the honest thing to do, and refusing it pedantry. A relay
+// asking for less than minWait gets work as soon as it is queued either way.
 func readWait(w http.ResponseWriter, r *http.Request) (time.Duration, bool) {
 	param := r.URL.Query().Get("wait_ms")
 	if param == "" {
@@ -727,10 +733,8 @@ func readWait(w http.ResponseWriter, r *http.Request) (time.Duration, bool) {
 		http.Error(w, "wait_ms must be a whole number of milliseconds, and not negative", http.StatusBadRequest)
 		return 0, false
 	}
-	if ms > maxWait.Milliseconds() {
-		return maxWait, true
-	}
-	return time.Duration(ms) * time.Millisecond, true
+	wait := time.Duration(ms) * time.Millisecond
+	return min(max(wait, minWait), maxWait), true
 }
 
 // readMilliseconds reads a duration parameter. Durations are integer

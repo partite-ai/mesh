@@ -49,8 +49,10 @@ INSERT INTO mcp_queue_request (
 -- The capability condition routes what is not a tool call: a resources/read
 -- goes only to a relay whose server declared the resources capability.
 --
--- The availability condition is repeated in the update so two relays that select
--- the same row cannot both claim it; the loser gets no row and tries again.
+-- A claim on SQLite runs whole under the database's single write lock, so no
+-- other claim takes the row between the select and the update, and no row means
+-- nothing is claimable. The availability condition is repeated in the update all
+-- the same, so the update never takes a row that is not available.
 --
 -- "status IN (0, 1)" follows from the availability condition. It is spelled out
 -- so the claim reads the connection's index at those two statuses, rather than

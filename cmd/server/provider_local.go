@@ -25,6 +25,7 @@ import (
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
+	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
@@ -57,7 +58,7 @@ func (p *localMcpQueueProvider) McpRequestStore(changeNotifier changenotifier.Ch
 	if p.requestStore != nil {
 		return p.requestStore
 	}
-	dbMcpRequestStore := mcpqruntime.NewMcpRequestStore(p.db, changeNotifier)
+	dbMcpRequestStore := mcpqruntime.NewMcpRequestStore(p.db, changeNotifier, mcpqdb.NewMcpQueueRequestQueries(p.db))
 	p.requestStore = dbMcpRequestStore
 	return dbMcpRequestStore
 }

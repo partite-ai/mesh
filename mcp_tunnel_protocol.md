@@ -288,7 +288,9 @@ While a relay is not polling, the event stream is what keeps its session alive.
 
 The engine may answer sooner than asked, so a relay must handle a **204** at any
 time rather than assuming it waited the full interval. It holds a poll for at
-most 50 seconds, however long one asks for; with no `wait_ms` it waits 30.
+most 50 seconds, however long one asks for; with no `wait_ms` it waits 30. A
+poll that finds nothing waits at least 1 second, however short a wait it asks
+for; work that arrives in that time is answered at once.
 
 The practical limit is whatever sits between the relay and the engine: proxies
 and load balancers commonly cut idle connections at around a minute, and a poll

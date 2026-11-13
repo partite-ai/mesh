@@ -14,6 +14,7 @@ import (
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
+	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -55,7 +56,7 @@ func setup(t *testing.T) (*mcpqruntime.McpRequestStore, changenotifier.ChangeNot
 
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	db := tx.NewDB(txp)
-	return mcpqruntime.NewMcpRequestStore(db, txp.ChangeNotifier()), txp.ChangeNotifier()
+	return mcpqruntime.NewMcpRequestStore(db, txp.ChangeNotifier(), mcpqdb.NewMcpQueueRequestQueries(db)), txp.ChangeNotifier()
 }
 
 func queueRequest(t *testing.T, store *mcpqruntime.McpRequestStore, requestID string, tags []mcp.Tag) {

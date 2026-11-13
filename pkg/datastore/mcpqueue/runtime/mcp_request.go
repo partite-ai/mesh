@@ -16,16 +16,28 @@ import (
 	"github.com/partite-ai/optional"
 )
 
+// A McpQueueClaimer claims queued requests for relays.
+type McpQueueClaimer interface {
+	// ClaimMcpQueueRequest claims the oldest request on the connection that
+	// the criteria, tool hashes and capabilities accept, giving it the receipt
+	// and the time it is delivered again unless answered. It returns
+	// sql.ErrNoRows only when no request is claimable, never because another
+	// claimer took the request it picked.
+	ClaimMcpQueueRequest(ctx context.Context, connectionID string, criteria mcpqdb.McpQueueTagCriteria, toolHashes mcpqdb.McpQueueToolHashes, capabilities mcpqdb.McpQueueCapabilities, receiptHandle string, redeliverAt time.Time) (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, error)
+}
+
 type McpRequestStore struct {
 	db                     *tx.DB
 	mcpQueueRequestQueries mcpqdb.McpQueueRequestQueries
+	claims                 McpQueueClaimer
 	changeNotifier         changenotifier.ChangeNotifier
 }
 
-func NewMcpRequestStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier) *McpRequestStore {
+func NewMcpRequestStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier, claims McpQueueClaimer) *McpRequestStore {
 	return &McpRequestStore{
 		db:                     db,
 		mcpQueueRequestQueries: mcpqdb.NewMcpQueueRequestQueries(db),
+		claims:                 claims,
 		changeNotifier:         changeNotifier,
 	}
 }
@@ -167,10 +179,6 @@ func (s *McpRequestStore) CreateNotification(ctx context.Context, connectionID s
 	return commit()
 }
 
-// claimAttempts bounds retries when two relays select the same row and one loses
-// the claim. It is a tight retry on a single statement, not a rescan.
-const claimAttempts = 5
-
 func (s *McpRequestStore) TakeOutboundRequest(
 	ctx context.Context,
 	connectionID string,
@@ -225,44 +233,39 @@ func (s *McpRequestStore) claim(
 	capabilities mcpqdb.McpQueueCapabilities,
 	redeliverAt time.Time,
 ) (*mcp.DeliveredRequest, bool, error) {
-	for range claimAttempts {
-		receipt, err := mcp.GenerateReceipt()
-		if err != nil {
-			return nil, false, err
-		}
-
-		claimed, err := func() (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, error) {
-			ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
-			if err != nil {
-				return nil, err
-			}
-			defer done()
-
-			claimed, err := s.mcpQueueRequestQueries.ClaimMcpQueueRequest(ctx, connectionID, criteria, toolHashes, capabilities, receipt, redeliverAt)
-			if err != nil {
-				return nil, err
-			}
-			if err := commit(); err != nil {
-				return nil, err
-			}
-			return claimed, nil
-		}()
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				// Either there is nothing for this subscription, or another relay
-				// claimed the row first. Retrying distinguishes them: a lost race
-				// finds the next message, an empty queue keeps finding nothing.
-				continue
-			}
-			return nil, false, err
-		}
-
-		return &mcp.DeliveredRequest{
-			Receipt: receipt,
-			Request: claimed.Message,
-		}, true, nil
+	receipt, err := mcp.GenerateReceipt()
+	if err != nil {
+		return nil, false, err
 	}
-	return nil, false, nil
+
+	claimed, err := func() (*mcpqdb.DeliverMcpQueueRequestForConnectionResult, error) {
+		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+
+		claimed, err := s.claims.ClaimMcpQueueRequest(ctx, connectionID, criteria, toolHashes, capabilities, receipt, redeliverAt)
+		if err != nil {
+			return nil, err
+		}
+		if err := commit(); err != nil {
+			return nil, err
+		}
+		return claimed, nil
+	}()
+	// No row means nothing is claimable: a claimer does not report a request
+	// another claimer took as none.
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return &mcp.DeliveredRequest{
+		Receipt: receipt,
+		Request: claimed.Message,
+	}, true, nil
 }
 
 // CompleteRequest records a reply against the receipt the request was delivered

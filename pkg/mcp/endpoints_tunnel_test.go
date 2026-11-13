@@ -99,11 +99,13 @@ func (s *endpointQueueStore) TakeOutboundRequest(ctx context.Context, _ string, 
 	s.takenWithCapabilities = append(s.takenWithCapabilities, capabilities)
 	s.mu.Unlock()
 
+	// A test queues a message before it polls, so the fake answers at once:
+	// with what is queued, or as a wait that ended with nothing.
 	select {
 	case delivered := <-s.outbound:
 		return delivered, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	default:
+		return nil, context.DeadlineExceeded
 	}
 }
 
@@ -262,8 +264,7 @@ func (f *tunnelFixture) do(t *testing.T, method, path, authorization, body strin
 	return resp
 }
 
-// poll asks for work with a short wait, so a test that expects nothing does not
-// sit through the default.
+// poll asks for work, with the lease a test that takes it relies on.
 func (f *tunnelFixture) poll(t *testing.T, token string) *http.Response {
 	t.Helper()
 	return f.do(t, http.MethodPost, "/mcp/tunnel/work?wait_ms=50&lease_ms=60000", "Session "+token, "")
@@ -938,6 +939,8 @@ func TestTunnelEndpointsShortenALongWait(t *testing.T) {
 		{"", defaultWait, true},
 		{"?wait_ms=5000", 5 * time.Second, true},
 		{"?wait_ms=3600000", maxWait, true},
+		{"?wait_ms=0", minWait, true},
+		{"?wait_ms=1", minWait, true},
 		{"?wait_ms=-1", 0, false},
 		{"?wait_ms=soon", 0, false},
 	}
