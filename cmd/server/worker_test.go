@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -17,11 +19,14 @@ import (
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/messagetype"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/modelg"
@@ -98,9 +103,20 @@ type workerTest struct {
 	request  conversation.RequestID
 }
 
-// newWorkerTest makes a conversation whose mesh has one agent, and sends it a
-// request. The request schedules the agent's first step.
+// newWorkerTest makes a conversation whose mesh has one agent on a model whose
+// every call is refused as overloaded, and sends it a request. The request
+// schedules the agent's first step.
 func newWorkerTest(t *testing.T) *workerTest {
+	t.Helper()
+	overloaded := &overloadedModel{}
+	w := newWorkerTestWith(t, overloaded, noTools{}, externaltool.NewSchemeToolExecutor(nil))
+	w.model = overloaded
+	return w
+}
+
+// newWorkerTestWith is newWorkerTest with the agent's models, the tools it is
+// given and the executor of its tool calls.
+func newWorkerTestWith(t *testing.T, models model.Set, tools agentcontext.Provider, executor externaltool.ToolExecutor) *workerTest {
 	t.Helper()
 	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
 
@@ -129,17 +145,17 @@ func newWorkerTest(t *testing.T) *workerTest {
 	db := tx.NewDB(txp)
 	store := runtime.NewConversationStore(db, txp.ChangeNotifier())
 
-	w := &workerTest{t: t, db: db, store: store, model: &overloadedModel{}}
+	w := &workerTest{t: t, db: db, store: store}
 
 	var b mesh.Builder
 	an := b.AddAgentNode("agent", &serializable.TMap{AdditionalProperties: optional.Of(true)},
-		"test agent", "", nil, 0, noTools{})
+		"test agent", "", nil, 0, tools)
 	b.AddInput("ask", "ask", an, &mesh.ResponseDescription{
 		Name:        "answer",
 		Description: "Answer the question",
 		MessageType: &serializable.TMap{AdditionalProperties: optional.Of(true)},
 	})
-	built, err := b.Build(w.model, externaltool.NewSchemeToolExecutor(nil), store.Checkpointer(), store.WorkItemDispatcher(), nil, 0, 0, 0)
+	built, err := b.Build(models, executor, store.Checkpointer(), store.WorkItemDispatcher(), nil, 0, 0, 0)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -189,6 +205,21 @@ func (w *workerTest) items() int {
 		w.t.Fatalf("count items: %v", err)
 	}
 	return len(items)
+}
+
+// lastOutput is the data of the request's last output, as JSON.
+func (w *workerTest) lastOutput() string {
+	w.t.Helper()
+	var last serializable.Value
+	for output, err := range w.provider.convo.GetRequestOutputs(w.t.Context(), w.request,
+		conversation.GetRequestOutputsOptionNonBlocking{}, runtime.LoadInNewTx(w.db)) {
+		if err != nil {
+			w.t.Fatalf("outputs: %v", err)
+		}
+		last = output.Data
+	}
+	raw, _ := serializable.AppendJSON(nil, last)
+	return string(raw)
 }
 
 func (w *workerTest) outputs() []conversation.RequestOutputType {
@@ -310,6 +341,67 @@ func TestWorkerGivesUpOnAnItemThatKeepsFailing(t *testing.T) {
 		types := w.outputs()
 		if len(types) == 0 || types[len(types)-1] != conversation.RequestOutputTypeError {
 			t.Errorf("outputs = %v, want the request to end with an error", types)
+		}
+	})
+}
+
+// fullTools serves one tool, full, whose result finds no room to be stored. It
+// counts the times it runs.
+type fullTools struct {
+	mu   sync.Mutex
+	runs int
+}
+
+func (f *fullTools) PrepareToolRequest(context.Context, *externaltool.CallRequest) (externaltool.ToolRequest, error) {
+	return f, nil
+}
+
+func (f *fullTools) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return nil, externaltool.ErrNeverSuspends
+}
+
+func (f *fullTools) Perform(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runs++
+	return nil
+}
+
+func (f *fullTools) Commit(context.Context, conversation.Request, externaltool.Suspend) (externaltool.ToolCallResult, error) {
+	return nil, perrors.WithMessage(perrors.ErrStorageFull, "This organization has used its storage.")
+}
+
+func (f *fullTools) PrepareAgentContext(context.Context, conversation.Conversation, conversation.RequestID) (agentcontext.Context, error) {
+	full, _ := url.Parse("test://tools/full")
+	return agentcontext.Static{Tools: []*externaltool.Definition{{
+		URL:         full,
+		Name:        "full",
+		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{AdditionalProperties: optional.Of(true)}),
+	}}}, nil
+}
+
+// A result that finds no room to be stored would find none the next time, so
+// the request ends with the reason at once, and the tool is not run again.
+func TestWorkerEndsTheRequestOfAResultWithNoRoom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tools := &fullTools{}
+		w := newWorkerTestWith(t, modeltest.NewScript(modeltest.Respond(modeltest.Call("c1", "full"))),
+			tools, externaltool.NewSchemeToolExecutor(map[string]externaltool.ToolExecutor{"test": tools}))
+		for w.runOne() {
+		}
+
+		if n := w.items(); n != 0 {
+			t.Errorf("%d items are left", n)
+		}
+		if tools.runs != 1 {
+			t.Errorf("the tool ran %d times, want once", tools.runs)
+		}
+		types := w.outputs()
+		if len(types) == 0 || types[len(types)-1] != conversation.RequestOutputTypeError {
+			t.Fatalf("outputs = %v, want the request to end with an error", types)
+		}
+		if got := w.lastOutput(); !strings.Contains(got, "has used its storage") {
+			t.Errorf("the request ended with %s, want the reason", got)
 		}
 	})
 }

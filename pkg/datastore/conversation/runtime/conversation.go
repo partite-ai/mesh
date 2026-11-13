@@ -253,7 +253,11 @@ func (c *Conversation) CancelRequest(ctx context.Context, requestID conversation
 
 func (c *Conversation) FailRequest(ctx context.Context, requestID conversation.RequestID, cause error) error {
 	return c.UpdateRequest(trace.ForConversation(ctx, c), requestID, func(ctx context.Context, req conversation.Request) error {
-		return req.AddError(ctx, serializable.VString(cause.Error()))
+		message := cause.Error()
+		if withMessage, ok := errors.AsT[errors.ErrorWithMessage](cause); ok {
+			message = withMessage.ErrorMessage()
+		}
+		return req.AddError(ctx, serializable.VString(message))
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
@@ -173,7 +174,7 @@ func (w *workItemWorker) wait(ctx context.Context, watcher changenotifier.Watche
 
 func (w *workItemWorker) run(ctx context.Context, item *convdb.WorkItem) {
 	if item.Attempts > maxWorkItemAttempts {
-		w.giveUp(ctx, item)
+		w.giveUp(ctx, item, errors.New("an internal error stopped this request"))
 		return
 	}
 
@@ -217,6 +218,10 @@ func (w *workItemWorker) run(ctx context.Context, item *convdb.WorkItem) {
 		// Other work committed first, or the request ended. Nothing this work
 		// wrote is kept.
 		w.delete(ctx, item)
+	case errors.Is(err, perrors.ErrStorageFull):
+		// Committing again would fail the same way, so the request ends with
+		// the reason now.
+		w.giveUp(ctx, item, err)
 	case err != nil:
 		log.Error(ctx, "failed to commit a work item", "error", err, "item", item.ID)
 		w.delay(ctx, item)
@@ -238,10 +243,10 @@ func (w *workItemWorker) delay(ctx context.Context, item *convdb.WorkItem) {
 	}
 }
 
-// giveUp ends the request of an item that failed every attempt, and deletes
-// the item.
-func (w *workItemWorker) giveUp(ctx context.Context, item *convdb.WorkItem) {
-	log.Error(ctx, "giving up on a work item", "item", item.ID, "attempts", item.Attempts)
+// giveUp ends the request of an item that cannot be done with cause, and
+// deletes the item.
+func (w *workItemWorker) giveUp(ctx context.Context, item *convdb.WorkItem, cause error) {
+	log.Error(ctx, "giving up on a work item", "item", item.ID, "attempts", item.Attempts, "cause", cause)
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
 		convo, err := w.conversations.Get(ctx, item.ConversationID.ExternalRepresentation())
 		if errors.Is(err, sql.ErrNoRows) {
@@ -252,7 +257,7 @@ func (w *workItemWorker) giveUp(ctx context.Context, item *convdb.WorkItem) {
 			return struct{}{}, err
 		}
 		requestID := conversation.RequestID(item.RequestID.ExternalRepresentation())
-		err = convo.FailRequest(ctx, requestID, errors.New("an internal error stopped this request"))
+		err = convo.FailRequest(ctx, requestID, cause)
 		if err != nil && !errors.Is(err, conversation.ErrRequestNotActive) {
 			return struct{}{}, err
 		}
