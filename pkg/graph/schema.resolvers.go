@@ -47,6 +47,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/meshgraph"
+	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	model1 "github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/runtime/model/provider"
@@ -5126,17 +5127,20 @@ func (r *queryResolver) McpConnectionTools(ctx context.Context, mcpConnectionID 
 
 // OauthExchangeResult is the resolver for the oauthExchangeResult field.
 func (r *queryResolver) OauthExchangeResult(ctx context.Context, id string) (*model.AuthenticationResult, error) {
-	complete, message, err := r.oauthClient.GetExchangeStatus(ctx, id)
+	state, message, err := r.oauthClient.GetExchangeStatus(ctx, id)
 	if err != nil {
 		log.Error(ctx, "failed to get OAuth exchange status", "exchangeID", id, "error", err)
 		return nil, fmt.Errorf("failed to get OAuth exchange status: %w", err)
 	}
 
-	if !complete {
+	if state == oauth.ExchangePending {
 		return &model.AuthenticationResult{}, nil
 	}
 
-	if message != "" {
+	if state == oauth.ExchangeFailed {
+		if message == "" {
+			message = "The authorization was refused."
+		}
 		return &model.AuthenticationResult{
 			Completed:     true,
 			Authenticated: false,
@@ -5527,7 +5531,7 @@ func (r *queryResolver) ParticleArtifact(ctx context.Context, id common.EntityID
 
 // ParticleOAuthExchange is the resolver for the particleOAuthExchange field.
 func (r *queryResolver) ParticleOAuthExchange(ctx context.Context, id string) (*model.ParticleOAuthExchange, error) {
-	done, errMsg, err := r.oauthExchangeStore.Status(ctx, id)
+	state, errMsg, err := r.oauthExchangeStore.Status(ctx, id)
 	if err != nil {
 		return nil, nil // not found / expired — surface as nil rather than error
 	}
@@ -5536,12 +5540,14 @@ func (r *queryResolver) ParticleOAuthExchange(ctx context.Context, id string) (*
 		ExpiresAt: time.Time{}, // status doesn't carry expiry; clients should derive from the initial begin response
 	}
 	switch {
-	case !done:
+	case state == oauth.ExchangePending:
 		out.Status = model.ParticleOAuthExchangeStatusPending
-	case errMsg != "":
+	case state == oauth.ExchangeFailed:
 		out.Status = model.ParticleOAuthExchangeStatusFailed
-		msg := errMsg
-		out.ErrorMessage = &msg
+		if errMsg == "" {
+			errMsg = "The authorization was refused."
+		}
+		out.ErrorMessage = &errMsg
 	default:
 		out.Status = model.ParticleOAuthExchangeStatusReady
 	}

@@ -564,6 +564,30 @@ func TestMcpConnectionResolverDoesNotRenewAnExchangesToken(t *testing.T) {
 	}
 }
 
+// An exchange that failed with no message, as a denial without an
+// error_description does, reads as failed, not as authenticated.
+func TestAnExchangeFailedWithNoMessageIsNotAuthenticated(t *testing.T) {
+	exchanges := oauth.NewMemExchangeStore()
+	defer exchanges.Close()
+	ctx := context.Background()
+	exchangeID, err := exchanges.Store(ctx, &oauth.Exchange{ClientID: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exchanges.Fail(ctx, exchangeID, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	resolver := newCredentialResolverWithExchanges(t, &fakeMcpConfigStore{}, exchanges)
+	result, err := resolver.OauthExchangeResult(ctx, exchangeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Completed || result.Authenticated || result.Message == nil || *result.Message == "" {
+		t.Errorf("result = %+v, want completed, not authenticated, with a message", result)
+	}
+}
+
 // An exchange that has not completed has no token to test with.
 func TestMcpConnectionResolverIncompleteAuthorizationCode(t *testing.T) {
 	target := newCredentialTarget(t)

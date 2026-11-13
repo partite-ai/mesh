@@ -74,6 +74,19 @@ type Exchange struct {
 	RedirectURL string
 }
 
+// An ExchangeState is how far an exchange has got.
+type ExchangeState int
+
+const (
+	// ExchangePending is an exchange the user has not finished.
+	ExchangePending ExchangeState = iota
+	// ExchangeCompleted is an exchange that got a token.
+	ExchangeCompleted
+	// ExchangeFailed is an exchange that was refused or could not get a token.
+	// Its failure message may be empty.
+	ExchangeFailed
+)
+
 // ExchangeStore is mesh's pending-OAuth-exchange registry. Implementations
 // must be safe for concurrent use.
 //
@@ -99,8 +112,9 @@ type ExchangeStore interface {
 	// Complete attaches the result of a successful token exchange.
 	Complete(ctx context.Context, exchangeID string, token *oauth2.Token) error
 
-	// Status reports whether the exchange is done and any failure message.
-	Status(ctx context.Context, exchangeID string) (done bool, errMessage string, err error)
+	// Status reports how far the exchange has got, and why it failed when it
+	// did.
+	Status(ctx context.Context, exchangeID string) (state ExchangeState, failure string, err error)
 
 	// Consume returns the client info + token for a successfully completed
 	// exchange and removes it from the store. Errors when not completed or

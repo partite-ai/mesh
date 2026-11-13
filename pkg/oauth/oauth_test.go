@@ -155,12 +155,12 @@ func TestOAuth_AuthorizationCodeFlow(t *testing.T) {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
 
-	done, errMsg, err := store.Status(ctx, exchangeID)
+	state, errMsg, err := store.Status(ctx, exchangeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !done || errMsg != "" {
-		t.Fatalf("status: done=%v errMsg=%q want done=true, errMsg=\"\"", done, errMsg)
+	if state != oauth.ExchangeCompleted {
+		t.Fatalf("status: state=%v errMsg=%q, want completed", state, errMsg)
 	}
 
 	// Consume should return the token bundle.
@@ -184,6 +184,25 @@ func TestOAuth_AuthorizationCodeFlow(t *testing.T) {
 	}
 }
 
+// A denial with no error_description is still a failure: the exchange is
+// failed, not read as completed.
+func TestADenialWithNoDescriptionFailsTheExchange(t *testing.T) {
+	ctx := context.Background()
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{CodeVerifier: "dummy-verifier", ClientID: "test-client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "", exchangeID, "access_denied", "", ""); err != nil {
+		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
+	}
+	if state, _, err := store.Status(ctx, exchangeID); err != nil || state != oauth.ExchangeFailed {
+		t.Fatalf("state = %v, %v; want failed", state, err)
+	}
+}
+
 func TestOAuth_AuthorizationCodeFlow_ProviderError(t *testing.T) {
 	ctx := context.Background()
 	provider := newFakeProvider(t, 0)
@@ -203,12 +222,12 @@ func TestOAuth_AuthorizationCodeFlow_ProviderError(t *testing.T) {
 	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "", exchangeID, "access_denied", "user denied", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
-	done, errMsg, err := store.Status(ctx, exchangeID)
+	state, errMsg, err := store.Status(ctx, exchangeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !done {
-		t.Fatal("status should be done")
+	if state != oauth.ExchangeFailed {
+		t.Fatalf("state = %v, want failed", state)
 	}
 	if !strings.Contains(errMsg, "user denied") {
 		t.Errorf("errMsg = %q, want it to contain 'user denied'", errMsg)
@@ -247,12 +266,12 @@ func TestOAuth_DeviceFlow(t *testing.T) {
 	// Poll the store until READY or timeout.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		done, errMsg, err := store.Status(ctx, info.ExchangeID)
+		state, errMsg, err := store.Status(ctx, info.ExchangeID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if done {
-			if errMsg != "" {
+		if state != oauth.ExchangePending {
+			if state == oauth.ExchangeFailed {
 				t.Fatalf("device flow failed: %s", errMsg)
 			}
 			break
@@ -415,12 +434,12 @@ func TestOAuth_IssuerValidation(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected the exchange to be rejected")
 			}
-			done, errMsg, statusErr := store.Status(ctx, exchangeID)
+			state, errMsg, statusErr := store.Status(ctx, exchangeID)
 			if statusErr != nil {
 				t.Fatal(statusErr)
 			}
-			if !done || errMsg == "" {
-				t.Errorf("exchange should be marked failed, got done=%v errMsg=%q", done, errMsg)
+			if state != oauth.ExchangeFailed || errMsg == "" {
+				t.Errorf("exchange should be marked failed, got state=%v errMsg=%q", state, errMsg)
 			}
 		})
 	}
@@ -669,9 +688,9 @@ func TestOAuth_RequestsUseTheGivenClient(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
-		done, errMsg, err := store.Status(ctx, info.ExchangeID)
-		if err != nil || !done || errMsg != "" {
-			t.Fatalf("device flow: done %v, error %q, %v; want it complete", done, errMsg, err)
+		state, errMsg, err := store.Status(ctx, info.ExchangeID)
+		if err != nil || state != oauth.ExchangeCompleted {
+			t.Fatalf("device flow: state %v, error %q, %v; want it complete", state, errMsg, err)
 		}
 		if n := deviceTransport.requests.Load(); n != 1+provider.devicePolls.Load() {
 			t.Errorf("device flow made %d requests through the client, want the authorization request and %d polls", n, provider.devicePolls.Load())
@@ -725,9 +744,9 @@ func TestTheCallbackCompletesAnExchange(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
-	done, errMsg, err := store.Status(ctx, exchangeID)
-	if err != nil || !done || errMsg != "" {
-		t.Errorf("done %v, error %q, %v; want the exchange completed", done, errMsg, err)
+	state, errMsg, err := store.Status(ctx, exchangeID)
+	if err != nil || state != oauth.ExchangeCompleted {
+		t.Errorf("state %v, error %q, %v; want the exchange completed", state, errMsg, err)
 	}
 }
 
@@ -749,9 +768,9 @@ func TestTheCallbackAcceptsFormPost(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
-	done, errMsg, err := store.Status(ctx, exchangeID)
-	if err != nil || !done || errMsg != "" {
-		t.Errorf("done %v, error %q, %v; want the exchange completed", done, errMsg, err)
+	state, errMsg, err := store.Status(ctx, exchangeID)
+	if err != nil || state != oauth.ExchangeCompleted {
+		t.Errorf("state %v, error %q, %v; want the exchange completed", state, errMsg, err)
 	}
 }
 
@@ -774,8 +793,8 @@ func TestTheCallbackRefusesALargeBody(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status %d, want %d", w.Code, http.StatusBadRequest)
 	}
-	if done, _, err := store.Status(ctx, exchangeID); err != nil || done {
-		t.Errorf("done %v, %v; want the exchange left pending", done, err)
+	if state, _, err := store.Status(ctx, exchangeID); err != nil || state != oauth.ExchangePending {
+		t.Errorf("state %v, %v; want the exchange left pending", state, err)
 	}
 }
 

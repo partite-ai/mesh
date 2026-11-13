@@ -203,7 +203,7 @@ func (c *OAuthClient) PeekExchange(ctx context.Context, exchangeID string) (*oau
 	return c.exchangeStore.Peek(ctx, exchangeID)
 }
 
-func (c *OAuthClient) GetExchangeStatus(ctx context.Context, exchangeID string) (bool, string, error) {
+func (c *OAuthClient) GetExchangeStatus(ctx context.Context, exchangeID string) (oauth.ExchangeState, string, error) {
 	return c.exchangeStore.Status(ctx, exchangeID)
 }
 

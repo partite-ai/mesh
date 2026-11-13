@@ -91,21 +91,21 @@ func (s *MemExchangeStore) Get(ctx context.Context, exchangeID string) (*Exchang
 	return state.exch, nil
 }
 
-func (s *MemExchangeStore) Status(ctx context.Context, exchangeID string) (bool, string, error) {
+func (s *MemExchangeStore) Status(ctx context.Context, exchangeID string) (ExchangeState, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	state, ok := s.store[exchangeID]
 	if !ok {
-		return false, "", fmt.Errorf("exchange not found: %s", exchangeID)
+		return ExchangePending, "", fmt.Errorf("exchange not found: %s", exchangeID)
 	}
-	if !state.done {
-		return false, "", nil
+	switch {
+	case !state.done:
+		return ExchangePending, "", nil
+	case state.success:
+		return ExchangeCompleted, "", nil
 	}
-	if state.success {
-		return true, "", nil
-	}
-	return true, state.message, nil
+	return ExchangeFailed, state.message, nil
 }
 
 func (s *MemExchangeStore) Fail(ctx context.Context, exchangeID string, message string) error {

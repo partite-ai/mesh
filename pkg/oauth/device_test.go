@@ -51,15 +51,15 @@ func TestADeviceFlowStopsWhenItsExchangeWouldExpire(t *testing.T) {
 
 				time.Sleep(store.ExchangeLifetime() - time.Second)
 				synctest.Wait()
-				if done, _, err := store.Status(t.Context(), info.ExchangeID); done || err != nil {
-					t.Fatalf("before the exchange's lifetime: done %v, err %v, want still polling", done, err)
+				if state, _, err := store.Status(t.Context(), info.ExchangeID); state != oauth.ExchangePending || err != nil {
+					t.Fatalf("before the exchange's lifetime: state %v, err %v, want still polling", state, err)
 				}
 
 				time.Sleep(time.Second)
 				synctest.Wait()
-				done, message, err := store.Status(t.Context(), info.ExchangeID)
-				if err != nil || !done || message != "the device code expired before it was authorized" {
-					t.Errorf("at the exchange's lifetime: done %v, message %q, err %v; want it failed as expired", done, message, err)
+				state, message, err := store.Status(t.Context(), info.ExchangeID)
+				if err != nil || state != oauth.ExchangeFailed || message != "the device code expired before it was authorized" {
+					t.Errorf("at the exchange's lifetime: state %v, message %q, err %v; want it failed as expired", state, message, err)
 				}
 			})
 		})
@@ -105,8 +105,8 @@ func TestADeviceFlowPollsADefaultIntervalWhenTheProviderGivesNoneThatWorks(t *te
 
 				time.Sleep(5 * time.Second)
 				synctest.Wait()
-				if done, message, err := store.Status(t.Context(), info.ExchangeID); !done || message != "" || err != nil {
-					t.Fatalf("after one interval: done %v, message %q, err %v; want the token granted", done, message, err)
+				if state, message, err := store.Status(t.Context(), info.ExchangeID); state != oauth.ExchangeCompleted || err != nil {
+					t.Fatalf("after one interval: state %v, message %q, err %v; want the token granted", state, message, err)
 				}
 			})
 		})
