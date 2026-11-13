@@ -203,6 +203,28 @@ func TestADenialWithNoDescriptionFailsTheExchange(t *testing.T) {
 	}
 }
 
+// A failed exchange is refused by Consume with its failure, and with an error
+// that says so when the failure has no message.
+func TestConsumeRefusesAFailedExchange(t *testing.T) {
+	ctx := context.Background()
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	for _, message := range []string{"access_denied: the user said no", ""} {
+		exchangeID, err := store.Store(ctx, &oauth.Exchange{ClientID: "test-client"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Fail(ctx, exchangeID, message); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = store.Consume(ctx, exchangeID)
+		if err == nil || err.Error() == "" || (message != "" && err.Error() != message) {
+			t.Errorf("Consume of an exchange failed with %q gave %v", message, err)
+		}
+	}
+}
+
 func TestOAuth_AuthorizationCodeFlow_ProviderError(t *testing.T) {
 	ctx := context.Background()
 	provider := newFakeProvider(t, 0)

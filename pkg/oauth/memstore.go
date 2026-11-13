@@ -174,6 +174,9 @@ func (s *MemExchangeStore) completed(exchangeID string) (*ClientInfo, *oauth2.To
 		return nil, nil, fmt.Errorf("exchange not completed: %s", exchangeID)
 	}
 	if !state.success {
+		if state.message == "" {
+			return nil, nil, fmt.Errorf("exchange failed: %s", exchangeID)
+		}
 		return nil, nil, errors.New(state.message)
 	}
 
