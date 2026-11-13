@@ -797,7 +797,7 @@ func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationI
 	}
 
 	switch itemType {
-	case conversation.RequestOutputTypeCancelled, conversation.RequestOutputTypeError:
+	case conversation.RequestOutputTypeCancelled:
 		_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeForUpdate)
 		if err != nil {
 			return nil, err
@@ -806,6 +806,15 @@ func (cs *ConversationStore) AddRequestOutput(ctx context.Context, conversationI
 			return nil, err
 		}
 		trace.EndRequest(ctx, conversation.RequestID(requestID.ExternalRepresentation()), tracedb.TraceRequestStatusCancelled, data)
+	case conversation.RequestOutputTypeError:
+		_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeForUpdate)
+		if err != nil {
+			return nil, err
+		}
+		if err := cs.conversationRequestQueries.SetRequestStatus(ctx, requestID, convdb.ConversationRequestStatusFailed); err != nil {
+			return nil, err
+		}
+		trace.EndRequest(ctx, conversation.RequestID(requestID.ExternalRepresentation()), tracedb.TraceRequestStatusFailed, data)
 	case conversation.RequestOutputTypeResponse:
 		_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeForUpdate)
 		if err != nil {

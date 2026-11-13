@@ -416,7 +416,7 @@ type CreateTraceRequestRequest struct {
 }
 
 // SetTraceRequestStatusRequest is the body for POST /trace/requests/status.
-// StatusData is the final output of a cancelled request, as JSON.
+// StatusData is the final output of a cancelled or failed request, as JSON.
 type SetTraceRequestStatusRequest struct {
 	ConversationRequestID string          `json:"conversation_request_id"`
 	Status                string          `json:"status"`

@@ -75,7 +75,7 @@ type TraceRequest struct {
 	// until then, and unset for a trace recorded before status was kept.
 	Status optional.Optional[TraceRequestStatus]
 
-	// StatusData is the final output of a cancelled request.
+	// StatusData is the final output of a cancelled or failed request.
 	StatusData serializable.Value
 }
 
@@ -86,6 +86,7 @@ const (
 	TraceRequestStatusActive    TraceRequestStatus = "active"
 	TraceRequestStatusComplete  TraceRequestStatus = "complete"
 	TraceRequestStatusCancelled TraceRequestStatus = "cancelled"
+	TraceRequestStatusFailed    TraceRequestStatus = "failed"
 )
 
 // TraceRequestCreateParams defines parameters for creating a new trace request

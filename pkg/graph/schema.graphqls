@@ -315,7 +315,8 @@ input TraceFilter {
   createdBefore: Time
   """
   Traces with a request in this status: ACTIVE for requests still running or
-  waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones.
+  waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones,
+  FAILED for ones that ended with an error.
   """
   status: RequestStatus
 }
@@ -427,6 +428,7 @@ enum RequestStatus {
   ACTIVE
   CANCELLED
   COMPLETE
+  FAILED
 }
 
 """

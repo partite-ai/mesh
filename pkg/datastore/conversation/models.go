@@ -128,6 +128,7 @@ const (
 	ConversationRequestStatusActive ConversationRequestStatus = iota + 1
 	ConversationRequestStatusCancelled
 	ConversationRequestComplete
+	ConversationRequestStatusFailed
 )
 
 type ConversationRequest struct {

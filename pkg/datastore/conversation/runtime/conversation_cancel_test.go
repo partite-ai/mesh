@@ -87,6 +87,49 @@ func TestCancelRequestNotActive(t *testing.T) {
 	}
 }
 
+// TestAnErrorOutputFailsTheRequest adds an error output to a request. The
+// request is then failed.
+func TestAnErrorOutputFailsTheRequest(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeError, `"broke"`)
+
+	if status := requestStatus(t, ctx, cs, txDB, conv); status != convdb.ConversationRequestStatusFailed {
+		t.Fatalf("request status = %v, want failed", status)
+	}
+}
+
+// TestAFailedRequestCannotBeCancelled cancels a request that has failed. It
+// is a conflict, and the request stays failed.
+func TestAFailedRequestCannotBeCancelled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, txDB := setupStore(t)
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeError, `"broke"`)
+
+	if err := cancelRequest(ctx, txDB, conv, req); !stderrors.Is(err, conversation.ErrRequestNotActive) {
+		t.Fatalf("cancel error = %v, want ErrRequestNotActive", err)
+	}
+	if status := requestStatus(t, ctx, cs, txDB, conv); status != convdb.ConversationRequestStatusFailed {
+		t.Fatalf("request status = %v, want failed", status)
+	}
+}
+
+// requestStatus reads the status of the one request of the conversation.
+func requestStatus(t *testing.T, ctx context.Context, cs *runtime.ConversationStore, txDB *tx.DB, conv *runtime.Conversation) convdb.ConversationRequestStatus {
+	t.Helper()
+	requests, err := tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationRequest, error) {
+		return cs.GetConversationRequests(ctx, conv.InternalID)
+	})
+	if err != nil || len(requests) != 1 {
+		t.Fatalf("get requests: %v, %v", requests, err)
+	}
+	return requests[0].Status
+}
+
 // TestUpdateRequestNotActive updates a request that is already done. It
 // returns ErrRequestNotActive and does not run the updater.
 func TestUpdateRequestNotActive(t *testing.T) {

@@ -164,6 +164,7 @@ func TestFindAllTracesFilters(t *testing.T) {
 	createRequests(t, txDB, mesh1v10[1], "rreq_d")
 	createRequests(t, txDB, mesh2[0], "rreq_e")
 	createRequests(t, txDB, mesh2[1], "rreq_f")
+	createRequests(t, txDB, mesh2[2], "rreq_g")
 	// A trace with two matching requests is still one trace.
 	setRequestStatus(t, txDB, "rreq_a", optional.Of(trace.TraceRequestStatusComplete))
 	setRequestStatus(t, txDB, "rreq_b", optional.Of(trace.TraceRequestStatusComplete))
@@ -172,6 +173,8 @@ func TestFindAllTracesFilters(t *testing.T) {
 	// rreq_e stays active.
 	// A request recorded before status was kept has no status.
 	setRequestStatus(t, txDB, "rreq_f", optional.Nil[trace.TraceRequestStatus]())
+	// The failed request and the cancelled request are on different meshes.
+	setRequestStatus(t, txDB, "rreq_g", optional.Of(trace.TraceRequestStatusFailed))
 
 	hourAgo := time.Now().Add(-time.Hour)
 	inAnHour := time.Now().Add(time.Hour)
@@ -199,6 +202,15 @@ func TestFindAllTracesFilters(t *testing.T) {
 		{"complete requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusComplete)}, 2},
 		{"cancelled requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusCancelled)}, 1},
 		{"active requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusActive)}, 1},
+		{"failed requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusFailed)}, 1},
+		{"failed requests on the mesh of the cancelled request", traceFilter{
+			meshID:        optional.Of[configuration.MeshID](1),
+			requestStatus: optional.Of(trace.TraceRequestStatusFailed),
+		}, 0},
+		{"cancelled requests on the mesh of the failed request", traceFilter{
+			meshID:        optional.Of[configuration.MeshID](2),
+			requestStatus: optional.Of(trace.TraceRequestStatusCancelled),
+		}, 0},
 		{"complete requests on a mesh", traceFilter{
 			meshID:        optional.Of[configuration.MeshID](2),
 			requestStatus: optional.Of(trace.TraceRequestStatusComplete),
