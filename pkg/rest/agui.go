@@ -53,7 +53,6 @@ func NewAGUIAPI(db *tx.DB, meshProvider MeshProvider, convoStore *runtime.Conver
 		mux.HandleFunc("POST /agui"+target, a.handleRun)
 		mux.HandleFunc("POST /agui"+target+"/intents/{intent_name}", a.handleRun)
 	}
-	mux.HandleFunc("GET /agui/threads/{thread_id}", a.handleGetThread)
 	return a
 }
 
@@ -255,129 +254,6 @@ func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.cancelAbandonedRun(r.Context(), run)
-}
-
-// handleGetThread returns a thread's history as AG-UI messages, so a client can
-// show a thread again after a reload. AG-UI defines no call for this, so the
-// shape follows what AG-UI frontends load: the messages of a MESSAGES_SNAPSHOT
-// and the state of a STATE_SNAPSHOT.
-func (a *AGUIAPI) handleGetThread(w http.ResponseWriter, r *http.Request) {
-	resp, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (response, error) {
-		threadID := r.PathValue("thread_id")
-		convo, err := a.convoStore.GetByExternalID(ctx, threadID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return notFoundResponse{"thread not found"}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-
-		requests, err := convo.GetRequests(ctx)
-		if err != nil {
-			return nil, err
-		}
-		turns := make([]aguiThreadTurn, 0, len(requests))
-		for _, req := range requests {
-			requestID := conversation.RequestID(req.ID.ExternalRepresentation())
-			turn := aguiThreadTurn{requestID: string(requestID), input: req.Request}
-			for output, err := range convo.GetRequestOutputs(ctx, requestID, conversation.GetRequestOutputsOptionNonBlocking{}) {
-				if err != nil {
-					return nil, err
-				}
-				turn.outputs = append(turn.outputs, output)
-			}
-			turns = append(turns, turn)
-		}
-
-		messages, state := aguiThreadMessages(turns)
-		thread := map[string]any{"threadId": threadID, "messages": messages}
-		if state != nil {
-			thread["state"] = state
-		}
-		return jsonResponse{data: thread}, nil
-	})
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error reading thread", slog.Any("error", err))
-		resp = errorResponse{errors.Enhanced(err).WithUserMessage("error reading thread")}
-	}
-	resp.WriteResponse(w)
-}
-
-// aguiThreadTurn is one request of a thread and its outputs.
-type aguiThreadTurn struct {
-	requestID string
-	input     serializable.Value
-	outputs   []conversation.RequestOutput
-}
-
-// aguiThreadMessages returns a thread's AG-UI messages, and its state after the
-// last response. A message has the ID its events had in the run, so a client
-// that saw the run and then loads the thread sees the same messages. A task
-// with an A2UI surface is an activity message, so the surface shows again, as
-// it was last shown: a completed task shows its completed surface, and a task
-// with no completed surface, a cancelled task, or one whose request ended
-// without an answer, shows nothing. Errors, cancellations and other tasks are not messages.
-func aguiThreadMessages(turns []aguiThreadTurn) ([]map[string]any, map[string]any) {
-	messages := []map[string]any{}
-	var state map[string]any
-	for _, turn := range turns {
-		messages = append(messages, map[string]any{"id": turn.requestID, "role": "user", "content": aguiInputText(turn.input)})
-		answers := map[common.EntityID[conversation.RequestOutput]]serializable.Value{}
-		ended := false
-		for _, output := range turn.outputs {
-			switch output.OutputType {
-			case conversation.RequestOutputTypeTaskResponse:
-				if output.InReplyTo.HasValue() {
-					answers[output.InReplyTo.Value()] = output.Data
-				}
-			case conversation.RequestOutputTypeResponse, conversation.RequestOutputTypeError, conversation.RequestOutputTypeCancelled:
-				ended = true
-			}
-		}
-		for _, output := range turn.outputs {
-			id := output.ID.ExternalRepresentation()
-			switch output.OutputType {
-			case conversation.RequestOutputTypeMessage:
-				if text := aguiText(output.Data); text != "" {
-					messages = append(messages, map[string]any{"id": id, "role": "assistant", "content": text})
-				}
-			case conversation.RequestOutputTypeThinking:
-				if text := aguiText(output.Data); text != "" {
-					messages = append(messages, map[string]any{"id": id, "role": "reasoning", "content": text})
-				}
-			case conversation.RequestOutputTypeResponse:
-				messages = append(messages, map[string]any{"id": id, "role": "assistant", "content": aguiResponseText(output.Data)})
-				state = map[string]any{"response": serializable.JsonMarshaller{Value: output.Data}}
-			case conversation.RequestOutputTypeTask:
-				operations, ok := aguiA2UIOperations(output)
-				answer, answered := answers[output.ID]
-				if ok && !answered && ended {
-					continue
-				}
-				if ok && answered {
-					form, _ := aguiA2UIForm(output)
-					if _, hasCompleted := form.Get("completed"); answer == taskCancelledResponse || !hasCompleted {
-						continue
-					}
-					operations, _ = aguiA2UIAnsweredOperations(output, answer)
-				}
-				if ok {
-					messages = append(messages, map[string]any{"id": id, "role": "activity", "activityType": "a2ui-surface",
-						"content": map[string]any{"a2ui_operations": operations}})
-				}
-			}
-		}
-	}
-	return messages, state
-}
-
-// aguiInputText is the chat text of an input message. An input with one string
-// property shows as that text, and any other as JSON.
-func aguiInputText(v serializable.Value) string {
-	if s, ok := aguiOnlyString(v); ok {
-		return s
-	}
-	return aguiText(v)
 }
 
 // startRun finds or creates the thread's conversation and adds a request to it.

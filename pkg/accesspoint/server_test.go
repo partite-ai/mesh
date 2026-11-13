@@ -226,8 +226,8 @@ func TestAPIRequestsReachTheAPI(t *testing.T) {
 	}{
 		{"mcp", http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft?x=1",
 			"/mcp/meshes/cmsh_1/draft", url.Values{"x": {"1"}}},
-		{"agui thread", http.MethodGet, "/access-points/capt_1/agui/threads/t1",
-			"/agui/threads/t1", url.Values{}},
+		{"conversation", http.MethodGet, "/access-points/capt_1/conversations/extid=t1",
+			"/conversations/extid=t1", url.Values{}},
 		{"escaped slash", http.MethodPost, "/access-points/capt_1/conversations/extid=a%2Fb/requests",
 			"/conversations/extid=a%2Fb/requests", url.Values{}},
 	} {

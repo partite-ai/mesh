@@ -217,71 +217,6 @@ func TestAGUIResponseText(t *testing.T) {
 	}
 }
 
-func TestAGUIThreadMessages(t *testing.T) {
-	answer := serializable.NewMap(serializable.ObjectProperty{Key: "advice", Value: serializable.VString("use stink bait")})
-	turns := []aguiThreadTurn{
-		{
-			requestID: "rreq_1",
-			input:     serializable.NewMap(serializable.ObjectProperty{Key: "user_request", Value: serializable.VString("best catfish bait?")}),
-			outputs: []conversation.RequestOutput{
-				{OutputType: conversation.RequestOutputTypeThinking, Data: serializable.VString("hmm")},
-				{OutputType: conversation.RequestOutputTypeMessage, Data: serializable.VString("checking")},
-				{OutputType: conversation.RequestOutputTypeResponse, Data: answer},
-			},
-		},
-		{
-			requestID: "rreq_2",
-			input: serializable.NewMap(
-				serializable.ObjectProperty{Key: "quarter", Value: serializable.VString("Q3")},
-				serializable.ObjectProperty{Key: "segment", Value: serializable.VString("smb")},
-			),
-			outputs: []conversation.RequestOutput{
-				{OutputType: conversation.RequestOutputTypeTask},
-				{OutputType: conversation.RequestOutputTypeError, Data: serializable.VString("boom")},
-			},
-		},
-	}
-
-	messages, state := aguiThreadMessages(turns)
-
-	type message struct{ role, content string }
-	var got []message
-	for _, m := range messages {
-		got = append(got, message{m["role"].(string), m["content"].(string)})
-	}
-	want := []message{
-		{"user", "best catfish bait?"},
-		{"reasoning", "hmm"},
-		{"assistant", "checking"},
-		{"assistant", "use stink bait"},
-		{"user", `{"quarter":"Q3","segment":"smb"}`},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("messages = %v, want %v", got, want)
-	}
-	if messages[0]["id"] != "rreq_1" {
-		t.Errorf("user message id = %v, want the request id", messages[0]["id"])
-	}
-
-	b, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(b) != `{"response":{"advice":"use stink bait"}}` {
-		t.Errorf("state = %s", b)
-	}
-}
-
-func TestAGUIThreadMessagesEmpty(t *testing.T) {
-	messages, state := aguiThreadMessages(nil)
-	if messages == nil || len(messages) != 0 {
-		t.Errorf("messages = %#v, want an empty list", messages)
-	}
-	if state != nil {
-		t.Errorf("state = %v, want none", state)
-	}
-}
-
 // taskOutput is a task output as the task tool handler writes it.
 func taskOutput(t *testing.T, data string) conversation.RequestOutput {
 	t.Helper()
@@ -387,57 +322,6 @@ func TestAGUIA2UIAnsweredOperations(t *testing.T) {
 	plain := taskOutput(t, `{"input":{},"presentations":[]}`)
 	if operations, ok := aguiA2UIAnsweredOperations(plain, nil); ok {
 		t.Errorf("a task with no form has no surface, got %v", operations)
-	}
-}
-
-func TestAGUIThreadMessagesShowsSurfaces(t *testing.T) {
-	open := taskOutput(t, a2uiTask)
-	completed := taskOutput(t, a2uiTask)
-	completed.ID = 8
-	cancelled := taskOutput(t, a2uiTask)
-	cancelled.ID = 9
-	plain := taskOutput(t, `{"input":{},"task_type":"ask_question","output_schema":{"type":"object"},"presentations":[]}`)
-	plain.ID = 10
-	noCompleted := taskOutput(t, `{"input":{},"presentations":[{"type":"a2ui","content":{"catalogId":"cat",
-		"open":{"components":[{"id":"root","component":"Text","text":"form"}]}}}]}`)
-	noCompleted.ID = 11
-	messages, _ := aguiThreadMessages([]aguiThreadTurn{{
-		requestID: "rreq_1",
-		input:     serializable.NewMap(serializable.ObjectProperty{Key: "user_request", Value: serializable.VString("hi")}),
-		outputs: []conversation.RequestOutput{
-			open, completed, cancelled, plain, noCompleted,
-			taskResponse(t, completed, `{"reason":"ready"}`),
-			taskResponse(t, cancelled, `"cancelled"`),
-			taskResponse(t, noCompleted, `{"reason":"ready"}`),
-		},
-	}})
-	if len(messages) != 3 {
-		t.Fatalf("messages = %v, want the user message, the open surface and the completed surface", messages)
-	}
-	for i, task := range []conversation.RequestOutput{open, completed} {
-		m := messages[i+1]
-		if m["role"] != "activity" || m["activityType"] != "a2ui-surface" || m["id"] != task.ID.ExternalRepresentation() {
-			t.Errorf("surface message %d = %v", i, m)
-		}
-	}
-	if got := eventJSON(t, messages[1]["content"]); !strings.Contains(got, `"text":"form"`) {
-		t.Errorf("open task shows %s, want the open surface", got)
-	}
-	if got := eventJSON(t, messages[2]["content"]); !strings.Contains(got, `"value":{"reason":"ready"}`) {
-		t.Errorf("completed task shows %s, want the completed surface with the output", got)
-	}
-}
-
-func TestAGUIThreadMessagesLeavesOutSurfacesOfEndedRequests(t *testing.T) {
-	task := taskOutput(t, a2uiTask)
-	cancelled := conversation.RequestOutput{ID: 20, OutputType: conversation.RequestOutputTypeCancelled}
-	messages, _ := aguiThreadMessages([]aguiThreadTurn{{
-		requestID: "rreq_1",
-		input:     serializable.NewMap(serializable.ObjectProperty{Key: "user_request", Value: serializable.VString("hi")}),
-		outputs:   []conversation.RequestOutput{task, cancelled},
-	}})
-	if len(messages) != 1 {
-		t.Errorf("messages = %v, want only the user message", messages)
 	}
 }
 
