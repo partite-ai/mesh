@@ -206,6 +206,8 @@ github.com/partite-ai/jsonschema-go v0.0.0-20261113040213-a6d02b70ee40 h1:aPf5XG
 github.com/partite-ai/jsonschema-go v0.0.0-20261113040213-a6d02b70ee40/go.mod h1:gz4rMb98iMm78JW/6YZJ5N/CiX4nzy+TwAB2yVnQj+A=
 github.com/partite-ai/mcp-lite v0.0.0-20261004050552-6db41744d075 h1:nr/JWQ1aFIvZ21VOXjI6yI5sIFCP1A3JFVSOr4CfFwI=
 github.com/partite-ai/mcp-lite v0.0.0-20261004050552-6db41744d075/go.mod h1:m5eUjpPzEU1CJjvbPB9+96MZppqDkR+zNrt+XSEEIvU=
+github.com/partite-ai/mcp-lite v0.0.0-20261113040355-9c3e8e5a34b6 h1:UdgbXd0CWwKs6hCSdr1Acmuceb///y9ASQHOww1eUmQ=
+github.com/partite-ai/mcp-lite v0.0.0-20261113040355-9c3e8e5a34b6/go.mod h1:paCKebVIKdl6ANS3TVRyfFopxII/YhfghOScSeamu4o=
 github.com/partite-ai/mnemonic v0.0.0-20261112071743-5bdd4ba16460 h1:EJZNF+nU8UzflTt54LMWyXa2FzYVibpvmQwyhP+nOzs=
 github.com/partite-ai/mnemonic v0.0.0-20261112071743-5bdd4ba16460/go.mod h1:coHsUHIsKtCedOg6qQjWOil7nINQkjWaplW2L0NUdKI=
 github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d h1:geUe1S6wLkyJ+wgi+lVmEwBl+73N8j/i64B1gZJxL1I=

@@ -26,7 +26,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/openai/openai-go v1.12.0
 	github.com/partite-ai/jsonschema-go v0.0.0-20261113040213-a6d02b70ee40
-	github.com/partite-ai/mcp-lite v0.0.0-20261004050552-6db41744d075
+	github.com/partite-ai/mcp-lite v0.0.0-20261113040355-9c3e8e5a34b6
 	github.com/partite-ai/mnemonic v0.0.0-20261112071743-5bdd4ba16460
 	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
