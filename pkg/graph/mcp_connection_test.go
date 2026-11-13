@@ -517,6 +517,53 @@ func TestMcpConnectionResolverOauthAuthorizationCode(t *testing.T) {
 	}
 }
 
+// Testing with an exchange whose token has expired does not renew it: that
+// would spend the refresh token the exchange holds, which the connection is
+// saved with.
+func TestMcpConnectionResolverDoesNotRenewAnExchangesToken(t *testing.T) {
+	target := newCredentialTarget(t)
+
+	exchanges := oauth.NewMemExchangeStore()
+	defer exchanges.Close()
+
+	ctx := context.Background()
+	exchangeID, err := exchanges.Store(ctx, &oauth.Exchange{
+		ClientID: "client",
+		TokenURL: target.server.URL + "/token",
+	})
+	if err != nil {
+		t.Fatalf("Store exchange: %v", err)
+	}
+	if err := exchanges.Complete(ctx, exchangeID, &oauth2.Token{
+		AccessToken:  "expired-token",
+		TokenType:    "Bearer",
+		RefreshToken: "exchange-refresh",
+		Expiry:       time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatalf("Complete exchange: %v", err)
+	}
+
+	resolver := newCredentialResolverWithExchanges(t, &fakeMcpConfigStore{}, exchanges)
+	endpoint := target.server.URL + "/mcp"
+	result, err := resolver.TestMcpConnection(ctx, nil, &endpoint, nil,
+		&model.McpConnectionOauthAuthorizationCodeCredentials{ExchangeID: exchangeID}, nil, nil, nil)
+	if err == nil && result.Authenticated {
+		t.Fatal("a test with an expired token authenticated")
+	}
+
+	paths, _, _ := target.observed()
+	if n := paths["/token"]; n != 0 {
+		t.Errorf("the token endpoint was called %d times", n)
+	}
+	_, token, err := exchanges.Consume(ctx, exchangeID)
+	if err != nil {
+		t.Fatalf("Consume: %v", err)
+	}
+	if token.RefreshToken != "exchange-refresh" {
+		t.Errorf("the exchange's refresh token is %q, want it unchanged", token.RefreshToken)
+	}
+}
+
 // An exchange that has not completed has no token to test with.
 func TestMcpConnectionResolverIncompleteAuthorizationCode(t *testing.T) {
 	target := newCredentialTarget(t)

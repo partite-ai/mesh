@@ -82,7 +82,7 @@ func newRemoteConfigProvider(
 		return nil, fmt.Errorf("failed to parse CLOUD_BASE_URL: %w", err)
 	}
 	serverURL := cloudURL.JoinPath("/remotestore/configuration/")
-	credentials := remoteruntime.NewCredentialService(cloudURL.JoinPath("/remotestore/credentials/"), apiToken)
+	credentials := remoteruntime.NewCredentialService(cloudURL.JoinPath("/remotestore/credentials/"), apiToken, configCacheTTL)
 
 	if blobCacheDir == "" {
 		blobCacheDir, err = defaultDataDir(filepath.Join("particles", "blobs"))

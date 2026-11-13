@@ -178,6 +178,27 @@ func TestAuthorizeRenewsAnUnexpiredToken(t *testing.T) {
 	}
 }
 
+// A 403 refuses the request, not the token, so the token is kept and nothing
+// is renewed.
+func TestAuthorizeKeepsTheTokenOnAForbiddenRequest(t *testing.T) {
+	endpoint := newTokenEndpoint(t)
+	handler := newHandler(t, endpoint, time.Now().Add(time.Hour))
+	if got := handedToken(t, handler); got != "stored-token" {
+		t.Fatalf("handed %q", got)
+	}
+
+	resp := &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}
+	if err := handler.Authorize(context.Background(), nil, resp); err == nil {
+		t.Fatal("Authorize let a forbidden request be sent again")
+	}
+	if got := handedToken(t, handler); got != "stored-token" {
+		t.Errorf("handed %q, want the stored token", got)
+	}
+	if n := endpoint.requests.Load(); n != 0 {
+		t.Errorf("the token endpoint was called %d times, want none", n)
+	}
+}
+
 // stuckTokens are tokens whose renewal waits until it is given up on, as one
 // waiting for a database connection that never frees would.
 type stuckTokens struct{}

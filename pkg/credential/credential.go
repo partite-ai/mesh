@@ -8,9 +8,11 @@
 package credential
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -118,6 +120,11 @@ var ErrNotFound = errors.New("credential not found")
 // authorize it again.
 var ErrReauthorize = errors.New("the credential has to be authorized again")
 
+// ErrChangedDuringRenewal is returned by a Store's Renew when the credential
+// was replaced while renew ran, and what replaced it has no current access
+// token. The renewal can start again from what replaced it.
+var ErrChangedDuringRenewal = errors.New("the credential changed while its access token was renewed")
+
 // ErrReadOnly is returned by a Service that cannot change credentials.
 var ErrReadOnly = errors.New("credentials cannot be changed here")
 
@@ -171,6 +178,11 @@ type Store interface {
 	// Renew calls renew with what the store holds for renewing a credential's
 	// access token, and stores the token renew returns. renew returns nil to
 	// keep the stored token. Renew returns the token stored when it is done.
+	//
+	// When the credential's grant or refresh token changed while renew ran,
+	// the credential was replaced, and the token renew returned is not
+	// stored. Renew then returns the replacement's access token if it is
+	// current, and ErrChangedDuringRenewal if not.
 	//
 	// A store whose storage other processes share keeps their renewals of
 	// one credential from overlapping, so a renewal sees the token the one
@@ -226,6 +238,21 @@ type Sealer interface {
 // handed out without renewing it. It is more than the 30 seconds before
 // expiry at which the particle runtime renews a token itself.
 const tokenRenewMargin = time.Minute
+
+// renewsStored reports whether a renewal that read current renews what is
+// stored now: the same grant and the same refresh token.
+func renewsStored(current, stored *Renewal) bool {
+	return bytes.Equal(current.RefreshToken, stored.RefreshToken) && reflect.DeepEqual(current.OAuth, stored.OAuth)
+}
+
+// replacedDuringRenewal is what Renew returns when the credential was replaced
+// while it ran: the replacement's access token if it is current.
+func replacedDuringRenewal(stored *Renewal) (*oauth2.Token, error) {
+	if stored.Token != nil && tokenIsCurrent(stored.Token.Expiry, time.Now()) {
+		return stored.Token, nil
+	}
+	return nil, ErrChangedDuringRenewal
+}
 
 // tokenIsCurrent reports whether an access token that expires at expiry can be
 // handed out at now. A token with no expiry is current until a server refuses

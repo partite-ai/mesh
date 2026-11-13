@@ -3,6 +3,7 @@ package credential
 import (
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -92,6 +93,10 @@ func (s *MemoryStore) renewal(key Key) (*Renewal, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
+	return stored.renewal(), nil
+}
+
+func (stored *memoryCredential) renewal() *Renewal {
 	current := &Renewal{
 		ClientSecret: slices.Clone(stored.secrets[SecretRoleClientSecret]),
 		RefreshToken: slices.Clone(stored.secrets[SecretRoleRefreshToken]),
@@ -104,7 +109,7 @@ func (s *MemoryStore) renewal(key Key) (*Renewal, error) {
 		token := *stored.token
 		current.Token = &token
 	}
-	return current, nil
+	return current
 }
 
 func (s *MemoryStore) Renew(ctx context.Context, key Key, renew func(ctx context.Context, current *Renewal) (*oauth2.Token, error)) (*oauth2.Token, error) {
@@ -125,6 +130,9 @@ func (s *MemoryStore) Renew(ctx context.Context, key Key, renew func(ctx context
 	stored, ok := s.stored[key]
 	if !ok {
 		return nil, ErrNotFound
+	}
+	if now := stored.renewal(); !renewsStored(current, now) {
+		return replacedDuringRenewal(now)
 	}
 	if token.RefreshToken != "" {
 		stored.secrets[SecretRoleRefreshToken] = []byte(token.RefreshToken)
@@ -165,6 +173,11 @@ func (s *MemoryStore) Put(_ context.Context, key Key, credential *Credential) er
 	if prior, ok := s.stored[key]; ok && prior.method == credential.Method {
 		maps.Copy(next.secrets, prior.secrets)
 		next.token = prior.token
+		// Tokens are issued under a grant, so a new grant makes them useless.
+		if !reflect.DeepEqual(prior.oauth, next.oauth) {
+			next.token = nil
+			delete(next.secrets, SecretRoleRefreshToken)
+		}
 	}
 	for role, value := range credential.Secrets {
 		next.secrets[role] = slices.Clone(value)
@@ -175,6 +188,8 @@ func (s *MemoryStore) Put(_ context.Context, key Key, credential *Credential) er
 			TokenType:   credential.Token.TokenType,
 			Expiry:      credential.Token.Expiry,
 		}
+		// A refresh token belongs to the token it came with.
+		delete(next.secrets, SecretRoleRefreshToken)
 		if credential.Token.RefreshToken != "" {
 			next.secrets[SecretRoleRefreshToken] = []byte(credential.Token.RefreshToken)
 		}

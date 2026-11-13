@@ -22,9 +22,11 @@ type CredentialService struct {
 	rsc *remoteStoreClient
 
 	mu sync.Mutex
-	// tokens are access tokens the cloud handed out, kept until they are
-	// about to expire or a server refuses them.
-	tokens map[credential.Key]*oauth2.Token
+	// tokens are access tokens the cloud handed out, kept for tokenTTL, or
+	// until they are about to expire or a server refuses them. A credential
+	// replaced or deleted in the cloud is seen once tokenTTL passes.
+	tokens   map[credential.Key]cachedToken
+	tokenTTL time.Duration
 	// signingKeys are signing key sets read from the cloud, kept for
 	// signingKeysTTL.
 	signingKeys map[credential.Key]cachedSigningKeys
@@ -36,6 +38,11 @@ type CredentialService struct {
 // here that long.
 const signingKeysTTL = time.Minute
 
+type cachedToken struct {
+	token   *oauth2.Token
+	fetched time.Time
+}
+
 type cachedSigningKeys struct {
 	set     *credential.SigningKeys
 	fetched time.Time
@@ -43,13 +50,17 @@ type cachedSigningKeys struct {
 
 var _ credential.Service = (*CredentialService)(nil)
 
-func NewCredentialService(serverURL *url.URL, apiToken string) *CredentialService {
+// NewCredentialService returns the Service of the cloud at serverURL, reached
+// with apiToken. An access token the cloud hands out is kept for at most
+// tokenTTL.
+func NewCredentialService(serverURL *url.URL, apiToken string, tokenTTL time.Duration) *CredentialService {
 	return &CredentialService{
 		rsc: &remoteStoreClient{
 			baseURL:  serverURL,
 			apiToken: apiToken,
 		},
-		tokens:      map[credential.Key]*oauth2.Token{},
+		tokens:      map[credential.Key]cachedToken{},
+		tokenTTL:    tokenTTL,
 		signingKeys: map[credential.Key]cachedSigningKeys{},
 	}
 }
@@ -93,10 +104,10 @@ func (s *CredentialService) Secret(ctx context.Context, key credential.Key, role
 
 func (s *CredentialService) AccessToken(ctx context.Context, key credential.Key) (*oauth2.Token, error) {
 	s.mu.Lock()
-	held := s.tokens[key]
+	cached, ok := s.tokens[key]
 	s.mu.Unlock()
-	if held != nil && held.Expiry.After(time.Now().Add(time.Minute)) {
-		return held, nil
+	if ok && time.Since(cached.fetched) < s.tokenTTL && cached.token.Expiry.After(time.Now().Add(time.Minute)) {
+		return cached.token, nil
 	}
 
 	var token remotestore.CredentialAccessToken
@@ -108,7 +119,7 @@ func (s *CredentialService) AccessToken(ctx context.Context, key credential.Key)
 	// cloud is seen.
 	if !fetched.Expiry.IsZero() {
 		s.mu.Lock()
-		s.tokens[key] = fetched
+		s.tokens[key] = cachedToken{token: fetched, fetched: time.Now()}
 		s.mu.Unlock()
 	}
 	return fetched, nil
@@ -116,7 +127,7 @@ func (s *CredentialService) AccessToken(ctx context.Context, key credential.Key)
 
 func (s *CredentialService) Rejected(ctx context.Context, key credential.Key, accessToken string) error {
 	s.mu.Lock()
-	if held := s.tokens[key]; held != nil && held.AccessToken == accessToken {
+	if cached, ok := s.tokens[key]; ok && cached.token.AccessToken == accessToken {
 		delete(s.tokens, key)
 	}
 	s.mu.Unlock()

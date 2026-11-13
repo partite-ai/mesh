@@ -11,6 +11,14 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// renewalTimeout bounds one renewal of an access token, including a renewal
+// started again because the credential was replaced while it ran.
+const renewalTimeout = time.Minute
+
+// maxRenewalAttempts is how many times a renewal is started when the
+// credential keeps being replaced while it runs.
+const maxRenewalAttempts = 3
+
 // StoreService is the Service over a Store.
 type StoreService struct {
 	store      Store
@@ -54,15 +62,36 @@ func (s *StoreService) AccessToken(ctx context.Context, key Key) (*oauth2.Token,
 	}
 
 	// Callers in this process that need the same token wait for one renewal.
-	renewed, err, _ := s.renewals.Do(fmt.Sprintf("%s\x00%s\x00%s", key.Owner.Kind, key.Owner.ID, key.Name), func() (any, error) {
-		return s.store.Renew(ctx, key, func(ctx context.Context, current *Renewal) (*oauth2.Token, error) {
-			return s.renew(ctx, key, current)
-		})
+	// It runs apart from the caller that started it, so that caller going
+	// away neither fails the others nor loses a token the endpoint issued,
+	// which can retire the refresh token it was given. Each caller stops
+	// waiting when its own context ends.
+	renewal := s.renewals.DoChan(fmt.Sprintf("%s\x00%s\x00%s", key.Owner.Kind, key.Owner.ID, key.Name), func() (any, error) {
+		renewCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewalTimeout)
+		defer cancel()
+		// A credential replaced during a renewal is renewed again from what
+		// replaced it.
+		var token *oauth2.Token
+		var err error
+		for range maxRenewalAttempts {
+			token, err = s.store.Renew(renewCtx, key, func(ctx context.Context, current *Renewal) (*oauth2.Token, error) {
+				return s.renew(ctx, key, current)
+			})
+			if !errors.Is(err, ErrChangedDuringRenewal) {
+				break
+			}
+		}
+		return token, err
 	})
-	if err != nil {
-		return nil, err
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-renewal:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.(*oauth2.Token), nil
 	}
-	return renewed.(*oauth2.Token), nil
 }
 
 // renew gets a new access token, unless the renewal before this one already

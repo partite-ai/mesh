@@ -45,6 +45,11 @@ func Run(t *testing.T, open Open) {
 		{"a grant without a refresh token has to be authorized again", testNoRefreshToken},
 		{"a client credentials token is minted and reused", testClientCredentials},
 		{"callers waiting on one renewal share it", testSharedRenewal},
+		{"a new grant drops the tokens of the old one", testNewGrantDropsTokens},
+		{"the same grant keeps its tokens", testSameGrantKeepsTokens},
+		{"a renewal keeps the current token of a credential replaced while it ran", testReplacedWithACurrentToken},
+		{"a renewal starts again from a credential replaced while it ran", testReplacedWithAnExpiredToken},
+		{"a renewal is stored after the caller that started it is cancelled", testRenewalOutlivesItsCaller},
 		{"signing keys get a new key on schedule and drop old ones", testSigningKeysOnSchedule},
 		{"signing keys rotate on demand, keeping or dropping the old key", testSigningKeysRotated},
 		{"signing key sets are listed", testSigningKeySetsListed},
@@ -378,6 +383,113 @@ func testSharedRenewal(t *testing.T, c *check) {
 		if token != "access-1" {
 			t.Errorf("caller %d got %q", i, token)
 		}
+	}
+}
+
+func testNewGrantDropsTokens(t *testing.T, c *check) {
+	c.put(oauthKey, authorized(time.Hour))
+	changed := authorized(time.Hour)
+	changed.OAuth.ClientID = "another-client"
+	changed.Token = nil
+	c.put(oauthKey, changed)
+	// The old grant's access token is not handed out, and its refresh token
+	// is not sent for the new one.
+	if token, err := c.service.AccessToken(c.ctx, oauthKey); !errors.Is(err, credential.ErrReauthorize) {
+		t.Errorf("AccessToken = %v, %v, want ErrReauthorize", token, err)
+	}
+	if n := c.endpoint.calls(); n != 0 {
+		t.Errorf("the token endpoint was called %d times", n)
+	}
+}
+
+func testSameGrantKeepsTokens(t *testing.T, c *check) {
+	c.put(oauthKey, authorized(time.Hour))
+	again := authorized(time.Hour)
+	again.Token = nil
+	again.Secrets = map[credential.SecretRole][]byte{credential.SecretRoleClientSecret: []byte("new-secret")}
+	c.put(oauthKey, again)
+	if token := c.token(); token.AccessToken != "first" {
+		t.Errorf("token = %q, want the one kept", token.AccessToken)
+	}
+}
+
+// renewWhileReplacing starts a renewal of an expired token, puts replacement
+// while the token endpoint is answering it, and returns what the renewal
+// returned.
+func (c *check) renewWhileReplacing(replacement *credential.Credential) (*oauth2.Token, error) {
+	c.t.Helper()
+	c.endpoint.rotate = true
+	c.endpoint.hold = make(chan struct{})
+	c.endpoint.reached = make(chan struct{})
+	c.put(oauthKey, authorized(0))
+	type result struct {
+		token *oauth2.Token
+		err   error
+	}
+	renewed := make(chan result, 1)
+	go func() {
+		token, err := c.service.AccessToken(c.ctx, oauthKey)
+		renewed <- result{token, err}
+	}()
+	<-c.endpoint.reached
+	c.put(oauthKey, replacement)
+	close(c.endpoint.hold)
+	got := <-renewed
+	return got.token, got.err
+}
+
+func testReplacedWithACurrentToken(t *testing.T, c *check) {
+	replacement := authorized(time.Hour)
+	replacement.Token.AccessToken = "replacement"
+	replacement.Token.RefreshToken = "refresh-r"
+	token, err := c.renewWhileReplacing(replacement)
+	if err != nil || token == nil || token.AccessToken != "replacement" {
+		t.Fatalf("the renewal returned %v, %v, want the replacement's token", token, err)
+	}
+	if token := c.token(); token.AccessToken != "replacement" {
+		t.Errorf("stored token = %q, want the replacement's", token.AccessToken)
+	}
+}
+
+func testReplacedWithAnExpiredToken(t *testing.T, c *check) {
+	replacement := authorized(0)
+	replacement.Token.AccessToken = "replacement"
+	replacement.Token.RefreshToken = "refresh-r"
+	token, err := c.renewWhileReplacing(replacement)
+	if err != nil || token == nil || token.AccessToken != "access-2" {
+		t.Fatalf("the renewal returned %v, %v, want a token renewed from the replacement", token, err)
+	}
+	if got := c.endpoint.lastRefreshToken(); got != "refresh-r" {
+		t.Errorf("renewed again with refresh token %q, want the replacement's", got)
+	}
+}
+
+func testRenewalOutlivesItsCaller(t *testing.T, c *check) {
+	c.endpoint.rotate = true
+	c.endpoint.hold = make(chan struct{})
+	c.endpoint.reached = make(chan struct{})
+	c.put(oauthKey, authorized(0))
+
+	ctx, cancel := context.WithCancel(c.ctx)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := c.service.AccessToken(ctx, oauthKey)
+		ended <- err
+	}()
+	<-c.endpoint.reached
+	cancel()
+	// The cancelled caller stops waiting while the token endpoint is still
+	// answering.
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("the cancelled caller got %v", err)
+	}
+	close(c.endpoint.hold)
+
+	if token := c.token(); token.AccessToken != "access-1" {
+		t.Errorf("token = %q, want the one the renewal got", token.AccessToken)
+	}
+	if n := c.endpoint.calls(); n != 1 {
+		t.Errorf("the token endpoint was called %d times, want 1", n)
 	}
 }
 

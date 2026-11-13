@@ -263,6 +263,14 @@ func (r *Resolver) applyMcpCredentials(ctx context.Context, config *mcp.Streamab
 		}
 		return err
 	}
+	// The exchange's token is used but never renewed here: a provider that
+	// rotates refresh tokens would retire the one the exchange holds, which
+	// is what the connection stores when it is saved.
+	if supplied.Token != nil {
+		token := *supplied.Token
+		token.RefreshToken = ""
+		supplied.Token = &token
+	}
 	held := credential.NewStoreService(credential.NewMemoryStore(), &http.Client{Transport: r.mcpRoundTripper})
 	if err := held.Put(ctx, mcp.ConnectionCredentialKey(config.ID), supplied); err != nil {
 		return err

@@ -62,6 +62,11 @@ func (h *storedTokenHandler) Authorize(ctx context.Context, req *http.Request, r
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
+	// A 403 refuses the request, not the token: a new token for the same
+	// grant has the same permissions, so the stored one is kept.
+	if resp != nil && resp.StatusCode == http.StatusForbidden {
+		return notAuthorizedError("The MCP server refused the request: the stored credentials do not permit it. Reconnect this connection with the access it needs.")
+	}
 	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
 	defer cancel()
 

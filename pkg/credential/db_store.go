@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"time"
 
@@ -114,7 +115,7 @@ func (s *DBStore) Renew(ctx context.Context, key Key, renew func(ctx context.Con
 		return current.Token, nil
 	}
 	return tx.DoTx(ctx, s.db, renewTransaction, func(ctx context.Context) (*oauth2.Token, error) {
-		return s.WriteRenewed(ctx, key, token)
+		return s.WriteRenewal(ctx, key, current, token, credentialdb.LockModeNone)
 	})
 }
 
@@ -149,10 +150,19 @@ func (s *DBStore) ReadRenewal(ctx context.Context, key Key, lockMode credentiald
 	return current, nil
 }
 
-// WriteRenewed stores the token a renewal got, and its refresh token if it
-// has one, and returns the token as stored. It runs in the transaction of
-// ctx.
-func (s *DBStore) WriteRenewed(ctx context.Context, key Key, token *oauth2.Token) (*oauth2.Token, error) {
+// WriteRenewal stores token, which a renewal that read current got, and its
+// refresh token if it has one, and returns the token as stored. When the
+// credential was replaced since current was read, it stores nothing and
+// returns what Renew does then. It reads the credential's row with lockMode,
+// and runs in the transaction of ctx.
+func (s *DBStore) WriteRenewal(ctx context.Context, key Key, current *Renewal, token *oauth2.Token, lockMode credentialdb.LockMode) (*oauth2.Token, error) {
+	stored, err := s.ReadRenewal(ctx, key, lockMode)
+	if err != nil {
+		return nil, err
+	}
+	if !renewsStored(current, stored) {
+		return replacedDuringRenewal(stored)
+	}
 	row, err := s.row(ctx, key, credentialdb.LockModeNone)
 	if err != nil {
 		return nil, err
@@ -228,6 +238,24 @@ func (s *DBStore) Put(ctx context.Context, key Key, credential *Credential) erro
 				return struct{}{}, err
 			}
 		default:
+			priorGrant, err := decodeOAuth(prior.TokenGrant)
+			if err != nil {
+				return struct{}{}, err
+			}
+			grant, err := decodeOAuth(oauthJSON)
+			if err != nil {
+				return struct{}{}, err
+			}
+			// Tokens are issued under a grant, so a new grant makes them
+			// useless.
+			if !reflect.DeepEqual(priorGrant, grant) {
+				for _, role := range []SecretRole{SecretRoleAccessToken, SecretRoleRefreshToken} {
+					if err := s.secrets.DeleteCredentialSecret(ctx, prior.ID, string(role)); err != nil {
+						return struct{}{}, err
+					}
+				}
+				break
+			}
 			params.AccessTokenType = prior.AccessTokenType
 			params.AccessTokenExpiry = prior.AccessTokenExpiry
 		}
@@ -249,10 +277,14 @@ func (s *DBStore) Put(ctx context.Context, key Key, credential *Credential) erro
 			if err := s.writeSecret(ctx, row.ID, SecretRoleAccessToken, []byte(credential.Token.AccessToken)); err != nil {
 				return struct{}{}, err
 			}
+			// A refresh token belongs to the token it came with.
 			if credential.Token.RefreshToken != "" {
-				if err := s.writeSecret(ctx, row.ID, SecretRoleRefreshToken, []byte(credential.Token.RefreshToken)); err != nil {
-					return struct{}{}, err
-				}
+				err = s.writeSecret(ctx, row.ID, SecretRoleRefreshToken, []byte(credential.Token.RefreshToken))
+			} else {
+				err = s.secrets.DeleteCredentialSecret(ctx, row.ID, string(SecretRoleRefreshToken))
+			}
+			if err != nil {
+				return struct{}{}, err
 			}
 		}
 		return struct{}{}, nil
