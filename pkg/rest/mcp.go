@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -86,6 +87,9 @@ func (a *MCPAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // serve resolves the mesh version the path names and the conversation
 // options, and hands the HTTP request to an MCP server for that mesh version.
 func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && !refuseBatch(w, r) {
+		return
+	}
 	target, resp := pathTargetOf(r)
 	if resp != nil {
 		resp.WriteResponse(w)
@@ -194,6 +198,29 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		Stateless:                    true,
 		PropagateRequestCancellation: true,
 	}).ServeHTTP(w, r)
+}
+
+// refuseBatch reads the body of a POST, and refuses it when it is a JSON-RPC
+// batch. The SDK accepts a batch from a client of a protocol before
+// 2025-06-18, which dropped them, and runs every call in it at once, so one
+// POST could start tens of thousands of tool calls. It reports whether the
+// request goes on, with its body put back for the SDK.
+func refuseBatch(w http.ResponseWriter, r *http.Request) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sdk.DefaultMaxRequestBodyBytes))
+	if err != nil {
+		if _, tooLarge := errors.AsT[*http.MaxBytesError](err); tooLarge {
+			http.Error(w, "the request body is too large", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "the request body could not be read", http.StatusBadRequest)
+		}
+		return false
+	}
+	if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+		http.Error(w, "JSON-RPC batches are not supported", http.StatusBadRequest)
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return true
 }
 
 // mcpResolved is the server for an HTTP request, or the response that refuses
@@ -442,8 +469,9 @@ var errMCPConversationOfOtherMesh = errors.Enhanced(errors.New("conversation bel
 func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, arguments json.RawMessage) (mcpToolRequest, error) {
 	// A server built for a method that needs no tools has no mesh and lists no
 	// tools. The method came from the client's Mcp-Method header, which the SDK
-	// doesn't check against a batch or an older protocol's request, so a tool
-	// call can still reach this server.
+	// doesn't check against an older protocol's request, so a tool call can
+	// still reach this server. The SDK refuses a tool the server doesn't list,
+	// but this must not depend on it.
 	if s.mesh == nil {
 		return mcpToolRequest{}, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", toolName)}
 	}

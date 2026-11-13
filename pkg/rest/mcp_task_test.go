@@ -122,16 +122,13 @@ func TestMCPTaskMethodsBuildNoMesh(t *testing.T) {
 }
 
 // A tool call sent with an Mcp-Method header for a method that needs no tools
-// reaches a server built without the mesh. The SDK checks the header only on
-// a single request of a recent protocol, so a batch of an older one gets
-// through. The call is refused as an unknown tool instead of crashing the
-// process.
+// reaches a server built without the mesh: the SDK checks the header only on a
+// request of a recent protocol. The call is refused as an unknown tool.
 func TestMCPToolCallUnderAMethodNeedingNoToolsIsRefused(t *testing.T) {
 	store, db := setupConversationStore(t)
 	api := NewMCPAPI(db, &meshBuildCounter{}, store, nil, nil)
 
-	body := `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{"extensions":{"` + mcpTasksExtension + `":{}}},"clientInfo":{"name":"x","version":"1"}}},` +
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{}}}]`
+	body := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{}}}`
 	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/draft", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
@@ -141,5 +138,28 @@ func TestMCPToolCallUnderAMethodNeedingNoToolsIsRefused(t *testing.T) {
 
 	if !strings.Contains(w.Body.String(), `unknown tool \"x\"`) {
 		t.Fatalf("HTTP %d: %s; want the tool call refused as unknown", w.Code, w.Body.String())
+	}
+}
+
+// A JSON-RPC batch is refused before anything in it runs: the SDK would start
+// every tool call in it at once.
+func TestMCPBatchIsRefused(t *testing.T) {
+	store, db := setupConversationStore(t)
+	meshes := &meshBuildCounter{}
+	api := NewMCPAPI(db, meshes, store, nil, nil)
+
+	body := " \n" + `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{}}},` +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{}}}]`
+	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/draft", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r)
+
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "batches are not supported") {
+		t.Errorf("HTTP %d: %s; want the batch refused", w.Code, w.Body.String())
+	}
+	if builds := meshes.builds.Load(); builds != 0 {
+		t.Errorf("built the mesh %d times, want none", builds)
 	}
 }
