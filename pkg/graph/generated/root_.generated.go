@@ -11007,7 +11007,7 @@ directive @preparedOperation on FIELD_DEFINITION
 """
 How many values the field counts as, in place of 1, toward the most values
 one operation may output. A field that loads much more than it returns counts
-as more. An operation that goes over the limit is stopped with an error.
+as more. An operation that exceeds the limit is stopped with an error.
 """
 directive @cost(weight: Int!) on FIELD_DEFINITION
 
@@ -12649,7 +12649,7 @@ type InstalledParticleEdge {
 
 type RouteSegment {
   """
-  The version this share of the traffic goes to. Null means the draft.
+  The version this share of the traffic is sent to. Null means the draft.
   """
   meshVersionID: MeshVersionID
 
@@ -13941,7 +13941,7 @@ input NewMeshAgent {
 }
 
 input NewRouteSegment {
-  "The version this share of the traffic goes to. Left out, it is the draft."
+  "The version this share of the traffic is sent to. Left out, it is the draft."
   meshVersionID: MeshVersionID
 
   """
@@ -14230,9 +14230,9 @@ type Mutation {
   provider and every profile commit together, so a change that needs both is
   one call.
 
-  The profiles the input removes go first, then the ones it changes, then the
-  ones it writes, so one call can replace a profile that holds a name with
-  another that holds the same name.
+  The profiles the input removes are removed first, then the ones it changes
+  are changed, then the ones it writes are written, so one call can replace a
+  profile that holds a name with another that holds the same name.
   """
   updateModelProvider(
     id: ModelProviderID!
@@ -14445,9 +14445,9 @@ type Mutation {
   embedding profile can be cleared in the same update that stops the scopes
   which needed it.
 
-  The scopes the input removes go first, then the ones it changes, then the
-  ones it writes, so one call can replace a scope that holds a tag key with
-  another that holds the same key.
+  The scopes the input removes are removed first, then the ones it changes
+  are changed, then the ones it writes are written, so one call can replace a
+  scope that holds a tag key with another that holds the same key.
   """
   updateMemoryStore(id: MemoryStoreID!, input: UpdateMemoryStore!): MemoryStore!
   """
@@ -14485,7 +14485,7 @@ type Mutation {
     factIDs: [ID!]!
   ): DeleteResults!
 
-  "Removes observations. The facts under them go back to be consolidated again."
+  "Removes observations. The facts under them are consolidated again."
   deleteMemoryObservations(
     memoryStoreID: MemoryStoreID!
     observationIDs: [ID!]!
@@ -14871,8 +14871,9 @@ type ParticleReplacementRequirements {
   """
   Credential names the user must supply in the updateInstalledParticle call
   that swaps to this artifact. Includes credentials whose configured method
-  is gone or whose shape changed in the new manifest, plus credentials the
-  new manifest marks as required that aren't already configured.
+  the new manifest no longer declares or whose shape changed in it, plus
+  credentials the new manifest marks as required that aren't already
+  configured.
   """
   credentialsToReconfigure: [String!]!
 
@@ -15565,7 +15566,7 @@ type MemoryRecallResult {
   dropped: [MemoryRecallRecord!]!
 }
 
-"Where the time of one recall went, in milliseconds."
+"How the time of one recall was spent, in milliseconds."
 type MemoryRecallTiming {
   total: Int!
   "Turning the query into a vector, which is a call that leaves the process."
@@ -15857,7 +15858,7 @@ input UpdateMemoryStoreScope {
 # Memory interaction
 #
 # A memory store is attached to a mesh. A memory interaction profile states how
-# one agent reads and writes that memory: what goes in its prompt, and what
+# one agent reads and writes that memory: what is put in its prompt, and what
 # tools it holds. A profile takes effect only where the agent runs in a mesh
 # that has memory attached, which is settled when a conversation runs and not
 # when the profile is written.

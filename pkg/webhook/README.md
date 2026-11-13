@@ -13,7 +13,7 @@ There are two handler types. Both implement the `webhook-handler` world in
 
 `handle` returns nothing to accept the request, or `{status, message}` to
 reject it. The sender then gets that status and message. If `handle` throws,
-the sender gets a 500 and the error goes to the log. A component reports
+the sender gets a 500 and the error is written to the log. A component reports
 these as the `rejected` and `failed` cases of `handle-error`. Handlers have
 no network access.
 

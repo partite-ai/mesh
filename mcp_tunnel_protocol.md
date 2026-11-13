@@ -144,7 +144,7 @@ DELETE /mcp/tunnel/sessions
 Authorization: Session pts_…
 ```
 
-Answers **204**. The session is gone immediately: its declaration stops being
+Answers **204**. The session ends immediately: its declaration stops being
 current and its relay stops being counted as present. Do this on a clean
 shutdown.
 
@@ -192,7 +192,7 @@ data: {}
 Sent every `heartbeat_interval_ms`. If a relay does not receive one within
 roughly that interval it should assume the stream is dead and reconnect. A
 dropped stream is not a dead session: reconnecting to the same session is the
-normal recovery, and only fails if the session is already gone.
+normal recovery, and only fails if the session has already ended.
 
 ### `terminated`
 
@@ -211,7 +211,7 @@ acting on it is the only way to find out anyway.
 ### Reconnecting
 
 A stream ends on a redeploy, a proxy timeout, a network fault, or a `terminated`
-event. Reconnect to the same session. **401** means the session is gone; create a
+event. Reconnect to the same session. **401** means the session has ended; create a
 new one.
 
 Work in flight is unaffected. A receipt is independent of the session it arrived
@@ -260,7 +260,7 @@ through an MCP client of its own. Either way it has to carry `params._meta`
 across, because the engine and the MCP server agree between themselves what
 travels there.
 
-**401** means the session is gone. Create a new one.
+**401** means the session has ended. Create a new one.
 
 A poll is safe to retry after a **500** or a dropped connection. Work that was
 claimed but never delivered returns to the queue when its lease expires.
@@ -407,7 +407,7 @@ ended. A relay that wants affinity anyway owns every consequence of it.
 | 200 | Session created, event stream opened, or a message delivered. |
 | 204 | Nothing to do, or the request was recorded. |
 | 400 | Malformed body, missing `tools`, a tool list over the limits, or a lease out of range. |
-| 401 | The key was refused, or the session is gone. |
+| 401 | The key was refused, or the session has ended. |
 | 403 | Stop. Do not create another session. |
 | 409 | This delivery is over. Stop working on it. |
 | 413 | The body is over its limit. |

@@ -1054,7 +1054,7 @@ type MemoryRecallResult struct {
 	Dropped []*MemoryRecallRecord `json:"dropped"`
 }
 
-// Where the time of one recall went, in milliseconds.
+// How the time of one recall was spent, in milliseconds.
 type MemoryRecallTiming struct {
 	Total int `json:"total"`
 	// Turning the query into a vector, which is a call that leaves the process.
@@ -1816,7 +1816,7 @@ type NewRoute struct {
 }
 
 type NewRouteSegment struct {
-	// The version this share of the traffic goes to. Left out, it is the draft.
+	// The version this share of the traffic is sent to. Left out, it is the draft.
 	MeshVersionID graphql.Omittable[*common.EntityID[configuration.MeshVersion]] `json:"meshVersionID,omitempty"`
 	// This segment's share of the traffic, as a percentage. A route's segments have to
 	// add up to 100.
@@ -2018,8 +2018,9 @@ type ParticleReplacementRequirements struct {
 	CapabilityChanges *ParticleCapabilityDiff `json:"capabilityChanges"`
 	// Credential names the user must supply in the updateInstalledParticle call
 	// that swaps to this artifact. Includes credentials whose configured method
-	// is gone or whose shape changed in the new manifest, plus credentials the
-	// new manifest marks as required that aren't already configured.
+	// the new manifest no longer declares or whose shape changed in it, plus
+	// credentials the new manifest marks as required that aren't already
+	// configured.
 	CredentialsToReconfigure []string `json:"credentialsToReconfigure"`
 	// Mount slots in the new artifact's manifest that the install doesn't
 	// already have a binding for. The user must supply a Workspace for each
@@ -2085,7 +2086,7 @@ type RouteEdge struct {
 }
 
 type RouteSegment struct {
-	// The version this share of the traffic goes to. Null means the draft.
+	// The version this share of the traffic is sent to. Null means the draft.
 	MeshVersionID *common.EntityID[configuration.MeshVersion] `json:"meshVersionID,omitempty"`
 	// This segment's share of the traffic, as a percentage. A route's segments add up
 	// to 100.

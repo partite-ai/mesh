@@ -10,7 +10,7 @@ import (
 )
 
 // metaKeyResourceParameters is the key in a tool's _meta that names the
-// parameters taking a resource. See mcp_artifacts.md.
+// parameters taking a resource. See mcp_resources.md.
 const metaKeyResourceParameters = "com.partite/resources"
 
 // resourceParametersOf reads a tool's com.partite/resources annotation: a map
