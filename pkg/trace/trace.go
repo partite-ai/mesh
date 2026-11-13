@@ -49,6 +49,10 @@ type ProviderContextKeyType struct{}
 
 var traceProviderKey ProviderContextKeyType
 
+func WithoutProvider(ctx context.Context) context.Context {
+	return context.WithValue(ctx, traceProviderKey, nil)
+}
+
 func providerFromContext(ctx context.Context) (Provider, bool) {
 	p, ok := ctx.Value(traceProviderKey).(Provider)
 	return p, ok
@@ -226,6 +230,11 @@ type UserMessage struct {
 }
 
 func AddUserMessage(ctx context.Context, message UserMessage) {
+	_, ok := providerFromContext(ctx)
+	if !ok {
+		return
+	}
+
 	enc := &userPartEncoder{tools: message.Tools}
 	for _, part := range message.Parts {
 		part.EncodeMessagePart(enc)
@@ -299,6 +308,11 @@ func SetModelConfig(ctx context.Context, provider model.ProviderType, config any
 }
 
 func AgentStart(ctx context.Context) context.Context {
+	_, ok := providerFromContext(ctx)
+	if !ok {
+		return ctx
+	}
+
 	mt := &modelTrace{
 		timeStart: time.Now(),
 	}
@@ -307,6 +321,11 @@ func AgentStart(ctx context.Context) context.Context {
 }
 
 func AgentError(ctx context.Context, parts []model.ModelResponsePart, agentError error) {
+	_, ok := providerFromContext(ctx)
+	if !ok {
+		return
+	}
+
 	modelTrace, ok := modelTraceFromContext(ctx)
 	if ok {
 		modelTrace.timeEnd = time.Now()
@@ -316,6 +335,11 @@ func AgentError(ctx context.Context, parts []model.ModelResponsePart, agentError
 }
 
 func AgentEnd(ctx context.Context, parts []model.ModelResponsePart) {
+	_, ok := providerFromContext(ctx)
+	if !ok {
+		return
+	}
+
 	modelTrace, ok := modelTraceFromContext(ctx)
 	if ok {
 		modelTrace.timeEnd = time.Now()
@@ -369,6 +393,12 @@ func addAgentMessage(ctx context.Context, parts []model.ModelResponsePart, isErr
 }
 
 func AddOutputMessage(ctx context.Context, message serializable.Value) {
+	_, ok := providerFromContext(ctx)
+
+	if !ok {
+		return
+	}
+
 	parts := serializable.NewMap(
 		serializable.ObjectProperty{
 			Key:   "conversation_response",
