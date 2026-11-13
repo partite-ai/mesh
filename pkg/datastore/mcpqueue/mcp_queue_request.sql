@@ -167,7 +167,8 @@ AND response_correlation_key IS NOT NULL
 AND reply_retry_at IS NOT NULL;
 
 -- name: FindStalledMcpQueueRequests
--- Tool calls and resource reads that have waited without being claimed.
+-- Tool calls and resource reads that are waiting to be claimed: never claimed,
+-- or claimed by a relay whose lease expired, such as one that died.
 --
 -- A call is pinned to the definition its arguments were built from, and a read to
 -- the capability it needs, so one that no attached relay declares will never be
@@ -183,7 +184,8 @@ SELECT id,
        required_capability,
        created_at
 FROM mcp_queue_request
-WHERE status = 0
+WHERE status IN (0, 1)
+AND (status = 0 OR (redeliver_at IS NOT NULL AND redeliver_at < NOW()))
 AND (required_tool_hash IS NOT NULL OR required_capability IS NOT NULL)
 AND created_at < :stalled_before
 AND id > :after
@@ -191,16 +193,26 @@ ORDER BY id ASC
 LIMIT 200;
 
 -- name: FailMcpQueueRequest
--- Answers a request that was never delivered, so the run waiting on it gets an
--- error instead of waiting forever.
+-- Answers a request no relay holds, so the run waiting on it gets an error
+-- instead of waiting forever: one never claimed, or one whose lease expired.
 --
--- Keyed by id rather than by a receipt, because nothing ever took it. The status
+-- Keyed by id rather than by a receipt, because no relay holds it. The receipt
+-- is cleared, so a relay whose lease expired cannot answer it later. The status
 -- condition makes it safe for several nodes to sweep at once: whoever gets there
 -- first wins and the rest match nothing.
 UPDATE mcp_queue_request
 SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END,
     response = :response,
+    receipt_handle = NULL,
+    redeliver_at = NULL,
     updated_at = NOW()
 WHERE id = :id
-AND status = 0
+AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW()))
 RETURNING mcp_queue_request.id;
+
+-- name: DeleteMcpQueueRequest
+-- Deletes the request queued under a request id, whatever its status. A relay
+-- holding it finds its receipt matches nothing.
+DELETE FROM mcp_queue_request
+WHERE connection_id = :connection_id
+AND request_id = :request_id;

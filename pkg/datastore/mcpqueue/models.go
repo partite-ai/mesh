@@ -127,6 +127,7 @@ type mcpQueueRequestQueries interface {
 
 	FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time, after McpQueueRequestID) ([]*StalledMcpQueueRequest, error)
 	FailMcpQueueRequest(ctx context.Context, params *FailMcpQueueRequestParams) (McpQueueRequestID, error)
+	DeleteMcpQueueRequest(ctx context.Context, connectionID, requestID string) error
 
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
 	GetQueueRequestResponse(ctx context.Context, connectionID, requestID string) (*GetQueueResponseResult, error)

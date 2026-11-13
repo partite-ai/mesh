@@ -423,6 +423,35 @@ func (q *generatedMcpQueueRequestQueries) CreateMcpQueueRequest(ctx context.Cont
 
 }
 
+func (q *generatedMcpQueueRequestQueries) DeleteMcpQueueRequest(ctx context.Context, connectionID string, requestID string) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM mcp_queue_request "
+	sqlText__ += "WHERE connection_id = "
+	sqlText__ += vars__.CreatePlaceholder("connection_id", connectionID)
+	sqlText__ += " "
+	sqlText__ += "AND request_id = "
+	sqlText__ += vars__.CreatePlaceholder("request_id", requestID)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
 func (q *generatedMcpQueueRequestQueries) DeliverAsyncResponse(ctx context.Context, now time.Time) (*ClaimedAsyncResponse, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -604,11 +633,13 @@ func (q *generatedMcpQueueRequestQueries) FailMcpQueueRequest(ctx context.Contex
 	sqlText__ += vars__.CreatePlaceholder("response", converters.JSONValuer(params.Response))
 	sqlText__ += " "
 	sqlText__ += ", "
+	sqlText__ += "receipt_handle = NULL, "
+	sqlText__ += "redeliver_at = NULL, "
 	sqlText__ += "updated_at = NOW() "
 	sqlText__ += "WHERE id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(params.ID))
 	sqlText__ += " "
-	sqlText__ += "AND status = 0 "
+	sqlText__ += "AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW())) "
 	sqlText__ += "RETURNING mcp_queue_request.id; "
 
 	var result__ McpQueueRequestID
@@ -670,7 +701,8 @@ func (q *generatedMcpQueueRequestQueries) FindStalledMcpQueueRequests(ctx contex
 	sqlText__ += "required_capability, "
 	sqlText__ += "created_at "
 	sqlText__ += "FROM mcp_queue_request "
-	sqlText__ += "WHERE status = 0 "
+	sqlText__ += "WHERE status IN (0, 1) "
+	sqlText__ += "AND (status = 0 OR (redeliver_at IS NOT NULL AND redeliver_at < NOW())) "
 	sqlText__ += "AND (required_tool_hash IS NOT NULL OR required_capability IS NOT NULL) "
 	sqlText__ += "AND created_at < "
 	sqlText__ += vars__.CreatePlaceholder("stalled_before", stalledBefore)

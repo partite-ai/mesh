@@ -10,6 +10,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	mcpqdb "github.com/partite-ai/mesh/pkg/datastore/mcpqueue"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
@@ -74,6 +75,12 @@ func (s *McpRequestStore) CreateRequest(ctx context.Context, connectionID, reque
 // that follows is a wait for another process: a relay cannot claim a row the caller has
 // not committed, and the caller would be holding open the very transaction hiding it.
 // That is why this is one operation and not two.
+//
+// When the wait ends without a reply, the request is deleted, since nobody will read
+// its reply: a relay can no longer claim it, and one already serving it finds its
+// receipt matches nothing. The delete is given abandonedRequestDeleteTimeout; a
+// request it misses is left queued, which a relay may still serve, but nothing reads
+// the reply.
 func (s *McpRequestStore) SendSynchronousRequest(
 	ctx context.Context,
 	connectionID, requestID string,
@@ -82,7 +89,32 @@ func (s *McpRequestStore) SendSynchronousRequest(
 	if err := s.queueSynchronousRequest(ctx, connectionID, requestID, message); err != nil {
 		return nil, err
 	}
-	return s.awaitResponse(ctx, connectionID, requestID)
+	response, err := s.awaitResponse(ctx, connectionID, requestID)
+	if err != nil {
+		deleteCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonedRequestDeleteTimeout)
+		defer cancel()
+		if deleteErr := s.deleteRequest(deleteCtx, connectionID, requestID); deleteErr != nil {
+			log.Warn(ctx, "failed to delete a request nobody waits for", "connectionID", connectionID, "requestID", requestID, "error", deleteErr)
+		}
+		return nil, err
+	}
+	return response, nil
+}
+
+// abandonedRequestDeleteTimeout bounds deleting a request nobody waits for, so a
+// caller that gave up is not held long by the cleanup.
+const abandonedRequestDeleteTimeout = 2 * time.Second
+
+func (s *McpRequestStore) deleteRequest(ctx context.Context, connectionID, requestID string) error {
+	ctx, commit, done, err := s.db.TransactionCtx(ctx, &tx.Opts{ForceNewTransaction: true})
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err := s.mcpQueueRequestQueries.DeleteMcpQueueRequest(ctx, connectionID, requestID); err != nil {
+		return err
+	}
+	return commit()
 }
 
 func (s *McpRequestStore) queueSynchronousRequest(

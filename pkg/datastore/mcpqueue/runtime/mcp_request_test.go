@@ -598,3 +598,100 @@ func TestAFailedStalledCallAnswersItsCaller(t *testing.T) {
 		t.Fatalf("reply = %v, want the failure", reply)
 	}
 }
+
+// queueCall queues a tool call pinned to hash, with nobody waiting on it.
+func queueCall(t *testing.T, store *mcpqruntime.McpRequestStore, requestID, hash string) {
+	t.Helper()
+	if err := store.CreateRequest(context.Background(), "conn-1", requestID, nil, &mcp.QueueRequest{
+		Message:          json.RawMessage(`{"jsonrpc":"2.0","id":"` + requestID + `","method":"tools/call"}`),
+		RequiredTool:     "search",
+		RequiredToolHash: hash,
+	}); err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+}
+
+// A call a relay claimed and then stopped serving is found by the sweep once its
+// lease expires, and failing it retires the relay's receipt.
+func TestACallWhoseLeaseExpiredIsFoundAndFailed(t *testing.T) {
+	store, _ := setup(t)
+	ctx := context.Background()
+	queueCall(t, store, "req-1", "hash-a")
+	delivered := take(t, store, nil, []string{"hash-a"}, time.Millisecond)
+	time.Sleep(5 * time.Millisecond)
+
+	stalled, err := store.FindStalledRequests(ctx, time.Now().Add(time.Hour), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stalled) != 1 || stalled[0].RequestID != "req-1" {
+		t.Fatalf("stalled = %+v, want the call whose lease expired", stalled)
+	}
+	if err := store.FailRequest(ctx, stalled[0].ID, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","error":{"code":-32601,"message":"gone"}}`),
+	}); err != nil {
+		t.Fatalf("FailRequest: %v", err)
+	}
+	err = store.CompleteRequest(ctx, delivered.Receipt, &mcp.QueueRequest{Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`)})
+	if !errors.Is(err, mcp.ErrUnknownReceipt) {
+		t.Fatalf("the relay answered a failed call: %v", err)
+	}
+}
+
+// A call a relay holds a lease on is not the sweep's to fail.
+func TestACallUnderLeaseIsNotFound(t *testing.T) {
+	store, _ := setup(t)
+	queueCall(t, store, "req-1", "hash-a")
+	take(t, store, nil, []string{"hash-a"}, time.Hour)
+
+	stalled, err := store.FindStalledRequests(context.Background(), time.Now().Add(time.Hour), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stalled) != 0 {
+		t.Fatalf("stalled = %+v, want none while the lease is held", stalled)
+	}
+}
+
+// A synchronous request whose caller stops waiting is deleted: a relay can no
+// longer claim it, and one already serving it cannot answer it.
+func TestARequestNobodyWaitsForIsDeleted(t *testing.T) {
+	for _, claimed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("claimed=%v", claimed), func(t *testing.T) {
+			store, notifier := setup(t)
+			queued := notifier.Watch(changenotifier.EventTypeInsert, "mcp_queue_request")
+			defer queued.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			sent := make(chan error, 1)
+			go func() {
+				_, err := store.SendSynchronousRequest(ctx, "conn-1", "req-1", &mcp.QueueRequest{
+					Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"tools/list"}`),
+				})
+				sent <- err
+			}()
+
+			var delivered *mcp.DeliveredRequest
+			if claimed {
+				delivered = take(t, store, nil, nil, time.Hour)
+			} else if err := queued.Wait(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+			if err := <-sent; err == nil {
+				t.Fatal("SendSynchronousRequest answered a request nobody served")
+			}
+
+			waitCtx, waitCancel := context.WithTimeout(context.Background(), 0)
+			defer waitCancel()
+			if got, err := store.TakeOutboundRequest(waitCtx, "conn-1", nil, nil, nil, optional.Of(time.Minute)); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("a relay took %v, %v, want nothing to take", got, err)
+			}
+			if claimed {
+				err := store.CompleteRequest(context.Background(), delivered.Receipt, &mcp.QueueRequest{Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`)})
+				if !errors.Is(err, mcp.ErrUnknownReceipt) {
+					t.Fatalf("the relay answered a request nobody waits for: %v", err)
+				}
+			}
+		})
+	}
+}

@@ -10,7 +10,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
-// StalledRequest is a queued tool call or resource read nothing has claimed.
+// StalledRequest is a queued tool call or resource read no relay holds: one
+// never claimed, or one whose relay's lease expired.
 type StalledRequest struct {
 	ID           string
 	ConnectionID string
@@ -34,9 +35,11 @@ type StalledRequest struct {
 // StalledRequestStore is the queue, as the sweeper uses it.
 type StalledRequestStore interface {
 	// FindStalledRequests returns a page of the requests queued before
-	// stalledBefore that nothing has claimed, in ID order after the request with
-	// ID after, or from the first when after is empty. An empty page is the end.
+	// stalledBefore that no relay holds, in ID order after the request with ID
+	// after, or from the first when after is empty. An empty page is the end.
 	FindStalledRequests(ctx context.Context, stalledBefore time.Time, after string) ([]*StalledRequest, error)
+	// FailRequest answers a request no relay holds with content. A relay
+	// whose lease on it expired can no longer answer it.
 	FailRequest(ctx context.Context, id string, content *QueueRequest) error
 }
 
@@ -82,7 +85,8 @@ func NewTunnelSweeper(
 	}
 }
 
-// Sweep fails every stalled call that nothing will serve.
+// Sweep fails every stalled call that nothing will serve, including one a relay
+// claimed and then stopped serving, whose lease expired.
 //
 // It is run periodically rather than triggered because there is no event to
 // trigger on: a relay that crashes never detaches, its lease lapses.
