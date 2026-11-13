@@ -160,7 +160,7 @@ func newWorkerTest(t *testing.T) *workerTest {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	w.worker = newWorkItemWorker(db, store.WorkItems(), w.provider, txp.ChangeNotifier(), 1)
+	w.worker = newWorkItemWorker(db, store.WorkItems(), store, w.provider, txp.ChangeNotifier(), 1)
 	return w
 }
 
@@ -286,7 +286,7 @@ func TestWorkerRetriesAFailedItemAfterABackoff(t *testing.T) {
 }
 
 // An item that fails on every attempt ends its request with an error, and is
-// deleted.
+// deleted, even when what fails is loading its mesh.
 func TestWorkerGivesUpOnAnItemThatKeepsFailing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorkerTest(t)
@@ -298,7 +298,6 @@ func TestWorkerGivesUpOnAnItemThatKeepsFailing(t *testing.T) {
 			time.Sleep(failedWorkItemBackoffCap)
 		}
 
-		w.provider.setFailing(false)
 		if !w.runOne() {
 			t.Fatal("the item was not taken a last time")
 		}

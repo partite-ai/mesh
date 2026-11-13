@@ -9,6 +9,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
+	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
@@ -38,23 +39,25 @@ const (
 // transaction, performed with no transaction open, and committed in a write
 // transaction that also deletes the item.
 type workItemWorker struct {
-	db       *tx.DB
-	items    convdb.WorkItemQueries
-	meshes   mcp.ConversationMeshProvider
-	notifier changenotifier.ChangeNotifier
-	workers  int
+	db            *tx.DB
+	items         convdb.WorkItemQueries
+	conversations *convruntime.ConversationStore
+	meshes        mcp.ConversationMeshProvider
+	notifier      changenotifier.ChangeNotifier
+	workers       int
 }
 
-func newWorkItemWorker(db *tx.DB, items convdb.WorkItemQueries, meshes mcp.ConversationMeshProvider, notifier changenotifier.ChangeNotifier, workers int) *workItemWorker {
+func newWorkItemWorker(db *tx.DB, items convdb.WorkItemQueries, conversations *convruntime.ConversationStore, meshes mcp.ConversationMeshProvider, notifier changenotifier.ChangeNotifier, workers int) *workItemWorker {
 	if workers < 1 {
 		workers = 1
 	}
 	return &workItemWorker{
-		db:       db,
-		items:    items,
-		meshes:   meshes,
-		notifier: notifier,
-		workers:  workers,
+		db:            db,
+		items:         items,
+		conversations: conversations,
+		meshes:        meshes,
+		notifier:      notifier,
+		workers:       workers,
 	}
 }
 
@@ -133,7 +136,8 @@ func (w *workItemWorker) take(ctx context.Context, inFlight map[convdb.WorkItemI
 			return w.items.TakeWorkItem(ctx, item.ID)
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			// The item went with its conversation. Look again.
+			// The item was deleted after it was listed: deleting its
+			// conversation or its request deletes it. List the items again.
 			return nil, time.Millisecond, nil
 		}
 		return taken, 0, err
@@ -239,7 +243,11 @@ func (w *workItemWorker) delay(ctx context.Context, item *convdb.WorkItem) {
 func (w *workItemWorker) giveUp(ctx context.Context, item *convdb.WorkItem) {
 	log.Error(ctx, "giving up on a work item", "item", item.ID, "attempts", item.Attempts)
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		convo, _, err := w.meshes.GetConversationMesh(ctx, item.ConversationID.ExternalRepresentation())
+		convo, err := w.conversations.Get(ctx, item.ConversationID.ExternalRepresentation())
+		if errors.Is(err, sql.ErrNoRows) {
+			// The conversation was deleted, and deleting it deleted the item.
+			return struct{}{}, nil
+		}
 		if err != nil {
 			return struct{}{}, err
 		}

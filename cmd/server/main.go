@@ -493,7 +493,7 @@ func run(ctx context.Context) error {
 	defer asyncDeliveryHandler.Close()
 
 	// Runs the work the meshes schedule: each call to a model or a tool.
-	go newWorkItemWorker(txDB, convoStore.WorkItems(), conversationMeshes, txp.ChangeNotifier(), conf.WorkItemWorkers).Run(ctx)
+	go newWorkItemWorker(txDB, convoStore.WorkItems(), convoStore, conversationMeshes, txp.ChangeNotifier(), conf.WorkItemWorkers).Run(ctx)
 
 	// Conversations are kept here in either configuration mode, and so are
 	// traces in local mode.
