@@ -7,6 +7,7 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 )
@@ -178,4 +179,45 @@ func TestUpdateAgentMovesDraftsToTheNewVersion(t *testing.T) {
 		t.Fatalf("UpdateAgent: %v", err)
 	}
 	test.wantLinks([2]*configuration.AgentVersion{test.a, newer})
+}
+
+// Editing an agent through a mesh starts from the version the mesh uses, not the
+// agent's latest: what the edit leaves out keeps that version's values.
+func TestUpdateMeshAgentKeepsWhatTheMeshsVersionHas(t *testing.T) {
+	test := newDraftEditTest(t, func(*draftEditTest) []*model.NewMeshLink { return nil })
+
+	// A newer version the mesh does not use, with tags and an identity.
+	identity := "The newer version's identity."
+	moveDrafts := false
+	if _, err := test.m.UpdateAgent(test.ctx, test.a.AgentID, model.UpdateAgent{
+		Tags:     graphql.OmittableOf([]*common.Tag{{Name: "env", Value: "dev"}}),
+		Identity: graphql.OmittableOf(&identity),
+	}, &moveDrafts); err != nil {
+		t.Fatalf("UpdateAgent: %v", err)
+	}
+
+	instructions := "Answer briefly."
+	edited, err := test.m.UpdateMeshAgent(test.ctx, test.meshID, test.a.ID, model.UpdateMeshAgent{
+		TaskInstructions: graphql.OmittableOf(&instructions),
+	})
+	if err != nil {
+		t.Fatalf("UpdateMeshAgent: %v", err)
+	}
+	if edited.TaskInstructions != instructions {
+		t.Errorf("task instructions = %q, want the edit's", edited.TaskInstructions)
+	}
+	if edited.Identity != test.a.Identity {
+		t.Errorf("identity = %v, want the mesh's version's %v", edited.Identity, test.a.Identity)
+	}
+	if got, want := tagText(edited.Tags), tagText(test.a.Tags); got != want {
+		t.Errorf("tags = %s, want the mesh's version's %s", got, want)
+	}
+}
+
+func tagText(tags []*common.Tag) string {
+	var text []string
+	for _, tag := range tags {
+		text = append(text, tag.Name+"="+tag.Value)
+	}
+	return strings.Join(text, ",")
 }

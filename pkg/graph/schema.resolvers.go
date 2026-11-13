@@ -2274,38 +2274,23 @@ func (r *mutationResolver) UpdateMeshAgentVersion(ctx context.Context, meshID co
 func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) (*configuration.AgentVersion, error) {
 	// The draft is checked to use agent version agentVersionID when the new
 	// version takes its place, at the end.
-	updateAgent := model.UpdateAgent{}
+	// The name and description are the agent's, and one left out is kept.
+	updateAgent := model.UpdateAgent{
+		Name:        input.Name,
+		Description: input.Description,
+	}
 
 	av, err := r.agentVersionQueries.GetAgentVersion(ctx, configuration.AgentVersionID(agentVersionID))
 	if err != nil {
 		return nil, err
 	}
 
-	if input.Name.IsSet() || input.Description.IsSet() || input.Tags.IsSet() {
-		agent, err := r.agentQueries.GetAgent(ctx, av.AgentID)
-		if err != nil {
-			return nil, err
-		}
-
-		if input.Name.IsSet() {
-			updateAgent.Name = input.Name
-		} else {
-			v := agent.Name
-			updateAgent.Name = graphql.OmittableOf(&v)
-		}
-
-		if input.Description.IsSet() {
-			updateAgent.Description = graphql.OmittableOf(input.Description.Value())
-		} else if agent.Description.HasValue() {
-			v := agent.Description.Value()
-			updateAgent.Description = graphql.OmittableOf(&v)
-		}
-
-		if input.Tags.IsSet() {
-			updateAgent.Tags = input.Tags
-		} else {
-			updateAgent.Tags = graphql.OmittableOf(av.Tags)
-		}
+	// Every version field is given, from the input or from the version the mesh
+	// uses: one left out would be copied from the agent's latest version.
+	if input.Tags.IsSet() {
+		updateAgent.Tags = input.Tags
+	} else {
+		updateAgent.Tags = graphql.OmittableOf(av.Tags)
 	}
 
 	if input.Identity.IsSet() {
@@ -2313,6 +2298,8 @@ func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.En
 	} else if av.Identity.HasValue() {
 		v := av.Identity.Value()
 		updateAgent.Identity = graphql.OmittableOf(&v)
+	} else {
+		updateAgent.Identity = graphql.OmittableOf[*string](nil)
 	}
 
 	if input.TaskInstructions.IsSet() {
