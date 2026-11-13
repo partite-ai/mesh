@@ -126,6 +126,8 @@ func reportedTraceRequestStatus(obj *trace.TraceRequest) *model.RequestStatus {
 		rv = model.RequestStatusComplete
 	case trace.TraceRequestStatusCancelled:
 		rv = model.RequestStatusCancelled
+	case trace.TraceRequestStatusFailed:
+		rv = model.RequestStatusFailed
 	default:
 		return nil
 	}

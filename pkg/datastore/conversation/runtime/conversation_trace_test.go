@@ -18,8 +18,9 @@ import (
 )
 
 // TestEndingARequestRecordsItsStatusOnTheTrace ends traced requests with a
-// response and with a cancellation. Each trace request then holds how its
-// request ended, and the cancelled one holds the cancellation output.
+// response, with a cancellation and with an error. Each trace request then
+// holds how its request ended. The cancelled one holds the cancellation
+// output, and the failed one holds the error output.
 func TestEndingARequestRecordsItsStatusOnTheTrace(t *testing.T) {
 	for _, ending := range []struct {
 		outputType     conversation.RequestOutputType
@@ -28,6 +29,7 @@ func TestEndingARequestRecordsItsStatusOnTheTrace(t *testing.T) {
 	}{
 		{conversation.RequestOutputTypeResponse, tracedb.TraceRequestStatusComplete, false},
 		{conversation.RequestOutputTypeCancelled, tracedb.TraceRequestStatusCancelled, true},
+		{conversation.RequestOutputTypeError, tracedb.TraceRequestStatusFailed, true},
 	} {
 		t.Run(string(ending.outputType), func(t *testing.T) {
 			ctx := context.Background()

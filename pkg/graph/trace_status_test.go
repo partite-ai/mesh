@@ -12,6 +12,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/graph/model"
 	convoruntime "github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
@@ -105,6 +106,22 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 			}
 
 			_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+				return struct{}{}, r.requestQueries.SetTraceRequestStatus(ctx, req.ConversationRequestID,
+					optional.Of(trace.TraceRequestStatusFailed), serializable.VString("broke"))
+			})
+			if err != nil {
+				t.Fatalf("fail: %v", err)
+			}
+
+			status, statusData = traceRequestStatus(t, r, tr)
+			if status == nil || *status != "FAILED" {
+				t.Errorf("status after failure = %v; want FAILED", status)
+			}
+			if statusData != "broke" {
+				t.Errorf("status data after failure = %v; want the error output", statusData)
+			}
+
+			_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 				resources, err := r.Trace().Resources(ctx, tr)
 				if err != nil || len(resources) != 0 {
 					t.Errorf("Resources = %v, %v; want none", resources, err)
@@ -115,6 +132,84 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestTraceOfAFailedRequestOfAConversationThatIsHere reads a trace whose
+// conversation is in this database. A request that ended with an error is
+// FAILED, and its status data is the error output.
+func TestTraceOfAFailedRequestOfAConversationThatIsHere(t *testing.T) {
+	ctx := context.Background()
+	txDB := setupTraceDB(t)
+	r := &Resolver{
+		db:                         txDB,
+		traceQueries:               trace.NewTraceQueries(txDB),
+		requestQueries:             trace.NewTraceRequestQueries(txDB),
+		conversationRequestQueries: conversation.NewConversationRequestQueries(txDB),
+		requestOutputQueries:       conversation.NewConversationRequestOutputQueries(txDB),
+	}
+
+	var tr *trace.Trace
+	_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		conv, err := conversation.NewConversationQueries(txDB).CreateConversation(ctx, &conversation.ConversationCreateParams{
+			MeshID:        "mesh",
+			MeshVersionID: "version",
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		convReq, err := r.conversationRequestQueries.CreateConversationRequest(ctx, &conversation.ConversationRequestCreateParams{
+			ConversationID: conv.ID,
+			Request:        serializable.VString("request"),
+			Status:         conversation.ConversationRequestStatusFailed,
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if _, err := r.requestOutputQueries.CreateConversationRequestOutput(ctx, conv.ID, convReq.ID, convoruntime.RequestOutputTypeError,
+			serializable.VString("broke"), nil, optional.Nil[conversation.ConversationRequestOutputID]()); err != nil {
+			return struct{}{}, err
+		}
+		snap, err := trace.NewTraceSnapshotQueries(txDB).CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
+			Name:       "snapshot",
+			MeshConfig: []byte(`{}`),
+			Hash:       "hash",
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		tr, err = r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{
+			ConversationID: conv.ID.ExternalRepresentation(),
+			SnapshotID:     snap.ID,
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		_, err = r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
+			TraceID:               tr.ID,
+			ConversationRequestID: convoruntime.RequestID(convReq.ID.ExternalRepresentation()),
+		})
+		return struct{}{}, err
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	status, statusData := traceRequestStatus(t, r, tr)
+	if status == nil || *status != "FAILED" {
+		t.Errorf("status = %v; want FAILED", status)
+	}
+	if statusData != "broke" {
+		t.Errorf("status data = %v; want the error output", statusData)
+	}
+}
+
+// TestTraceRequestStatusOfFailed maps the GraphQL status FAILED to the trace
+// request status that the trace filter matches.
+func TestTraceRequestStatusOfFailed(t *testing.T) {
+	got, err := traceRequestStatusOf(model.RequestStatusFailed)
+	if err != nil || got != trace.TraceRequestStatusFailed {
+		t.Errorf("traceRequestStatusOf(FAILED) = %v, %v; want failed", got, err)
 	}
 }
 

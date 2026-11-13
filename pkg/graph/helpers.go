@@ -1117,6 +1117,8 @@ func traceRequestStatusOf(status model.RequestStatus) (trace.TraceRequestStatus,
 		return trace.TraceRequestStatusCancelled, nil
 	case model.RequestStatusComplete:
 		return trace.TraceRequestStatusComplete, nil
+	case model.RequestStatusFailed:
+		return trace.TraceRequestStatusFailed, nil
 	}
 	return "", fmt.Errorf("unknown request status %s", status)
 }

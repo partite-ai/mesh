@@ -2175,7 +2175,8 @@ type TraceFilter struct {
 	// Traces created at or before this time.
 	CreatedBefore graphql.Omittable[*time.Time] `json:"createdBefore,omitempty"`
 	// Traces with a request in this status: ACTIVE for requests still running or
-	// waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones.
+	// waiting on the user, CANCELLED for cancelled ones, COMPLETE for finished ones,
+	// FAILED for ones that ended with an error.
 	Status graphql.Omittable[*RequestStatus] `json:"status,omitempty"`
 }
 
@@ -5514,17 +5515,19 @@ const (
 	RequestStatusActive    RequestStatus = "ACTIVE"
 	RequestStatusCancelled RequestStatus = "CANCELLED"
 	RequestStatusComplete  RequestStatus = "COMPLETE"
+	RequestStatusFailed    RequestStatus = "FAILED"
 )
 
 var AllRequestStatus = []RequestStatus{
 	RequestStatusActive,
 	RequestStatusCancelled,
 	RequestStatusComplete,
+	RequestStatusFailed,
 }
 
 func (e RequestStatus) IsValid() bool {
 	switch e {
-	case RequestStatusActive, RequestStatusCancelled, RequestStatusComplete:
+	case RequestStatusActive, RequestStatusCancelled, RequestStatusComplete, RequestStatusFailed:
 		return true
 	}
 	return false

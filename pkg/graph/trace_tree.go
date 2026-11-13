@@ -136,13 +136,16 @@ func (r *Resolver) loadTraceStatuses(ctx context.Context, tr *trace.Trace, reque
 		convReq, ok := byID[string(request.ConversationRequestID)]
 		if !ok {
 			request.Status = reportedTraceRequestStatus(request.TraceRequest)
-			if request.TraceRequest.Status.HasValue() && request.TraceRequest.Status.Value() == trace.TraceRequestStatusCancelled {
-				request.StatusData = request.TraceRequest.StatusData
+			if request.TraceRequest.Status.HasValue() {
+				switch request.TraceRequest.Status.Value() {
+				case trace.TraceRequestStatusCancelled, trace.TraceRequestStatusFailed:
+					request.StatusData = request.TraceRequest.StatusData
+				}
 			}
 			continue
 		}
 		request.Status = conversationRequestStatus(convReq.Status)
-		if withData && convReq.Status == conversation.ConversationRequestStatusCancelled {
+		if withData && (convReq.Status == conversation.ConversationRequestStatusCancelled || convReq.Status == conversation.ConversationRequestStatusFailed) {
 			output, err := r.requestOutputQueries.FindLatestConversationRequestOutput(ctx, convReq.ConversationID, convReq.ID)
 			if err != nil {
 				return fmt.Errorf("failed to find latest conversation request output: %w", err)
@@ -163,6 +166,8 @@ func conversationRequestStatus(status conversation.ConversationRequestStatus) *m
 		out = model.RequestStatusComplete
 	case conversation.ConversationRequestStatusCancelled:
 		out = model.RequestStatusCancelled
+	case conversation.ConversationRequestStatusFailed:
+		out = model.RequestStatusFailed
 	default:
 		return nil
 	}
