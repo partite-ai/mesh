@@ -22,7 +22,9 @@ import (
 //go:embed instructions.txt
 var instructions string
 
-var stripNumberRegex = regexp.MustCompile(`[^0-9.]`)
+// stripNumberRegex removes what a number is formatted with for display, such
+// as a currency sign or thousands separators, and keeps its sign.
+var stripNumberRegex = regexp.MustCompile(`[^0-9.\-]`)
 var stripTextRegex = regexp.MustCompile(`[^\p{L}\p{N}\s]+`)
 
 type GroundingConfigurations struct {
@@ -279,22 +281,16 @@ func validateTextualMatch(expect serializable.Value, text string) error {
 	case serializable.VMap:
 		return fmt.Errorf("citing a map is not supported - try setting the json_pointer attribute to indicate the value within the map to cite")
 	case serializable.VInt:
-		// strip all characters that are not digits or decimals from the text
-		// and compare the result with the integer value
-
 		stripped := stripNumberRegex.ReplaceAllString(text, "")
 		parsed, err := strconv.ParseFloat(stripped, 64)
 		if err != nil {
 			return fmt.Errorf("expected %q, got %q", fmt.Sprint(int(v)), text)
 		}
 
-		if int(v) != int(parsed) {
+		if float64(v) != parsed {
 			return fmt.Errorf("expected %q, got %q", fmt.Sprint(int(v)), text)
 		}
 	case serializable.VFloat:
-		// strip all characters that are not digits or decimals from the text
-		// and compare the result with the float value
-
 		stripped := stripNumberRegex.ReplaceAllString(text, "")
 		parsed, err := strconv.ParseFloat(stripped, 64)
 		if err != nil {
