@@ -59,16 +59,20 @@ func TestGetMeshBadRequestIsValidation(t *testing.T) {
 	}
 }
 
-// A route is looked up by its ID alone.
-func TestGetMeshByRouteSendsOnlyTheRoute(t *testing.T) {
-	var query url.Values
+// A route is fetched by its ID, and a route the cloud doesn't have is
+// sql.ErrNoRows.
+func TestGetMeshByARouteNotFoundIsNoRows(t *testing.T) {
+	var path string
 	m := &MeshProvider{rsc: clientAgainst(t, func(w http.ResponseWriter, r *http.Request) {
-		query = r.URL.Query()
+		path = r.URL.Path
 		http.Error(w, "nope", http.StatusNotFound)
 	})}
-	_, _, _, _ = m.GetMesh(context.Background(), optional.Nil[mesh.ID](), optional.Optional[int]{}, optional.Optional[string]{}, optional.Of(mesh.RouteID("crte_1")))
-	if query.Get("route_id") != "crte_1" || query.Has("mesh_id") {
-		t.Fatalf("query = %v, want only route_id", query)
+	_, _, _, err := m.GetMesh(context.Background(), optional.Nil[mesh.ID](), optional.Optional[int]{}, optional.Optional[string]{}, optional.Of(mesh.RouteID("crte_1")))
+	if path != "/remotestore/configuration/routes/crte_1" {
+		t.Fatalf("fetched %s, want the route", path)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("GetMesh error = %v, want sql.ErrNoRows", err)
 	}
 }
 

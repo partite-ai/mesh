@@ -352,6 +352,21 @@ type ModelSelectionRule struct {
 	ProfileConfig  json.RawMessage `json:"profile_config"`
 }
 
+// RouteInfo is a route as a mesh picks a version from it. The mesh picks for
+// each request, so the route can be cached like the rest of the configuration
+// while traffic is still split by the weights.
+type RouteInfo struct {
+	RouteID  string             `json:"route_id"`
+	MeshID   string             `json:"mesh_id"`
+	Segments []RouteSegmentInfo `json:"segments"`
+}
+
+type RouteSegmentInfo struct {
+	// MeshVersionID is unset for the draft of the route's mesh.
+	MeshVersionID optional.Optional[string] `json:"mesh_version_id"`
+	Weight        int                       `json:"weight"`
+}
+
 type APIKeyInfo struct {
 	Scopes     []string `json:"scopes"`
 	SecretHash string   `json:"secret_hash"`

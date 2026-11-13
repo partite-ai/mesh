@@ -111,7 +111,7 @@ func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshID optional.O
 }
 
 // referencedVersion fetches the mesh version a mesh ID with an ordinal, a
-// label or neither (the draft), or a route names.
+// label or neither (the draft) names, or one picked from a route.
 func (m *MeshProvider) referencedVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*remotestore.MeshVersionInfo, error) {
 	query := make(url.Values)
 	if meshID.HasValue() {
@@ -123,7 +123,33 @@ func (m *MeshProvider) referencedVersion(ctx context.Context, meshID optional.Op
 			query.Set("mesh_version_label", meshVersionLabel.Value())
 		}
 	} else if routeID.HasValue() {
-		query.Set("route_id", string(routeID.Value()))
+		// The route is cached like the rest of the configuration, and the
+		// version is picked here for each request, so traffic is split by the
+		// route's weights.
+		var route remotestore.RouteInfo
+		err := m.rsc.Get(ctx, requestInfo{
+			Path:   "/routes/" + url.PathEscape(string(routeID.Value())),
+			Target: &route,
+		})
+		if err != nil {
+			return nil, referenceFetchError("route", err)
+		}
+
+		weights := make([]int, len(route.Segments))
+		for i, segment := range route.Segments {
+			weights[i] = segment.Weight
+		}
+		index, err := configuration.PickRouteSegment(weights)
+		if err != nil {
+			return nil, fmt.Errorf("route %s: %w", routeID.Value(), err)
+		}
+
+		segment := route.Segments[index]
+		if segment.MeshVersionID.HasValue() {
+			query.Set("mesh_version_id", segment.MeshVersionID.Value())
+		} else {
+			query.Set("mesh_id", route.MeshID)
+		}
 	} else {
 		return nil, fmt.Errorf("invalid request, mesh_id or route_id are required.")
 	}
@@ -134,21 +160,27 @@ func (m *MeshProvider) referencedVersion(ctx context.Context, meshID optional.Op
 		Query:  query,
 		Target: &meshVersionInfo,
 	})
+	if err != nil {
+		return nil, referenceFetchError("mesh version", err)
+	}
 
+	return &meshVersionInfo, nil
+}
+
+// referenceFetchError reports a failure to fetch what a mesh reference names.
+// The cloud answers 404 for something that does not exist and 400 for a
+// reference it cannot read.
+func referenceFetchError(what string, err error) error {
 	var status *statusError
 	if errors.As(err, &status) {
 		switch status.code {
 		case http.StatusNotFound:
-			return nil, fmt.Errorf("mesh version not found: %w", sql.ErrNoRows)
+			return fmt.Errorf("%s not found: %w", what, sql.ErrNoRows)
 		case http.StatusBadRequest:
-			return nil, errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid mesh reference")
+			return errors.Enhanced(err).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid mesh reference")
 		}
 	}
-	if err != nil {
-		return nil, fmt.Errorf("error fetching mesh version: %w", err)
-	}
-
-	return &meshVersionInfo, nil
+	return fmt.Errorf("error fetching %s: %w", what, err)
 }
 
 // GetMeshVersion builds a mesh version for queueing requests. Its agents run

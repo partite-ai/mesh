@@ -1,14 +1,21 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/remotestore"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 )
 
@@ -108,5 +115,64 @@ func TestAMessageTypeThatIsNotAMapIsRefused(t *testing.T) {
 	_, err := graphOf(info)
 	if err == nil || !strings.Contains(err.Error(), `link "ask_billing"`) || !strings.Contains(err.Error(), "must be a map") {
 		t.Fatalf("got %v, want the link's response refused as not a map", err)
+	}
+}
+
+// A mesh with cloud config caches a route like the rest of its configuration
+// and picks a version from it for each request, so requests on the route are
+// split by its weights rather than all served by one version for the TTL.
+func TestEachRequestOnARoutePicksItsOwnVersion(t *testing.T) {
+	var routeFetches atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/routes/route_1":
+			routeFetches.Add(1)
+			_ = json.NewEncoder(w).Encode(remotestore.RouteInfo{
+				RouteID: "route_1",
+				MeshID:  "mesh_1",
+				Segments: []remotestore.RouteSegmentInfo{
+					{MeshVersionID: optional.Of("mver_a"), Weight: 1},
+					{Weight: 1},
+					{MeshVersionID: optional.Of("mver_unserved"), Weight: 0},
+				},
+			})
+		case "/meshversion":
+			version := r.URL.Query().Get("mesh_version_id")
+			if version == "" && r.URL.Query().Get("mesh_id") == "mesh_1" {
+				version = "mver_draft"
+			}
+			_ = json.NewEncoder(w).Encode(remotestore.MeshVersionInfo{MeshID: "mesh_1", MeshVersionID: version})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := NewConfigCache(time.Hour, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &MeshProvider{rsc: &remoteStoreClient{baseURL: serverURL, apiToken: "token", cache: cache}}
+
+	served := map[mesh.VersionID]int{}
+	for range 200 {
+		_, version, err := provider.ResolveMeshVersion(context.Background(), optional.Uninitialized[mesh.ID](), optional.Uninitialized[int](), optional.Uninitialized[string](), optional.Of(mesh.RouteID("route_1")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		served[version]++
+	}
+
+	if served["mver_a"] == 0 || served["mver_draft"] == 0 {
+		t.Errorf("requests were served by %v, want both mver_a and the draft", served)
+	}
+	if served["mver_unserved"] != 0 {
+		t.Errorf("a segment of weight zero served %d requests", served["mver_unserved"])
+	}
+	if got := routeFetches.Load(); got != 1 {
+		t.Errorf("the route was fetched %d times, want 1", got)
 	}
 }
