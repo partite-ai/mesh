@@ -414,7 +414,12 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 
 	gqlSrv.AroundRootFields(graph.RootFieldTransactions(p.db))
 
-	mux.Handle("POST /graphql", authz.APIKeysMiddleware(p.APIKeyResolver(), graph.LimitRequestDuration(graph.LimitRequestBody(gqlSrv))))
+	// A caller who can neither read nor write configuration can do nothing
+	// through GraphQL, so it is refused before its body is read: gqlgen reads
+	// an upload of up to 32 MB before any root field checks a scope.
+	mux.Handle("POST /graphql", authz.APIKeysMiddleware(p.APIKeyResolver(), graph.LimitRequestDuration(
+		authz.RequireAnyScopeMiddleware(scopeChecker, []authz.Scope{authz.ScopeConfigurationRead, authz.ScopeConfigurationWrite},
+			graph.LimitRequestBody(gqlSrv)))))
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	// The state in the URL is the callback's credential.
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
