@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openai/openai-go"
@@ -842,4 +843,17 @@ func TestATypeWithNoEmbeddingProviderHasNoEmbeddingParameters(t *testing.T) {
 	if _, err := r.SupportedEmbeddingParameters(model.ProviderTypeCerebras); !errors.Is(err, ErrUnknownProviderType) {
 		t.Fatalf("got %v, want ErrUnknownProviderType", err)
 	}
+}
+
+// Listing models stops after listTimeout when the provider gives no answer.
+func TestAListingStopsAtItsTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, p := newFake()
+		p.block = true
+		started := time.Now()
+		_, err := r.ListModels(context.Background(), model.ProviderTypeAnthropic, json.RawMessage(fakeRaw), fakeSecrets)
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != listTimeout {
+			t.Errorf("after %s: %v; want the listing stopped at %s", time.Since(started), err, listTimeout)
+		}
+	})
 }

@@ -2,8 +2,11 @@ package httptransport
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -115,3 +118,29 @@ func TestACallOnADeadHTTP2ConnectionFails(t *testing.T) {
 		server.Close()
 	})
 }
+
+// A response body is limited, except an event stream, which is read an event
+// at a time.
+func TestLimitResponseBodies(t *testing.T) {
+	for contentType, wantLimited := range map[string]bool{"application/json": true, "text/event-stream; charset=utf-8": false} {
+		inner := roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {contentType}},
+				Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", 11))),
+			}, nil
+		})
+		resp, err := LimitResponseBodies(inner, 10).RoundTrip(httptest.NewRequest(http.MethodGet, "http://example.com", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if limited := err != nil; limited != wantLimited {
+			t.Errorf("%s: read %d bytes, err %v; want limited %v", contentType, len(body), err, wantLimited)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

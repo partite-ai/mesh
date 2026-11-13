@@ -49,6 +49,10 @@ var (
 // and the probe does not wait for it. A test can shorten the variable.
 var probeTimeout = 30 * time.Second
 
+// listTimeout is how long ListModels and ListEmbeddingModels wait for a
+// provider to list its models. A test can shorten the variable.
+var listTimeout = 30 * time.Second
+
 const probePrompt = "Reply with the word OK."
 
 // A registeredProvider erases the config type of one registered provider.
@@ -314,6 +318,8 @@ func (r *Registry) ListModels(ctx context.Context, t model.ProviderType, raw jso
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
 	infos, err := entry.listModels(ctx, raw, secrets)
 	if err != nil {
 		return nil, err
@@ -359,6 +365,8 @@ func (r *Registry) ListEmbeddingModels(ctx context.Context, t model.ProviderType
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
 	infos, err := entry.listEmbeddingModels(ctx, raw, secrets)
 	if err != nil {
 		return nil, err

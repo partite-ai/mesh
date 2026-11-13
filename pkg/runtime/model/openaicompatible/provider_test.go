@@ -238,3 +238,16 @@ func TestTheProviderSendsItsTokenOnlyWhenOneIsSet(t *testing.T) {
 		t.Errorf("with no token, sent Authorization %q, want none", transport.authorization)
 	}
 }
+
+// The endpoint is whatever the config names, so a response it sends is
+// limited: a listing larger than the limit fails rather than being held.
+func TestAnOversizedResponseFailsTheListing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"` + strings.Repeat("x", maxResponseBytes) + `","object":"model"}]}`))
+	}))
+	defer srv.Close()
+	if models, err := ListChatModels(context.Background(), srv.URL, "", nil); err == nil {
+		t.Fatalf("listed %d models from a response over the limit, want an error", len(models))
+	}
+}

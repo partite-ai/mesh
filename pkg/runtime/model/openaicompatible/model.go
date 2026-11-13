@@ -44,6 +44,10 @@ func NewChatModel(baseURL, apiKey string, httpClient *http.Client, sendTopK bool
 	}
 }
 
+// maxResponseBytes bounds a response the endpoint sends. The SDK reads each
+// response whole, and the endpoint is whatever the provider's config names.
+const maxResponseBytes = 16 << 20
+
 // clientOptions builds the options for a client at baseURL. openai.NewClient
 // first applies defaults read from OPENAI_API_KEY, OPENAI_ORG_ID,
 // OPENAI_PROJECT_ID, and OPENAI_BASE_URL. Those values belong to the real
@@ -60,10 +64,12 @@ func clientOptions(baseURL, apiKey string, httpClient *http.Client) []option.Req
 	if apiKey != "" {
 		opts = append(opts, option.WithAPIKey(apiKey))
 	}
-	if httpClient == nil {
-		httpClient = &http.Client{Transport: httptransport.Shared}
+	limited := http.Client{}
+	if httpClient != nil {
+		limited = *httpClient
 	}
-	opts = append(opts, option.WithHTTPClient(httpClient))
+	limited.Transport = httptransport.LimitResponseBodies(limited.Transport, maxResponseBytes)
+	opts = append(opts, option.WithHTTPClient(&limited))
 	return opts
 }
 
