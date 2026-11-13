@@ -8,6 +8,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/log"
 )
 
+// maxCallbackBodyBytes limits a form_post body. It carries the parameters a
+// provider would otherwise put in the redirect URL, which are a few KB at most.
+const maxCallbackBodyBytes = 64 << 10
+
 // CallbackHandler is the HTTP endpoint OAuth providers redirect to after a
 // user grants (or denies) access. Mounted at a single path (mesh uses
 // `/oauth/callback`) and shared across subsystems — the exchange ID in
@@ -21,7 +25,8 @@ type CallbackHandler struct {
 // NewCallbackHandler returns an http.Handler that consumes provider
 // redirects. The handler:
 //
-//  1. Pulls `state`, `code`, `error`, `error_description` from form values.
+//  1. Pulls `state`, `code`, `error`, `error_description` from the query, or
+//     from a URL-encoded body when the provider uses form_post.
 //  2. Calls CompleteAuthorizationCodeExchange.
 //  3. Renders a small HTML page that posts an `oauth_complete` or
 //     `oauth_failed` message to window.opener and closes the tab.
@@ -37,11 +42,19 @@ func NewCallbackHandler(store ExchangeStore, httpClient *http.Client) http.Handl
 }
 
 func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	code := r.FormValue("code")
-	state := r.FormValue("state")
-	errorMsg := r.FormValue("error")
-	errorDescription := r.FormValue("error_description")
-	iss := r.FormValue("iss")
+	// Anyone can call this, so the body is limited, and ParseForm reads only a
+	// URL-encoded body (form_post), never a multipart one.
+	r.Body = http.MaxBytesReader(w, r.Body, maxCallbackBodyBytes)
+	if err := r.ParseForm(); err != nil {
+		log.Error(r.Context(), "oauth callback: failed to read the form", "error", err)
+		renderCallbackResult(r.Context(), w, "", true)
+		return
+	}
+	code := r.Form.Get("code")
+	state := r.Form.Get("state")
+	errorMsg := r.Form.Get("error")
+	errorDescription := r.Form.Get("error_description")
+	iss := r.Form.Get("iss")
 
 	failed := errorMsg != ""
 

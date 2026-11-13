@@ -3,6 +3,7 @@ package oauth_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -727,5 +728,79 @@ func TestTheCallbackCompletesAnExchange(t *testing.T) {
 	done, errMsg, err := store.Status(ctx, exchangeID)
 	if err != nil || !done || errMsg != "" {
 		t.Errorf("done %v, error %q, %v; want the exchange completed", done, errMsg, err)
+	}
+}
+
+// A provider using form_post sends the parameters in a URL-encoded body.
+func TestTheCallbackAcceptsFormPost(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{CodeVerifier: "v", TokenURL: provider.srv.URL + "/token", ClientID: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/oauth/callback", strings.NewReader("code=test-auth-code&state="+exchangeID))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	oauth.NewCallbackHandler(store, http.DefaultClient).ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	done, errMsg, err := store.Status(ctx, exchangeID)
+	if err != nil || !done || errMsg != "" {
+		t.Errorf("done %v, error %q, %v; want the exchange completed", done, errMsg, err)
+	}
+}
+
+// Anyone can call the callback, so a form_post body over 64 KB fails it.
+func TestTheCallbackRefusesALargeBody(t *testing.T) {
+	ctx := context.Background()
+	provider := newFakeProvider(t, 0)
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	exchangeID, err := store.Store(ctx, &oauth.Exchange{CodeVerifier: "v", TokenURL: provider.srv.URL + "/token", ClientID: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "code=test-auth-code&state=" + exchangeID + "&padding=" + strings.Repeat("a", 64<<10)
+	r := httptest.NewRequest(http.MethodPost, "/oauth/callback", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	oauth.NewCallbackHandler(store, http.DefaultClient).ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	if done, _, err := store.Status(ctx, exchangeID); err != nil || done {
+		t.Errorf("done %v, %v; want the exchange left pending", done, err)
+	}
+}
+
+// bodyReadRecorder is a request body that records whether it was read.
+type bodyReadRecorder struct{ read bool }
+
+func (b *bodyReadRecorder) Read([]byte) (int, error) {
+	b.read = true
+	return 0, io.EOF
+}
+
+// Anyone can call the callback, so it never reads a multipart body.
+func TestTheCallbackDoesNotReadAMultipartBody(t *testing.T) {
+	store := oauth.NewMemExchangeStore()
+	defer store.Close()
+
+	body := &bodyReadRecorder{}
+	r := httptest.NewRequest(http.MethodPost, "/oauth/callback", body)
+	r.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	w := httptest.NewRecorder()
+	oauth.NewCallbackHandler(store, http.DefaultClient).ServeHTTP(w, r)
+	if body.read {
+		t.Error("the callback read the multipart body")
+	}
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status %d, want %d for a callback with no state", w.Code, http.StatusBadRequest)
 	}
 }
