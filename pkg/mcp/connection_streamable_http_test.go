@@ -48,6 +48,9 @@ type fakeMCPServer struct {
 	mu       sync.Mutex
 	requests []recordedRequest
 	deleted  bool
+	// forgottenSessionID is a session the server no longer knows, as after a
+	// restart: a request carrying it gets a 404.
+	forgottenSessionID string
 	// toolsListCount counts tools/list calls so cache behaviour is observable.
 	toolsListCount int
 	// badToolResult makes tools/call return an unrecognized content type.
@@ -126,6 +129,14 @@ func (f *fakeMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		headers:         r.Header.Clone(),
 	})
 
+	f.mu.Lock()
+	mint, forgotten := f.mintSessionID, f.forgottenSessionID
+	f.mu.Unlock()
+	if forgotten != "" && r.Header.Get("Mcp-Session-Id") == forgotten {
+		http.Error(w, "session not found", http.StatusNotFound)
+		return
+	}
+
 	// Notifications carry no id and get an empty 202, as real servers do.
 	if len(body.ID) == 0 {
 		w.WriteHeader(http.StatusAccepted)
@@ -133,7 +144,7 @@ func (f *fakeMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Hugging Face and gitmcp.io reject requests that omit a session they minted.
-	if f.mintSessionID != "" && body.Method != "initialize" && r.Header.Get("Mcp-Session-Id") == "" {
+	if mint != "" && body.Method != "initialize" && r.Header.Get("Mcp-Session-Id") == "" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		fmt.Fprint(w, `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Session ID required"}}`)
@@ -143,8 +154,8 @@ func (f *fakeMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var result string
 	switch body.Method {
 	case "initialize":
-		if f.mintSessionID != "" {
-			w.Header().Set("Mcp-Session-Id", f.mintSessionID)
+		if mint != "" {
+			w.Header().Set("Mcp-Session-Id", mint)
 		}
 		result = fmt.Sprintf(`{"protocolVersion":%q,"capabilities":{"tools":{}}}`, f.negotiatedVersion)
 	case "tools/list":
@@ -211,6 +222,14 @@ func startFakeServer(t *testing.T, server *fakeMCPServer) (*httptest.Server, *ur
 		t.Fatalf("failed to parse test server URL: %v", err)
 	}
 	return httpServer, endpoint
+}
+
+// forgetSession makes the server forget the session it minted and mint next
+// from then on, as a server that restarted does.
+func (f *fakeMCPServer) forgetSession(next string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forgottenSessionID, f.mintSessionID = f.mintSessionID, next
 }
 
 func newTestConnection(t *testing.T, server *fakeMCPServer) (*streamableHTTPConnection, *httptest.Server) {
@@ -876,5 +895,81 @@ func TestAConnectionFollowsRedirectsOnlyOnItsEndpointsHost(t *testing.T) {
 	}
 	if elsewhereReached.Load() {
 		t.Error("the other host was sent a request")
+	}
+}
+
+// A server that forgot the session, as one that restarted does, answers the
+// next call with a 404 having acted on nothing. The call is made again on a new
+// session rather than failing, and the transport stays usable.
+func TestACallOnAForgottenSessionRunsOnANewOne(t *testing.T) {
+	server := &fakeMCPServer{mintSessionID: "sess-1", negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+	session, err := openTransport(context.Background(), conn, nil)
+	if err != nil {
+		t.Fatalf("openTransport: %v", err)
+	}
+	t.Cleanup(func() { _ = session.close(context.Background()) })
+	if _, err := session.getTools(context.Background()); err != nil {
+		t.Fatalf("getTools: %v", err)
+	}
+
+	server.forgetSession("sess-2")
+	if _, err := session.callTool(context.Background(), &ToolCall{Params: &sdk.CallToolParams{Name: "echo"}}); err != nil {
+		t.Fatalf("callTool after the server forgot the session: %v", err)
+	}
+	if !session.alive() {
+		t.Error("the transport is not usable after it started a new session")
+	}
+
+	var calls []string
+	for _, r := range server.recorded() {
+		if r.method == "tools/call" {
+			calls = append(calls, r.sessionID)
+		}
+	}
+	if len(calls) != 2 || calls[0] != "sess-1" || calls[1] != "sess-2" {
+		t.Errorf("tools/call was sent on sessions %v, want sess-1 then sess-2", calls)
+	}
+}
+
+// A call waiting while another starts a new session gives up when its own
+// context ends, rather than waiting as long as the other call does.
+func TestARestartWaitEndsWithItsCaller(t *testing.T) {
+	s := newSessionTransport(nil, nil)
+	// Another call is starting a session.
+	s.restarting <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.restart(ctx, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("restart = %v, want the caller's cancellation", err)
+	}
+}
+
+// A session started on a transport that was closed meanwhile is closed rather
+// than kept, so its connection to the server does not stay open.
+func TestASessionStartedOnAClosedTransportIsClosed(t *testing.T) {
+	server := &fakeMCPServer{mintSessionID: "sess-1", negotiatedVersion: "2025-11-25"}
+	conn, _ := newTestConnection(t, server)
+	transport, err := openTransport(context.Background(), conn, nil)
+	if err != nil {
+		t.Fatalf("openTransport: %v", err)
+	}
+	s := transport.(*sessionTransport)
+	if err := s.close(context.Background()); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	server.mu.Lock()
+	server.deleted = false
+	server.mintSessionID = "sess-2"
+	server.mu.Unlock()
+
+	if err := s.start(context.Background()); err == nil {
+		t.Fatal("a session was started on a closed transport")
+	}
+	server.mu.Lock()
+	deleted := server.deleted
+	server.mu.Unlock()
+	if !deleted {
+		t.Error("the session started on the closed transport was left open on the server")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -33,7 +34,12 @@ type sessionTransport struct {
 	session *client.Session
 	closed  bool
 
-	// dead is set once the peer closes the connection.
+	// restarting holds one slot, taken while a new session is started, so
+	// calls that find the session gone together start one between them. A
+	// call waiting for the slot gives up when its own context ends.
+	restarting chan struct{}
+
+	// dead is set once the peer closes the connection of the current session.
 	dead atomic.Bool
 }
 
@@ -43,6 +49,7 @@ func newSessionTransport(transport sdk.Transport, describeStartError func(error)
 	return &sessionTransport{
 		transport:          transport,
 		describeStartError: describeStartError,
+		restarting:         make(chan struct{}, 1),
 	}
 }
 
@@ -77,17 +84,73 @@ func (s *sessionTransport) start(ctx context.Context) error {
 	)
 
 	s.mu.Lock()
+	if s.closed {
+		// The transport was closed while the session was being started.
+		s.mu.Unlock()
+		session.Close()
+		return fmt.Errorf("session is closed")
+	}
 	s.session = session
+	s.dead.Store(false)
 	s.mu.Unlock()
 
 	go func() {
 		// Wait returns once the connection is finished, whether the peer closed
-		// it or we did.
+		// it or we did. A session that was replaced does not make the transport
+		// dead.
 		_ = session.Wait()
-		s.dead.Store(true)
+		s.mu.Lock()
+		if s.session == session {
+			s.dead.Store(true)
+		}
+		s.mu.Unlock()
 	}()
 
 	return nil
+}
+
+// sessionCall runs call on the transport's session. A server that answers that
+// it no longer knows the session, as one that restarted does, has acted on
+// nothing, so a new session is started and call runs once more on it.
+func sessionCall[T any](ctx context.Context, s *sessionTransport, call func(session *client.Session) (T, error)) (T, error) {
+	var zero T
+	session, err := s.current()
+	if err != nil {
+		return zero, err
+	}
+	result, err := call(session)
+	if !errors.Is(err, sdk.ErrSessionMissing) {
+		return result, err
+	}
+	log.Info(ctx, "the MCP server no longer knows the session; starting a new one", "error", err)
+	if session, err = s.restart(ctx, session); err != nil {
+		return zero, err
+	}
+	return call(session)
+}
+
+// restart replaces gone, a session the server no longer knows, with a new
+// session, unless another call already replaced it.
+func (s *sessionTransport) restart(ctx context.Context, gone *client.Session) (*client.Session, error) {
+	select {
+	case s.restarting <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-s.restarting }()
+	s.mu.Lock()
+	closed, replaced := s.closed, s.session != gone
+	s.mu.Unlock()
+	if closed {
+		return nil, fmt.Errorf("session is closed")
+	}
+	if !replaced {
+		_ = gone.Close()
+		if err := s.start(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return s.current()
 }
 
 // alive reports whether the session is still usable.
@@ -114,41 +177,36 @@ func (s *sessionTransport) current() (*client.Session, error) {
 
 func (s *sessionTransport) getTools(ctx context.Context) ([]*ToolDefinition, error) {
 	return s.getToolsVia(ctx, func(ctx context.Context) ([]*ToolDefinition, error) {
-		session, err := s.current()
-		if err != nil {
-			return nil, err
-		}
-
-		var tools []*ToolDefinition
-		var check externaltool.ToolListCheck
-		// The iterator follows nextCursor, so a server that pages its tool list
-		// is read in full, and stopped once the list is over a limit.
-		for tool, err := range session.Tools(ctx, nil) {
-			if err != nil {
-				return nil, fmt.Errorf("failed to list tools: %w", err)
+		return sessionCall(ctx, s, func(session *client.Session) ([]*ToolDefinition, error) {
+			var tools []*ToolDefinition
+			var check externaltool.ToolListCheck
+			// The iterator follows nextCursor, so a server that pages its tool
+			// list is read in full, and stopped once the list is over a limit.
+			for tool, err := range session.Tools(ctx, nil) {
+				if err != nil {
+					return nil, fmt.Errorf("failed to list tools: %w", err)
+				}
+				definition, err := toolDefinitionFromMCP(tool)
+				if err != nil {
+					return nil, err
+				}
+				if err := check.Add(definition.Name, definition.size()); err != nil {
+					return nil, fmt.Errorf("failed to list tools: %w", err)
+				}
+				tools = append(tools, definition)
 			}
-			definition, err := toolDefinitionFromMCP(tool)
-			if err != nil {
-				return nil, err
-			}
-			if err := check.Add(definition.Name, definition.size()); err != nil {
-				return nil, fmt.Errorf("failed to list tools: %w", err)
-			}
-			tools = append(tools, definition)
-		}
-		return tools, nil
+			return tools, nil
+		})
 	})
 }
 
 func (s *sessionTransport) callTool(ctx context.Context, call *ToolCall) (*sdk.CallToolResult, error) {
-	session, err := s.current()
-	if err != nil {
-		return nil, err
-	}
 	if err := s.checkDefinition(ctx, call); err != nil {
 		return nil, err
 	}
-	return session.CallTool(ctx, call.Params)
+	return sessionCall(ctx, s, func(session *client.Session) (*sdk.CallToolResult, error) {
+		return session.CallTool(ctx, call.Params)
+	})
 }
 
 // checkDefinition refuses a call whose definition the server no longer offers.
@@ -177,11 +235,9 @@ func (s *sessionTransport) checkDefinition(ctx context.Context, call *ToolCall) 
 }
 
 func (s *sessionTransport) readResource(ctx context.Context, uri string) (*sdk.ReadResourceResult, error) {
-	session, err := s.current()
-	if err != nil {
-		return nil, err
-	}
-	return session.ReadResource(ctx, &sdk.ReadResourceParams{URI: uri})
+	return sessionCall(ctx, s, func(session *client.Session) (*sdk.ReadResourceResult, error) {
+		return session.ReadResource(ctx, &sdk.ReadResourceParams{URI: uri})
+	})
 }
 
 func (s *sessionTransport) close(ctx context.Context) error {
