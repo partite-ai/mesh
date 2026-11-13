@@ -157,6 +157,23 @@ func TestQueuedToolReplyBecomesTheToolResult(t *testing.T) {
 	}
 }
 
+// A queued tool result that needs input this client cannot give fails the
+// call, not the request: the agent is told, and the run continues.
+func TestAQueuedReplyThatNeedsInputFailsTheCall(t *testing.T) {
+	gateway := &Gateway{}
+	request := &queuedReplyRequest{gateway: gateway, connectionID: "conn-1",
+		reply: externaltool.ResumeResponse{Value: serializable.VString(
+			`{"jsonrpc":"2.0","id":"rpc-1","result":{"resultType":"input_required","inputRequests":{"login":{"method":"elicitation/create","params":{}}}}}`)}}
+	result, err := request.Commit(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatalf("Commit failed, which fails the request: %v", err)
+	}
+	response, ok := result.Reply()
+	if !ok || !response.IsError || len(response.Output) == 0 || !strings.Contains(fmt.Sprint(response.Output[0]), "additional input") {
+		t.Errorf("response = %+v, want a failed call that says the server asked for input", response)
+	}
+}
+
 // A reply that cannot be read fails the call, so the run continues.
 func TestUnreadableQueuedReplyFailsTheCall(t *testing.T) {
 	gateway := &Gateway{}

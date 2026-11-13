@@ -60,7 +60,8 @@ func (r *queuedReplyRequest) Commit(ctx context.Context, _ conversation.Request,
 //
 // An error the server answered with is a failed call or read, so it becomes an
 // error response the agent sees, not a failure to deliver. So does a reply that
-// cannot be read: reading it again would fail the same way.
+// cannot be read, and a tool result that needs input this client cannot give:
+// reading it again would fail the same way.
 func (g *Gateway) queuedReplyResponse(ctx context.Context, message json.RawMessage, connectionID string, read *queuedRead) (*externaltool.CallResponse, error) {
 	response, err := decodeQueuedResponse(message)
 	if err != nil {
@@ -78,6 +79,9 @@ func (g *Gateway) queuedReplyResponse(ctx context.Context, message json.RawMessa
 		var result sdk.CallToolResult
 		if err := json.Unmarshal(response.Result, &result); err != nil {
 			return unreadableReply(fmt.Errorf("the tool result: %w", err)), nil
+		}
+		if err := checkToolCallResult(&result); err != nil {
+			return &externaltool.CallResponse{Output: []any{serializable.VString(err.Error())}, IsError: true}, nil
 		}
 		return g.CreateToolCallResponse(ctx, connectionID, &result)
 	}
