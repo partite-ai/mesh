@@ -175,7 +175,7 @@ type MemRelaySessionStore struct {
 	// the tools it last offered.
 	declared map[subscriptionKey]*RelaySession
 
-	closed  chan struct{}
+	closed   chan struct{}
 	stopOnce sync.Once
 }
 

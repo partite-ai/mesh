@@ -57,7 +57,7 @@ type HandlerCode struct {
 	// LoadCode reads the code, whose digest is CodeSHA256. The runtime calls
 	// it only when it has no copy of that code already.
 	LoadCode func(ctx context.Context) ([]byte, error)
-	Config     map[string]string
+	Config   map[string]string
 	// Secrets are the handler's secrets, by name.
 	Secrets map[string]string
 }

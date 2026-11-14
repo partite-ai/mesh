@@ -35,6 +35,9 @@ func (s *newConversationSettings) options(ctx context.Context, channelQueries co
 		opts = append(opts, runtime.WithExternalID(s.ExternalID.Value()))
 	}
 
+	if err := common.CheckTags(s.Tags); err != nil {
+		return nil, &parameterErrorResponse{"tags", "tags " + err.Error()}
+	}
 	if len(s.Tags) > 0 {
 		opts = append(opts, runtime.WithTags(s.Tags))
 	}

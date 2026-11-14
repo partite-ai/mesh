@@ -98,8 +98,3 @@ type OrderByPageSearchParameters[T any, O any] struct {
 	OrderBy optional.Optional[O]
 	Query   optional.Optional[string]
 }
-
-type Tag struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}

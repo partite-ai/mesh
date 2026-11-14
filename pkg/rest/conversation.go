@@ -305,6 +305,9 @@ func (a *ConversationAPI) handleCreateRequest(w http.ResponseWriter, r *http.Req
 		if input == nil {
 			return nil, parameterErrorResponse{"input", "input is required"}
 		}
+		if err := common.CheckTags(body.Tags); err != nil {
+			return nil, parameterErrorResponse{"tags", "tags " + err.Error()}
+		}
 
 		m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
 		if err != nil {

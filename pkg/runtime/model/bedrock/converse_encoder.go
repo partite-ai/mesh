@@ -235,7 +235,6 @@ func (e *converseEncoder) EncodeToolOutput(callID string, output []serializable.
 	e.add(types.ConversationRoleUser, &types.ContentBlockMemberToolResult{Value: result})
 }
 
-
 // add appends blocks to the last message if it has the role. Otherwise it
 // starts a message. Converse wants user and assistant messages in turn, so
 // the input parts and tool results between two answers share one user

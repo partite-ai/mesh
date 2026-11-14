@@ -50,15 +50,23 @@ func prepareAndRun[P, R any](ctx context.Context, prepare func(context.Context) 
 func createWebhookDestinationIn(ctx context.Context, r *Resolver, input model.NewWebhookDestination) (*configuration.WebhookDestination, error) {
 	m := &mutationResolver{r}
 	return prepareAndRun(ctx,
-		func(ctx context.Context) (createWebhookDestinationPrepared, error) { return m.prepareCreateWebhookDestination(ctx, input) },
-		func(ctx context.Context) (*configuration.WebhookDestination, error) { return m.CreateWebhookDestination(ctx, input) })
+		func(ctx context.Context) (createWebhookDestinationPrepared, error) {
+			return m.prepareCreateWebhookDestination(ctx, input)
+		},
+		func(ctx context.Context) (*configuration.WebhookDestination, error) {
+			return m.CreateWebhookDestination(ctx, input)
+		})
 }
 
 func updateWebhookDestinationIn(ctx context.Context, r *Resolver, id configuration.WebhookDestinationID, input model.UpdateWebhookDestination) (*configuration.WebhookDestination, error) {
 	m := &mutationResolver{r}
 	return prepareAndRun(ctx,
-		func(ctx context.Context) (updateWebhookDestinationPrepared, error) { return m.prepareUpdateWebhookDestination(ctx, id, input) },
-		func(ctx context.Context) (*configuration.WebhookDestination, error) { return m.UpdateWebhookDestination(ctx, id, input) })
+		func(ctx context.Context) (updateWebhookDestinationPrepared, error) {
+			return m.prepareUpdateWebhookDestination(ctx, id, input)
+		},
+		func(ctx context.Context) (*configuration.WebhookDestination, error) {
+			return m.UpdateWebhookDestination(ctx, id, input)
+		})
 }
 
 func scriptUpload(source string) *graphql.Upload {

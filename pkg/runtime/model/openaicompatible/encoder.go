@@ -36,7 +36,7 @@ type partEncoder struct {
 	// user message after the last of the results.
 	pendingToolImages []openai.ChatCompletionContentPartUnionParam
 	messages          []openai.ChatCompletionMessageParamUnion
-	err              error
+	err               error
 }
 
 func (e *partEncoder) EncodeToolDefinition(name string, description string, schema model.ToolSchema) {
