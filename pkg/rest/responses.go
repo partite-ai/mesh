@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/optional"
 )
 
 type response interface {
@@ -80,10 +82,14 @@ func (r serializableResponse) WriteResponse(w http.ResponseWriter) {
 // type comes from whoever uploaded it or the server that returned it, so it is
 // sent as a download that browsers neither sniff nor run: HTML or SVG content
 // must never run script on the API's origin.
+// contentResponse sends content as a download, copied from body as it is
+// written, so the response holds no copy of its own. Writing it closes body.
 type contentResponse struct {
 	name      string
 	mediaType string
-	data      []byte
+	// size is the length of the content, when it is known.
+	size optional.Optional[int64]
+	body io.ReadCloser
 }
 
 func (r contentResponse) CanCommit() bool {
@@ -91,8 +97,11 @@ func (r contentResponse) CanCommit() bool {
 }
 
 func (r contentResponse) WriteResponse(w http.ResponseWriter) {
+	defer r.body.Close()
 	w.Header().Set("Content-Type", cmp.Or(r.mediaType, "application/octet-stream"))
-	w.Header().Set("Content-Length", strconv.Itoa(len(r.data)))
+	if r.size.HasValue() {
+		w.Header().Set("Content-Length", strconv.FormatInt(r.size.Value(), 10))
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": r.name})
@@ -101,7 +110,7 @@ func (r contentResponse) WriteResponse(w http.ResponseWriter) {
 	}
 	w.Header().Set("Content-Disposition", disposition)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(r.data)
+	_, _ = io.Copy(w, r.body)
 }
 
 // conflictResponse refuses a request the target's state does not allow.

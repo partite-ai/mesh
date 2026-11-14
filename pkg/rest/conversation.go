@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -731,14 +730,8 @@ func (a *ConversationAPI) handleGetResourceContent(r *http.Request) response {
 		log.LogAttrs(r.Context(), slog.LevelError, "error reading resource content", slog.Any("error", err))
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading resource content")}
 	}
-	defer rc.Close()
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		log.LogAttrs(r.Context(), slog.LevelError, "error reading resource content", slog.Any("error", err))
-		return errorResponse{errors.Enhanced(err).WithUserMessage("error reading resource content")}
-	}
 	summary := requested.Resource().Summary()
-	return contentResponse{name: cmp.Or(summary.Name, requested.ID()), mediaType: summary.MediaType, data: data}
+	return contentResponse{name: cmp.Or(summary.Name, requested.ID()), mediaType: summary.MediaType, size: summary.Size, body: rc}
 }
 
 // invalidInputReferences returns the references of a checked input that name
