@@ -89,6 +89,7 @@ func (d *storeDir) OpenAt(name string, flag int, perm fs.FileMode) (fs.File, err
 	}
 	info, err := f.Stat()
 	if err != nil {
+		_ = f.Close()
 		return nil, err
 	}
 	if info.IsDir() {
