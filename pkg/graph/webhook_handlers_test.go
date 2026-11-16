@@ -414,3 +414,55 @@ func TestWebhookHandlerSecretsAreKeptApartFromConfig(t *testing.T) {
 		t.Errorf("secrets = %v after the destination was deleted", got)
 	}
 }
+
+// A secret may have any name, including one the credential service gives a
+// meaning of its own, such as refresh_token. It is stored, read back, listed
+// and deleted like any other.
+func TestAWebhookHandlerSecretMayHaveAnyName(t *testing.T) {
+	r := webhookHandlerTestResolver(t)
+	meshID := routeTestMesh(t, r, r.db, "hooks")
+
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	dest, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
+		Name:      "oauth",
+		MeshID:    meshID,
+		InputName: "event",
+		Handler: graphql.OmittableOf(&model.WebhookHandlerCreateInput{
+			Type:    model.WebhookHandlerTypeJavascript,
+			Code:    *scriptUpload(`export function handle() {}`),
+			Secrets: graphql.OmittableOf[any](map[string]any{"refresh_token": "r1", "access_token": "a1"}),
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := webhook.ReadSecrets(ctx, r.credentials, dest.ID.ExternalRepresentation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secrets) != 2 || secrets["refresh_token"] != "r1" || secrets["access_token"] != "a1" {
+		t.Errorf("secrets = %v, want both read back", secrets)
+	}
+
+	if _, err := updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
+		Secrets: graphql.OmittableOf[any](map[string]any{"refresh_token": nil}),
+	})}); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := r.webhookHandlerQueries.FindWebhookHandlerByDestinationID(ctx, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := r.WebhookHandler().SecretNames(ctx, handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(names, ",") != "access_token" {
+		t.Errorf("secret names = %v after refresh_token was deleted, want access_token", names)
+	}
+}

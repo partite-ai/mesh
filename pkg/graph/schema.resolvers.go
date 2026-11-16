@@ -6832,7 +6832,9 @@ func (r *webhookHandlerResolver) SecretNames(ctx context.Context, obj *configura
 	}
 	names := make([]string, 0, len(described.Roles))
 	for _, role := range described.Roles {
-		names = append(names, string(role))
+		if name, isSecret := strings.CutPrefix(string(role), webhook.SecretRolePrefix); isSecret {
+			names = append(names, name)
+		}
 	}
 	slices.Sort(names)
 	return names, nil

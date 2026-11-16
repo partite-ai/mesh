@@ -111,7 +111,7 @@ func (r *Resolver) storeWebhookHandlerSecrets(ctx context.Context, destinationID
 		if name == "" {
 			return fmt.Errorf("webhook handler secret names must not be empty")
 		}
-		stored[credential.SecretRole(name)] = []byte(value)
+		stored[credential.SecretRole(webhook.SecretRolePrefix+name)] = []byte(value)
 	}
 	err := r.credentials.Put(ctx, key, &credential.Credential{Method: webhook.SecretsCredentialMethod, Secrets: stored})
 	if err != nil {

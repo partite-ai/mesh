@@ -37,7 +37,7 @@ func TestAWebhookHandlersSecretsAreReadUnderItsDestinationsID(t *testing.T) {
 	credentials := &describedKeys{Service: credential.NewStoreService(credential.NewMemoryStore(), nil)}
 	if err := credentials.Put(ctx, webhook.SecretsCredentialKey("cwhd_1"), &credential.Credential{
 		Method:  webhook.SecretsCredentialMethod,
-		Secrets: map[credential.SecretRole][]byte{"signing_key": []byte("k")},
+		Secrets: map[credential.SecretRole][]byte{webhook.SecretRolePrefix + "signing_key": []byte("k")},
 	}); err != nil {
 		t.Fatal(err)
 	}
