@@ -509,18 +509,19 @@ func (a *ConversationAPI) handleGetIntents(r *http.Request) response {
 }
 
 const (
-	defaultRequestListLimit = 10
-	maxRequestListLimit     = 100
+	// requestListLimit is how many requests a page holds unless limit asks
+	// for fewer.
+	requestListLimit = 10
 	// listedOpenTaskLimit is how many open tasks a listed request shows.
 	listedOpenTaskLimit = 5
 )
 
 func (a *ConversationAPI) handleListRequests(r *http.Request) response {
-	limit := defaultRequestListLimit
+	limit := requestListLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > maxRequestListLimit {
-			return parameterErrorResponse{"limit", fmt.Sprintf("limit must be an integer from 1 to %d", maxRequestListLimit)}
+		if err != nil || parsed < 1 || parsed > requestListLimit {
+			return parameterErrorResponse{"limit", fmt.Sprintf("limit must be an integer from 1 to %d", requestListLimit)}
 		}
 		limit = parsed
 	}

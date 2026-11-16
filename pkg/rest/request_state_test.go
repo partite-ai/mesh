@@ -266,7 +266,7 @@ func TestRequestsAreListedAPageAtATime(t *testing.T) {
 		t.Errorf("a page of three %v, next %v; want %v, next %v", got, short["next"], ids[1:4], ids[3])
 	}
 
-	for _, query := range []string{"?limit=0", "?limit=101", "?limit=many", "?after=not-a-request"} {
+	for _, query := range []string{"?limit=0", "?limit=11", "?limit=many", "?after=not-a-request"} {
 		if _, resp := f.listRequests(t, query); resp == nil {
 			t.Errorf("%s was accepted", query)
 		} else if _, ok := resp.(parameterErrorResponse); !ok {
