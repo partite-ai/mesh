@@ -101,6 +101,69 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 	}
 }
 
+// One pass of the cleanup removes the workspace data of every deleted
+// conversation, however many batches they take.
+func TestOneCleanupPassRemovesEveryDeletedConversation(t *testing.T) {
+	db, fsBackend, _ := setup(t)
+	ctx := context.Background()
+	for range 40 {
+		addWorkspaceData(t, db, fsBackend, createConversation(t, db, twoDaysAgo, twoDaysAgo))
+	}
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 0).RunOnce(ctx)
+	if got := pendingDeletes(t, db); len(got) != 40 {
+		t.Fatalf("%d conversations waiting for cleanup, want 40", len(got))
+	}
+
+	retention.NewConversationCleanup(db, fsBackend).RunOnce(ctx)
+	if got := pendingDeletes(t, db); len(got) != 0 {
+		t.Errorf("%d conversations still waiting for cleanup", len(got))
+	}
+}
+
+// A pass ends though the workspace data of every conversation fails to be
+// removed: each failure is recorded and tried again later.
+func TestACleanupPassEndsWhenRemovalsFail(t *testing.T) {
+	db, fsBackend, _ := setup(t)
+	ctx := context.Background()
+	for range 20 {
+		addWorkspaceData(t, db, fsBackend, createConversation(t, db, twoDaysAgo, twoDaysAgo))
+	}
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 0).RunOnce(ctx)
+
+	retention.NewConversationCleanup(db, refusingFiles{fsBackend}).RunOnce(ctx)
+	got := pendingDeletes(t, db)
+	if len(got) != 20 {
+		t.Fatalf("%d conversations waiting for cleanup, want 20", len(got))
+	}
+	for _, row := range got {
+		if row.Attempts != 1 {
+			t.Errorf("conversation %v was tried %d times, want once", row.ConversationID, row.Attempts)
+		}
+	}
+}
+
+// refusingFiles fails to remove any files.
+type refusingFiles struct {
+	filestore.Backend
+}
+
+func (refusingFiles) RemoveNamespace(context.Context, filestore.Namespace) error {
+	return errors.New("the file store is down")
+}
+
+// pendingDeletes returns the deleted conversations whose workspace data is
+// still to be removed.
+func pendingDeletes(t *testing.T, db *tx.DB) []*convdb.ConversationPendingDelete {
+	t.Helper()
+	var rows []*convdb.ConversationPendingDelete
+	inTx(t, db, func(ctx context.Context) error {
+		var err error
+		rows, err = convdb.NewConversationPendingDeleteQueries(db).ClaimConversationPendingDeletes(ctx, time.Now().Add(time.Hour), 100, 100)
+		return err
+	})
+	return rows
+}
+
 // An idle trace is deleted, and so is a snapshot no trace uses after that. A
 // trace with a recent request is kept with its snapshot.
 func TestWorkerDeletesIdleTraces(t *testing.T) {

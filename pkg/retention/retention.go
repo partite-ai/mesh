@@ -238,23 +238,38 @@ func (w *ConversationCleanup) Run(ctx context.Context) {
 	runEvery(ctx, w.RunOnce)
 }
 
-// RunOnce removes what the conversations deleted so far left behind.
+// RunOnce removes what the conversations deleted so far left behind, a batch
+// at a time until a batch comes back short.
 func (w *ConversationCleanup) RunOnce(ctx context.Context) {
-	rows, err := tx.DoTx(ctx, w.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationPendingDelete, error) {
-		return w.pendingDeletes.ClaimConversationPendingDeletes(ctx, time.Now().Add(-drainRetryAfter), drainMaxAttempts, drainBatchSize)
-	})
-	if err != nil {
-		log.Error(ctx, "retention: failed to claim deleted conversations", "error", err)
-		return
-	}
-	for _, row := range rows {
-		if ctx.Err() != nil {
+	for {
+		rows, err := tx.DoTx(ctx, w.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*convdb.ConversationPendingDelete, error) {
+			return w.pendingDeletes.ClaimConversationPendingDeletes(ctx, time.Now().Add(-drainRetryAfter), drainMaxAttempts, drainBatchSize)
+		})
+		if err != nil {
+			log.Error(ctx, "retention: failed to claim deleted conversations", "error", err)
 			return
 		}
-		if err := w.drain(ctx, row); err != nil {
+		for _, row := range rows {
+			if ctx.Err() != nil {
+				return
+			}
+			drainErr := w.drain(ctx, row)
+			if drainErr == nil {
+				continue
+			}
 			log.Error(ctx, "retention: failed to remove the workspace data of a deleted conversation",
-				"conversation_id", row.ConversationID, "attempts", row.Attempts+1, "error", err)
-			w.markFailed(ctx, row.ID, err)
+				"conversation_id", row.ConversationID, "attempts", row.Attempts+1, "error", drainErr)
+			// A failure that isn't recorded would be claimed again at once, so
+			// the pass stops.
+			if _, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
+				return struct{}{}, w.pendingDeletes.MarkConversationPendingDeleteFailed(ctx, row.ID, drainErr.Error())
+			}); err != nil {
+				log.Error(ctx, "retention: failed to record a failed removal", "error", err)
+				return
+			}
+		}
+		if len(rows) < drainBatchSize {
+			return
 		}
 	}
 }
@@ -274,13 +289,4 @@ func (w *ConversationCleanup) drain(ctx context.Context, row *convdb.Conversatio
 		return struct{}{}, w.pendingDeletes.DeleteConversationPendingDelete(ctx, row.ID)
 	})
 	return err
-}
-
-func (w *ConversationCleanup) markFailed(ctx context.Context, id convdb.ConversationPendingDeleteID, cause error) {
-	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, w.pendingDeletes.MarkConversationPendingDeleteFailed(ctx, id, cause.Error())
-	})
-	if err != nil {
-		log.Error(ctx, "retention: failed to record a failed removal", "error", err)
-	}
 }
