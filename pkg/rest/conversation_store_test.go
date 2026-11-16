@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/partite-ai/mesh/pkg/asset/blobstore/file"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"

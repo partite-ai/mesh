@@ -55,11 +55,15 @@ func TestParticleAgentAssociation_CopyTrigger(t *testing.T) {
 
 		// Two installed particles so we cover the copy of *all* rows, not just
 		// the first.
+		tarball, err := configuration.NewBlobQueries(txDB).CreateBlob(ctx, 18, optional.Of([]byte("not-a-real-tarball")), optional.Uninitialized[string]())
+		if err != nil {
+			return out, err
+		}
 		artifact, err := artifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-			Name:          "hello-art",
-			Version:       "0.0.1",
-			ManifestJSON:  []byte(`{"name":"hello"}`),
-			ArtifactBytes: []byte("not-a-real-tarball"),
+			Name:         "hello-art",
+			Version:      "0.0.1",
+			ManifestJSON: []byte(`{"name":"hello"}`),
+			BlobID:       tarball,
 		})
 		if err != nil {
 			return out, err
@@ -207,11 +211,15 @@ func TestDeleteInstalledParticle_RESTRICT(t *testing.T) {
 		if err != nil {
 			return struct{}{}, err
 		}
+		tarball, err := configuration.NewBlobQueries(txDB).CreateBlob(ctx, 18, optional.Of([]byte("not-a-real-tarball")), optional.Uninitialized[string]())
+		if err != nil {
+			return struct{}{}, err
+		}
 		artifact, err := artifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-			Name:          "hello-art",
-			Version:       "0.0.1",
-			ManifestJSON:  []byte(`{"name":"hello"}`),
-			ArtifactBytes: []byte("not-a-real-tarball"),
+			Name:         "hello-art",
+			Version:      "0.0.1",
+			ManifestJSON: []byte(`{"name":"hello"}`),
+			BlobID:       tarball,
 		})
 		if err != nil {
 			return struct{}{}, err

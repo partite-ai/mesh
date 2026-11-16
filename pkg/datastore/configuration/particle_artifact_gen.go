@@ -7,7 +7,7 @@ type ParticleArtifactCreateParams struct {
 	Name           string `modelg:"immutable"`
 	Version        string `modelg:"immutable"`
 	ManifestJSON   []byte `modelg:"immutable"`
-	ArtifactBytes  []byte `modelg:"immutable"`
+	BlobID         BlobID `modelg:"immutable"`
 	ArtifactSHA256 string `modelg:"immutable" db:"artifact_sha256"`
 }
 
@@ -17,9 +17,9 @@ func init() {
 		"Particle Artifact",
 		"",
 
-		"artifact_bytes", "Artifact Bytes",
-
 		"artifact_sha256", "Artifact Sha 256",
+
+		"blob_id", "Blob Id",
 
 		"created_at", "Created At",
 

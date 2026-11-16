@@ -80,10 +80,14 @@ func (r *Resolver) replaceSkillFiles(ctx context.Context, skillID configuration.
 		return err
 	}
 	for _, f := range d.Files {
+		blobID, err := r.blobs.PutBytes(ctx, []byte(f.Content))
+		if err != nil {
+			return fmt.Errorf("store %s: %w", f.Path, err)
+		}
 		if _, err := r.skillFileQueries.CreateSkillFile(ctx, &configuration.SkillFileCreateParams{
 			SkillID: skillID,
 			Path:    f.Path,
-			Content: f.Content,
+			BlobID:  blobID,
 		}); err != nil {
 			return err
 		}
@@ -190,13 +194,19 @@ func readSkillFolderEdit(input model.EditSkillFiles) (skillFolderEdit, error) {
 // the edit leaves, checks it as it would an upload, and writes only the files
 // that changed.
 func (r *Resolver) editSkillFiles(ctx context.Context, current *configuration.Skill, edit skillFolderEdit) (*configuration.Skill, error) {
-	existing, err := r.skillFileQueries.FindSkillFilesWithContentForSkill(ctx, current.ID)
+	existing, err := r.skillFileQueries.FindSkillFilesForSkill(ctx, current.ID)
 	if err != nil {
 		return nil, err
 	}
 	folder := make(map[string][]byte, len(existing)+len(edit.put))
+	existingContent := make(map[string]string, len(existing))
 	for _, f := range existing {
-		folder[f.Path] = []byte(f.Content)
+		content, err := r.blobs.ReadAll(ctx, f.BlobID)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", f.Path, err)
+		}
+		folder[f.Path] = content
+		existingContent[f.Path] = string(content)
 	}
 	for p := range edit.remove {
 		if _, ok := folder[p]; !ok {
@@ -234,15 +244,15 @@ func (r *Resolver) editSkillFiles(ctx context.Context, current *configuration.Sk
 		}
 	}
 
-	contentByPath := make(map[string]string, len(existing))
-	for _, f := range existing {
-		contentByPath[f.Path] = f.Content
-	}
 	for _, f := range d.Files {
-		if content, ok := contentByPath[f.Path]; ok && content == f.Content {
+		if content, ok := existingContent[f.Path]; ok && content == f.Content {
 			continue
 		}
-		if err := r.skillFileQueries.UpsertSkillFile(ctx, current.ID, f.Path, f.Content); err != nil {
+		blobID, err := r.blobs.PutBytes(ctx, []byte(f.Content))
+		if err != nil {
+			return nil, fmt.Errorf("store %s: %w", f.Path, err)
+		}
+		if err := r.skillFileQueries.UpsertSkillFile(ctx, current.ID, f.Path, blobID); err != nil {
 			return nil, err
 		}
 	}

@@ -6,7 +6,7 @@ import ()
 type SkillFileCreateParams struct {
 	SkillID SkillID `modelg:"immutable"`
 	Path    string  `modelg:"immutable"`
-	Content string  `modelg:"immutable"`
+	BlobID  BlobID  `modelg:"immutable"`
 }
 
 func init() {
@@ -15,7 +15,7 @@ func init() {
 		"Skill File",
 		"",
 
-		"content", "Content",
+		"blob_id", "Blob Id",
 
 		"created_at", "Created At",
 

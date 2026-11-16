@@ -3475,12 +3475,16 @@ func (r *mutationResolver) UploadParticleArtifact(ctx context.Context, bytes gra
 	if err != nil {
 		return nil, err
 	}
+	blobID, err := r.blobs.PutBytes(ctx, data)
+	if err != nil {
+		return nil, fmt.Errorf("store artifact: %w", err)
+	}
 	sum := sha256.Sum256(data)
 	return r.particleArtifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
 		Name:           manifest.Name,
 		Version:        manifest.Version,
 		ManifestJSON:   manifestBytes,
-		ArtifactBytes:  data,
+		BlobID:         blobID,
 		ArtifactSHA256: hex.EncodeToString(sum[:]),
 	})
 }
@@ -3836,7 +3840,25 @@ func (r *mutationResolver) CopySkill(ctx context.Context, skillID common.EntityI
 		if err != nil {
 			return nil, err
 		}
-		return copied, r.skillFileQueries.CopySkillFiles(ctx, skillID, copied.ID)
+		files, err := r.skillFileQueries.FindSkillFilesForSkill(ctx, skillID)
+		if err != nil {
+			return nil, err
+		}
+		// Each file of the copy has a blob of its own.
+		for _, f := range files {
+			blobID, err := r.blobs.Copy(ctx, f.BlobID)
+			if err != nil {
+				return nil, fmt.Errorf("copy %s: %w", f.Path, err)
+			}
+			if _, err := r.skillFileQueries.CreateSkillFile(ctx, &configuration.SkillFileCreateParams{
+				SkillID: copied.ID,
+				Path:    f.Path,
+				BlobID:  blobID,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		return copied, nil
 	})).LogError(ctx, "failed to copy skill", "skillID", skillID)
 }
 
@@ -6435,13 +6457,13 @@ func (r *skillAgentAssociationResolver) Skill(ctx context.Context, obj *configur
 // Content is the resolver for the content field.
 func (r *skillFileResolver) Content(ctx context.Context, obj *configuration.SkillFile) (string, error) {
 	// The queries that list files leave the content out, so it is read here.
-	f, err := log.Check(
-		r.skillFileQueries.GetSkillFile(ctx, obj.ID),
-	).LogError(ctx, "failed to get skill file", "skillFileID", obj.ID)
+	content, err := log.Check(
+		r.blobs.ReadAll(ctx, obj.BlobID),
+	).LogError(ctx, "failed to read skill file", "skillFileID", obj.ID)
 	if err != nil {
 		return "", err
 	}
-	return f.Content, nil
+	return string(content), nil
 }
 
 // MeshSnapshot is the resolver for the meshSnapshot field.
@@ -6842,7 +6864,7 @@ func (r *webhookHandlerResolver) SecretNames(ctx context.Context, obj *configura
 
 // Code is the resolver for the code field.
 func (r *webhookHandlerResolver) Code(ctx context.Context, obj *configuration.WebhookHandler) (*model.WebhookHandlerCode, error) {
-	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifactWithoutBytes(ctx, obj.ArtifactID)
+	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifact(ctx, obj.ArtifactID)
 	if err != nil {
 		return log.Check[*model.WebhookHandlerCode](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerID", obj.ID)
 	}
@@ -6863,7 +6885,11 @@ func (r *webhookHandlerCodeResolver) Script(ctx context.Context, obj *model.Webh
 	if err != nil {
 		return log.Check[*string](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerArtifactID", obj.ArtifactID)
 	}
-	script := string(artifact.ArtifactBytes)
+	code, err := r.blobs.ReadAll(ctx, artifact.BlobID)
+	if err != nil {
+		return log.Check[*string](nil, err).LogError(ctx, "failed to read webhook handler code", "webhookHandlerArtifactID", obj.ArtifactID)
+	}
+	script := string(code)
 	return &script, nil
 }
 

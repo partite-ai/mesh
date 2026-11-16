@@ -3,25 +3,20 @@ INSERT INTO particle_artifact (
     name,
     version,
     manifest_json,
-    artifact_bytes,
+    blob_id,
     artifact_sha256,
     created_at
 ) VALUES (
     :name,
     :version,
     :manifest_json,
-    :artifact_bytes,
+    :blob_id,
     :artifact_sha256,
     NOW()
-) RETURNING id, name, version, manifest_json, artifact_sha256, created_at;
+) RETURNING id, name, version, manifest_json, blob_id, artifact_sha256, created_at;
 
 -- name: GetParticleArtifact
-SELECT id, name, version, manifest_json, artifact_sha256, created_at
-FROM particle_artifact
-WHERE id = :id;
-
--- name: GetParticleArtifactWithBytes
-SELECT id, name, version, manifest_json, artifact_bytes, artifact_sha256, created_at
+SELECT id, name, version, manifest_json, blob_id, artifact_sha256, created_at
 FROM particle_artifact
 WHERE id = :id;
 

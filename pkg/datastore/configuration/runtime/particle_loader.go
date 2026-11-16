@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/particle"
@@ -20,19 +21,21 @@ import (
 type LocalParticleLoader struct {
 	installs  configuration.InstalledParticleQueries
 	artifacts configuration.ParticleArtifactQueries
+	blobs     *blob.Store[configuration.BlobID]
 }
 
 func NewLocalParticleLoader(
 	installs configuration.InstalledParticleQueries,
 	artifacts configuration.ParticleArtifactQueries,
+	blobs *blob.Store[configuration.BlobID],
 ) *LocalParticleLoader {
-	return &LocalParticleLoader{installs: installs, artifacts: artifacts}
+	return &LocalParticleLoader{installs: installs, artifacts: artifacts, blobs: blobs}
 }
 
 var _ particle.Loader = (*LocalParticleLoader)(nil)
 
 func (l *LocalParticleLoader) Manifest(ctx context.Context, id particle.ID) (*prt.Manifest, error) {
-	_, artifact, err := l.resolveActiveArtifact(ctx, id, false)
+	_, artifact, err := l.resolveActiveArtifact(ctx, id)
 	if err != nil || artifact == nil {
 		return nil, err
 	}
@@ -40,7 +43,7 @@ func (l *LocalParticleLoader) Manifest(ctx context.Context, id particle.ID) (*pr
 }
 
 func (l *LocalParticleLoader) Load(ctx context.Context, id particle.ID) (*particle.Loaded, error) {
-	_, artifact, err := l.resolveActiveArtifact(ctx, id, true)
+	_, artifact, err := l.resolveActiveArtifact(ctx, id)
 	if err != nil || artifact == nil {
 		return nil, err
 	}
@@ -48,7 +51,11 @@ func (l *LocalParticleLoader) Load(ctx context.Context, id particle.ID) (*partic
 	if err != nil {
 		return nil, err
 	}
-	fsys, err := particle.UnpackParticle(artifact.ArtifactBytes)
+	tarball, err := l.blobs.ReadAll(ctx, artifact.BlobID)
+	if err != nil {
+		return nil, fmt.Errorf("read artifact: %w", err)
+	}
+	fsys, err := particle.UnpackParticle(tarball)
 	if err != nil {
 		return nil, fmt.Errorf("unpack artifact: %w", err)
 	}
@@ -56,11 +63,11 @@ func (l *LocalParticleLoader) Load(ctx context.Context, id particle.ID) (*partic
 }
 
 // resolveActiveArtifact parses the opaque ID, fetches the install, and then
-// the active artifact (with or without bytes). A missing install or missing
+// the active artifact. A missing install or missing
 // artifact returns (nil, nil, nil) so callers can quietly skip the slot,
 // matching the prior split-lookup semantics.
 func (l *LocalParticleLoader) resolveActiveArtifact(
-	ctx context.Context, id particle.ID, withBytes bool,
+	ctx context.Context, id particle.ID,
 ) (*configuration.InstalledParticle, *configuration.ParticleArtifact, error) {
 	installID, err := common.ParseID[configuration.InstalledParticle](string(id))
 	if err != nil {
@@ -76,12 +83,7 @@ func (l *LocalParticleLoader) resolveActiveArtifact(
 	if install == nil {
 		return nil, nil, nil
 	}
-	var artifact *configuration.ParticleArtifact
-	if withBytes {
-		artifact, err = l.artifacts.GetParticleArtifactWithBytes(ctx, install.ActiveArtifactID)
-	} else {
-		artifact, err = l.artifacts.GetParticleArtifact(ctx, install.ActiveArtifactID)
-	}
+	artifact, err := l.artifacts.GetParticleArtifact(ctx, install.ActiveArtifactID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return install, nil, nil

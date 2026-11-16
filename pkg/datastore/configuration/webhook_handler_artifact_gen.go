@@ -4,7 +4,7 @@ package configuration
 import ()
 
 type WebhookHandlerArtifactCreateParams struct {
-	ArtifactBytes  []byte `modelg:"immutable"`
+	BlobID         BlobID `modelg:"immutable"`
 	ArtifactSHA256 string `modelg:"immutable" db:"artifact_sha256"`
 }
 
@@ -14,11 +14,11 @@ func init() {
 		"Webhook Handler Artifact",
 		"",
 
-		"artifact_bytes", "Artifact Bytes",
-
 		"artifact_sha256", "Artifact Sha 256",
 
 		"artifact_size", "Artifact Size",
+
+		"blob_id", "Blob Id",
 
 		"created_at", "Created At",
 

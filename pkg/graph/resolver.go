@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
@@ -64,24 +65,27 @@ type Resolver struct {
 	conversationQueries                             conversation.ConversationQueries
 	// conversations deletes conversations, ending their active requests
 	// first.
-	conversations                       *convruntime.ConversationStore
-	conversationRequestQueries          conversation.ConversationRequestQueries
-	requestOutputQueries                conversation.ConversationRequestOutputQueries
-	boundaryDecisionQueries             conversation.BoundaryDecisionQueries
-	mcpConnectionStore                  mcp.ConnectionStore
-	gateway                             *mcp.Gateway
-	mcpRoundTripper                     http.RoundTripper
-	oauthHTTPClient                     *http.Client
-	scopeChecker                        authz.ScopeChecker
-	oauthClient                         *mcp.OAuthClient
-	installedParticleQueries            configuration.InstalledParticleQueries
-	particleArtifactQueries             configuration.ParticleArtifactQueries
-	credentials                         credential.Service
-	particleAgentAssociationQueries     configuration.ParticleAgentAssociationQueries
-	workspaceQueries                    configuration.WorkspaceQueries
-	installedParticleMountQueries       configuration.InstalledParticleMountQueries
-	particleService                     *particle.Service
-	webhookRuntime                      *webhook.Runtime
+	conversations                   *convruntime.ConversationStore
+	conversationRequestQueries      conversation.ConversationRequestQueries
+	requestOutputQueries            conversation.ConversationRequestOutputQueries
+	boundaryDecisionQueries         conversation.BoundaryDecisionQueries
+	mcpConnectionStore              mcp.ConnectionStore
+	gateway                         *mcp.Gateway
+	mcpRoundTripper                 http.RoundTripper
+	oauthHTTPClient                 *http.Client
+	scopeChecker                    authz.ScopeChecker
+	oauthClient                     *mcp.OAuthClient
+	installedParticleQueries        configuration.InstalledParticleQueries
+	particleArtifactQueries         configuration.ParticleArtifactQueries
+	credentials                     credential.Service
+	particleAgentAssociationQueries configuration.ParticleAgentAssociationQueries
+	workspaceQueries                configuration.WorkspaceQueries
+	installedParticleMountQueries   configuration.InstalledParticleMountQueries
+	particleService                 *particle.Service
+	webhookRuntime                  *webhook.Runtime
+	// blobs keeps the content of particle artifacts, webhook handler code
+	// and skill files.
+	blobs                               *blob.Store[configuration.BlobID]
 	oauthExchangeStore                  oauth.ExchangeStore
 	oauthCallbackURL                    string
 	taskDefinitionQueries               configuration.TaskDefinitionQueries
@@ -120,6 +124,7 @@ func NewResolver(
 	memoryService *memory.Service,
 	conversations *convruntime.ConversationStore,
 	scopeChecker authz.ScopeChecker,
+	blobs *blob.Store[configuration.BlobID],
 ) *Resolver {
 
 	agentVersionQueries := configuration.NewAgentVersionQueries(db)
@@ -229,6 +234,7 @@ func NewResolver(
 		installedParticleMountQueries:                   installedParticleMountQueries,
 		particleService:                                 particleService,
 		webhookRuntime:                                  webhookRuntime,
+		blobs:                                           blobs,
 		oauthExchangeStore:                              oauthExchangeStore,
 		oauthCallbackURL:                                oauthCallbackURL,
 		taskDefinitionQueries:                           taskDefinitionQueries,

@@ -1043,7 +1043,7 @@ func (cs *ConversationStore) Resources(ctx context.Context, conversationID convd
 				Size:          row.AssetSize.Value(),
 				Filename:      row.AssetFilename.Value(),
 				ContentType:   row.AssetContentType.Value(),
-				BlobKey:       row.AssetBlobKey,
+				BlobID:        row.AssetBlobID.Value(),
 			}
 		}
 		r, err := cs.resourceFromRow(&row.Resource, info)

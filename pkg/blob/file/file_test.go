@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/blob"
 )
 
 func newStore(t *testing.T) *Store {
@@ -47,7 +47,7 @@ func TestABlobIsKeptUntilDeleted(t *testing.T) {
 		t.Errorf("deleting returned %v, %v; want ../x, which can't be a key, and an error", failed, err)
 	}
 	for _, key := range []string{"abc123", "def456"} {
-		if _, err := s.OpenBlob(ctx, key); !errors.Is(err, asset.ErrNotFound) {
+		if _, err := s.OpenBlob(ctx, key); !errors.Is(err, blob.ErrNotFound) {
 			t.Errorf("deleted blob %s opens with %v, want ErrNotFound", key, err)
 		}
 	}
@@ -62,7 +62,7 @@ func TestABodyOfTheWrongSizeIsRefused(t *testing.T) {
 		if err := s.PutBlob(ctx, "abc123", bytes.NewReader([]byte("hello")), size); err == nil {
 			t.Errorf("five bytes put as %d were accepted", size)
 		}
-		if _, err := s.OpenBlob(ctx, "abc123"); !errors.Is(err, asset.ErrNotFound) {
+		if _, err := s.OpenBlob(ctx, "abc123"); !errors.Is(err, blob.ErrNotFound) {
 			t.Errorf("after a refused put of size %d, the blob opens with %v, want ErrNotFound", size, err)
 		}
 	}

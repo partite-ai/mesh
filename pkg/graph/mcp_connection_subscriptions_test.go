@@ -3,6 +3,8 @@ package graph
 import (
 	"context"
 	"database/sql"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"strings"
 	"sync"
 	"testing"
@@ -60,8 +62,14 @@ func subscriptionResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Cleanup(func() { pool.Close() })
 
 	txDB := tx.NewDB(pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool)))
+	blobBackend, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { blobBackend.Close() })
 	return &Resolver{
 		db:                               txDB,
+		blobs:                            blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10),
 		credentials:                      credential.NewStoreService(credential.NewMemoryStore(), nil),
 		mcpConnectionSubscriptionQueries: configuration.NewMcpConnectionSubscriptionQueries(txDB),
 		mcpConnectionTunnelKeyQueries:    configuration.NewMcpConnectionTunnelKeyQueries(txDB),

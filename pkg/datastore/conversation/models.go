@@ -27,6 +27,7 @@ type CheckpointActionID = common.EntityID[CheckpointAction]
 type WorkItemID = common.EntityID[WorkItem]
 type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
+type BlobID = common.EntityID[Blob]
 
 // ConversationPendingDeleteID is internal only.
 type ConversationPendingDeleteID = common.EntityID[ConversationPendingDelete]
@@ -275,7 +276,7 @@ type ConversationResourceWithAsset struct {
 	AssetSize          optional.Optional[int64]
 	AssetFilename      optional.Optional[string]
 	AssetContentType   optional.Optional[string]
-	AssetBlobKey       optional.Optional[string]
+	AssetBlobID        optional.Optional[BlobID]
 }
 
 type conversationResourceQueries interface {
@@ -444,44 +445,60 @@ type ConversationTask struct {
 type conversationTaskQueries interface {
 }
 
-// An Asset's bytes are in the blob store under BlobKey, or in Data for an
-// asset stored before there was a blob store.
+// An Asset's content is kept in the blob BlobID names, which belongs to it.
 type Asset struct {
 	ID            AssetID `modelg:"pk,computed"`
 	ExposeToModel bool
-	Size          int64
 	Filename      string
 	ContentType   string
-	Data          optional.Optional[[]byte]
-	BlobKey       optional.Optional[string]
+	BlobID        BlobID
 	CreatedAt     time.Time `modelg:"computed"`
 }
 
+// AssetInfo is an asset with the size of its content.
 type AssetInfo struct {
 	ID            AssetID
 	ExposeToModel bool
-	Size          int64
 	Filename      string
 	ContentType   string
-	BlobKey       optional.Optional[string]
-}
-
-// An AssetDueToBeReclaimed is an asset no resource names that is due to be
-// deleted, with the key of its blob, if it has one.
-type AssetDueToBeReclaimed struct {
-	ID      AssetID
-	BlobKey optional.Optional[string]
+	BlobID        BlobID
+	Size          int64
 }
 
 type assetQueries interface {
 	createAsset(ctx context.Context, params *AssetCreateParams) (*Asset, error)
 	insertUnlinkedAsset(ctx context.Context, assetID AssetID, reclaimAt time.Time) error
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
-	GetAssetData(ctx context.Context, id AssetID) ([]byte, error)
-	deleteInlineAsset(ctx context.Context, id AssetID) error
-	insertUnlinkedBlobAsset(ctx context.Context, id AssetID, reclaimAt time.Time) error
-	FindAssetsDueToBeReclaimed(ctx context.Context, now time.Time, limit int) ([]*AssetDueToBeReclaimed, error)
-	deleteUnlinkedAssets(ctx context.Context, ids modelg.InValues) error
+	DeleteAsset(ctx context.Context, id AssetID) error
+	DeleteAssetsDueToBeReclaimed(ctx context.Context, now time.Time, limit int) ([]AssetID, error)
+}
+
+// A Blob is the record of content an asset owns: the content itself when it
+// is small, else the key it is kept under in the blob store. Deleting a blob
+// with a key queues the key, as a BlobPendingDelete, for the content to be
+// deleted from the blob store.
+type Blob struct {
+	ID        BlobID `modelg:"pk,computed"`
+	Size      int64
+	Data      optional.Optional[[]byte]
+	BlobKey   optional.Optional[string]
+	CreatedAt time.Time `modelg:"computed"`
+}
+
+// A BlobPendingDelete is a key whose content is queued to be deleted from the
+// blob store.
+type BlobPendingDelete struct {
+	ID       int64
+	BlobKey  string
+	Attempts int
+}
+
+type blobQueries interface {
+	createBlob(ctx context.Context, size int64, data optional.Optional[[]byte], blobKey optional.Optional[string]) (BlobID, error)
+	getBlob(ctx context.Context, id BlobID) (*Blob, error)
+	findBlobsPendingDelete(ctx context.Context, retryAfter time.Time, limit int) ([]*BlobPendingDelete, error)
+	deleteBlobPendingDeletes(ctx context.Context, ids modelg.InValues) error
+	markBlobPendingDeletesFailed(ctx context.Context, ids modelg.InValues, lastError string) error
 }
 
 // WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes

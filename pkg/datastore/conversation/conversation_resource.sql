@@ -60,12 +60,13 @@ ORDER BY id;
 SELECT
     conversation_resource.*,
     conversation_asset.expose_to_model AS asset_expose_to_model,
-    conversation_asset.size AS asset_size,
+    conversation_blob.size AS asset_size,
     conversation_asset.filename AS asset_filename,
     conversation_asset.content_type AS asset_content_type,
-    conversation_asset.blob_key AS asset_blob_key
+    conversation_asset.blob_id AS asset_blob_id
 FROM conversation_resource
 LEFT JOIN conversation_asset ON conversation_asset.id = conversation_resource.asset_id
+LEFT JOIN conversation_blob ON conversation_blob.id = conversation_asset.blob_id
 WHERE conversation_resource.conversation_id = :conversation_id
 --when :handles.HasValues
     AND conversation_resource.handle IN (:handles!)

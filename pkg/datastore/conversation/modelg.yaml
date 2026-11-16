@@ -27,6 +27,9 @@ models:
   - name: ConversationResource
   - name: ConversationTask
   - name: Asset
+  - name: Blob
+    skip_create_parameters: true
+    skip_update_parameters: true
   - name: ConversationAttachment
     skip_create_parameters: true
     skip_update_parameters: true

@@ -677,12 +677,13 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 	sqlText__ += "SELECT "
 	sqlText__ += "conversation_resource.*, "
 	sqlText__ += "conversation_asset.expose_to_model AS asset_expose_to_model, "
-	sqlText__ += "conversation_asset.size AS asset_size, "
+	sqlText__ += "conversation_blob.size AS asset_size, "
 	sqlText__ += "conversation_asset.filename AS asset_filename, "
 	sqlText__ += "conversation_asset.content_type AS asset_content_type, "
-	sqlText__ += "conversation_asset.blob_key AS asset_blob_key "
+	sqlText__ += "conversation_asset.blob_id AS asset_blob_id "
 	sqlText__ += "FROM conversation_resource "
 	sqlText__ += "LEFT JOIN conversation_asset ON conversation_asset.id = conversation_resource.asset_id "
+	sqlText__ += "LEFT JOIN conversation_blob ON conversation_blob.id = conversation_asset.blob_id "
 	sqlText__ += "WHERE conversation_resource.conversation_id = "
 	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
 	sqlText__ += " "
@@ -769,8 +770,10 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__5 := converters.OptionalScanner(&result__.AssetBlobKey, func(dst__ *string) sql.Scanner {
-			return basicScanner{dest: dst__}
+		cvt__5 := converters.OptionalScanner(&result__.AssetBlobID, func(dst__ *BlobID) sql.Scanner {
+			return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
+				return basicScanner{dest: dst__}
+			})
 		})
 
 		for i__, colName__ := range cols__ {
@@ -845,7 +848,7 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 			case "asset_content_type":
 				targets__[i__] = cvt__4
 
-			case "asset_blob_key":
+			case "asset_blob_id":
 				targets__[i__] = cvt__5
 
 			default:

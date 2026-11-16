@@ -67,6 +67,9 @@ models:
   - name: Skill
   - name: SkillAgentAssociation
     display_name: Agent
+  - name: Blob
+    skip_create_parameters: true
+    skip_update_parameters: true
   - name: SkillFile
     skip_update_parameters: true
   - name: Workspace

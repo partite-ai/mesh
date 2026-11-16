@@ -158,8 +158,13 @@ func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType
 	if code.handlerType != handlerType {
 		return zeroID, fmt.Errorf("webhook handler code was checked as %s, and the handler is %s", code.handlerType, handlerType)
 	}
+	blobID, err := r.blobs.PutBytes(ctx, code.bytes)
+	if err != nil {
+		log.Error(ctx, "failed to store webhook handler code", "error", err)
+		return zeroID, err
+	}
 	artifact, err := r.webhookHandlerArtifactQueries.CreateWebhookHandlerArtifact(ctx, &configuration.WebhookHandlerArtifactCreateParams{
-		ArtifactBytes:  code.bytes,
+		BlobID:         blobID,
 		ArtifactSHA256: webhook.CodeSHA256(code.bytes),
 	})
 	if err != nil {

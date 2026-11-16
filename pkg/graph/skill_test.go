@@ -6,9 +6,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	runtimemodel "github.com/partite-ai/mesh/pkg/runtime/model"
@@ -522,5 +526,64 @@ func TestEditSkillFilesRefuses(t *testing.T) {
 	}
 	if s, err := r.Query().Skill(ctx, haiku.ID); err != nil || s.DeclaredName != "haiku" {
 		t.Errorf("skill after refused edits = %+v, %v", s, err)
+	}
+}
+
+// Skill files larger than the database keeps are kept in the blob store. A
+// copy of a skill gets its own copy of each file, so deleting the skill
+// leaves the copy whole. Deleting a skill, or giving a file new content,
+// queues the old content for the cleanup.
+func TestSkillFilesInTheBlobStore(t *testing.T) {
+	r := skillTestResolver(t)
+	m := r.Mutation()
+	blobBackend, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { blobBackend.Close() })
+	queue := configuration.NewBlobQueries(r.db)
+	r.blobs = blob.NewStore(r.db, queue, blobBackend, 8)
+
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	queued := func() int {
+		t.Helper()
+		pending, err := queue.FindPendingDeletes(ctx, time.Now().Add(time.Hour), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(pending)
+	}
+
+	haiku, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := m.CopySkill(ctx, haiku.ID, "haiku-draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DeleteSkills(ctx, []common.EntityID[configuration.Skill]{haiku.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := queued(); got != 2 {
+		t.Errorf("deleting the skill queued %d files, want its 2", got)
+	}
+	if files := skillFileContents(ctx, t, r, copied); files["pond.md"] != "An old silent pond" || files["SKILL.md"] != haikuSkillFile {
+		t.Errorf("files of the copy = %v", files)
+	}
+
+	edited, err := m.EditSkillFiles(ctx, copied.ID, editFiles([]*model.SkillSourceFile{putText("pond.md", "A frog jumps in")}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := queued(); got != 3 {
+		t.Errorf("after an edit %d files are queued, want the replaced file too", got)
+	}
+	if files := skillFileContents(ctx, t, r, edited); files["pond.md"] != "A frog jumps in" || files["SKILL.md"] != haikuSkillFile {
+		t.Errorf("files after the edit = %v", files)
 	}
 }

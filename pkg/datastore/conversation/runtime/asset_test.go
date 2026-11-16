@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
-	"github.com/partite-ai/mesh/pkg/asset/blobstore/file"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -151,10 +153,10 @@ func TestASmallAssetMustHoldItsSize(t *testing.T) {
 	}
 }
 
-// Deleting an asset with its bytes in the database deletes it at once. One
-// with its bytes in the blob store keeps them until the retention worker
-// reclaims it, which it is due for at once.
-func TestDeletingABlobAssetLeavesItToBeReclaimed(t *testing.T) {
+// Deleting an asset deletes its blob in the same transaction. Content kept in
+// the blob store is queued, and stays there until the cleanup deletes it. A
+// delete that rolls back queues nothing.
+func TestDeletingAnAssetQueuesItsContent(t *testing.T) {
 	ctx := t.Context()
 	_, txDB := setupStore(t)
 	blobDir := t.TempDir()
@@ -164,6 +166,17 @@ func TestDeletingABlobAssetLeavesItToBeReclaimed(t *testing.T) {
 	}
 	t.Cleanup(func() { blobs.Close() })
 	assets := runtime.NewAssetStore(txDB, blobs, 5)
+	queue := convdb.NewBlobQueries(txDB)
+	queued := func() int {
+		t.Helper()
+		pending, err := tx.DoTx(ctx, txDB, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*blob.PendingDelete, error) {
+			return queue.FindPendingDeletes(ctx, time.Now().Add(time.Hour), 10)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(pending)
+	}
 
 	store := func(content string) string {
 		t.Helper()
@@ -179,35 +192,58 @@ func TestDeletingABlobAssetLeavesItToBeReclaimed(t *testing.T) {
 		}
 		return id
 	}
-	inline, blob := store("hi"), store("hello there")
-
-	var due int
-	_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		for _, id := range []string{inline, blob} {
+	inline, external := store("hi"), store("hello there")
+	deleteBoth := func(ctx context.Context) error {
+		for _, id := range []string{inline, external} {
 			if err := assets.DeleteAsset(ctx, id); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
-		if _, err := assets.GetAsset(ctx, inline); !errors.Is(err, asset.ErrNotFound) {
-			t.Errorf("the deleted asset kept in the database reads %v, want ErrNotFound", err)
+		return nil
+	}
+
+	refused := errors.New("refused")
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		if err := deleteBoth(ctx); err != nil {
+			return struct{}{}, err
 		}
-		if _, err := assets.GetAsset(ctx, blob); err != nil {
-			t.Errorf("the deleted asset in the blob store reads %v before it is reclaimed", err)
-		}
-		reclaimable, err := convdb.NewAssetQueries(txDB).FindAssetsDueToBeReclaimed(ctx, time.Now(), 10)
-		due = len(reclaimable)
-		return struct{}{}, err
-	})
-	if err != nil {
+		return struct{}{}, refused
+	}); !errors.Is(err, refused) {
 		t.Fatal(err)
 	}
-	if due != 1 {
-		t.Errorf("%d assets were due to be reclaimed, want the one in the blob store", due)
+	if got := queued(); got != 0 {
+		t.Errorf("a delete that rolled back queued %d blobs", got)
+	}
+
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, deleteBoth(ctx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		for _, id := range []string{inline, external} {
+			if _, err := assets.GetAsset(ctx, id); !errors.Is(err, asset.ErrNotFound) {
+				t.Errorf("the deleted asset %s reads %v, want ErrNotFound", id, err)
+			}
+		}
+		return struct{}{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, kept := queued(), countBlobs(t, blobDir); got != 1 || kept != 1 {
+		t.Errorf("%d blobs queued and %d left in the blob store, want the one blob queued and kept", got, kept)
+	}
+
+	if err := blob.NewCleanup(txDB, queue, blobs).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, kept := queued(), countBlobs(t, blobDir); got != 0 || kept != 0 {
+		t.Errorf("after the cleanup %d blobs are queued and %d left in the blob store, want none", got, kept)
 	}
 }
 
-// No resource may name an asset that is due to be reclaimed, since its blob
-// may already be gone. One that isn't due yet may be named.
+// No resource may name an asset that is due to be reclaimed, since it may
+// already be deleted. One that isn't due yet may be named.
 func TestNoResourceNamesAnAssetDueToBeReclaimed(t *testing.T) {
 	ctx := t.Context()
 	cs, txDB, assets := setupStoreWithAssets(t)
@@ -226,7 +262,13 @@ func TestNoResourceNamesAnAssetDueToBeReclaimed(t *testing.T) {
 				return struct{}{}, err
 			}
 		}
-		return struct{}{}, assets.DeleteAsset(ctx, due.ID())
+		dueID, err := common.ParseID[convdb.Asset](due.ID())
+		if err != nil {
+			return struct{}{}, err
+		}
+		// An asset stored now is due a day later. This one is made due now.
+		_, err = txDB.Exec(ctx, "UPDATE conversation_asset_unlinked SET reclaim_at = NOW() WHERE asset_id = ?", int64(dueID))
+		return struct{}{}, err
 	})
 	if err != nil {
 		t.Fatal(err)

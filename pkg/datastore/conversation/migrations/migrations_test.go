@@ -328,7 +328,7 @@ func TestAssetsKeepTheirBytesWhenBlobsArrive(t *testing.T) {
 	exec(`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, created_at, content_type) VALUES (1, 1, 'a.png', 1, x'01', '2026-01-01', 'image/png'), (2, 1, 'b.png', 1, x'02', '2026-01-01 10:00:00.5-07:00', 'image/png'), (3, 1, 'c.png', 1, x'03', '2026-01-01', 'image/png')`)
 	exec(`DELETE FROM conversation_asset WHERE id = 3`)
 	exec(`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'file', 1, '', '', '', '', '', '2026-01-01')`)
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 20261114000001); err != nil {
 		t.Fatal(err)
 	}
 
@@ -362,5 +362,57 @@ func TestAssetsKeepTheirBytesWhenBlobsArrive(t *testing.T) {
 	}
 	if got := query(`SELECT reclaim_at FROM conversation_asset_unlinked WHERE asset_id = 4`); got < before {
 		t.Errorf("the released asset is reclaimed at %s, want now, after %s", got, before)
+	}
+}
+
+// The content of each asset moves to a blob with the asset's id, whether it
+// was in the asset's row or in the blob store. Afterwards an asset is deleted
+// with its last resource and takes its blob with it, and the key of content
+// in the blob store is queued for the cleanup.
+func TestAssetsMoveTheirContentToBlobs(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(t.TempDir(), "test.db"))+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261114000001); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	exec(`INSERT INTO conversation (id, mesh_id, mesh_version_id, created_at, updated_at, last_activity_at) VALUES (1, '1', '10', '2026-01-01', '2026-01-01', '2026-01-01')`)
+	exec(`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, blob_key, created_at, content_type) VALUES (1, 1, 'a.png', 1, x'01', NULL, '2026-01-01', 'image/png'), (2, 9, 'b.png', 1, NULL, 'key2', '2026-01-01', 'image/png')`)
+	exec(`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'file', 1, '', '', '', '', '', '2026-01-01'), (1, 'r2', 'file', 2, '', '', '', '', '', '2026-01-01')`)
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	query := func(q string) string {
+		t.Helper()
+		var got sql.NullString
+		if err := db.QueryRow(q).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return got.String
+	}
+	if got := query(`SELECT group_concat(a.id || ' ' || b.size || ' ' || coalesce(nullif(hex(b.data), ''), '-') || ' ' || coalesce(b.blob_key, '-'), ',' ORDER BY a.id) FROM conversation_asset a JOIN conversation_blob b ON b.id = a.blob_id`); got != "1 1 01 -,2 9 - key2" {
+		t.Errorf("assets and their blobs = %q, want 1 1 01 -,2 9 - key2", got)
+	}
+
+	exec(`DELETE FROM conversation_resource`)
+	if got := query(`SELECT count(*) FROM conversation_asset`) + query(`SELECT count(*) FROM conversation_blob`); got != "00" {
+		t.Errorf("after their resources are deleted, %s assets and blobs are left, want none", got)
+	}
+	if got := query(`SELECT group_concat(blob_key) FROM conversation_blob_pending_delete`); got != "key2" {
+		t.Errorf("queued keys = %q, want key2", got)
 	}
 }

@@ -6,16 +6,18 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 )
 
 // localSkillFileReader reads the content of a skill file from the
-// configuration database when an agent asks for it. The call runs in the
-// transaction of the action that made it.
+// configuration database and its blob store when an agent asks for it. The
+// call runs in the transaction of the action that made it.
 type localSkillFileReader struct {
 	queries configuration.SkillFileQueries
+	blobs   *blob.Store[configuration.BlobID]
 }
 
 var _ skill.FileReader = localSkillFileReader{}
@@ -32,5 +34,9 @@ func (r localSkillFileReader) ReadSkillFile(ctx context.Context, skillID string,
 	if err != nil {
 		return "", false, err
 	}
-	return f.Content, true, nil
+	content, err := r.blobs.ReadAll(ctx, f.BlobID)
+	if err != nil {
+		return "", false, err
+	}
+	return string(content), true, nil
 }

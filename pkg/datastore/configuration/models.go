@@ -12,12 +12,14 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
+	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 )
 
 //go:generate go run github.com/partite-ai/modelg/cmd/modelg
 
 type AgentID = common.EntityID[Agent]
+type BlobID = common.EntityID[Blob]
 type AgentVersionID = common.EntityID[AgentVersion]
 type McpConnectionAgentAssociationID = common.EntityID[McpConnectionAgentAssociation]
 type InputID = common.EntityID[Input]
@@ -681,12 +683,12 @@ const (
 )
 
 // WebhookHandlerArtifact is the code of a webhook handler: a script for the
-// javascript type, or a wasm component. It is deleted when its handler is
-// removed or replaced, or its destination is deleted. ArtifactSize is the
-// length of ArtifactBytes in bytes.
+// javascript type, or a wasm component. Its code is kept in the blob BlobID
+// names. It is deleted when its handler is removed or replaced, or its
+// destination is deleted. ArtifactSize is the length of the code in bytes.
 type WebhookHandlerArtifact struct {
 	ID             WebhookHandlerArtifactID `modelg:"pk,computed"`
-	ArtifactBytes  []byte                   `modelg:"immutable"`
+	BlobID         BlobID                   `modelg:"immutable"`
 	ArtifactSHA256 string                   `modelg:"immutable" db:"artifact_sha256"`
 	ArtifactSize   int64                    `modelg:"computed"`
 	CreatedAt      time.Time                `modelg:"computed"`
@@ -694,7 +696,6 @@ type WebhookHandlerArtifact struct {
 
 type webhookHandlerArtifactQueries interface {
 	GetWebhookHandlerArtifact(ctx context.Context, id WebhookHandlerArtifactID) (*WebhookHandlerArtifact, error)
-	GetWebhookHandlerArtifactWithoutBytes(ctx context.Context, id WebhookHandlerArtifactID) (*WebhookHandlerArtifact, error)
 	DeleteWebhookHandlerArtifact(ctx context.Context, id WebhookHandlerArtifactID) error
 }
 
@@ -1033,21 +1034,21 @@ func (o SortColumn) SQLText(mode string) string {
 }
 
 // ParticleArtifact is an uploaded .particle tarball, identified by an opaque
-// ID. Many artifacts can be stored; not all are referenced by an install.
+// ID, kept in the blob BlobID names. Many artifacts can be stored; not all are
+// referenced by an install.
 type ParticleArtifact struct {
-	ID            ParticleArtifactID `modelg:"pk,computed"`
-	Name          string             `modelg:"immutable"`
-	Version       string             `modelg:"immutable"`
-	ManifestJSON  []byte             `modelg:"immutable"`
-	ArtifactBytes []byte             `modelg:"immutable"`
-	// ArtifactSHA256 is the hex SHA-256 digest of ArtifactBytes, written when
+	ID           ParticleArtifactID `modelg:"pk,computed"`
+	Name         string             `modelg:"immutable"`
+	Version      string             `modelg:"immutable"`
+	ManifestJSON []byte             `modelg:"immutable"`
+	BlobID       BlobID             `modelg:"immutable"`
+	// ArtifactSHA256 is the hex SHA-256 digest of the tarball, written when
 	// the artifact is uploaded.
 	ArtifactSHA256 string    `modelg:"immutable" db:"artifact_sha256"`
 	CreatedAt      time.Time `modelg:"computed"`
 }
 
 type particleArtifactQueries interface {
-	GetParticleArtifactWithBytes(ctx context.Context, id ParticleArtifactID) (*ParticleArtifact, error)
 	DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) error
 }
 
@@ -1208,29 +1209,57 @@ type Skill struct {
 }
 
 // SkillFile is one file of a skill, as it was written. Path is relative to the
-// skill folder, such as "SKILL.md" or "reference/forms.md".
-//
-// The queries that list files leave Content out, so it is read only for the
-// file an agent or a client asks for. Size is the length of Content in bytes.
+// skill folder, such as "SKILL.md" or "reference/forms.md". Its content is
+// kept in the blob BlobID names, and read only for the file an agent or a
+// client asks for. Size is the length of the content in bytes.
 type SkillFile struct {
-	ID        SkillFileID `modelg:"pk,computed"`
-	SkillID   SkillID     `modelg:"immutable"`
-	Path      string      `modelg:"immutable"`
-	Content   string      `modelg:"immutable"`
-	Size      int64       `modelg:"computed"`
-	CreatedAt time.Time   `modelg:"computed"`
-	UpdatedAt time.Time   `modelg:"computed"`
+	ID      SkillFileID `modelg:"pk,computed"`
+	SkillID SkillID     `modelg:"immutable"`
+	Path    string      `modelg:"immutable"`
+	// BlobID is changed only by UpsertSkillFile, which gives the file a new
+	// blob.
+	BlobID    BlobID    `modelg:"immutable"`
+	Size      int64     `modelg:"computed"`
+	CreatedAt time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
 }
 
 type skillFileQueries interface {
 	FindSkillFilesForSkill(ctx context.Context, skillID SkillID) ([]*SkillFile, error)
-	FindSkillFilesWithContentForSkill(ctx context.Context, skillID SkillID) ([]*SkillFile, error)
 	FindSkillFilesForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*SkillFile, error)
 	GetSkillFileByPath(ctx context.Context, skillID SkillID, path string) (*SkillFile, error)
 	DeleteSkillFilesForSkill(ctx context.Context, skillID SkillID) error
-	CopySkillFiles(ctx context.Context, fromSkillID SkillID, toSkillID SkillID) error
-	UpsertSkillFile(ctx context.Context, skillID SkillID, path string, content string) error
+	UpsertSkillFile(ctx context.Context, skillID SkillID, path string, blobID BlobID) error
 	DeleteSkillFileByPath(ctx context.Context, skillID SkillID, path string) error
+}
+
+// A Blob is the record of content a particle artifact, a webhook handler
+// artifact or a skill file owns: the content itself when it is small, else the
+// key it is kept under in the blob store. Deleting a blob with a key queues the
+// key, as a BlobPendingDelete, for the content to be deleted from the blob
+// store.
+type Blob struct {
+	ID        BlobID `modelg:"pk,computed"`
+	Size      int64
+	Data      optional.Optional[[]byte]
+	BlobKey   optional.Optional[string]
+	CreatedAt time.Time `modelg:"computed"`
+}
+
+// A BlobPendingDelete is a key whose content is queued to be deleted from the
+// blob store.
+type BlobPendingDelete struct {
+	ID       int64
+	BlobKey  string
+	Attempts int
+}
+
+type blobQueries interface {
+	createBlob(ctx context.Context, size int64, data optional.Optional[[]byte], blobKey optional.Optional[string]) (BlobID, error)
+	getBlob(ctx context.Context, id BlobID) (*Blob, error)
+	findBlobsPendingDelete(ctx context.Context, retryAfter time.Time, limit int) ([]*BlobPendingDelete, error)
+	deleteBlobPendingDeletes(ctx context.Context, ids modelg.InValues) error
+	markBlobPendingDeletesFailed(ctx context.Context, ids modelg.InValues, lastError string) error
 }
 
 type skillQueries interface {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/blob"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -117,6 +118,7 @@ type webhookDestinationResolver struct {
 	destinationQueries configuration.WebhookDestinationQueries
 	handlerQueries     configuration.WebhookHandlerQueries
 	artifactQueries    configuration.WebhookHandlerArtifactQueries
+	blobs              *blob.Store[configuration.BlobID]
 	credentials        credential.Service
 	webhookRuntime     *webhook.Runtime
 	webhookLimiter     webhook.Limiter
@@ -145,7 +147,7 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			return nil, nil, fmt.Errorf("failed to get webhook handler: %w", err)
 		}
 	} else {
-		artifact, err := r.artifactQueries.GetWebhookHandlerArtifactWithoutBytes(txctx, webhookHandler.ArtifactID)
+		artifact, err := r.artifactQueries.GetWebhookHandlerArtifact(txctx, webhookHandler.ArtifactID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to get webhook handler artifact: %w", err)
 		}
@@ -157,13 +159,9 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			Type:       webhookHandler.Type,
 			CodeSHA256: artifact.ArtifactSHA256,
 			LoadCode: func(ctx context.Context) ([]byte, error) {
-				withBytes, err := tx.DoTx(ctx, r.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*configuration.WebhookHandlerArtifact, error) {
-					return r.artifactQueries.GetWebhookHandlerArtifact(ctx, artifact.ID)
+				return tx.DoTx(ctx, r.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]byte, error) {
+					return r.blobs.ReadAll(ctx, artifact.BlobID)
 				})
-				if err != nil {
-					return nil, err
-				}
-				return withBytes.ArtifactBytes, nil
 			},
 			Config:  webhookHandler.Config,
 			Secrets: secrets,

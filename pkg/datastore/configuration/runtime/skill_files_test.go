@@ -8,6 +8,8 @@ import (
 
 	"zombiezen.com/go/sqlite/sqlitex"
 
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -49,8 +51,10 @@ func migratedTestDB(t *testing.T) *tx.DB {
 	return tx.NewDB(pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool)))
 }
 
-// A file is read from the database when the agent asks for it, and a path the
-// skill has no file at is reported as not found rather than as an error.
+// A file is read from its blob when the agent asks for it, and a path the
+// skill has no file at is reported as not found rather than as an error. The
+// file's content is larger than the blob store keeps in the database, so it
+// is read from the blob store.
 func TestLocalSkillFileReaderReadsOneFile(t *testing.T) {
 	db := migratedTestDB(t)
 	ctx, _, done, err := db.TransactionCtx(context.Background(), nil)
@@ -65,14 +69,24 @@ func TestLocalSkillFileReaderReadsOneFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	blobBackend, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blobBackend.Close()
+	blobs := blob.NewStore(db, configuration.NewBlobQueries(db), blobBackend, 4)
+	pond, err := blobs.PutBytes(ctx, []byte("An old silent pond"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	files := configuration.NewSkillFileQueries(db)
 	if _, err := files.CreateSkillFile(ctx, &configuration.SkillFileCreateParams{
-		SkillID: created.ID, Path: "examples/pond.md", Content: "An old silent pond",
+		SkillID: created.ID, Path: "examples/pond.md", BlobID: pond,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	reader := localSkillFileReader{files}
+	reader := localSkillFileReader{files, blobs}
 	content, found, err := reader.ReadSkillFile(ctx, created.ID.ExternalRepresentation(), "examples/pond.md")
 	if err != nil || !found || content != "An old silent pond" {
 		t.Errorf("ReadSkillFile() = %q, %v, %v", content, found, err)

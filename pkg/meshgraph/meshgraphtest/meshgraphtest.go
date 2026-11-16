@@ -74,8 +74,12 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 		Transport: &configuration.McpConnectionTransportHTTP{URL: "https://billing.example.com/mcp", AuthenticationType: configuration.McpConnectionAuthenticationTypeNone},
 	})
 	check(err)
+	blobQueries := configuration.NewBlobQueries(db)
+	tarball := []byte("not a real tarball")
+	tarballBlob, err := blobQueries.CreateBlob(ctx, int64(len(tarball)), optional.Of(tarball), optional.Uninitialized[string]())
+	check(err)
 	artifact, err := configuration.NewParticleArtifactQueries(db).CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-		Name: "invoice-tools", Version: "1.0.0", ManifestJSON: []byte(`{"name":"invoice-tools"}`), ArtifactBytes: []byte("not a real tarball"),
+		Name: "invoice-tools", Version: "1.0.0", ManifestJSON: []byte(`{"name":"invoice-tools"}`), BlobID: tarballBlob,
 	})
 	check(err)
 	installed, err := configuration.NewInstalledParticleQueries(db).CreateInstalledParticle(ctx, &configuration.InstalledParticleCreateParams{
@@ -101,7 +105,9 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 	check(err)
 	skillFileQueries := configuration.NewSkillFileQueries(db)
 	for _, path := range []string{"policy.md", "examples/partial.md"} {
-		_, err = skillFileQueries.CreateSkillFile(ctx, &configuration.SkillFileCreateParams{SkillID: refunds.ID, Path: path, Content: "..."})
+		content, err := blobQueries.CreateBlob(ctx, 3, optional.Of([]byte("...")), optional.Uninitialized[string]())
+		check(err)
+		_, err = skillFileQueries.CreateSkillFile(ctx, &configuration.SkillFileCreateParams{SkillID: refunds.ID, Path: path, BlobID: content})
 		check(err)
 	}
 

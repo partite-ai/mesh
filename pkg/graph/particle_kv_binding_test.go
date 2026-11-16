@@ -47,11 +47,15 @@ func TestAKVWorkspaceCantBeNull(t *testing.T) {
 		if err != nil {
 			return created{}, err
 		}
+		code, err := r.blobs.PutBytes(ctx, []byte("code"))
+		if err != nil {
+			return created{}, err
+		}
 		artifact, err := r.particleArtifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
 			Name:           "p",
 			Version:        "1",
 			ManifestJSON:   []byte(`{"name":"p","version":"1","capabilities":{"kv":{"enabled":true}},"tools":[]}`),
-			ArtifactBytes:  []byte("code"),
+			BlobID:         code,
 			ArtifactSHA256: "sha",
 		})
 		if err != nil {

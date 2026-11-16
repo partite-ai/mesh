@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"io/fs"
 	"net/url"
 	"os"
@@ -58,7 +60,13 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 	mountQueries := configuration.NewInstalledParticleMountQueries(txDB)
 	kvQueries := conversation.NewWorkspaceKVQueries(txDB)
 
-	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries)
+	blobBackend, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blobBackend.Close()
+	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10)
+	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs)
 	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
 	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
 	engine := wacogo.NewEngine(ctx)
@@ -94,11 +102,15 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 	var installID configuration.InstalledParticleID
 
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		tarball, err := blobs.PutBytes(ctx, artifactBytes)
+		if err != nil {
+			return struct{}{}, err
+		}
 		artifact, err := artifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-			Name:          manifest.Name,
-			Version:       manifest.Version,
-			ManifestJSON:  manifestBytes,
-			ArtifactBytes: artifactBytes,
+			Name:         manifest.Name,
+			Version:      manifest.Version,
+			ManifestJSON: manifestBytes,
+			BlobID:       tarball,
 		})
 		if err != nil {
 			return struct{}{}, err

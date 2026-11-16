@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
-	"github.com/partite-ai/mesh/pkg/datastore/common"
-	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -130,15 +128,8 @@ func TestConversationResourceKinds(t *testing.T) {
 				return nil, err
 			}
 		}
-		// The asset is released, and deleted as the retention worker would.
+		// The asset is deleted while a resource names it.
 		if err := assets.DeleteAsset(ctx, deleted.ID()); err != nil {
-			return nil, err
-		}
-		deletedID, err := common.ParseID[convdb.Asset](deleted.ID())
-		if err != nil {
-			return nil, err
-		}
-		if err := convdb.NewAssetQueries(txDB).DeleteUnlinkedAssets(ctx, []convdb.AssetID{deletedID}); err != nil {
 			return nil, err
 		}
 		return conv.Resources(ctx)
@@ -258,15 +249,8 @@ func TestConversationResourcesByHandle(t *testing.T) {
 				return err
 			}
 		}
-		// The asset is released, and deleted as the retention worker would.
-		if err := assets.DeleteAsset(ctx, deleted.ID()); err != nil {
-			return err
-		}
-		deletedID, err := common.ParseID[convdb.Asset](deleted.ID())
-		if err != nil {
-			return err
-		}
-		return convdb.NewAssetQueries(txDB).DeleteUnlinkedAssets(ctx, []convdb.AssetID{deletedID})
+		// The asset is deleted while a resource names it.
+		return assets.DeleteAsset(ctx, deleted.ID())
 	})
 
 	inTx(func(ctx context.Context) error {

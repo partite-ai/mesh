@@ -1,15 +1,15 @@
 // Package retention deletes conversations and traces that have not been used
 // for longer than they are kept, deletes assets no resource names any more or
-// none named within a day of being stored, and removes the workspace data
-// deleted conversations leave behind.
+// none named within a day of being stored, removes the workspace data deleted
+// conversations leave behind, and deletes from the blob store the content of
+// deleted blobs.
 package retention
 
 import (
 	"context"
-	"slices"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/blob"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
@@ -32,22 +32,21 @@ const (
 	drainRetryAfter  = 2 * time.Minute
 	drainMaxAttempts = 20
 
-	// unlinkedAssetBatchSize is how many assets, and their blobs, are deleted
-	// together. SQLite has one writer.
+	// unlinkedAssetBatchSize is how many assets one transaction deletes.
+	// SQLite has one writer.
 	unlinkedAssetBatchSize = 100
 )
 
 // Worker deletes idle conversations and traces, and deletes the assets no
-// resource names once they are due to be reclaimed, with their blobs. A
-// retention of zero keeps that kind forever. A ConversationCleanup removes the workspace data of the
-// conversations it deletes.
+// resource names once they are due to be reclaimed. A retention of zero keeps
+// that kind forever. A ConversationCleanup removes the workspace data of the
+// conversations it deletes, and a BlobCleanup the content of the assets.
 type Worker struct {
 	db            *tx.DB
 	conversations convdb.ConversationQueries
 	// store deletes conversations, ending their active requests first.
 	store     *convruntime.ConversationStore
 	assets    convdb.AssetQueries
-	blobs     asset.BlobStore
 	traces    tracedb.TraceQueries
 	snapshots tracedb.TraceSnapshotQueries
 
@@ -55,13 +54,12 @@ type Worker struct {
 	traceRetention        time.Duration
 }
 
-func NewWorker(db *tx.DB, store *convruntime.ConversationStore, blobs asset.BlobStore, conversationRetention time.Duration, traceRetention time.Duration) *Worker {
+func NewWorker(db *tx.DB, store *convruntime.ConversationStore, conversationRetention time.Duration, traceRetention time.Duration) *Worker {
 	return &Worker{
 		db:                    db,
 		conversations:         convdb.NewConversationQueries(db),
 		store:                 store,
 		assets:                convdb.NewAssetQueries(db),
-		blobs:                 blobs,
 		traces:                tracedb.NewTraceQueries(db),
 		snapshots:             tracedb.NewTraceSnapshotQueries(db),
 		conversationRetention: conversationRetention,
@@ -162,53 +160,21 @@ func (w *Worker) deleteIdleTraces(ctx context.Context, idleSince time.Time) {
 	}
 }
 
-// deleteUnlinkedAssets deletes the assets due to be reclaimed by now. Their
-// blobs are deleted first, and then the assets whose blobs are gone, so no
-// write transaction waits on the blob store. An asset whose blob isn't
-// deleted is kept and tried again next pass. An asset whose blob is gone stays
-// due, and no resource may name it, so if deleting it fails it is deleted
-// next pass.
+// deleteUnlinkedAssets deletes the assets due to be reclaimed by now. Each
+// takes its blob with it.
 func (w *Worker) deleteUnlinkedAssets(ctx context.Context, now time.Time) {
 	for ctx.Err() == nil {
-		due, err := tx.DoTx(ctx, w.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]*convdb.AssetDueToBeReclaimed, error) {
-			return w.assets.FindAssetsDueToBeReclaimed(ctx, now, unlinkedAssetBatchSize)
+		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) ([]convdb.AssetID, error) {
+			return w.assets.DeleteAssetsDueToBeReclaimed(ctx, now, unlinkedAssetBatchSize)
 		})
 		if err != nil {
-			log.Error(ctx, "retention: failed to find unlinked assets", "error", err)
+			log.Error(ctx, "retention: failed to delete unlinked assets", "error", err)
 			return
 		}
-		var blobKeys []string
-		for _, a := range due {
-			if a.BlobKey.HasValue() {
-				blobKeys = append(blobKeys, a.BlobKey.Value())
-			}
+		if len(deleted) > 0 {
+			log.Info(ctx, "retention: deleted unlinked assets", "count", len(deleted))
 		}
-		var undeletedBlobKeys []string
-		if len(blobKeys) > 0 {
-			undeletedBlobKeys, err = w.blobs.DeleteBlobs(ctx, blobKeys)
-			if err != nil {
-				log.Error(ctx, "retention: failed to delete the blobs of unlinked assets", "count", len(undeletedBlobKeys), "error", err)
-			}
-		}
-		var reclaimed []convdb.AssetID
-		for _, a := range due {
-			if !a.BlobKey.HasValue() || !slices.Contains(undeletedBlobKeys, a.BlobKey.Value()) {
-				reclaimed = append(reclaimed, a.ID)
-			}
-		}
-		if len(reclaimed) > 0 {
-			_, err = tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
-				return struct{}{}, w.assets.DeleteUnlinkedAssets(ctx, reclaimed)
-			})
-			if err != nil {
-				log.Error(ctx, "retention: failed to delete unlinked assets", "error", err)
-				return
-			}
-			log.Info(ctx, "retention: deleted unlinked assets", "count", len(reclaimed))
-		}
-		// The assets whose blobs weren't deleted would be found first again,
-		// so the rest wait for the next pass.
-		if len(undeletedBlobKeys) > 0 || len(due) < unlinkedAssetBatchSize {
+		if len(deleted) < unlinkedAssetBatchSize {
 			return
 		}
 	}
@@ -289,4 +255,26 @@ func (w *ConversationCleanup) drain(ctx context.Context, row *convdb.Conversatio
 		return struct{}{}, w.pendingDeletes.DeleteConversationPendingDelete(ctx, row.ID)
 	})
 	return err
+}
+
+// A BlobCleanup deletes from the blob store the content of the blobs one
+// datastore deleted.
+type BlobCleanup struct {
+	cleanup *blob.Cleanup
+}
+
+func NewBlobCleanup(db *tx.DB, queue blob.Queue, backend blob.Backend) *BlobCleanup {
+	return &BlobCleanup{cleanup: blob.NewCleanup(db, queue, backend)}
+}
+
+// Run blocks until ctx is cancelled.
+func (c *BlobCleanup) Run(ctx context.Context) {
+	runEvery(ctx, c.RunOnce)
+}
+
+// RunOnce deletes the content queued so far.
+func (c *BlobCleanup) RunOnce(ctx context.Context) {
+	if err := c.cleanup.Run(ctx); err != nil {
+		log.Error(ctx, "retention: failed to delete the content of deleted blobs", "error", err)
+	}
 }

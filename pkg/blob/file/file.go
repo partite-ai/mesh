@@ -1,4 +1,4 @@
-// Package file keeps the bytes of assets in files in a folder.
+// Package file keeps blobs in files in a folder.
 package file
 
 import (
@@ -10,7 +10,7 @@ import (
 	"os"
 	"path"
 
-	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/blob"
 )
 
 // A Store keeps each blob in a file named by its key, in a subfolder named by
@@ -19,7 +19,7 @@ type Store struct {
 	root *os.Root
 }
 
-var _ asset.BlobStore = (*Store)(nil)
+var _ blob.Backend = (*Store)(nil)
 
 // New opens the folder, making it if it isn't there.
 func New(dir string) (*Store, error) {
@@ -105,7 +105,7 @@ func (s *Store) OpenBlob(_ context.Context, key string) (io.ReadCloser, error) {
 	}
 	f, err := s.root.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, asset.ErrNotFound
+		return nil, blob.ErrNotFound
 	}
 	return f, err
 }

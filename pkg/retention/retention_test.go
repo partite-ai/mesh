@@ -18,7 +18,8 @@ import (
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/asset"
-	"github.com/partite-ai/mesh/pkg/asset/blobstore/file"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -55,7 +56,7 @@ func TestWorkerDeletesIdleConversations(t *testing.T) {
 		addWorkspaceData(t, db, fsBackend, c)
 	}
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 24*time.Hour, 0).RunOnce(ctx)
 	retention.NewConversationCleanup(db, fsBackend).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
@@ -109,7 +110,7 @@ func TestOneCleanupPassRemovesEveryDeletedConversation(t *testing.T) {
 	for range 40 {
 		addWorkspaceData(t, db, fsBackend, createConversation(t, db, twoDaysAgo, twoDaysAgo))
 	}
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 24*time.Hour, 0).RunOnce(ctx)
 	if got := pendingDeletes(t, db); len(got) != 40 {
 		t.Fatalf("%d conversations waiting for cleanup, want 40", len(got))
 	}
@@ -128,7 +129,7 @@ func TestACleanupPassEndsWhenRemovalsFail(t *testing.T) {
 	for range 20 {
 		addWorkspaceData(t, db, fsBackend, createConversation(t, db, twoDaysAgo, twoDaysAgo))
 	}
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 24*time.Hour, 0).RunOnce(ctx)
 
 	retention.NewConversationCleanup(db, refusingFiles{fsBackend}).RunOnce(ctx)
 	got := pendingDeletes(t, db)
@@ -175,7 +176,7 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	idle := createTrace(t, db, idleConversation, "idle", twoDaysAgo)
 	active := createTrace(t, db, activeConversation, "active", time.Now())
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 0, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 0, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		traces := tracedb.NewTraceQueries(db)
@@ -217,7 +218,7 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	neverLinked := createAsset(t, db, twoDaysAgo)
 	recentNeverLinked := createAsset(t, db, time.Now())
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		assets := convdb.NewAssetQueries(db)
@@ -238,11 +239,11 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	})
 }
 
-// An asset with its bytes in the blob store is deleted with its blob once no
-// resource names it, however recently it was stored. One no resource has
-// named yet keeps its blob for a day, and so does one a live conversation's
-// resource names.
-func TestWorkerDeletesTheBlobsOfUnlinkedAssets(t *testing.T) {
+// The content of an asset kept in the blob store is deleted by the blob
+// cleanup once the asset is deleted, which it is once no resource names it,
+// however recently it was stored. One no resource has named yet keeps its
+// content for a day, and so does one a live conversation's resource names.
+func TestTheContentOfUnlinkedAssetsIsDeleted(t *testing.T) {
 	db, _, _ := setup(t)
 	ctx := context.Background()
 	blobs, err := file.New(t.TempDir())
@@ -258,7 +259,8 @@ func TestWorkerDeletesTheBlobsOfUnlinkedAssets(t *testing.T) {
 	ofActive := createBlobAsset(t, db, store, twoDaysAgo, active)
 	recentNeverLinked := createBlobAsset(t, db, store, time.Now())
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), blobs, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewBlobCleanup(db, convdb.NewBlobQueries(db), blobs).RunOnce(ctx)
 
 	for _, c := range []struct {
 		name string
@@ -274,30 +276,18 @@ func TestWorkerDeletesTheBlobsOfUnlinkedAssets(t *testing.T) {
 			rc.Close()
 		}
 		if kept := err == nil; kept != c.kept {
-			t.Errorf("%s: blob kept = %v, want %v (err = %v)", c.name, kept, c.kept, err)
+			t.Errorf("%s: content kept = %v, want %v (err = %v)", c.name, kept, c.kept, err)
 		}
 	}
-	inTx(t, db, func(ctx context.Context) error {
-		var left int
-		for row, err := range db.Query(ctx, "SELECT COUNT(*) FROM conversation_asset") {
-			if err != nil {
-				return err
-			}
-			if err := row.Scan(&left); err != nil {
-				return err
-			}
-		}
-		if left != 2 {
-			t.Errorf("%d assets are left, want 2", left)
-		}
-		return nil
-	})
+	if left := count(t, db, "SELECT COUNT(*) FROM conversation_asset"); left != 2 {
+		t.Errorf("%d assets are left, want 2", left)
+	}
 }
 
 // refusingBlobs is a blob store that won't delete the refused keys, or any
 // key while it is down. It counts the calls to delete blobs.
 type refusingBlobs struct {
-	asset.BlobStore
+	blob.Backend
 	refused     map[string]bool
 	down        bool
 	deleteCalls int
@@ -316,7 +306,7 @@ func (b *refusingBlobs) DeleteBlobs(ctx context.Context, keys []string) ([]strin
 			deletable = append(deletable, key)
 		}
 	}
-	if failed, err := b.BlobStore.DeleteBlobs(ctx, deletable); err != nil {
+	if failed, err := b.Backend.DeleteBlobs(ctx, deletable); err != nil {
 		return append(failed, refused...), err
 	}
 	if len(refused) > 0 {
@@ -325,9 +315,9 @@ func (b *refusingBlobs) DeleteBlobs(ctx context.Context, keys []string) ([]strin
 	return nil, nil
 }
 
-// An asset whose blob isn't deleted is kept, to be tried again, while the
-// others are deleted. One whose blob is already gone is deleted.
-func TestAssetsWhoseBlobsArentDeletedAreKept(t *testing.T) {
+// Content that isn't deleted stays queued, to be tried again a while later,
+// while the rest is deleted. Content already gone counts as deleted.
+func TestContentThatIsntDeletedIsTriedAgain(t *testing.T) {
 	db, _, _ := setup(t)
 	ctx := context.Background()
 	files, err := file.New(t.TempDir())
@@ -335,43 +325,45 @@ func TestAssetsWhoseBlobsArentDeletedAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	blobs := &refusingBlobs{BlobStore: files, refused: map[string]bool{}}
+	blobs := &refusingBlobs{Backend: files, refused: map[string]bool{}}
 	store := convruntime.NewAssetStore(db, blobs, 0)
-	worker := retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), blobs, 0, 0)
+	cleanup := retention.NewBlobCleanup(db, convdb.NewBlobQueries(db), blobs)
 
 	first, refused, last := createBlobAsset(t, db, store, twoDaysAgo), createBlobAsset(t, db, store, twoDaysAgo), createBlobAsset(t, db, store, twoDaysAgo)
-	blobGone := createBlobAsset(t, db, store, twoDaysAgo)
-	if _, err := files.DeleteBlobs(ctx, []string{blobGone}); err != nil {
+	alreadyGone := createBlobAsset(t, db, store, twoDaysAgo)
+	if _, err := files.DeleteBlobs(ctx, []string{alreadyGone}); err != nil {
 		t.Fatal(err)
 	}
-	assetsLeft := func() int {
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 0, 0).RunOnce(ctx)
+	queued := func() int {
 		t.Helper()
-		var left int
+		return count(t, db, "SELECT COUNT(*) FROM conversation_blob_pending_delete")
+	}
+	// A failed delete waits before it is tried again; this one has waited.
+	waited := func() {
+		t.Helper()
 		inTx(t, db, func(ctx context.Context) error {
-			for row, err := range db.Query(ctx, "SELECT COUNT(*) FROM conversation_asset") {
-				if err != nil {
-					return err
-				}
-				if err := row.Scan(&left); err != nil {
-					return err
-				}
-			}
-			return nil
+			_, err := db.Exec(ctx, "UPDATE conversation_blob_pending_delete SET last_attempt_at = ?", twoDaysAgo)
+			return err
 		})
-		return left
 	}
 
 	blobs.down = true
-	worker.RunOnce(ctx)
-	if left := assetsLeft(); left != 4 {
-		t.Errorf("with the blob store down, %d assets are left, want all 4", left)
+	cleanup.RunOnce(ctx)
+	if got := queued(); got != 4 {
+		t.Errorf("with the blob store down, %d keys are queued, want all 4", got)
+	}
+	cleanup.RunOnce(ctx)
+	if blobs.deleteCalls != 1 {
+		t.Errorf("content that just failed was tried again at once: %d calls", blobs.deleteCalls)
 	}
 
+	waited()
 	blobs.down = false
 	blobs.refused[refused] = true
-	worker.RunOnce(ctx)
-	if left := assetsLeft(); left != 1 {
-		t.Errorf("with one blob refused, %d assets are left, want 1", left)
+	cleanup.RunOnce(ctx)
+	if got := queued(); got != 1 {
+		t.Errorf("with one key refused, %d keys are queued, want 1", got)
 	}
 	for _, c := range []struct {
 		key  string
@@ -382,20 +374,21 @@ func TestAssetsWhoseBlobsArentDeletedAreKept(t *testing.T) {
 			rc.Close()
 		}
 		if kept := err == nil; kept != c.kept {
-			t.Errorf("blob %s kept = %v, want %v", c.key, kept, c.kept)
+			t.Errorf("content %s kept = %v, want %v", c.key, kept, c.kept)
 		}
 	}
 
+	waited()
 	delete(blobs.refused, refused)
-	worker.RunOnce(ctx)
-	if left := assetsLeft(); left != 0 {
-		t.Errorf("once the blob is deleted, %d assets are left, want none", left)
+	cleanup.RunOnce(ctx)
+	if got := queued(); got != 0 {
+		t.Errorf("once the content is deleted, %d keys are queued, want none", got)
 	}
 }
 
-// A pass whose blobs aren't deleted stops, though more assets are due, rather
-// than finding the same assets again.
-func TestAPassStopsWhenBlobsArentDeleted(t *testing.T) {
+// A pass whose content isn't deleted stops, though more is queued, rather
+// than asking a blob store that is down again at once.
+func TestACleanupPassStopsWhenContentIsntDeleted(t *testing.T) {
 	db, _, _ := setup(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -404,16 +397,35 @@ func TestAPassStopsWhenBlobsArentDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	blobs := &refusingBlobs{BlobStore: files, down: true}
+	blobs := &refusingBlobs{Backend: files, down: true}
 	store := convruntime.NewAssetStore(db, blobs, 0)
 	for range 101 {
 		createBlobAsset(t, db, store, twoDaysAgo)
 	}
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 0, 0).RunOnce(ctx)
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), blobs, 0, 0).RunOnce(ctx)
+	retention.NewBlobCleanup(db, convdb.NewBlobQueries(db), blobs).RunOnce(ctx)
 	if blobs.deleteCalls != 1 {
-		t.Errorf("the pass tried to delete blobs %d times, want once", blobs.deleteCalls)
+		t.Errorf("the pass tried to delete content %d times, want once", blobs.deleteCalls)
 	}
+}
+
+// count runs a query that counts rows.
+func count(t *testing.T, db *tx.DB, query string) int {
+	t.Helper()
+	var n int
+	inTx(t, db, func(ctx context.Context) error {
+		for row, err := range db.Query(ctx, query) {
+			if err != nil {
+				return err
+			}
+			if err := row.Scan(&n); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n
 }
 
 // A conversation idle for two days is kept once a request is added to it, or
@@ -448,7 +460,7 @@ func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
 		return err
 	})
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 24*time.Hour, 24*time.Hour).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 24*time.Hour, 24*time.Hour).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		for name, c := range map[string]*convdb.Conversation{"requested": requested, "answered": answered} {
@@ -471,7 +483,7 @@ func TestWorkerKeepsEverythingWithoutRetention(t *testing.T) {
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	trace := createTrace(t, db, idle, "snapshot", twoDaysAgo)
 
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), nil, 0, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 0, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		if _, err := convdb.NewConversationQueries(db).GetConversation(ctx, idle.ID); err != nil {
@@ -515,7 +527,7 @@ func TestAnIdleConversationsActiveRequestIsCancelledBeforeItIsDeleted(t *testing
 	})
 
 	hook := &cancelHook{}
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil, convruntime.WithEventHooks(hook)), nil, 24*time.Hour, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil, convruntime.WithEventHooks(hook)), 24*time.Hour, 0).RunOnce(ctx)
 
 	if len(hook.cancelled) != 1 || hook.cancelled[0] != conversation.RequestID(waiting.ID.ExternalRepresentation()) {
 		t.Errorf("cancelled %v, want only the active request %s", hook.cancelled, waiting.ID.ExternalRepresentation())
@@ -673,9 +685,9 @@ func addWorkspaceData(t *testing.T, db *tx.DB, fsBackend filestore.Backend, c *c
 	}
 }
 
-// createBlobAsset stores an asset in the blob store as if at storedAt, with a
-// file in each of conversations that names it, and returns the key of its
-// blob.
+// createBlobAsset stores an asset with its content in the blob store as if at
+// storedAt, with a file in each of conversations that names it, and returns
+// the key of its content.
 func createBlobAsset(t *testing.T, db *tx.DB, store *convruntime.AssetStore, storedAt time.Time, conversations ...*convdb.Conversation) string {
 	t.Helper()
 	var key string
@@ -688,11 +700,14 @@ func createBlobAsset(t *testing.T, db *tx.DB, store *convruntime.AssetStore, sto
 		if err != nil {
 			return err
 		}
-		info, err := convdb.NewAssetQueries(db).GetAssetInfo(ctx, id)
-		if err != nil {
-			return err
+		for row, err := range db.Query(ctx, "SELECT conversation_blob.blob_key FROM conversation_asset JOIN conversation_blob ON conversation_blob.id = conversation_asset.blob_id WHERE conversation_asset.id = ?", int64(id)) {
+			if err != nil {
+				return err
+			}
+			if err := row.Scan(&key); err != nil {
+				return err
+			}
 		}
-		key = info.BlobKey.Value()
 		for _, c := range conversations {
 			if _, err := convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
 				ConversationID: c.ID,
@@ -715,8 +730,11 @@ func createAsset(t *testing.T, db *tx.DB, storedAt time.Time, conversations ...*
 	t.Helper()
 	var id convdb.AssetID
 	inTx(t, db, func(ctx context.Context) error {
-		assets := convdb.NewAssetQueries(db)
-		created, err := assets.CreateAsset(ctx, &convdb.AssetCreateParams{ContentType: "image/png", Size: 1, Data: optional.Of([]byte{0})})
+		content, err := convdb.NewBlobQueries(db).CreateBlob(ctx, 1, optional.Of([]byte{0}), optional.Uninitialized[string]())
+		if err != nil {
+			return err
+		}
+		created, err := convdb.NewAssetQueries(db).CreateAsset(ctx, &convdb.AssetCreateParams{ContentType: "image/png", BlobID: content})
 		if err != nil {
 			return err
 		}

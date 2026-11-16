@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/retention"
 	"net/http"
 	"time"
 
@@ -91,6 +93,9 @@ type localConfigProvider struct {
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
 	memoryService      *memory.Service
+	// blobs keeps the content of particle artifacts, webhook handler code
+	// and skill files.
+	blobs *blob.Store[configuration.BlobID]
 }
 
 // newLocalConfigProvider returns the provider of a mesh configured locally.
@@ -110,6 +115,7 @@ func newLocalConfigProvider(
 	filestoreBackend filestore.Backend,
 	downloadLinkTTL time.Duration,
 	memorySettings memorySettings,
+	blobBackend blob.Backend,
 ) (_ *localConfigProvider, err error) {
 	sealer, err := credentialSealer(credentialKeyProvider)
 	if err != nil {
@@ -128,6 +134,9 @@ func newLocalConfigProvider(
 		}
 	}()
 
+	// Content of up to 64 KiB is kept in the database, and larger content in
+	// files.
+	blobs := blob.NewStore(db, configuration.NewBlobQueries(db), blobBackend, 64<<10)
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:      engine,
 		Credentials: credentials,
@@ -139,6 +148,7 @@ func newLocalConfigProvider(
 		Loader: confruntime.NewLocalParticleLoader(
 			configuration.NewInstalledParticleQueries(db),
 			configuration.NewParticleArtifactQueries(db),
+			blobs,
 		),
 		ToolCallTimeout: particleToolCallTimeout,
 	})
@@ -156,7 +166,7 @@ func newLocalConfigProvider(
 		return nil, err
 	}
 
-	runLocalSweeps(ctx, db, credentials, filestoreBackend)
+	runLocalSweeps(ctx, db, credentials, filestoreBackend, blobBackend)
 
 	return &localConfigProvider{
 		db:                db,
@@ -168,12 +178,13 @@ func newLocalConfigProvider(
 		workspaceRegistry: workspaceRegistry,
 		downloadLinkTTL:   downloadLinkTTL,
 		memoryService:     memoryService,
+		blobs:             blobs,
 	}, nil
 }
 
 // runLocalSweeps starts the background work a locally configured mesh does
 // for itself; in cloud mode the control plane does it.
-func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Service, filestoreBackend filestore.Backend) {
+func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Service, filestoreBackend filestore.Backend, blobBackend blob.Backend) {
 	// Background drain for deleted workspaces. Deletion enqueues a
 	// row in workspace_pending_delete and removes the metadata row;
 	// the worker purges the KV namespace + fs subtree on its own
@@ -210,6 +221,10 @@ func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Servi
 			}
 		}
 	}()
+
+	// Deleting an artifact or a skill file queues the content of its blob,
+	// and this deletes it from the blob store.
+	go retention.NewBlobCleanup(db, configuration.NewBlobQueries(db), blobBackend).Run(ctx)
 
 	// Discard tunnel keys and access point client secrets nothing claimed. Each
 	// is made the moment an operator asks for one, so its secret can be shown
@@ -296,6 +311,7 @@ func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.
 		p.particleService,
 		p.memoryService,
 		decisions,
+		p.blobs,
 	)
 }
 
@@ -328,6 +344,7 @@ func (p *localConfigProvider) WebhookDestinationResolver() rest.WebhookDestinati
 		destinationQueries: webhookDestinationQueries,
 		handlerQueries:     webhookHandlerQueries,
 		artifactQueries:    configuration.NewWebhookHandlerArtifactQueries(p.db),
+		blobs:              p.blobs,
 		credentials:        p.credentials,
 		webhookRuntime:     p.webhookRuntime,
 		webhookLimiter:     p.webhookLimiter,
@@ -365,6 +382,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.memoryService,
 		conversations,
 		scopeChecker,
+		p.blobs,
 	)
 	gqlSrv := handler.New(
 		generated.NewExecutableSchema(generated.Config{

@@ -29,7 +29,7 @@ ENV CREDENTIALS_DB_URL=file:/var/lib/partite/credentials.db
 ENV CREDENTIAL_KEY_PROVIDER=none
 ENV MEMORY_DB_URL=file:/var/lib/partite/memory.db
 ENV FILESTORE_ROOT_DIR=/var/lib/partite/files
-ENV ASSET_BLOB_DIR=/var/lib/partite/assets
+ENV BLOB_DIR=/var/lib/partite/assets
 ENV CLOUD_CONFIG_CACHE_DIR=/var/lib/partite/cloud/configuration
 ENV PARTICLE_BLOB_CACHE_DIR=/var/lib/partite/particles/blobs
 CMD ["/partite-server"]

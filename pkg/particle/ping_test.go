@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"io"
 	"testing"
 
@@ -79,13 +81,19 @@ func TestPingAParticleThatRequiresAMount(t *testing.T) {
 	artifactQueries := configuration.NewParticleArtifactQueries(txDB)
 	installQueries := configuration.NewInstalledParticleQueries(txDB)
 	registry := workspace.NewRegistry(configuration.NewWorkspaceQueries(txDB), conversation.NewWorkspaceKVQueries(txDB), nil)
+	blobBackend, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blobBackend.Close()
+	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10)
 	engine := wacogo.NewEngine(ctx)
 	defer engine.Close(ctx)
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:                          engine,
 		Credentials:                     credential.NewStoreService(credential.NewMemoryStore(), nil),
 		InstalledParticleMountsResolver: confruntime.NewLocalInstalledParticleMountsResolver(installQueries, configuration.NewInstalledParticleMountQueries(txDB), registry),
-		Loader:                          confruntime.NewLocalParticleLoader(installQueries, artifactQueries),
+		Loader:                          confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -93,8 +101,12 @@ func TestPingAParticleThatRequiresAMount(t *testing.T) {
 	defer svc.Close(ctx)
 
 	install, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*configuration.InstalledParticle, error) {
+		tarball, err := blobs.PutBytes(ctx, artifactBytes)
+		if err != nil {
+			return nil, err
+		}
 		artifact, err := artifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-			Name: "hello", Version: "1.0.0", ManifestJSON: manifestJSON, ArtifactBytes: artifactBytes,
+			Name: "hello", Version: "1.0.0", ManifestJSON: manifestJSON, BlobID: tarball,
 		})
 		if err != nil {
 			return nil, err

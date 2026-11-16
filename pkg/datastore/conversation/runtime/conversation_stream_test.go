@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/asset/blobstore/file"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"

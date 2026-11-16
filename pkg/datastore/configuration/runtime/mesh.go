@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
@@ -72,6 +73,7 @@ func NewMeshProvider(
 	particleService *particle.Service,
 	memoryProvider meshgraph.AgentMemoryProvider,
 	decisions boundary.DecisionRecorder,
+	blobs *blob.Store[configuration.BlobID],
 	opts ...MeshProviderOption,
 ) *MeshProvider {
 	var options meshProviderOptions
@@ -85,6 +87,7 @@ func NewMeshProvider(
 	particleLoader := NewLocalParticleLoader(
 		configuration.NewInstalledParticleQueries(db),
 		configuration.NewParticleArtifactQueries(db),
+		blobs,
 	)
 	return &MeshProvider{
 		meshVersionQueries: configuration.NewMeshVersionQueries(db),
@@ -97,7 +100,7 @@ func NewMeshProvider(
 			particleService,
 			particleLoader,
 			memoryProvider,
-			localSkillFileReader{configuration.NewSkillFileQueries(db)},
+			localSkillFileReader{configuration.NewSkillFileQueries(db), blobs},
 			checkpointer,
 			dispatcher,
 			eventHooks,

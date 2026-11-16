@@ -20,9 +20,9 @@ import (
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
-	"github.com/partite-ai/mesh/pkg/asset/blobstore/file"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
@@ -63,9 +63,11 @@ type config struct {
 	CloudTracingEnabled bool   `env:"CLOUD_TRACING_ENABLED" default:"false"`
 	DBUrl               string `env:"DB_URL" default:""`
 	DBPoolSize          int    `env:"DB_POOL_SIZE" default:"10"`
-	// AssetBlobDir is where the bytes of conversation assets are kept, in the
-	// default data directory when empty.
-	AssetBlobDir     string `env:"ASSET_BLOB_DIR" default:""`
+	// BlobDir is the blob store: where content too large for the database is
+	// kept, such as large assets, particle artifacts, webhook handler code and
+	// skill files. It is the assets folder of the default data directory when
+	// empty.
+	BlobDir          string `env:"BLOB_DIR" default:""`
 	McpQueueDBUrl    string `env:"MCP_QUEUE_DB_URL" default:""`
 	CredentialsDBUrl string `env:"CREDENTIALS_DB_URL" default:""`
 	// CredentialKeyProvider is where the key that seals stored credentials is
@@ -402,11 +404,23 @@ func run(ctx context.Context) error {
 		}
 	}
 
+	blobDir := conf.BlobDir
+	if blobDir == "" {
+		if blobDir, err = defaultDataDir("assets"); err != nil {
+			return err
+		}
+	}
+	blobBackend, err := file.New(blobDir)
+	if err != nil {
+		return err
+	}
+	defer blobBackend.Close()
+
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
 			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, workspaceReg, filestoreBackend,
-			conf.DownloadLinkTTL, memorySettings)
+			conf.DownloadLinkTTL, memorySettings, blobBackend)
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
 			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
@@ -425,20 +439,9 @@ func run(ctx context.Context) error {
 	memoryPlanner.Start(ctx)
 	defer memoryPlanner.Close()
 
-	assetBlobDir := conf.AssetBlobDir
-	if assetBlobDir == "" {
-		if assetBlobDir, err = defaultDataDir("assets"); err != nil {
-			return err
-		}
-	}
-	assetBlobs, err := file.New(assetBlobDir)
-	if err != nil {
-		return err
-	}
-	defer assetBlobs.Close()
 	// Assets of up to 64 KiB are kept in the database, and larger ones in
 	// files.
-	assetStore := convruntime.NewAssetStore(txDB, assetBlobs, 64<<10)
+	assetStore := convruntime.NewAssetStore(txDB, blobBackend, 64<<10)
 	// The turns of a conversation are recorded into the memory stores its mesh
 	// has attached, as each turn is written.
 	convoStore := convruntime.NewConversationStore(txDB, txp.ChangeNotifier(), assetStore,
@@ -515,7 +518,8 @@ func run(ctx context.Context) error {
 
 	// Conversations are kept here in either configuration mode, and so are
 	// traces in local mode.
-	go retention.NewWorker(txDB, convoStore, assetBlobs, conf.ConversationRetention, conf.TraceRetention).Run(ctx)
+	go retention.NewWorker(txDB, convoStore, conf.ConversationRetention, conf.TraceRetention).Run(ctx)
+	go retention.NewBlobCleanup(txDB, conversation.NewBlobQueries(txDB), blobBackend).Run(ctx)
 	go retention.NewConversationCleanup(txDB, filestoreBackend).Run(ctx)
 
 	var scopeChecker authz.ScopeChecker

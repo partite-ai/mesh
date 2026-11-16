@@ -4,7 +4,6 @@ package conversation
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"github.com/partite-ai/mesh/pkg/datastore/converters"
@@ -37,7 +36,7 @@ func (q *generatedAssetQueries) getDb() modelg.DB {
 
 var _ assetQueries = (*generatedAssetQueries)(nil)
 
-func (q *generatedAssetQueries) FindAssetsDueToBeReclaimed(ctx context.Context, now time.Time, limit int) ([]*AssetDueToBeReclaimed, error) {
+func (q *generatedAssetQueries) DeleteAsset(ctx context.Context, id AssetID) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -49,23 +48,49 @@ func (q *generatedAssetQueries) FindAssetsDueToBeReclaimed(ctx context.Context, 
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT conversation_asset.id, conversation_asset.blob_key "
-	sqlText__ += "FROM conversation_asset_unlinked "
-	sqlText__ += "JOIN conversation_asset ON conversation_asset.id = conversation_asset_unlinked.asset_id "
-	sqlText__ += "WHERE conversation_asset_unlinked.reclaim_at <= "
+	sqlText__ += "DELETE FROM conversation_asset WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
+
+}
+
+func (q *generatedAssetQueries) DeleteAssetsDueToBeReclaimed(ctx context.Context, now time.Time, limit int) ([]AssetID, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "DELETE FROM conversation_asset "
+	sqlText__ += "WHERE id IN ( "
+	sqlText__ += "SELECT asset_id FROM conversation_asset_unlinked "
+	sqlText__ += "WHERE reclaim_at <= "
 	sqlText__ += vars__.CreatePlaceholder("now", now)
 	sqlText__ += " "
-	sqlText__ += "ORDER BY conversation_asset_unlinked.reclaim_at "
+	sqlText__ += "ORDER BY reclaim_at "
 	sqlText__ += "LIMIT "
 	sqlText__ += vars__.CreatePlaceholder("limit", limit)
 	sqlText__ += " "
-	sqlText__ += "; "
+	sqlText__ += ") "
+	sqlText__ += "RETURNING id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return nil, buildErr
 	}
 
-	var allRows__ []*AssetDueToBeReclaimed
+	var allRows__ []AssetID
 
 	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
 
@@ -75,106 +100,26 @@ func (q *generatedAssetQueries) FindAssetsDueToBeReclaimed(ctx context.Context, 
 			return nil, err__
 		}
 
-		cols__, err__ := row__.Columns()
-		if err__ != nil {
-			return nil, err__
-		}
-		if targets__ == nil {
-			targets__ = make([]any, len(cols__))
-		}
+		var result__ AssetID
 
-		var result__ AssetDueToBeReclaimed
-
-		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__1 := converters.OptionalScanner(&result__.BlobKey, func(dst__ *string) sql.Scanner {
-			return basicScanner{dest: dst__}
-		})
+		targets__ = []any{
 
-		for i__, colName__ := range cols__ {
-			switch colName__ {
-
-			case "id":
-				targets__[i__] = cvt__0
-
-			case "blob_key":
-				targets__[i__] = cvt__1
-
-			default:
-				if !strings.HasPrefix(colName__, "$$") {
-					return nil, fmt.Errorf("unexpected column %s", colName__)
-				}
-				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
-				if contextVarTarget__ == nil {
-					var dummy any
-					contextVarTarget__ = &dummy
-				}
-				targets__[i__] = contextVarTarget__
-			}
+			cvt__,
 		}
 
 		if err := row__.Scan(targets__...); err != nil {
 			return nil, err
 		}
 
-		allRows__ = append(allRows__, &result__)
+		allRows__ = append(allRows__, result__)
 
 	}
 
 	return allRows__, nil
-
-}
-
-func (q *generatedAssetQueries) GetAssetData(ctx context.Context, id AssetID) ([]byte, error) {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "SELECT data FROM conversation_asset WHERE id = "
-	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
-	sqlText__ += " "
-	sqlText__ += "; "
-
-	var result__ []byte
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return result__, buildErr
-	}
-
-	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
-
-	var targets__ []any
-
-	for row__, err__ := range rowIter__ {
-		if err__ != nil {
-			return result__, err__
-		}
-
-		if targets__ == nil {
-
-			targets__ = []any{
-
-				&result__,
-			}
-
-		}
-
-		if err := row__.Scan(targets__...); err != nil {
-			return result__, err
-		}
-		return result__, nil
-	}
-
-	return result__, sql.ErrNoRows
 
 }
 
@@ -190,7 +135,16 @@ func (q *generatedAssetQueries) GetAssetInfo(ctx context.Context, id AssetID) (*
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT id, expose_to_model, size, filename, content_type, blob_key FROM conversation_asset WHERE id = "
+	sqlText__ += "SELECT "
+	sqlText__ += "conversation_asset.id, "
+	sqlText__ += "conversation_asset.expose_to_model, "
+	sqlText__ += "conversation_asset.filename, "
+	sqlText__ += "conversation_asset.content_type, "
+	sqlText__ += "conversation_asset.blob_id, "
+	sqlText__ += "conversation_blob.size "
+	sqlText__ += "FROM conversation_asset "
+	sqlText__ += "JOIN conversation_blob ON conversation_blob.id = conversation_asset.blob_id "
+	sqlText__ += "WHERE conversation_asset.id = "
 	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
 	sqlText__ += " "
 	sqlText__ += "; "
@@ -207,7 +161,7 @@ func (q *generatedAssetQueries) GetAssetInfo(ctx context.Context, id AssetID) (*
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__5 := converters.OptionalScanner(&result__.BlobKey, func(dst__ *string) sql.Scanner {
+	cvt__4 := converters.EntityIDScanner(&result__.BlobID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -235,17 +189,17 @@ func (q *generatedAssetQueries) GetAssetInfo(ctx context.Context, id AssetID) (*
 				case "expose_to_model":
 					targets__[i__] = &result__.ExposeToModel
 
-				case "size":
-					targets__[i__] = &result__.Size
-
 				case "filename":
 					targets__[i__] = &result__.Filename
 
 				case "content_type":
 					targets__[i__] = &result__.ContentType
 
-				case "blob_key":
-					targets__[i__] = cvt__5
+				case "blob_id":
+					targets__[i__] = cvt__4
+
+				case "size":
+					targets__[i__] = &result__.Size
 
 				default:
 					if !strings.HasPrefix(colName__, "$$") {
@@ -287,19 +241,14 @@ func (q *generatedAssetQueries) createAsset(ctx context.Context, params *AssetCr
 	sqlText__ += "INSERT INTO "
 	sqlText__ += "conversation_asset( "
 	sqlText__ += "expose_to_model, "
-	sqlText__ += "size, "
 	sqlText__ += "filename, "
 	sqlText__ += "content_type, "
-	sqlText__ += "data, "
-	sqlText__ += "blob_key, "
+	sqlText__ += "blob_id, "
 	sqlText__ += "created_at "
 	sqlText__ += ") "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("expose_to_model", params.ExposeToModel)
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("size", params.Size)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("filename", params.Filename)
@@ -308,14 +257,7 @@ func (q *generatedAssetQueries) createAsset(ctx context.Context, params *AssetCr
 	sqlText__ += vars__.CreatePlaceholder("content_type", params.ContentType)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("data", converters.OptionalValuer(params.Data, func(src__ []byte) driver.Valuer {
-		return basicValuer{src: src__}
-	}))
-	sqlText__ += " "
-	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("blob_key", converters.OptionalValuer(params.BlobKey, func(src__ string) driver.Valuer {
-		return basicValuer{src: src__}
-	}))
+	sqlText__ += vars__.CreatePlaceholder("blob_id", converters.EntityIDValuer(params.BlobID))
 	sqlText__ += " "
 	sqlText__ += ", NOW()) RETURNING *; "
 
@@ -331,11 +273,7 @@ func (q *generatedAssetQueries) createAsset(ctx context.Context, params *AssetCr
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__5 := converters.OptionalScanner(&result__.Data, func(dst__ *[]byte) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
-	cvt__6 := converters.OptionalScanner(&result__.BlobKey, func(dst__ *string) sql.Scanner {
+	cvt__4 := converters.EntityIDScanner(&result__.BlobID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -363,20 +301,14 @@ func (q *generatedAssetQueries) createAsset(ctx context.Context, params *AssetCr
 				case "expose_to_model":
 					targets__[i__] = &result__.ExposeToModel
 
-				case "size":
-					targets__[i__] = &result__.Size
-
 				case "filename":
 					targets__[i__] = &result__.Filename
 
 				case "content_type":
 					targets__[i__] = &result__.ContentType
 
-				case "data":
-					targets__[i__] = cvt__5
-
-				case "blob_key":
-					targets__[i__] = cvt__6
+				case "blob_id":
+					targets__[i__] = cvt__4
 
 				case "created_at":
 					targets__[i__] = &result__.CreatedAt
@@ -406,56 +338,6 @@ func (q *generatedAssetQueries) createAsset(ctx context.Context, params *AssetCr
 
 }
 
-func (q *generatedAssetQueries) deleteInlineAsset(ctx context.Context, id AssetID) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "DELETE FROM conversation_asset WHERE id = "
-	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
-	sqlText__ += " "
-	sqlText__ += "AND blob_key IS NULL; "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
-func (q *generatedAssetQueries) deleteUnlinkedAssets(ctx context.Context, ids modelg.InValues) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "DELETE FROM conversation_asset "
-	sqlText__ += "WHERE id IN ( "
-	sqlText__ += collectErr__(ids.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
-	sqlText__ += ") AND id IN (SELECT asset_id FROM conversation_asset_unlinked); "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
 func (q *generatedAssetQueries) insertUnlinkedAsset(ctx context.Context, assetID AssetID, reclaimAt time.Time) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
@@ -475,36 +357,6 @@ func (q *generatedAssetQueries) insertUnlinkedAsset(ctx context.Context, assetID
 	sqlText__ += vars__.CreatePlaceholder("reclaim_at", reclaimAt)
 	sqlText__ += " "
 	sqlText__ += ") ; "
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
-	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
-
-}
-
-func (q *generatedAssetQueries) insertUnlinkedBlobAsset(ctx context.Context, id AssetID, reclaimAt time.Time) error {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "INSERT INTO conversation_asset_unlinked (asset_id, reclaim_at) "
-	sqlText__ += "SELECT id, "
-	sqlText__ += vars__.CreatePlaceholder("reclaim_at", reclaimAt)
-	sqlText__ += " "
-	sqlText__ += "FROM conversation_asset WHERE id = "
-	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
-	sqlText__ += " "
-	sqlText__ += "AND blob_key IS NOT NULL "
-	sqlText__ += "ON CONFLICT (asset_id) DO UPDATE SET reclaim_at = excluded.reclaim_at; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return buildErr
