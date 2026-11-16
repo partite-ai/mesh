@@ -2,6 +2,8 @@ package graph
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/graph/model"
@@ -89,6 +92,25 @@ func (r *Resolver) loadWorkspace(ctx context.Context, id common.EntityID[configu
 	ac, err := workspaceAccessContext(wsp, conversationID)
 	if err != nil {
 		return nil, workspace.AccessContext{}, err
+	}
+
+	// The data of a conversation-scoped workspace is removed with its
+	// conversation, so a conversation that isn't there would leave behind
+	// what was written for it, and the folders even a read makes.
+	if wsp.Scope == configuration.WorkspaceScopeConversation {
+		notFound := fmt.Errorf("there is no conversation %q", ac.ConversationID)
+		convID, err := common.ParseID[conversation.Conversation](ac.ConversationID)
+		if err != nil {
+			return nil, workspace.AccessContext{}, notFound
+		}
+		_, err = r.conversationQueries.GetConversation(ctx, convID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, workspace.AccessContext{}, notFound
+		}
+		if err != nil {
+			log.Error(ctx, "failed to get the conversation of a workspace", "error", err)
+			return nil, workspace.AccessContext{}, err
+		}
 	}
 
 	return wsp, ac, nil

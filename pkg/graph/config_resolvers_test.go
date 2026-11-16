@@ -6,9 +6,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -250,6 +253,56 @@ func TestWorkspaceFilesWithNoTransactionOpen(t *testing.T) {
 	_, err = m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/plain.txt", "x")
 	if err == nil || !strings.Contains(err.Error(), "not a folder") {
 		t.Errorf("DeleteWorkspaceFile() = %v, want a refusal", err)
+	}
+}
+
+// A conversation-scoped workspace is read and written only for a conversation
+// that exists. A made-up conversation id is refused, and leaves no folder or
+// value behind.
+func TestAConversationWorkspaceNeedsItsConversation(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	root := t.TempDir()
+	backend, err := disk.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.workspaceRegistry = workspace.NewRegistry(r.workspaceQueries, conversation.NewWorkspaceKVQueries(txDB), backend)
+	type created struct {
+		workspace    *configuration.Workspace
+		conversation string
+	}
+	made, err := inTx(t, txDB, func(ctx context.Context) (created, error) {
+		ws, err := r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "notes", Scope: configuration.WorkspaceScopeConversation})
+		if err != nil {
+			return created{}, err
+		}
+		convo, err := r.conversations.NewConversation(ctx, "mesh", "version")
+		if err != nil {
+			return created{}, err
+		}
+		return created{workspace: ws, conversation: convo.ID()}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	for _, madeUp := range []string{"not-an-id", common.EntityID[conversation.Conversation](999999).ExternalRepresentation()} {
+		if _, err := r.Query().WorkspaceFiles(ctx, made.workspace.ID, &madeUp, "/", nil, 10, nil); err == nil {
+			t.Errorf("listing the files of conversation %q was allowed", madeUp)
+		}
+		if _, err := inTx(t, txDB, func(ctx context.Context) (*model.OperationResult, error) {
+			return r.Mutation().SetWorkspaceKeyValue(ctx, made.workspace.ID, &madeUp, "k", "v")
+		}); err == nil {
+			t.Errorf("setting a value for conversation %q was allowed", madeUp)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "conversations")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the made-up conversations left a folder behind: %v", err)
+	}
+
+	if _, err := r.Query().WorkspaceFiles(ctx, made.workspace.ID, &made.conversation, "/", nil, 10, nil); err != nil {
+		t.Errorf("listing the files of the conversation: %v", err)
 	}
 }
 

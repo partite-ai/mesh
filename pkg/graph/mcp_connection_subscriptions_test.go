@@ -15,6 +15,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
+	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
@@ -39,6 +40,10 @@ func subscriptionResolver(t *testing.T) (*Resolver, *tx.DB) {
 	}
 	if err := confmigrations.Migrate(migrator, "sqlite", nil, nil); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+	// The server keeps conversations in the same database.
+	if err := convmigrations.Migrate(migrator, "sqlite"); err != nil {
+		t.Fatalf("migrate conversation: %v", err)
 	}
 	migrator.Close()
 
