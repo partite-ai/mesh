@@ -2120,14 +2120,14 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 func (r *mutationResolver) AddMeshInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], input model.NewInput) (*configuration.Input, error) {
 	var agentID common.EntityID[configuration.Agent]
 
-	if input.AgentID.IsSet() {
-		agentID = *input.AgentID.Value()
-	} else if input.Agent.IsSet() {
+	if existingAgentID := input.AgentID.Value(); existingAgentID != nil {
+		agentID = *existingAgentID
+	} else if newAgent := input.Agent.Value(); newAgent != nil {
 		av, err := r.CreateAgent(ctx, model.NewAgent{
-			Name:             input.Agent.Value().Name,
-			TaskInstructions: input.Agent.Value().TaskInstructions,
-			ModelComplexity:  input.Agent.Value().ModelComplexity,
-			InputMessageType: input.Agent.Value().InputMessageType,
+			Name:             newAgent.Name,
+			TaskInstructions: newAgent.TaskInstructions,
+			ModelComplexity:  newAgent.ModelComplexity,
+			InputMessageType: newAgent.InputMessageType,
 		})
 
 		if err != nil {
@@ -2188,12 +2188,12 @@ func (r *mutationResolver) AddMeshLink(ctx context.Context, meshID common.Entity
 		if newLink.ToAgentVersionID.IsSet() {
 			toAgentVersionID = newLink.ToAgentVersionID.Value()
 		}
-	} else if newLink.ToAgent.IsSet() {
+	} else if newToAgent := newLink.ToAgent.Value(); newToAgent != nil {
 		av, err := r.CreateAgent(ctx, model.NewAgent{
-			Name:             newLink.ToAgent.Value().Name,
-			TaskInstructions: newLink.ToAgent.Value().TaskInstructions,
-			ModelComplexity:  newLink.ToAgent.Value().ModelComplexity,
-			InputMessageType: newLink.ToAgent.Value().InputMessageType,
+			Name:             newToAgent.Name,
+			TaskInstructions: newToAgent.TaskInstructions,
+			ModelComplexity:  newToAgent.ModelComplexity,
+			InputMessageType: newToAgent.InputMessageType,
 		})
 
 		if err != nil {

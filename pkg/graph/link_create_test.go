@@ -129,6 +129,27 @@ func TestALinkToSomethingMissingSaysWhatIsMissing(t *testing.T) {
 	}
 }
 
+// An input or link whose agent fields are null is refused for naming no agent.
+func TestNullAgentsNameNoAgent(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	meshID := routeTestMesh(t, r, txDB, "support")
+	ctx := context.Background()
+	m := &mutationResolver{r}
+
+	for _, input := range []model.NewInput{
+		{Name: "ask", AgentID: graphql.OmittableOf[*common.EntityID[configuration.Agent]](nil)},
+		{Name: "ask", Agent: graphql.OmittableOf[*model.NewMeshAgent](nil)},
+	} {
+		if _, err := m.AddMeshInput(ctx, meshID, input); err == nil || err.Error() != "either AgentID or NewAgent must be set" {
+			t.Errorf("AddMeshInput() = %v, want either AgentID or NewAgent must be set", err)
+		}
+	}
+	link := model.NewLink{Name: "escalate", ToAgent: graphql.OmittableOf[*model.NewMeshAgent](nil)}
+	if _, err := m.AddMeshLink(ctx, meshID, link); err == nil || err.Error() != "either ToAgentID or ToAgent must be set" {
+		t.Errorf("AddMeshLink() = %v, want either ToAgentID or ToAgent must be set", err)
+	}
+}
+
 // A link end that names a version of another agent than the one it names is
 // refused.
 func TestALinkEndMustNameAVersionOfItsAgent(t *testing.T) {
