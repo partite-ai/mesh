@@ -74,9 +74,8 @@ func (h conversationHistoryPart) EncodeMessagePart(encoder MessagePartEncoder) {
 // so the gaps between them are as much a part of what the agent reads as the
 // turns are.
 //
-// The content of a turn is written on lines of its own, so that nothing in it can be
-// read as the end of that turn. It is what an encoder calls that has no better
-// shape for a model to read.
+// The content of a turn is written on lines of its own. It is what an encoder
+// calls that has no better shape for a model to read.
 func RenderConversationHistoryXML(turns []ConversationTurn) string {
 	var sb strings.Builder
 	sb.WriteString("<conversation_history>\n")
