@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/asset/blobstore/file"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -17,6 +18,14 @@ import (
 var registerStdlibOnce sync.Once
 
 func setupConversationStore(t *testing.T) (*runtime.ConversationStore, *tx.DB) {
+	t.Helper()
+	store, db, _ := setupConversationStoreWithAssets(t, t.TempDir())
+	return store, db
+}
+
+// setupConversationStoreWithAssets returns a conversation store and the asset
+// store it opens assets with, which keeps their bytes in blobDir.
+func setupConversationStoreWithAssets(t *testing.T, blobDir string) (*runtime.ConversationStore, *tx.DB, *runtime.AssetStore) {
 	t.Helper()
 	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
 
@@ -44,5 +53,11 @@ func setupConversationStore(t *testing.T) (*runtime.ConversationStore, *tx.DB) {
 
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	txDB := tx.NewDB(txp)
-	return runtime.NewConversationStore(txDB, txp.ChangeNotifier()), txDB
+	blobs, err := file.New(blobDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { blobs.Close() })
+	assets := runtime.NewAssetStore(txDB, blobs, 0)
+	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), assets), txDB, assets
 }

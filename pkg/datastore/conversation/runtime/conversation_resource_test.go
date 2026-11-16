@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
+	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
@@ -26,8 +28,7 @@ func noSize() optional.Optional[int64] { return optional.Uninitialized[int64]() 
 func TestConversationResources(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cs, txDB := setupStore(t)
-	assets := runtime.NewAssetStore(txDB)
+	cs, txDB, assets := setupStoreWithAssets(t)
 
 	newConversation := func() *runtime.Conversation {
 		conv, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*runtime.Conversation, error) {
@@ -100,8 +101,7 @@ func TestConversationResources(t *testing.T) {
 func TestConversationResourceKinds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cs, txDB := setupStore(t)
-	assets := runtime.NewAssetStore(txDB)
+	cs, txDB, assets := setupStoreWithAssets(t)
 	modified := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	meta := serializable.NewMap(serializable.ObjectProperty{Key: "pages", Value: serializable.VInt(3)})
 
@@ -130,7 +130,15 @@ func TestConversationResourceKinds(t *testing.T) {
 				return nil, err
 			}
 		}
+		// The asset is released, and deleted as the retention worker would.
 		if err := assets.DeleteAsset(ctx, deleted.ID()); err != nil {
+			return nil, err
+		}
+		deletedID, err := common.ParseID[convdb.Asset](deleted.ID())
+		if err != nil {
+			return nil, err
+		}
+		if err := convdb.NewAssetQueries(txDB).DeleteUnlinkedAssets(ctx, []convdb.AssetID{deletedID}); err != nil {
 			return nil, err
 		}
 		return conv.Resources(ctx)
@@ -213,8 +221,7 @@ func TestConversationResourceKinds(t *testing.T) {
 func TestConversationResourcesByHandle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cs, txDB := setupStore(t)
-	assets := runtime.NewAssetStore(txDB)
+	cs, txDB, assets := setupStoreWithAssets(t)
 	inTx := func(fn func(ctx context.Context) error) {
 		t.Helper()
 		if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) }); err != nil {
@@ -251,7 +258,15 @@ func TestConversationResourcesByHandle(t *testing.T) {
 				return err
 			}
 		}
-		return assets.DeleteAsset(ctx, deleted.ID())
+		// The asset is released, and deleted as the retention worker would.
+		if err := assets.DeleteAsset(ctx, deleted.ID()); err != nil {
+			return err
+		}
+		deletedID, err := common.ParseID[convdb.Asset](deleted.ID())
+		if err != nil {
+			return err
+		}
+		return convdb.NewAssetQueries(txDB).DeleteUnlinkedAssets(ctx, []convdb.AssetID{deletedID})
 	})
 
 	inTx(func(ctx context.Context) error {

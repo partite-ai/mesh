@@ -143,7 +143,7 @@ func newWorkerTestWith(t *testing.T, models model.Set, tools agentcontext.Provid
 	t.Cleanup(func() { pool.Close() })
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	db := tx.NewDB(txp)
-	store := runtime.NewConversationStore(db, txp.ChangeNotifier())
+	store := runtime.NewConversationStore(db, txp.ChangeNotifier(), nil)
 
 	w := &workerTest{t: t, db: db, store: store}
 

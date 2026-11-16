@@ -3,9 +3,11 @@ package rest
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +51,9 @@ func (droppedWork) Dispatch(context.Context, conversation.Conversation, conversa
 // A file attached to a request is named in its input by an alias, which
 // becomes the resource the file became before the input is checked, so a
 // field typed for a resource takes it. An alias for a file the request did
-// not attach is refused.
+// not attach is refused, and so are a reference to a resource that is not
+// there and an input of the wrong type. The files of a refused request are
+// not stored.
 func TestAnAttachedFileFillsAFieldTypedForAResource(t *testing.T) {
 	var b mesh.Builder
 	agent := b.AddAgentNode("agent", &serializable.TMap{Properties: serializable.TProperties{
@@ -63,8 +67,9 @@ func TestAnAttachedFileFillsAFieldTypedForAResource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, db := setupConversationStore(t)
-	api := NewConversationAPI(db, oneBuiltMesh{m}, store, runtime.NewAssetStore(db), fixedBoundaries{}, runtime.NewBoundaryDecisionStore(db))
+	blobDir := t.TempDir()
+	store, db, assets := setupConversationStoreWithAssets(t, blobDir)
+	api := NewConversationAPI(db, oneBuiltMesh{m}, store, assets, fixedBoundaries{}, runtime.NewBoundaryDecisionStore(db))
 	convo, err := tx.DoTx(context.Background(), db, &tx.Opts{}, func(ctx context.Context) (*runtime.Conversation, error) {
 		return store.NewConversation(ctx, "m1", "v1")
 	})
@@ -72,10 +77,10 @@ func TestAnAttachedFileFillsAFieldTypedForAResource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	send := func(named string) *httptest.ResponseRecorder {
+	send := func(input string) *httptest.ResponseRecorder {
 		var body bytes.Buffer
 		w := multipart.NewWriter(&body)
-		_ = w.WriteField("params", `{"input":{"file":{"$ref":"attachment://`+named+`"}}}`)
+		_ = w.WriteField("params", `{"input":`+input+`}`)
 		part, _ := w.CreateFormFile("attachments", "a.txt")
 		_, _ = part.Write([]byte("hello"))
 		_ = w.Close()
@@ -86,7 +91,7 @@ func TestAnAttachedFileFillsAFieldTypedForAResource(t *testing.T) {
 		return rec
 	}
 
-	rec := send("a.txt")
+	rec := send(`{"file":{"$ref":"attachment://a.txt"}}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -109,7 +114,34 @@ func TestAnAttachedFileFillsAFieldTypedForAResource(t *testing.T) {
 		t.Errorf("the request's file is %#v, want a resource reference", file)
 	}
 
-	if rec := send("b.txt"); rec.Code != http.StatusBadRequest {
+	// The file's bytes are kept in the blob store, and come back from it.
+	r := httptest.NewRequest(http.MethodGet, "/conversations/"+convo.ID()+"/resources/r1/content", nil)
+	content := httptest.NewRecorder()
+	api.ServeHTTP(content, r)
+	if content.Code != http.StatusOK || content.Body.String() != "hello" {
+		t.Errorf("the file's content: status %d, %q; want 200, hello", content.Code, content.Body)
+	}
+
+	if rec := send(`{"file":{"$ref":"attachment://b.txt"}}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("an alias for a file not attached got status %d: %s", rec.Code, rec.Body)
+	}
+	if rec := send(`{"file":{"$ref":"resource://r9"}}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("a reference to a resource that is not there got status %d: %s", rec.Code, rec.Body)
+	}
+	if rec := send(`{"file":"a.txt"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("an input of the wrong type got status %d: %s", rec.Code, rec.Body)
+	}
+	blobs := 0
+	err = filepath.WalkDir(blobDir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			blobs++
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blobs != 1 {
+		t.Errorf("the blob store holds %d blobs, want only the accepted request's file", blobs)
 	}
 }

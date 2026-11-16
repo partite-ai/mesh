@@ -88,10 +88,20 @@ func (p *DB) TransactionCtx(ctx context.Context, opts *Opts) (context.Context, f
 					return err
 				}
 				committed = true
+				// What the nested transaction wrote now commits or rolls back
+				// with its parent, and so do its callbacks.
+				nestedTxi.mu.Lock()
+				afterCommit, afterRollback := nestedTxi.afterCommit, nestedTxi.afterRollback
+				nestedTxi.mu.Unlock()
+				parentTxi.mu.Lock()
+				parentTxi.afterCommit = append(parentTxi.afterCommit, afterCommit...)
+				parentTxi.afterRollback = append(parentTxi.afterRollback, afterRollback...)
+				parentTxi.mu.Unlock()
 				return nil
 			}, func() {
 				if !committed {
 					nestedTx.Rollback(childCtx)
+					nestedTxi.runAfterRollback()
 				}
 				cancel()
 			}, nil
@@ -124,21 +134,43 @@ func (p *DB) TransactionCtx(ctx context.Context, opts *Opts) (context.Context, f
 
 	txi := &txInfo{tx: tx}
 	ctx = context.WithValue(ctx, p, txi)
+	committed := false
 	return ctx, func() error {
 			err := tx.Commit(ctx)
 			if err != nil {
 				return err
 			}
+			committed = true
 
-			for _, callback := range txi.afterCommit {
+			txi.mu.Lock()
+			afterCommit := txi.afterCommit
+			txi.mu.Unlock()
+			for _, callback := range afterCommit {
 				callback()
 			}
 
 			return nil
 		}, func() {
-			tx.Rollback(ctx)
+			if !committed {
+				tx.Rollback(ctx)
+				txi.runAfterRollback()
+			}
 			cancel()
 		}, nil
+}
+
+// CallAfterRollback calls callback if the transaction of ctx ends without
+// committing, or a nested transaction it is in rolls back. It fails when ctx
+// has no transaction.
+func (p *DB) CallAfterRollback(ctx context.Context, callback func()) error {
+	txi, ok := ctx.Value(p).(*txInfo)
+	if !ok {
+		return fmt.Errorf("no transaction to call back after")
+	}
+	txi.mu.Lock()
+	defer txi.mu.Unlock()
+	txi.afterRollback = append(txi.afterRollback, callback)
+	return nil
 }
 
 func (p *DB) Unwrap(target any) bool {
@@ -171,13 +203,25 @@ func DoTx[T any](ctx context.Context, db *DB, opts *Opts, fn func(ctx context.Co
 }
 
 type txInfo struct {
-	mu          sync.Mutex
-	tx          modelg.Tx
-	afterCommit []func()
+	mu            sync.Mutex
+	tx            modelg.Tx
+	afterCommit   []func()
+	afterRollback []func()
 }
 
 func (tx *txInfo) CallAfterCommit(callback func()) {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
 	tx.afterCommit = append(tx.afterCommit, callback)
+}
+
+func (tx *txInfo) runAfterRollback() {
+	tx.mu.Lock()
+	afterRollback := tx.afterRollback
+	tx.mu.Unlock()
+	for _, callback := range afterRollback {
+		callback()
+	}
 }
 
 // TxDB returns a handle over this database that runs on the transaction of a

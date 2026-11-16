@@ -197,3 +197,34 @@ func TestABodyOverItsLimitIsRefusedBeforeTheHandler(t *testing.T) {
 		})
 	}
 }
+
+// contextResponse is a response that records whether the context of the
+// handler that made it was done when it was written.
+type contextResponse struct {
+	ctx         context.Context
+	doneOnWrite *bool
+}
+
+func (r contextResponse) CanCommit() bool { return true }
+
+func (r contextResponse) WriteResponse(w http.ResponseWriter) {
+	*r.doneOnWrite = r.ctx.Err() != nil
+	w.WriteHeader(http.StatusOK)
+}
+
+// A handler's transaction ends before its response is written, so a client
+// that reads slowly doesn't hold it open.
+func TestTheTransactionEndsBeforeTheResponseIsWritten(t *testing.T) {
+	store, db := setupConversationStore(t)
+	api := NewConversationAPI(db, meshesFromIDs{}, store, nil, nil, nil)
+	for _, readonly := range []bool{true, false} {
+		var doneOnWrite bool
+		handler := api.txHandler(func(r *http.Request) response {
+			return contextResponse{ctx: r.Context(), doneOnWrite: &doneOnWrite}
+		}, readonly)
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		if !doneOnWrite {
+			t.Errorf("read only %v: the transaction was still open when the response was written", readonly)
+		}
+	}
+}

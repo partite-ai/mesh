@@ -62,7 +62,8 @@ SELECT
     conversation_asset.expose_to_model AS asset_expose_to_model,
     conversation_asset.size AS asset_size,
     conversation_asset.filename AS asset_filename,
-    conversation_asset.content_type AS asset_content_type
+    conversation_asset.content_type AS asset_content_type,
+    conversation_asset.blob_key AS asset_blob_key
 FROM conversation_resource
 LEFT JOIN conversation_asset ON conversation_asset.id = conversation_resource.asset_id
 WHERE conversation_resource.conversation_id = :conversation_id

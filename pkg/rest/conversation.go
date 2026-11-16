@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/asset"
@@ -108,6 +110,7 @@ func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly boo
 			resp.WriteResponse(w)
 			return
 		}
+		done = sync.OnceFunc(done)
 		defer done()
 
 		resp := f(r.WithContext(ctx))
@@ -115,6 +118,11 @@ func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly boo
 			err := commit()
 			if err != nil {
 				log.LogAttrs(ctx, slog.LevelError, "error committing transaction", slog.Any("error", err))
+				// The response isn't written, so content it holds open is
+				// closed here.
+				if closer, ok := resp.(io.Closer); ok {
+					closer.Close()
+				}
 				resp := &errorResponse{
 					err: errors.Enhanced(err).WithUserMessage("error committing transaction"),
 				}
@@ -122,6 +130,9 @@ func (a *ConversationAPI) txHandler(f func(*http.Request) response, readonly boo
 				return
 			}
 		}
+		// The transaction ends before the response is written, so a client
+		// that reads slowly doesn't hold it open.
+		done()
 		resp.WriteResponse(w)
 	}
 }
@@ -725,7 +736,11 @@ func (a *ConversationAPI) handleGetResourceContent(r *http.Request) response {
 	if !ok {
 		return conflictResponse{"the content of resource " + requested.ID() + " is not readable"}
 	}
-	rc, err := opener.Open(r.Context())
+	// The content is written after the transaction ends, which cancels its
+	// context, so it is opened without that cancellation. Content held in the
+	// database is read now, in the transaction. A client that goes away
+	// still stops it: the write fails and the content is closed.
+	rc, err := opener.Open(context.WithoutCancel(r.Context()))
 	if errors.Is(err, resource.ErrContentNotFound) {
 		return notFoundResponse{"the content of resource " + requested.ID() + " is no longer available"}
 	}

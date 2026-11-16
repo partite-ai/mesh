@@ -63,7 +63,7 @@ func setupRecordingStore(t *testing.T, recorder conversation.Recorder) (*runtime
 
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	txDB := tx.NewDB(txp)
-	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), runtime.WithRecorder(recorder)), txDB
+	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), nil, runtime.WithRecorder(recorder)), txDB
 }
 
 // converse runs one request with the outputs given, through the runtime

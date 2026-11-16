@@ -10,7 +10,8 @@ type AssetCreateParams struct {
 	Size          int64
 	Filename      string
 	ContentType   string
-	Data          []byte
+	Data          optional.Optional[[]byte]
+	BlobKey       optional.Optional[string]
 }
 
 type AssetUpdateParams struct {
@@ -19,6 +20,7 @@ type AssetUpdateParams struct {
 	Filename      optional.Optional[string]
 	ContentType   optional.Optional[string]
 	Data          optional.Optional[[]byte]
+	BlobKey       optional.Optional[string]
 }
 
 func init() {
@@ -26,6 +28,8 @@ func init() {
 		"asset",
 		"Asset",
 		"",
+
+		"blob_key", "Blob Key",
 
 		"content_type", "Content Type",
 

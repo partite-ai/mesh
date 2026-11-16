@@ -96,6 +96,10 @@ func (r contentResponse) CanCommit() bool {
 	return true
 }
 
+func (r contentResponse) Close() error {
+	return r.body.Close()
+}
+
 func (r contentResponse) WriteResponse(w http.ResponseWriter) {
 	defer r.body.Close()
 	w.Header().Set("Content-Type", cmp.Or(r.mediaType, "application/octet-stream"))

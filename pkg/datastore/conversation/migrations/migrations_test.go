@@ -10,7 +10,14 @@ import (
 	_ "modernc.org/sqlite"
 
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
+	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
 )
+
+// The triggers call NOW(), which the server registers before it migrates.
+func TestMain(m *testing.M) {
+	pkgsqlite.RegisterStdlibFunctions()
+	m.Run()
+}
 
 // Traces map hops to checkpoints by id, so the checkpoints written after the
 // immutable checkpoint migration must not reuse the ids of the ones it drops.
@@ -288,5 +295,72 @@ func TestConversationsGetTheirLastActivity(t *testing.T) {
 		if got != want {
 			t.Errorf("conversation %d: last activity %q, want %q", id, got, want)
 		}
+	}
+}
+
+// Moving asset bytes out of the table keeps the assets there, with their
+// bytes, and lists those no resource names as unlinked again, to be reclaimed
+// a day after they were stored. The ids of assets deleted before are not
+// given out again. Afterwards an asset with its bytes in the
+// table is deleted with its last resource, and one with them in the blob store
+// is listed to be reclaimed now, to be deleted with its blob.
+func TestAssetsKeepTheirBytesWhenBlobsArrive(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(t.TempDir(), "test.db"))+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261111000002); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	exec(`INSERT INTO conversation (id, mesh_id, mesh_version_id, created_at, updated_at, last_activity_at) VALUES (1, '1', '10', '2026-01-01', '2026-01-01', '2026-01-01')`)
+	exec(`INSERT INTO conversation_asset (id, size, filename, expose_to_model, data, created_at, content_type) VALUES (1, 1, 'a.png', 1, x'01', '2026-01-01', 'image/png'), (2, 1, 'b.png', 1, x'02', '2026-01-01 10:00:00.5-07:00', 'image/png'), (3, 1, 'c.png', 1, x'03', '2026-01-01', 'image/png')`)
+	exec(`DELETE FROM conversation_asset WHERE id = 3`)
+	exec(`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'file', 1, '', '', '', '', '', '2026-01-01')`)
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	query := func(q string) string {
+		t.Helper()
+		var got sql.NullString
+		if err := db.QueryRow(q).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return got.String
+	}
+	if got := query(`SELECT group_concat(hex(data)) FROM conversation_asset ORDER BY id`); got != "01,02" {
+		t.Errorf("asset bytes = %q, want 01,02", got)
+	}
+	if got := query(`SELECT group_concat(asset_id || ' ' || reclaim_at) FROM conversation_asset_unlinked`); got != "2 2026-01-02 10:00:00.5-07:00" {
+		t.Errorf("unlinked assets = %q, want 2 to be reclaimed at 2026-01-02 10:00:00.5-07:00", got)
+	}
+
+	exec(`INSERT INTO conversation_asset (size, filename, expose_to_model, blob_key, created_at) VALUES (1, 'd.png', 1, 'key4', '2026-01-01')`)
+	if got := query(`SELECT max(id) FROM conversation_asset`); got != "4" {
+		t.Errorf("a new asset has id %s, want 4, after the deleted 3", got)
+	}
+	exec(`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r4', 'file', 4, '', '', '', '', '', '2026-01-01')`)
+	before := query(`SELECT NOW()`)
+	exec(`DELETE FROM conversation_resource`)
+	if got := query(`SELECT group_concat(id) FROM conversation_asset ORDER BY id`); got != "2,4" {
+		t.Errorf("assets after their resources are deleted = %q, want 2,4", got)
+	}
+	if got := query(`SELECT group_concat(asset_id) FROM conversation_asset_unlinked ORDER BY asset_id`); got != "2,4" {
+		t.Errorf("unlinked assets after their resources are deleted = %q, want 2,4", got)
+	}
+	if got := query(`SELECT reclaim_at FROM conversation_asset_unlinked WHERE asset_id = 4`); got < before {
+		t.Errorf("the released asset is reclaimed at %s, want now, after %s", got, before)
 	}
 }

@@ -679,7 +679,8 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 	sqlText__ += "conversation_asset.expose_to_model AS asset_expose_to_model, "
 	sqlText__ += "conversation_asset.size AS asset_size, "
 	sqlText__ += "conversation_asset.filename AS asset_filename, "
-	sqlText__ += "conversation_asset.content_type AS asset_content_type "
+	sqlText__ += "conversation_asset.content_type AS asset_content_type, "
+	sqlText__ += "conversation_asset.blob_key AS asset_blob_key "
 	sqlText__ += "FROM conversation_resource "
 	sqlText__ += "LEFT JOIN conversation_asset ON conversation_asset.id = conversation_resource.asset_id "
 	sqlText__ += "WHERE conversation_resource.conversation_id = "
@@ -716,39 +717,39 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 
 		var result__ ConversationResourceWithAsset
 
-		cvt__5 := converters.EntityIDScanner(&result__.Resource.ID, func(dst__ *int64) sql.Scanner {
+		cvt__6 := converters.EntityIDScanner(&result__.Resource.ID, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__6 := converters.EntityIDScanner(&result__.Resource.ConversationID, func(dst__ *int64) sql.Scanner {
+		cvt__7 := converters.EntityIDScanner(&result__.Resource.ConversationID, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__14 := converters.SerializableValueScanner(&result__.Resource.Meta)
+		cvt__15 := converters.SerializableValueScanner(&result__.Resource.Meta)
 
-		cvt__15 := converters.OptionalScanner(&result__.Resource.AssetID, func(dst__ *AssetID) sql.Scanner {
+		cvt__16 := converters.OptionalScanner(&result__.Resource.AssetID, func(dst__ *AssetID) sql.Scanner {
 			return converters.EntityIDScanner(dst__, func(dst__ *int64) sql.Scanner {
 				return basicScanner{dest: dst__}
 			})
 		})
 
-		cvt__16 := converters.OptionalScanner(&result__.Resource.Size, func(dst__ *int64) sql.Scanner {
+		cvt__17 := converters.OptionalScanner(&result__.Resource.Size, func(dst__ *int64) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__17 := converters.OptionalScanner(&result__.Resource.LastModified, func(dst__ *time.Time) sql.Scanner {
+		cvt__18 := converters.OptionalScanner(&result__.Resource.LastModified, func(dst__ *time.Time) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__19 := converters.OptionalScanner(&result__.Resource.ReadOfHandle, func(dst__ *string) sql.Scanner {
+		cvt__20 := converters.OptionalScanner(&result__.Resource.ReadOfHandle, func(dst__ *string) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__20 := converters.OptionalScanner(&result__.Resource.ReadOffset, func(dst__ *int) sql.Scanner {
+		cvt__21 := converters.OptionalScanner(&result__.Resource.ReadOffset, func(dst__ *int) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__21 := converters.OptionalScanner(&result__.Resource.ReadLimit, func(dst__ *int) sql.Scanner {
+		cvt__22 := converters.OptionalScanner(&result__.Resource.ReadLimit, func(dst__ *int) sql.Scanner {
 			return basicScanner{dest: dst__}
 		})
 
@@ -768,14 +769,18 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__5 := converters.OptionalScanner(&result__.AssetBlobKey, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
 			case "id":
-				targets__[i__] = cvt__5
+				targets__[i__] = cvt__6
 
 			case "conversation_id":
-				targets__[i__] = cvt__6
+				targets__[i__] = cvt__7
 
 			case "handle":
 				targets__[i__] = &result__.Resource.Handle
@@ -799,28 +804,28 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 				targets__[i__] = &result__.Resource.MimeType
 
 			case "meta":
-				targets__[i__] = cvt__14
-
-			case "asset_id":
 				targets__[i__] = cvt__15
 
-			case "size":
+			case "asset_id":
 				targets__[i__] = cvt__16
 
-			case "last_modified":
+			case "size":
 				targets__[i__] = cvt__17
+
+			case "last_modified":
+				targets__[i__] = cvt__18
 
 			case "user_only":
 				targets__[i__] = &result__.Resource.UserOnly
 
 			case "read_of_handle":
-				targets__[i__] = cvt__19
-
-			case "read_offset":
 				targets__[i__] = cvt__20
 
-			case "read_limit":
+			case "read_offset":
 				targets__[i__] = cvt__21
+
+			case "read_limit":
+				targets__[i__] = cvt__22
 
 			case "created_at":
 				targets__[i__] = &result__.Resource.CreatedAt
@@ -839,6 +844,9 @@ func (q *generatedConversationResourceQueries) FindConversationResourcesWithAsse
 
 			case "asset_content_type":
 				targets__[i__] = cvt__4
+
+			case "asset_blob_key":
+				targets__[i__] = cvt__5
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {

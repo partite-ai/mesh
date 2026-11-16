@@ -121,5 +121,5 @@ func setupStoreWithTraces(t *testing.T) (*runtime.ConversationStore, *tx.DB) {
 
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	txDB := tx.NewDB(txp)
-	return runtime.NewConversationStore(txDB, txp.ChangeNotifier()), txDB
+	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), nil), txDB
 }

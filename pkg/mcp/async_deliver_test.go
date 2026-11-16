@@ -132,7 +132,7 @@ func newDeliveryTest(t *testing.T, queueFirst ...func(ctx context.Context, d *de
 		t:       t,
 		db:      db,
 		queueDB: queueDB,
-		store:   convruntime.NewConversationStore(db, notifier),
+		store:   convruntime.NewConversationStore(db, notifier, nil),
 		queue:   mcpqruntime.NewMcpRequestStore(queueDB, queueNotifier, mcpqdb.NewMcpQueueRequestQueries(queueDB)),
 	}
 

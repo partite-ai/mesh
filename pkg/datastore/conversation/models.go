@@ -273,6 +273,7 @@ type ConversationResourceWithAsset struct {
 	AssetSize          optional.Optional[int64]
 	AssetFilename      optional.Optional[string]
 	AssetContentType   optional.Optional[string]
+	AssetBlobKey       optional.Optional[string]
 }
 
 type conversationResourceQueries interface {
@@ -441,13 +442,16 @@ type ConversationTask struct {
 type conversationTaskQueries interface {
 }
 
+// An Asset's bytes are in the blob store under BlobKey, or in Data for an
+// asset stored before there was a blob store.
 type Asset struct {
 	ID            AssetID `modelg:"pk,computed"`
 	ExposeToModel bool
 	Size          int64
 	Filename      string
 	ContentType   string
-	Data          []byte
+	Data          optional.Optional[[]byte]
+	BlobKey       optional.Optional[string]
 	CreatedAt     time.Time `modelg:"computed"`
 }
 
@@ -457,12 +461,25 @@ type AssetInfo struct {
 	Size          int64
 	Filename      string
 	ContentType   string
+	BlobKey       optional.Optional[string]
 }
+
+// An AssetDueToBeReclaimed is an asset no resource names that is due to be
+// deleted, with the key of its blob, if it has one.
+type AssetDueToBeReclaimed struct {
+	ID      AssetID
+	BlobKey optional.Optional[string]
+}
+
 type assetQueries interface {
+	createAsset(ctx context.Context, params *AssetCreateParams) (*Asset, error)
+	insertUnlinkedAsset(ctx context.Context, assetID AssetID, reclaimAt time.Time) error
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
 	GetAssetData(ctx context.Context, id AssetID) ([]byte, error)
-	DeleteAsset(ctx context.Context, id AssetID) error
-	DeleteUnlinkedAssets(ctx context.Context, storedBefore time.Time, limit int) (sql.Result, error)
+	deleteInlineAsset(ctx context.Context, id AssetID) error
+	insertUnlinkedBlobAsset(ctx context.Context, id AssetID, reclaimAt time.Time) error
+	FindAssetsDueToBeReclaimed(ctx context.Context, now time.Time, limit int) ([]*AssetDueToBeReclaimed, error)
+	deleteUnlinkedAssets(ctx context.Context, ids modelg.InValues) error
 }
 
 // WorkspaceKV is one row in the per-workspaces KV table. Namespace encodes

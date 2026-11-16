@@ -433,10 +433,12 @@ type ConversationStore struct {
 	checkpointActionSuspensionQueries     convdb.CheckpointActionSuspensionQueries
 	checkpointActionResumeResponseQueries convdb.CheckpointActionResumeResponseQueries
 	workItemQueries                       convdb.WorkItemQueries
-	assetQueries                          convdb.AssetQueries
 	conversationAttachmentQueries         convdb.ConversationAttachmentQueries
 	notificationChannelQueries            convdb.NotificationChannelQueries
 	notificationChannelQueueQueries       convdb.NotificationChannelQueueQueries
+
+	// assets opens the assets the conversations' resources are held in.
+	assets *AssetStore
 
 	// recorder is told about each turn of a conversation as it is written. It
 	// is nil for a store that records nothing outside the conversation.
@@ -462,10 +464,11 @@ func WithEventHooks(hooks ...eventhooks.EventHook) ConversationStoreOption {
 	return func(cs *ConversationStore) { cs.eventHooks = hooks }
 }
 
-func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier, opts ...ConversationStoreOption) *ConversationStore {
+func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifier, assets *AssetStore, opts ...ConversationStoreOption) *ConversationStore {
 	cs := &ConversationStore{
 		db:                                    db,
 		changeNotifier:                        changeNotifier,
+		assets:                                assets,
 		conversationQueries:                   convdb.NewConversationQueries(db),
 		conversationRequestQueries:            convdb.NewConversationRequestQueries(db),
 		conversationRequestOutputQueries:      convdb.NewConversationRequestOutputQueries(db),
@@ -477,7 +480,6 @@ func NewConversationStore(db *tx.DB, changeNotifier changenotifier.ChangeNotifie
 		checkpointActionSuspensionQueries:     convdb.NewCheckpointActionSuspensionQueries(db),
 		checkpointActionResumeResponseQueries: convdb.NewCheckpointActionResumeResponseQueries(db),
 		workItemQueries:                       convdb.NewWorkItemQueries(db),
-		assetQueries:                          convdb.NewAssetQueries(db),
 		conversationAttachmentQueries:         convdb.NewConversationAttachmentQueries(db),
 		notificationChannelQueries:            convdb.NewNotificationChannelQueries(db),
 		notificationChannelQueueQueries:       convdb.NewNotificationChannelQueueQueries(db),
@@ -1009,6 +1011,7 @@ func (cs *ConversationStore) Resources(ctx context.Context, conversationID convd
 				Size:          row.AssetSize.Value(),
 				Filename:      row.AssetFilename.Value(),
 				ContentType:   row.AssetContentType.Value(),
+				BlobKey:       row.AssetBlobKey,
 			}
 		}
 		r, err := cs.resourceFromRow(&row.Resource, info)
@@ -1026,7 +1029,7 @@ func (cs *ConversationStore) Resources(ctx context.Context, conversationID convd
 func (cs *ConversationStore) resourceFromRow(row *convdb.ConversationResource, info *convdb.AssetInfo) (resource.Resource, error) {
 	var contentAsset asset.Asset = &missingAsset{name: row.Name, contentType: row.MimeType}
 	if info != nil {
-		contentAsset = &Asset{ai: info, queries: cs.assetQueries}
+		contentAsset = &Asset{ai: info, store: cs.assets}
 	}
 	var connectionID string
 	if u, err := url.Parse(row.Source); err == nil && u.Scheme == "mcp" {

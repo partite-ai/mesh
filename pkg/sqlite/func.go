@@ -17,10 +17,21 @@ import (
 
 var registerStdlibOnce sync.Once
 
+// nowFormat is how NOW() writes the time, which is how modelg writes a
+// time.Time, so the two compare as text.
+const nowFormat = "2006-01-02 15:04:05.999999999-07:00"
+
 // RegisterStdlibFunctions registers mesh's functions with the database/sql
 // SQLite driver. Calling it again does nothing.
 func RegisterStdlibFunctions() {
 	registerStdlibOnce.Do(func() {
+		sqlite3.MustRegisterFunction("NOW",
+			&sqlite3.FunctionImpl{
+				NArgs: 0,
+				Scalar: func(ctx *sqlite3.FunctionContext, args []driver.Value) (driver.Value, error) {
+					return time.Now().Format(nowFormat), nil
+				},
+			})
 		sqlite3.MustRegisterFunction("partite_gen_random_id",
 			&sqlite3.FunctionImpl{
 				NArgs: 0,
@@ -59,7 +70,7 @@ func RegisterCustomFunctions(conn *sqlite.Conn) error {
 		&sqlite.FunctionImpl{
 			NArgs: 0,
 			Scalar: func(ctx sqlite.Context, args []sqlite.Value) (sqlite.Value, error) {
-				return sqlite.TextValue(time.Now().Format("2006-01-02 15:04:05.999999999-07:00")), nil
+				return sqlite.TextValue(time.Now().Format(nowFormat)), nil
 			},
 			AllowIndirect: true,
 		},

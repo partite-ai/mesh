@@ -27,7 +27,7 @@ func (h *cancelHook) OnRequestCancelled(_ context.Context, _ rtconversation.Conv
 func TestDeletingAConversationCancelsItsActiveRequests(t *testing.T) {
 	txDB := setupTraceDB(t)
 	hook := &cancelHook{}
-	store := convruntime.NewConversationStore(txDB, nil, convruntime.WithEventHooks(hook))
+	store := convruntime.NewConversationStore(txDB, nil, nil, convruntime.WithEventHooks(hook))
 	r := &Resolver{conversations: store}
 
 	type created struct {
