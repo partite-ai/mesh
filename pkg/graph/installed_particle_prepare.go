@@ -92,7 +92,7 @@ func (r *mutationResolver) prepareCreateInstalledParticle(ctx context.Context, i
 	// so both collapse into "no binding may be written".
 	prepared.kvWorkspaceID = OptOfOmittable(input.KvWorkspaceID)
 	if manifest.Capabilities.KVGranted() {
-		if !prepared.kvWorkspaceID.IsSet() {
+		if !prepared.kvWorkspaceID.HasValue() {
 			return prepared, fmt.Errorf("createInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability)")
 		}
 	} else if prepared.kvWorkspaceID.IsSet() {
@@ -249,8 +249,12 @@ func (r *mutationResolver) prepareUpdateInstalledParticle(ctx context.Context, i
 	if newKvWorkspaceID.IsSet() && !manifestGrantsKV {
 		return prepared, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is not allowed (manifest does not grant the KV capability)")
 	}
-	if manifestGrantsKV && !newKvWorkspaceID.IsSet() && !install.KvWorkspaceID.HasValue() {
-		return prepared, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability and the install has no binding) — call replacementRequirements first")
+	boundKvWorkspaceID := install.KvWorkspaceID
+	if newKvWorkspaceID.IsSet() {
+		boundKvWorkspaceID = newKvWorkspaceID
+	}
+	if manifestGrantsKV && !boundKvWorkspaceID.HasValue() {
+		return prepared, fmt.Errorf("updateInstalledParticle: kvWorkspaceID is required (manifest grants the KV capability and the install would have no binding) — call replacementRequirements first")
 	}
 	dropKV := !manifestGrantsKV && install.KvWorkspaceID.HasValue()
 	switch {
