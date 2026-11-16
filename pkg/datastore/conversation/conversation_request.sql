@@ -42,3 +42,17 @@ SELECT request_id, conversation_id, mesh_version_id, created_at,
        request_id AS __cursor,
        LEAD(request_id) OVER (ORDER BY request_id) IS NULL AS __last
 FROM page ORDER BY request_id LIMIT :limit;
+
+
+-- name: FindConversationRequestsAfter
+-- Up to :limit requests of a conversation that come after the request
+-- :after_id, oldest first. The page is picked by ID alone, so the requests
+-- left out are never read.
+SELECT * FROM conversation_request
+WHERE id IN (
+    SELECT id FROM conversation_request
+    WHERE conversation_id = :conversation_id AND id > :after_id
+    ORDER BY id
+    LIMIT :limit
+)
+ORDER BY id;

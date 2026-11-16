@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -507,25 +508,64 @@ func (a *ConversationAPI) handleGetIntents(r *http.Request) response {
 	return jsonResponse{data: map[string]any{"intents": intents}}
 }
 
+const (
+	defaultRequestListLimit = 10
+	maxRequestListLimit     = 100
+	// listedOpenTaskLimit is how many open tasks a listed request shows.
+	listedOpenTaskLimit = 5
+)
+
 func (a *ConversationAPI) handleListRequests(r *http.Request) response {
+	limit := defaultRequestListLimit
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > maxRequestListLimit {
+			return parameterErrorResponse{"limit", fmt.Sprintf("limit must be an integer from 1 to %d", maxRequestListLimit)}
+		}
+		limit = parsed
+	}
+	var afterID convdb.ConversationRequestID
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		parsed, err := common.ParseID[convdb.ConversationRequest](raw)
+		if err != nil {
+			return parameterErrorResponse{"after", "after is not a request ID"}
+		}
+		afterID = parsed
+	}
 	convo, resp := a.resolveConversation(r)
 	if resp != nil {
 		return resp
 	}
-	requests, err := convo.GetRequests(r.Context())
+
+	// One more request than the page holds says whether there is another page.
+	requests, err := convo.RequestsAfter(r.Context(), afterID, limit+1)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error getting conversation requests", slog.Any("error", err))
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting conversation requests")}
 	}
+	more := len(requests) > limit
+	if more {
+		requests = requests[:limit]
+	}
+	requestIDs := make([]convdb.ConversationRequestID, len(requests))
+	for i, req := range requests {
+		requestIDs[i] = req.ID
+	}
+	outputs, err := convo.RequestStatusOutputs(r.Context(), requestIDs, listedOpenTaskLimit)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting request outputs", slog.Any("error", err))
+		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting request outputs")}
+	}
+
 	listed := make([]map[string]any, 0, len(requests))
 	for _, req := range requests {
-		outputs, err := readOutputs(r.Context(), convo, conversation.RequestID(req.ID.ExternalRepresentation()))
-		if err != nil {
-			return errorResponse{errors.Enhanced(err).WithUserMessage("error getting request outputs")}
-		}
-		listed = append(listed, requestRepresentation(req, outputs))
+		listed = append(listed, requestRepresentation(req, outputs[req.ID]))
 	}
-	return jsonResponse{data: map[string]any{"requests": listed}}
+	page := map[string]any{"requests": listed}
+	if more {
+		page["next"] = requests[len(requests)-1].ID.ExternalRepresentation()
+	}
+	return jsonResponse{data: page}
 }
 
 // handleGetRequest answers with the request's state, waiting first when the

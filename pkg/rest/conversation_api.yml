@@ -186,10 +186,27 @@ paths:
     get:
       tags: [Requests]
       summary: List a conversation's requests.
-      description: Every request of the conversation, oldest first.
+      description: >
+        A page of the conversation's requests, oldest first. A `waiting` request shows at most
+        five of its open tasks.
       operationId: listRequests
       parameters:
         - $ref: "#/components/parameters/ConversationID"
+        - name: limit
+          in: query
+          required: false
+          description: How many requests the page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: after
+          in: query
+          required: false
+          description: A request ID. The page starts with the request after it.
+          schema:
+            type: string
       responses:
         "200":
           description: The requests.
@@ -203,6 +220,12 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Request"
+                  next:
+                    description: >
+                      Send it as `after` to get the next page. It is left out on the last page.
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
   /conversations/{conversation_id}/requests/{request_id}:

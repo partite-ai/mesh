@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -137,6 +139,14 @@ func TestRequestRepresentationStatus(t *testing.T) {
 		{"cancelled", func(f *requestFixture) {
 			f.add(conversation.RequestOutputTypeCancelled, serializable.VString("request was cancelled"), noReply)
 		}, "cancelled", nil},
+		{"completed with a task open", func(f *requestFixture) {
+			f.add(conversation.RequestOutputTypeTask, taskData("which?"), noReply)
+			f.add(conversation.RequestOutputTypeResponse, serializable.NewMap(), noReply)
+		}, "completed", func(t *testing.T, got map[string]any) {
+			if _, ok := got["tasks"]; ok {
+				t.Errorf("tasks = %v, want none", got["tasks"])
+			}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRequestFixture(t)
@@ -158,7 +168,136 @@ func TestRequestRepresentationStatus(t *testing.T) {
 			if tc.check != nil {
 				tc.check(t, encoded)
 			}
+			// A listed request reads only the outputs that give it its
+			// status, and says the same.
+			page, listResp := f.listRequests(t, "")
+			if listResp != nil {
+				t.Fatalf("listing the requests: %T", listResp)
+			}
+			if listed := page["requests"].([]any); len(listed) != 1 || !reflect.DeepEqual(listed[0], encoded) {
+				t.Errorf("listed %v, want %v", listed, encoded)
+			}
 		})
+	}
+}
+
+// listRequests lists the requests of the fixture's conversation, with query
+// as the URL's query.
+func (f *requestFixture) listRequests(t *testing.T, query string) (map[string]any, response) {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/conversations/"+f.convo.ID()+"/requests"+query, nil)
+	r.SetPathValue("conversation_id", f.convo.ID())
+	resp, err := tx.DoTx(context.Background(), f.api.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (response, error) {
+		return f.api.handleListRequests(r.WithContext(ctx)), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, ok := resp.(jsonResponse)
+	if !ok {
+		return nil, resp
+	}
+	return encode(t, listed.data), nil
+}
+
+// Requests are listed oldest first, ten to a page unless limit says otherwise,
+// and next starts the page after.
+func TestRequestsAreListedAPageAtATime(t *testing.T) {
+	f := newRequestFixture(t)
+	ids := []string{f.req.ID.ExternalRepresentation()}
+	for i := range 11 {
+		req, err := tx.DoTx(context.Background(), f.api.db, nil, func(ctx context.Context) (*convdb.ConversationRequest, error) {
+			req, err := f.api.convoStore.AddRequest(ctx, f.convo.InternalID, serializable.NewMap(), nil)
+			if err != nil || i != 1 {
+				return req, err
+			}
+			_, err = f.api.convoStore.AddRequestOutput(ctx, f.convo.InternalID, req.ID, optional.Optional[convdb.NotificationChannelID]{}, conversation.RequestOutputTypeResponse, serializable.NewMap(), nil, noReply)
+			return req, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, req.ID.ExternalRepresentation())
+	}
+	listedIDs := func(page map[string]any) []string {
+		var got []string
+		for _, req := range page["requests"].([]any) {
+			got = append(got, req.(map[string]any)["id"].(string))
+		}
+		return got
+	}
+
+	first, resp := f.listRequests(t, "")
+	if resp != nil {
+		t.Fatalf("first page: %T", resp)
+	}
+	if got := listedIDs(first); !slices.Equal(got, ids[:10]) || first["next"] != ids[9] {
+		t.Errorf("first page %v, next %v; want %v, next %v", got, first["next"], ids[:10], ids[9])
+	}
+	// Only the third request has a response.
+	for i, req := range first["requests"].([]any) {
+		want := requestStatusRunning
+		if i == 2 {
+			want = requestStatusCompleted
+		}
+		if got := req.(map[string]any)["status"]; got != want {
+			t.Errorf("request %d is %v, want %v", i, got, want)
+		}
+	}
+	last, resp := f.listRequests(t, "?after="+ids[9])
+	if resp != nil {
+		t.Fatalf("last page: %T", resp)
+	}
+	if got, next := listedIDs(last), last["next"]; !slices.Equal(got, ids[10:]) || next != nil {
+		t.Errorf("last page %v, next %v; want %v and no next", got, next, ids[10:])
+	}
+	exact, resp := f.listRequests(t, "?limit=2&after="+ids[9])
+	if resp != nil {
+		t.Fatalf("a page of the last two: %T", resp)
+	}
+	if got, next := listedIDs(exact), exact["next"]; !slices.Equal(got, ids[10:]) || next != nil {
+		t.Errorf("a page of the last two %v, next %v; want %v and no next", got, next, ids[10:])
+	}
+	short, resp := f.listRequests(t, "?limit=3&after="+ids[0])
+	if resp != nil {
+		t.Fatalf("a page of three: %T", resp)
+	}
+	if got := listedIDs(short); !slices.Equal(got, ids[1:4]) || short["next"] != ids[3] {
+		t.Errorf("a page of three %v, next %v; want %v, next %v", got, short["next"], ids[1:4], ids[3])
+	}
+
+	for _, query := range []string{"?limit=0", "?limit=101", "?limit=many", "?after=not-a-request"} {
+		if _, resp := f.listRequests(t, query); resp == nil {
+			t.Errorf("%s was accepted", query)
+		} else if _, ok := resp.(parameterErrorResponse); !ok {
+			t.Errorf("%s: %T, want a parameter error", query, resp)
+		}
+	}
+}
+
+// A listed request shows its first five open tasks, oldest first.
+func TestAListedRequestShowsFiveOpenTasks(t *testing.T) {
+	f := newRequestFixture(t)
+	var open []string
+	for i := range 8 {
+		task := f.add(conversation.RequestOutputTypeTask, taskData("which?"), noReply)
+		if i == 1 {
+			f.add(conversation.RequestOutputTypeTaskResponse, serializable.NewMap(), optional.Of(task.ID))
+			continue
+		}
+		open = append(open, conversation.RequestOutputID(task.ID).ExternalRepresentation())
+	}
+	page, resp := f.listRequests(t, "")
+	if resp != nil {
+		t.Fatalf("listing the requests: %T", resp)
+	}
+	listed := page["requests"].([]any)[0].(map[string]any)
+	var shown []string
+	for _, task := range listed["tasks"].([]any) {
+		shown = append(shown, task.(map[string]any)["id"].(string))
+	}
+	if listed["status"] != requestStatusWaiting || !slices.Equal(shown, open[:5]) {
+		t.Errorf("status %v, tasks %v; want waiting, tasks %v", listed["status"], shown, open[:5])
 	}
 }
 

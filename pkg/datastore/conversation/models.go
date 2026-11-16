@@ -166,6 +166,7 @@ func (p *RequestWindowParams) HasExcludedTags() bool {
 type conversationRequestQueries interface {
 	FindRequestsByWindow(ctx context.Context, params *RequestWindowParams) (common.PagedRowSet[RequestWindowRow, int64], error)
 	FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error)
+	FindConversationRequestsAfter(ctx context.Context, conversationID ConversationID, afterID ConversationRequestID, limit int) ([]*ConversationRequest, error)
 	findRequestsOfConversationsWithStatus(ctx context.Context, conversationIDs modelg.InValues, status ConversationRequestStatus, forUpdate LockMode) ([]*RequestOfConversation, error)
 	getConversationRequest(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, forUpdate LockMode) (*ConversationRequest, error)
 	SetRequestStatus(ctx context.Context, requestID ConversationRequestID, status ConversationRequestStatus) error
@@ -186,6 +187,7 @@ type conversationRequestOutputQueries interface {
 	FindConversationRequestOutputsForRequestID(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, afterID ConversationRequestOutputID) ([]*ConversationRequestOutput, error)
 	FindConversationRequestOutput(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID, outputID ConversationRequestOutputID) (*ConversationRequestOutput, error)
 	FindLatestConversationRequestOutput(ctx context.Context, conversationID ConversationID, requestID ConversationRequestID) (*ConversationRequestOutput, error)
+	findRequestStatusOutputs(ctx context.Context, requestIDs modelg.InValues, openTaskLimit int) ([]*ConversationRequestOutput, error)
 }
 
 type ConversationAttachment struct {

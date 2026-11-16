@@ -73,6 +73,38 @@ func (c *Conversation) GetRequests(ctx context.Context) ([]*convdb.ConversationR
 	return c.conversationStore.GetConversationRequests(ctx, c.InternalID)
 }
 
+// RequestsAfter returns up to limit requests of the conversation that come
+// after the request afterID, oldest first. An afterID of 0 starts at the first
+// request.
+func (c *Conversation) RequestsAfter(ctx context.Context, afterID convdb.ConversationRequestID, limit int) ([]*convdb.ConversationRequest, error) {
+	return c.conversationStore.conversationRequestQueries.FindConversationRequestsAfter(ctx, c.InternalID, afterID, limit)
+}
+
+// RequestStatusOutputs returns the outputs that give each of these requests
+// its status: the outputs that end it, and its first openTaskLimit tasks that
+// have no response, in the order they were written.
+func (c *Conversation) RequestStatusOutputs(ctx context.Context, requestIDs []convdb.ConversationRequestID, openTaskLimit int) (map[convdb.ConversationRequestID][]conversation.RequestOutput, error) {
+	rows, err := c.conversationStore.conversationRequestOutputQueries.FindRequestStatusOutputs(ctx, requestIDs, openTaskLimit)
+	if err != nil {
+		return nil, err
+	}
+	outputs := make(map[convdb.ConversationRequestID][]conversation.RequestOutput, len(requestIDs))
+	for _, row := range rows {
+		var inReplyTo optional.Optional[conversation.RequestOutputID]
+		if row.InReplyTo.HasValue() {
+			inReplyTo = optional.Of(conversation.RequestOutputID(row.InReplyTo.Value()))
+		}
+		outputs[row.RequestID] = append(outputs[row.RequestID], conversation.RequestOutput{
+			ID:          conversation.RequestOutputID(row.ID),
+			OutputType:  row.ItemType,
+			Data:        row.Data,
+			ResumeToken: row.ResumeToken,
+			InReplyTo:   inReplyTo,
+		})
+	}
+	return outputs, nil
+}
+
 // GetRequest returns one request of this conversation.
 func (c *Conversation) GetRequest(ctx context.Context, requestID conversation.RequestID) (*convdb.ConversationRequest, error) {
 	parsedID, err := common.ParseID[convdb.ConversationRequest](string(requestID))
