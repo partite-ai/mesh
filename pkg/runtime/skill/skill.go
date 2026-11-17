@@ -41,10 +41,11 @@ func DuplicateName(skills []Skill) (string, bool) {
 	return "", false
 }
 
-// A FileReader reads the content of one file of a skill. found is false when
-// the skill has no file at that path.
+// A FileReader reads one file of a skill: at most its first MaxFileSize bytes,
+// as ReadFileStart cuts them, and its size. found is false when the skill has
+// no file at that path.
 type FileReader interface {
-	ReadSkillFile(ctx context.Context, skillID string, path string) (content string, found bool, err error)
+	ReadSkillFile(ctx context.Context, skillID string, path string) (content string, size int64, found bool, err error)
 }
 
 // The names of the tools an agent with skills gets.

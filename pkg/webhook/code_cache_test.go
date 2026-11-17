@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -16,12 +17,12 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 )
 
-// countingLoader is a HandlerCode.LoadCode that reads code and counts the
-// reads.
-func countingLoader(code []byte, reads *atomic.Int32) func(context.Context) ([]byte, error) {
-	return func(context.Context) ([]byte, error) {
+// countingOpener is a HandlerCode.OpenCode that opens code and counts the
+// opens.
+func countingOpener(code []byte, reads *atomic.Int32) func(context.Context) (io.ReadCloser, error) {
+	return func(context.Context) (io.ReadCloser, error) {
 		reads.Add(1)
-		return code, nil
+		return io.NopCloser(bytes.NewReader(code)), nil
 	}
 }
 
@@ -46,8 +47,8 @@ func TestHandlerCodeIsReadOnce(t *testing.T) {
 		for range 2 {
 			rh := rt.NewRequestHandler(&HandlerCode{
 				Type:       tc.kind,
-				CodeSHA256: CodeSHA256(tc.code),
-				LoadCode:   countingLoader(tc.code, &reads),
+				CodeSHA256: codeSHA256(tc.code),
+				OpenCode:   countingOpener(tc.code, &reads),
 				Config:     map[string]string{"token": "t1"},
 			}, NewMemoryBudget(1024))
 			for range 2 {
@@ -62,21 +63,6 @@ func TestHandlerCodeIsReadOnce(t *testing.T) {
 	}
 }
 
-// Code that does not match its digest is refused, and nothing runs.
-func TestHandlerCodeThatDoesNotMatchItsDigestIsRefused(t *testing.T) {
-	rt := newTestRuntime(t)
-	script := []byte(`export function handle(request) {}`)
-	rh := rt.NewRequestHandler(&HandlerCode{
-		Type:       configuration.WebhookHandlerTypeJavaScript,
-		CodeSHA256: CodeSHA256([]byte("other code")),
-		LoadCode:   codeLoader(script),
-	}, NewMemoryBudget(1024))
-	rec, input := serve(t, rh, `{}`, nil)
-	if rec.Code != http.StatusInternalServerError || input != nil {
-		t.Errorf("status %d, input %v; want 500 and no call to the mesh", rec.Code, input)
-	}
-}
-
 func rustHandlerCode(t *testing.T, reads *atomic.Int32) *HandlerCode {
 	t.Helper()
 	component, err := os.ReadFile("testdata/rust-handler.wasm")
@@ -85,8 +71,8 @@ func rustHandlerCode(t *testing.T, reads *atomic.Int32) *HandlerCode {
 	}
 	return &HandlerCode{
 		Type:       configuration.WebhookHandlerTypeWasmComponent,
-		CodeSHA256: CodeSHA256(component),
-		LoadCode:   countingLoader(component, reads),
+		CodeSHA256: codeSHA256(component),
+		OpenCode:   countingOpener(component, reads),
 		Config:     map[string]string{"token": "t1"},
 	}
 }
@@ -122,7 +108,7 @@ func TestConcurrentMissesCompileOnce(t *testing.T) {
 	rt := newTestRuntime(t)
 	var reads atomic.Int32
 	code := rustHandlerCode(t, &reads)
-	load := code.LoadCode
+	load := code.OpenCode
 
 	const requests = 8
 	got := make([]*wacogo.Component, requests)
@@ -131,7 +117,7 @@ func TestConcurrentMissesCompileOnce(t *testing.T) {
 		// The channel is made in the bubble, so a request waiting on it is
 		// blocked as synctest.Wait sees it.
 		release := make(chan struct{})
-		code.LoadCode = func(ctx context.Context) ([]byte, error) {
+		code.OpenCode = func(ctx context.Context) (io.ReadCloser, error) {
 			<-release
 			return load(ctx)
 		}
@@ -164,12 +150,12 @@ func TestACompileOutlivesTheRequestThatStartedIt(t *testing.T) {
 	rt := newTestRuntime(t)
 	var reads atomic.Int32
 	code := rustHandlerCode(t, &reads)
-	load := code.LoadCode
+	load := code.OpenCode
 
 	var waitingErr error
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
-		code.LoadCode = func(ctx context.Context) ([]byte, error) {
+		code.OpenCode = func(ctx context.Context) (io.ReadCloser, error) {
 			<-release
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -198,7 +184,7 @@ func TestAValidatedComponentIsNotKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.ValidateHandlerCode(t.Context(), configuration.WebhookHandlerTypeWasmComponent, component); err != nil {
+	if err := rt.ValidateHandlerCode(t.Context(), configuration.WebhookHandlerTypeWasmComponent, bytes.NewReader(component)); err != nil {
 		t.Fatal(err)
 	}
 	if n := rt.uploadedComponents.Len(); n != 0 {

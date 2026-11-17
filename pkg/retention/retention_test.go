@@ -34,6 +34,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
@@ -200,35 +201,25 @@ func TestWorkerDeletesIdleTraces(t *testing.T) {
 	})
 }
 
-// An asset is deleted as soon as no resource names it, when the conversations
-// whose resources named it are deleted, however recently it was stored. One no
-// resource has named is deleted a day after it was stored. An asset a live
-// conversation's resource names is kept, even if a deleted conversation's
-// resource named it too.
-func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
+// Deleting an idle conversation deletes its resources and the assets they
+// name. A live conversation's assets are kept.
+func TestAnIdleConversationsAssetsAreDeleted(t *testing.T) {
 	db, _, _ := setup(t)
 	ctx := context.Background()
 
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	active := createConversation(t, db, twoDaysAgo, time.Now())
-	ofIdle := createAsset(t, db, twoDaysAgo, idle)
-	recentOfIdle := createAsset(t, db, time.Now(), idle)
-	ofActive := createAsset(t, db, twoDaysAgo, active)
-	ofBoth := createAsset(t, db, twoDaysAgo, idle, active)
-	neverLinked := createAsset(t, db, twoDaysAgo)
-	recentNeverLinked := createAsset(t, db, time.Now())
+	ofIdle, alsoOfIdle := createAsset(t, db, idle), createAsset(t, db, idle)
+	ofActive := createAsset(t, db, active)
 
 	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, nil), 24*time.Hour, 0).RunOnce(ctx)
 
 	inTx(t, db, func(ctx context.Context) error {
 		assets := convdb.NewAssetQueries(db)
 		for id, want := range map[convdb.AssetID]bool{
-			ofIdle:            false,
-			recentOfIdle:      false,
-			ofActive:          true,
-			ofBoth:            true,
-			neverLinked:       false,
-			recentNeverLinked: true,
+			ofIdle:     false,
+			alsoOfIdle: false,
+			ofActive:   true,
 		} {
 			_, err := assets.GetAssetInfo(ctx, id)
 			if errors.Is(err, sql.ErrNoRows) == want {
@@ -239,11 +230,10 @@ func TestWorkerDeletesUnlinkedAssets(t *testing.T) {
 	})
 }
 
-// The content of an asset kept in the blob store is deleted by the blob
-// cleanup once the asset is deleted, which it is once no resource names it,
-// however recently it was stored. One no resource has named yet keeps its
-// content for a day, and so does one a live conversation's resource names.
-func TestTheContentOfUnlinkedAssetsIsDeleted(t *testing.T) {
+// The content of an idle conversation's asset kept in the blob store is
+// deleted by the blob cleanup once the conversation is deleted. A live
+// conversation's is kept.
+func TestTheContentOfADeletedConversationsAssetsIsDeleted(t *testing.T) {
 	db, _, _ := setup(t)
 	ctx := context.Background()
 	blobs, err := file.New(t.TempDir())
@@ -251,13 +241,12 @@ func TestTheContentOfUnlinkedAssetsIsDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer blobs.Close()
-	store := convruntime.NewAssetStore(db, blobs, 0)
+	store := convruntime.NewAssetStore(db, blob.NewStore(db, convdb.NewBlobQueries(db), blobs, 0, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 
 	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	active := createConversation(t, db, twoDaysAgo, time.Now())
-	recentOfIdle := createBlobAsset(t, db, store, time.Now(), idle)
-	ofActive := createBlobAsset(t, db, store, twoDaysAgo, active)
-	recentNeverLinked := createBlobAsset(t, db, store, time.Now())
+	ofIdle := createBlobAsset(t, db, store, idle)
+	ofActive := createBlobAsset(t, db, store, active)
 
 	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 24*time.Hour, 0).RunOnce(ctx)
 	retention.NewBlobCleanup(db, convdb.NewBlobQueries(db), blobs).RunOnce(ctx)
@@ -267,9 +256,8 @@ func TestTheContentOfUnlinkedAssetsIsDeleted(t *testing.T) {
 		key  string
 		kept bool
 	}{
-		{"recent asset of the idle conversation", recentOfIdle, false},
+		{"asset of the idle conversation", ofIdle, false},
 		{"asset of the active conversation", ofActive, true},
-		{"recent asset no resource named", recentNeverLinked, true},
 	} {
 		rc, err := blobs.OpenBlob(ctx, c.key)
 		if err == nil {
@@ -279,8 +267,8 @@ func TestTheContentOfUnlinkedAssetsIsDeleted(t *testing.T) {
 			t.Errorf("%s: content kept = %v, want %v (err = %v)", c.name, kept, c.kept, err)
 		}
 	}
-	if left := count(t, db, "SELECT COUNT(*) FROM conversation_asset"); left != 2 {
-		t.Errorf("%d assets are left, want 2", left)
+	if left := count(t, db, "SELECT COUNT(*) FROM conversation_asset"); left != 1 {
+		t.Errorf("%d assets are left, want 1", left)
 	}
 }
 
@@ -326,15 +314,16 @@ func TestContentThatIsntDeletedIsTriedAgain(t *testing.T) {
 	}
 	defer files.Close()
 	blobs := &refusingBlobs{Backend: files, refused: map[string]bool{}}
-	store := convruntime.NewAssetStore(db, blobs, 0)
+	store := convruntime.NewAssetStore(db, blob.NewStore(db, convdb.NewBlobQueries(db), blobs, 0, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 	cleanup := retention.NewBlobCleanup(db, convdb.NewBlobQueries(db), blobs)
 
-	first, refused, last := createBlobAsset(t, db, store, twoDaysAgo), createBlobAsset(t, db, store, twoDaysAgo), createBlobAsset(t, db, store, twoDaysAgo)
-	alreadyGone := createBlobAsset(t, db, store, twoDaysAgo)
+	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
+	first, refused, last := createBlobAsset(t, db, store, idle), createBlobAsset(t, db, store, idle), createBlobAsset(t, db, store, idle)
+	alreadyGone := createBlobAsset(t, db, store, idle)
 	if _, err := files.DeleteBlobs(ctx, []string{alreadyGone}); err != nil {
 		t.Fatal(err)
 	}
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 0, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 24*time.Hour, 0).RunOnce(ctx)
 	queued := func() int {
 		t.Helper()
 		return count(t, db, "SELECT COUNT(*) FROM conversation_blob_pending_delete")
@@ -398,11 +387,12 @@ func TestACleanupPassStopsWhenContentIsntDeleted(t *testing.T) {
 	}
 	defer files.Close()
 	blobs := &refusingBlobs{Backend: files, down: true}
-	store := convruntime.NewAssetStore(db, blobs, 0)
+	store := convruntime.NewAssetStore(db, blob.NewStore(db, convdb.NewBlobQueries(db), blobs, 0, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
+	idle := createConversation(t, db, twoDaysAgo, twoDaysAgo)
 	for range 101 {
-		createBlobAsset(t, db, store, twoDaysAgo)
+		createBlobAsset(t, db, store, idle)
 	}
-	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 0, 0).RunOnce(ctx)
+	retention.NewWorker(db, convruntime.NewConversationStore(db, nil, store), 24*time.Hour, 0).RunOnce(ctx)
 
 	retention.NewBlobCleanup(db, convdb.NewBlobQueries(db), blobs).RunOnce(ctx)
 	if blobs.deleteCalls != 1 {
@@ -685,10 +675,9 @@ func addWorkspaceData(t *testing.T, db *tx.DB, fsBackend filestore.Backend, c *c
 	}
 }
 
-// createBlobAsset stores an asset with its content in the blob store as if at
-// storedAt, with a file in each of conversations that names it, and returns
-// the key of its content.
-func createBlobAsset(t *testing.T, db *tx.DB, store *convruntime.AssetStore, storedAt time.Time, conversations ...*convdb.Conversation) string {
+// createBlobAsset stores an asset with its content in the blob store, with a
+// file in conversation c that names it, and returns the key of its content.
+func createBlobAsset(t *testing.T, db *tx.DB, store *convruntime.AssetStore, c *convdb.Conversation) string {
 	t.Helper()
 	var key string
 	inTx(t, db, func(ctx context.Context) error {
@@ -708,25 +697,19 @@ func createBlobAsset(t *testing.T, db *tx.DB, store *convruntime.AssetStore, sto
 				return err
 			}
 		}
-		for _, c := range conversations {
-			if _, err := convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
-				ConversationID: c.ID,
-				Handle:         fmt.Sprintf("r%d", id),
-				Kind:           "file",
-				AssetID:        optional.Of(id),
-			}); err != nil {
-				return err
-			}
-		}
-		_, err = db.Exec(ctx, "UPDATE conversation_asset_unlinked SET reclaim_at = ? WHERE asset_id = ?", storedAt.Add(24*time.Hour), int64(id))
+		_, err = convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
+			ConversationID: c.ID,
+			Handle:         fmt.Sprintf("r%d", id),
+			Kind:           "file",
+			AssetID:        optional.Of(id),
+		})
 		return err
 	})
 	return key
 }
 
-// createAsset stores an asset as if at storedAt, with a file in each of
-// conversations that names it.
-func createAsset(t *testing.T, db *tx.DB, storedAt time.Time, conversations ...*convdb.Conversation) convdb.AssetID {
+// createAsset stores an asset with a file in conversation c that names it.
+func createAsset(t *testing.T, db *tx.DB, c *convdb.Conversation) convdb.AssetID {
 	t.Helper()
 	var id convdb.AssetID
 	inTx(t, db, func(ctx context.Context) error {
@@ -739,17 +722,12 @@ func createAsset(t *testing.T, db *tx.DB, storedAt time.Time, conversations ...*
 			return err
 		}
 		id = created.ID
-		for _, c := range conversations {
-			if _, err := convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
-				ConversationID: c.ID,
-				Handle:         fmt.Sprintf("r%d", id),
-				Kind:           "file",
-				AssetID:        optional.Of(id),
-			}); err != nil {
-				return err
-			}
-		}
-		_, err = db.Exec(ctx, "UPDATE conversation_asset_unlinked SET reclaim_at = ? WHERE asset_id = ?", storedAt.Add(24*time.Hour), int64(id))
+		_, err = convdb.NewConversationResourceQueries(db).CreateConversationResource(ctx, &convdb.ConversationResourceCreateParams{
+			ConversationID: c.ID,
+			Handle:         fmt.Sprintf("r%d", id),
+			Kind:           "file",
+			AssetID:        optional.Of(id),
+		})
 		return err
 	})
 	return id

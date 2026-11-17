@@ -22,6 +22,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -43,8 +44,10 @@ import (
 	_ "github.com/partite-ai/mesh/pkg/runtime/model/all"
 	"github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/mesh/pkg/trace"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
+	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 	"github.com/partite-ai/modelg"
 	prtruntime "github.com/partite-ai/particles/runtime"
 	"github.com/partite-ai/wacogo"
@@ -78,6 +81,9 @@ type config struct {
 	MemoryConsolidateWorkers int    `env:"MEMORY_CONSOLIDATE_WORKERS" default:"2"`
 	MemoryEmbedWorkers       int    `env:"MEMORY_EMBED_WORKERS" default:"8"`
 	ParticleBlobCacheDir     string `env:"PARTICLE_BLOB_CACHE_DIR" default:""`
+	// ParticleBlobCacheMaxMiB is the most the artifact cache of a mesh
+	// configured from the cloud holds, in MiB.
+	ParticleBlobCacheMaxMiB int64 `env:"PARTICLE_BLOB_CACHE_MAX_MIB" default:"2048"`
 	// WasmCompilationCacheDir is where the code particles and webhook
 	// handlers compile to is kept between runs, in the default data directory
 	// when empty.
@@ -415,15 +421,19 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer blobBackend.Close()
+	// transfers serves the URLs that blobs and workspace files are uploaded
+	// to and downloaded from, when their stores can't make their own.
+	transfers := transfer.NewService(transfer.NewMemGrantStore())
+	transfers.Register(filetransfer.ContentStoreName, filetransfer.NewContentStore(txDB, workspaceReg))
 
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
 			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, workspaceReg, filestoreBackend,
-			conf.DownloadLinkTTL, memorySettings, blobBackend)
+			conf.DownloadLinkTTL, memorySettings, blobBackend, transfers)
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
-			conf.ParticleBlobCacheDir, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
+			conf.ParticleBlobCacheDir, conf.ParticleBlobCacheMaxMiB<<20, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
 			memorySettings, conf.CloudConfigCacheTTL, conf.CloudConfigStaleWhileRevalidate, conf.CloudConfigCacheDir)
 	}
 	if err != nil {
@@ -441,7 +451,11 @@ func run(ctx context.Context) error {
 
 	// Assets of up to 64 KiB are kept in the database, and larger ones in
 	// files.
-	assetStore := convruntime.NewAssetStore(txDB, blobBackend, 64<<10)
+	// Content of up to 64 KiB is kept in the database, and larger content in
+	// files.
+	conversationBlobs := blob.NewStore(txDB, conversation.NewBlobQueries(txDB), blobBackend, 64<<10, transfers, conversation.BlobContentStoreName)
+	transfers.Register(conversation.BlobContentStoreName, blob.NewContentStore(conversationBlobs))
+	assetStore := convruntime.NewAssetStore(txDB, conversationBlobs)
 	// The turns of a conversation are recorded into the memory stores its mesh
 	// has attached, as each turn is written.
 	convoStore := convruntime.NewConversationStore(txDB, txp.ChangeNotifier(), assetStore,
@@ -520,6 +534,7 @@ func run(ctx context.Context) error {
 	// traces in local mode.
 	go retention.NewWorker(txDB, convoStore, conf.ConversationRetention, conf.TraceRetention).Run(ctx)
 	go retention.NewBlobCleanup(txDB, conversation.NewBlobQueries(txDB), blobBackend).Run(ctx)
+	go retention.NewPendingBlobSweep(blobBackend).Run(ctx)
 	go retention.NewConversationCleanup(txDB, filestoreBackend).Run(ctx)
 
 	var scopeChecker authz.ScopeChecker
@@ -534,6 +549,8 @@ func run(ctx context.Context) error {
 	// their own, or need none, are registered without the API key middleware.
 	apiKeyResolver := configProvider.APIKeyResolver()
 	mux := http.NewServeMux()
+	// The upload and download URLs carry their own authorization.
+	transfers.Mount(mux)
 	mcpQueueProvider.RegisterMcpQueueAPIs(mux, mcpTxp.ChangeNotifier())
 	configProvider.RegisterConfigAPIs(mux, scopeChecker, mcpConnectionStore, mcpGateway, convoStore)
 

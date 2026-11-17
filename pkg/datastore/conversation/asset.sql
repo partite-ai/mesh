@@ -1,4 +1,4 @@
--- name: createAsset
+-- name: CreateAsset
 INSERT INTO 
     conversation_asset(
       expose_to_model,
@@ -24,18 +24,3 @@ WHERE conversation_asset.id = :id;
 
 -- name: DeleteAsset
 DELETE FROM conversation_asset WHERE id = :id;
-
--- name: insertUnlinkedAsset
-INSERT INTO conversation_asset_unlinked (asset_id, reclaim_at) VALUES (:asset_id, :reclaim_at);
-
--- name: DeleteAssetsDueToBeReclaimed
--- Deletes up to :limit assets no resource names that are due to be reclaimed
--- by :now, the longest due first, and returns their ids.
-DELETE FROM conversation_asset
-WHERE id IN (
-    SELECT asset_id FROM conversation_asset_unlinked
-    WHERE reclaim_at <= :now
-    ORDER BY reclaim_at
-    LIMIT :limit
-)
-RETURNING id;

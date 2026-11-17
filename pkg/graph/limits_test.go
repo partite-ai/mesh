@@ -40,6 +40,8 @@ func TestAListRefusesAPageOverTheLimit(t *testing.T) {
 	}
 }
 
+// A body of up to the limit is read whole, and a larger one, JSON or
+// multipart, is refused before the handler runs.
 func TestLimitRequestBody(t *testing.T) {
 	var got string
 	handler := LimitRequestBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,28 +49,24 @@ func TestLimitRequestBody(t *testing.T) {
 		got = string(b)
 	}))
 
-	small := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ meshes { totalCount } }"}`))
-	small.Header.Set("Content-Type", "application/json")
-	handler.ServeHTTP(httptest.NewRecorder(), small)
-	if got != `{"query":"{ meshes { totalCount } }"}` {
-		t.Errorf("the handler read %q", got)
+	atLimit := `{"query":"{ meshes { totalCount } }"}`
+	atLimit += strings.Repeat(" ", maxBodyBytes-len(atLimit))
+	req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(atLimit))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if got != atLimit {
+		t.Errorf("the handler read %d bytes of a body at the limit, want all %d", len(got), len(atLimit))
 	}
 
-	got = ""
-	large := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(strings.Repeat(" ", maxJSONBodyBytes+1)))
-	large.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, large)
-	if w.Code != http.StatusRequestEntityTooLarge || got != "" {
-		t.Errorf("status %d, handler read %d bytes; want 413 and no handler", w.Code, len(got))
-	}
-
-	// gqlgen bounds an upload itself, so a multipart body is left to it.
-	upload := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(strings.Repeat("x", maxJSONBodyBytes+1)))
-	upload.Header.Set("Content-Type", "multipart/form-data; boundary=x")
-	handler.ServeHTTP(httptest.NewRecorder(), upload)
-	if len(got) != maxJSONBodyBytes+1 {
-		t.Errorf("the handler read %d bytes of an upload, want all of it", len(got))
+	for _, contentType := range []string{"application/json", "multipart/form-data; boundary=x"} {
+		got = ""
+		req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(strings.Repeat(" ", maxBodyBytes+1)))
+		req.Header.Set("Content-Type", contentType)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusRequestEntityTooLarge || got != "" {
+			t.Errorf("%s: status %d, handler read %d bytes; want 413 and no handler", contentType, w.Code, len(got))
+		}
 	}
 }
 

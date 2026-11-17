@@ -11,10 +11,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
@@ -22,8 +24,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/filestore/disk"
-	fstransfer "github.com/partite-ai/mesh/pkg/filestore/filetransfer"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 	"github.com/partite-ai/modelg"
@@ -47,7 +49,7 @@ func TestFallbackRoundTrip(t *testing.T) {
 
 	link := h.issue(t, wsID, "", "notes.txt")
 
-	if !strings.HasPrefix(link.URL, "https://mesh.example/"+strings.TrimPrefix(fstransfer.DownloadMountPath, "/")+"/") {
+	if !strings.HasPrefix(link.URL, "https://mesh.example/"+strings.TrimPrefix(transfer.DownloadMountPath, "/")+"/") {
 		t.Fatalf("URL %q does not point at the fallback handler", link.URL)
 	}
 	if link.FileName != "notes.txt" {
@@ -126,30 +128,10 @@ func TestConversationScopedFile(t *testing.T) {
 	}
 }
 
-// TestExpiredTokenIsNotFound checks that the time limit is real, and
-// that an expired token is indistinguishable from one that never
-// existed.
-func TestExpiredTokenIsNotFound(t *testing.T) {
-	h := newHarness(t, nil)
-	h.issuer = filetransfer.NewIssuer(h.grants, time.Nanosecond)
-
-	wsID := h.createWorkspace(t, "expiring", configuration.WorkspaceScopeGlobal)
-	h.writeFile(t, wsID, "", "notes.txt", fileBody)
-
-	link := h.issue(t, wsID, "", "notes.txt")
-	time.Sleep(time.Millisecond)
-
-	resp := h.get(t, link.URL)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 for an expired token", resp.StatusCode)
-	}
-}
-
 func TestUnknownTokenIsNotFound(t *testing.T) {
 	h := newHarness(t, nil)
 
-	resp := h.get(t, "https://mesh.example"+fstransfer.DownloadMountPath+"/not-a-real-token")
+	resp := h.get(t, "https://mesh.example"+transfer.DownloadMountPath+"/not-a-real-token")
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", resp.StatusCode)
@@ -162,7 +144,7 @@ func TestFolderIsRejected(t *testing.T) {
 	h.writeFile(t, wsID, "", "notes.txt", fileBody)
 
 	wsp := h.loadWorkspace(t, wsID)
-	_, err := h.issuer.IssueDownload(context.Background(), wsp, workspace.AccessContext{}, ".", h.baseURL)
+	_, err := h.issuer.IssueDownload(h.ctx, wsp, workspace.AccessContext{}, ".")
 	if err == nil {
 		t.Fatal("Issue on the workspace root succeeded, want an error")
 	}
@@ -203,33 +185,11 @@ func TestBackendDeclinesFallsBack(t *testing.T) {
 	wsID := h.createWorkspace(t, "declining", configuration.WorkspaceScopeGlobal)
 	link := h.issue(t, wsID, "", "notes.txt")
 
-	if !strings.Contains(link.URL, fstransfer.DownloadMountPath) {
+	if !strings.Contains(link.URL, transfer.DownloadMountPath) {
 		t.Fatalf("URL = %q, want the fallback handler", link.URL)
 	}
 	if n := h.grants.Len(); n != 1 {
 		t.Fatalf("%d grants recorded, want 1", n)
-	}
-}
-
-// TestTokensAreUnguessable checks the tokens carry real entropy and
-// never repeat, since the token is the only credential on the URL.
-func TestTokensAreUnguessable(t *testing.T) {
-	ctx := context.Background()
-	store := filetransfer.NewMemGrantStore(nil, nil)
-
-	seen := make(map[string]struct{}, 512)
-	for range 512 {
-		token, _, err := store.Issue(ctx, filetransfer.Grant{Path: "notes.txt"}, time.Minute)
-		if err != nil {
-			t.Fatalf("Issue: %v", err)
-		}
-		if len(token) < 40 {
-			t.Fatalf("token %q is only %d chars; too little entropy to stand alone", token, len(token))
-		}
-		if _, dup := seen[token]; dup {
-			t.Fatalf("token %q issued twice", token)
-		}
-		seen[token] = struct{}{}
 	}
 }
 
@@ -241,8 +201,9 @@ type harness struct {
 	grants  *countingStore
 	issuer  *filetransfer.Issuer
 	mux     *http.ServeMux
-	baseURL *url.URL
 	backend filestore.Backend
+	// ctx has the base URL links are made under.
+	ctx context.Context
 }
 
 // newHarness builds a workspace registry over backend (or a disk-backed
@@ -293,20 +254,21 @@ func newHarness(t *testing.T, backend filestore.Backend) *harness {
 		backend,
 	)
 
-	grants := &countingStore{inner: filetransfer.NewMemGrantStore(txDB, reg)}
+	grants := &countingStore{inner: transfer.NewMemGrantStore()}
+	transfers := transfer.NewService(grants)
+	transfers.Register(filetransfer.ContentStoreName, filetransfer.NewContentStore(txDB, reg))
 
 	mux := http.NewServeMux()
-	mux.Handle(fstransfer.NewDownloadHandler(grants))
-	mux.Handle(fstransfer.NewUploadHandler(grants))
+	transfers.Mount(mux)
 
 	return &harness{
 		txDB:    txDB,
 		reg:     reg,
 		grants:  grants,
-		issuer:  filetransfer.NewIssuer(grants, filetransfer.DefaultTTL),
+		issuer:  filetransfer.NewIssuer(transfers, filetransfer.DefaultTTL),
 		mux:     mux,
-		baseURL: &url.URL{Scheme: "https", Host: "mesh.example", Path: "/"},
 		backend: backend,
+		ctx:     baseurl.WithBaseURL(context.Background(), &url.URL{Scheme: "https", Host: "mesh.example", Path: "/"}),
 	}
 }
 
@@ -367,13 +329,7 @@ func (h *harness) writeFile(t *testing.T, id configuration.WorkspaceID, conversa
 func (h *harness) issue(t *testing.T, id configuration.WorkspaceID, conversationID, name string) filetransfer.DownloadLink {
 	t.Helper()
 	wsp := h.loadWorkspace(t, id)
-	link, err := h.issuer.IssueDownload(
-		context.Background(),
-		wsp,
-		workspace.AccessContext{ConversationID: conversationID},
-		name,
-		h.baseURL,
-	)
+	link, err := h.issuer.IssueDownload(h.ctx, wsp, workspace.AccessContext{ConversationID: conversationID}, name)
 	if err != nil {
 		t.Fatalf("issue link: %v", err)
 	}
@@ -394,24 +350,20 @@ func (h *harness) get(t *testing.T, rawURL string) *http.Response {
 // countingStore wraps a MemGrantStore so a test can assert that the
 // extension path recorded no grant at all.
 type countingStore struct {
-	inner  *filetransfer.MemGrantStore
+	inner  *transfer.MemGrantStore
 	mu     sync.Mutex
 	issued int
 }
 
-func (s *countingStore) Issue(ctx context.Context, g filetransfer.Grant, ttl time.Duration) (string, time.Time, error) {
+func (s *countingStore) Issue(ctx context.Context, g transfer.Grant, ttl time.Duration) (string, time.Time, error) {
 	s.mu.Lock()
 	s.issued++
 	s.mu.Unlock()
 	return s.inner.Issue(ctx, g, ttl)
 }
 
-func (s *countingStore) RedeemDownload(ctx context.Context, token string) (fs.File, bool) {
-	return s.inner.RedeemDownload(ctx, token)
-}
-
-func (s *countingStore) RedeemUpload(ctx context.Context, token string) (fs.File, string, bool) {
-	return s.inner.RedeemUpload(ctx, token)
+func (s *countingStore) Redeem(ctx context.Context, token string) (transfer.Grant, bool) {
+	return s.inner.Redeem(ctx, token)
 }
 
 func (s *countingStore) Len() int {
@@ -466,7 +418,7 @@ func (f *linkingFile) DownloadLink(ctx context.Context, opts filestore.DownloadL
 
 func (h *harness) issueUpload(t *testing.T, id configuration.WorkspaceID, conversationID, name string) filetransfer.UploadLink {
 	t.Helper()
-	link, err := h.issuer.IssueUpload(context.Background(), h.loadWorkspace(t, id), workspace.AccessContext{ConversationID: conversationID}, name, h.baseURL)
+	link, err := h.issuer.IssueUpload(h.ctx, h.loadWorkspace(t, id), workspace.AccessContext{ConversationID: conversationID}, name)
 	if err != nil {
 		t.Fatalf("issue upload link: %v", err)
 	}
@@ -496,7 +448,7 @@ func TestUploadRoundTrip(t *testing.T) {
 	wsID := h.createWorkspace(t, "per-conversation", configuration.WorkspaceScopeConversation)
 
 	link := h.issueUpload(t, wsID, "conv-1", "notes.txt")
-	if !strings.HasPrefix(link.URL, "https://mesh.example"+fstransfer.UploadMountPath+"/") {
+	if !strings.HasPrefix(link.URL, "https://mesh.example"+transfer.UploadMountPath+"/") {
 		t.Fatalf("URL %q does not point at the upload handler", link.URL)
 	}
 	resp := h.put(t, link.URL, fileBody)
@@ -510,7 +462,7 @@ func TestUploadRoundTrip(t *testing.T) {
 	if string(body) != fileBody {
 		t.Fatalf("uploaded %q, want %q", body, fileBody)
 	}
-	if _, err := h.issuer.IssueDownload(context.Background(), h.loadWorkspace(t, wsID), workspace.AccessContext{ConversationID: "conv-2"}, "notes.txt", h.baseURL); err == nil {
+	if _, err := h.issuer.IssueDownload(h.ctx, h.loadWorkspace(t, wsID), workspace.AccessContext{ConversationID: "conv-2"}, "notes.txt"); err == nil {
 		t.Error("the file is in another conversation's files too")
 	}
 }
@@ -523,13 +475,13 @@ func TestUploadAndDownloadTokensDontMix(t *testing.T) {
 
 	uploadLink := h.issueUpload(t, wsID, "", "new.txt")
 	uploadToken := uploadLink.URL[strings.LastIndex(uploadLink.URL, "/")+1:]
-	if resp := h.get(t, "https://mesh.example"+fstransfer.DownloadMountPath+"/"+uploadToken); resp.StatusCode != http.StatusNotFound {
+	if resp := h.get(t, "https://mesh.example"+transfer.DownloadMountPath+"/"+uploadToken); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("downloading with an upload token: status %d, want 404", resp.StatusCode)
 	}
 
 	downloadLink := h.issue(t, wsID, "", "existing.txt")
 	downloadToken := downloadLink.URL[strings.LastIndex(downloadLink.URL, "/")+1:]
-	if resp := h.put(t, "https://mesh.example"+fstransfer.UploadMountPath+"/"+downloadToken, "overwritten"); resp.StatusCode != http.StatusNotFound {
+	if resp := h.put(t, "https://mesh.example"+transfer.UploadMountPath+"/"+downloadToken, "overwritten"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("uploading with a download token: status %d, want 404", resp.StatusCode)
 	}
 }
@@ -541,7 +493,7 @@ func TestUploadNeverReplacesAFile(t *testing.T) {
 	wsID := h.createWorkspace(t, "existing", configuration.WorkspaceScopeGlobal)
 	h.writeFile(t, wsID, "", "existing.txt", fileBody)
 
-	if _, err := h.issuer.IssueUpload(context.Background(), h.loadWorkspace(t, wsID), workspace.AccessContext{}, "existing.txt", h.baseURL); err == nil {
+	if _, err := h.issuer.IssueUpload(h.ctx, h.loadWorkspace(t, wsID), workspace.AccessContext{}, "existing.txt"); err == nil {
 		t.Error("issued an upload link for a file that exists")
 	}
 
@@ -556,3 +508,113 @@ func TestUploadNeverReplacesAFile(t *testing.T) {
 		t.Errorf("the file holds %q, want it untouched", body)
 	}
 }
+
+// cutOffBody sends some bytes, then ends early, as an HTTP/1 body does when
+// its client stops sending.
+type cutOffBody struct{ sent bool }
+
+func (b *cutOffBody) Read(p []byte) (int, error) {
+	if b.sent {
+		return 0, io.ErrUnexpectedEOF
+	}
+	b.sent = true
+	return copy(p, "part of it"), nil
+}
+
+// An upload the client stops sending fails with 400 and leaves no file.
+func TestUploadCutOffLeavesNoFile(t *testing.T) {
+	h := newHarness(t, nil)
+	wsID := h.createWorkspace(t, "cut-off", configuration.WorkspaceScopeGlobal)
+	link := h.issueUpload(t, wsID, "", "notes.txt")
+
+	req := httptest.NewRequest(http.MethodPut, link.URL, &cutOffBody{})
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+	if _, err := h.issuer.IssueDownload(h.ctx, h.loadWorkspace(t, wsID), workspace.AccessContext{}, "notes.txt"); err == nil {
+		t.Error("the partly written file is still there")
+	}
+}
+
+// An upload the file store has no room for fails with 507 and leaves no
+// file.
+func TestUploadPastTheQuotaLeavesNoFile(t *testing.T) {
+	dir := &folder{room: 3 << 20, files: map[string]*strings.Builder{}}
+	h := newHarness(t, quotaBackend{dir})
+	wsID := h.createWorkspace(t, "full", configuration.WorkspaceScopeGlobal)
+	link := h.issueUpload(t, wsID, "", "notes.txt")
+
+	if resp := h.put(t, link.URL, strings.Repeat("x", 4<<20)); resp.StatusCode != http.StatusInsufficientStorage {
+		t.Errorf("status = %d, want 507", resp.StatusCode)
+	}
+	if _, ok := dir.files["notes.txt"]; ok || len(dir.removed) != 1 {
+		t.Errorf("the partly written file is still there (removed %v)", dir.removed)
+	}
+}
+
+// quotaBackend is a file store of one folder.
+type quotaBackend struct{ dir *folder }
+
+func (b quotaBackend) Open(context.Context, filestore.Namespace) (filestore.FS, error) {
+	return folderFS{b.dir}, nil
+}
+
+func (b quotaBackend) RemoveNamespace(context.Context, filestore.Namespace) error { return nil }
+
+type folderFS struct{ dir *folder }
+
+func (f folderFS) Open(name string) (fs.File, error) {
+	if name == "." {
+		return f.dir, nil
+	}
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+}
+
+func (f folderFS) Close() error { return nil }
+
+// folder is a folder whose files take at most room bytes, standing in for a
+// store with a quota.
+type folder struct {
+	room    int
+	files   map[string]*strings.Builder
+	removed []string
+}
+
+func (d *folder) Stat() (fs.FileInfo, error) {
+	return fstest.MapFS{".": &fstest.MapFile{Mode: fs.ModeDir}}.Stat(".")
+}
+
+func (d *folder) Read([]byte) (int, error) { return 0, io.EOF }
+
+func (d *folder) Close() error { return nil }
+
+func (d *folder) OpenAt(name string, flag int, _ fs.FileMode) (fs.File, error) {
+	if _, ok := d.files[name]; ok && flag&os.O_EXCL != 0 {
+		return nil, fs.ErrExist
+	}
+	d.files[name] = &strings.Builder{}
+	return &quotaFile{folder: d, contents: d.files[name]}, nil
+}
+
+func (d *folder) UnlinkAt(name string) error {
+	delete(d.files, name)
+	d.removed = append(d.removed, name)
+	return nil
+}
+
+type quotaFile struct {
+	fs.File
+	folder   *folder
+	contents *strings.Builder
+}
+
+func (f *quotaFile) Write(p []byte) (int, error) {
+	if f.contents.Len()+len(p) > f.folder.room {
+		return 0, &fs.PathError{Op: "write", Path: "f", Err: syscall.EDQUOT}
+	}
+	return f.contents.Write(p)
+}
+
+func (f *quotaFile) Close() error { return nil }

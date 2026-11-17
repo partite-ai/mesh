@@ -35,7 +35,7 @@ func TestUnpackParticle(t *testing.T) {
 		"manifest.json": []byte(`{"name":"hi","version":"1.0.0"}`),
 		"bundle.js":     []byte(`export default { name: "hi" }`),
 	})
-	fsys, err := particle.UnpackParticle(raw)
+	fsys, err := particle.UnpackParticle(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestUnpackParticle_RejectsTraversal(t *testing.T) {
 	raw := buildZip(t, map[string][]byte{
 		"../escape.js": []byte("nope"),
 	})
-	_, err := particle.UnpackParticle(raw)
+	_, err := particle.UnpackParticle(bytes.NewReader(raw), int64(len(raw)))
 	if err == nil {
 		t.Fatal("expected path-traversal rejection")
 	}
@@ -93,7 +93,7 @@ func rawZip(t *testing.T, name string, size uint64, data []byte) []byte {
 // up front.
 func TestUnpackParticle_RejectsAHugeDeclaredSize(t *testing.T) {
 	raw := rawZip(t, "manifest.json", 1<<40, []byte(`{}`))
-	if _, err := particle.UnpackParticle(raw); err == nil {
+	if _, err := particle.UnpackParticle(bytes.NewReader(raw), int64(len(raw))); err == nil {
 		t.Fatal("an entry that claims 1 TiB was accepted")
 	}
 }
@@ -101,7 +101,8 @@ func TestUnpackParticle_RejectsAHugeDeclaredSize(t *testing.T) {
 // The size limit depends on the zip reader refusing an entry that holds more
 // than its header says.
 func TestUnpackParticle_AnEntryLargerThanItsHeaderFailsToRead(t *testing.T) {
-	fsys, err := particle.UnpackParticle(rawZip(t, "manifest.json", 2, []byte(`{"name":"hi"}`)))
+	small := rawZip(t, "manifest.json", 2, []byte(`{"name":"hi"}`))
+	fsys, err := particle.UnpackParticle(bytes.NewReader(small), int64(len(small)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestUnpackParticle_AnEntryLargerThanItsHeaderFailsToRead(t *testing.T) {
 // when its tool list is over the limits.
 func TestReadManifestRefusesAManifestOverTheLimits(t *testing.T) {
 	raw := buildZip(t, map[string][]byte{"manifest.json": []byte(`{"name":"hi","version":"1.0.0","tools":[{"name":"t","inputSchema":{"type":"object"}}]}`)})
-	fsys, err := particle.UnpackParticle(raw)
+	fsys, err := particle.UnpackParticle(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,8 @@ func TestReadManifestRefusesAManifestOverTheLimits(t *testing.T) {
 	}
 
 	// The header claims more than the limit; the data is never read.
-	oversized, err := particle.UnpackParticle(rawZip(t, "manifest.json", 1<<20+1, []byte(`{}`)))
+	large := rawZip(t, "manifest.json", 1<<20+1, []byte(`{}`))
+	oversized, err := particle.UnpackParticle(bytes.NewReader(large), int64(len(large)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +133,8 @@ func TestReadManifestRefusesAManifestOverTheLimits(t *testing.T) {
 		t.Errorf("an oversized manifest: %v, want refused", err)
 	}
 
-	unnamed, err := particle.UnpackParticle(buildZip(t, map[string][]byte{"manifest.json": []byte(`{"name":"hi","version":"1.0.0","tools":[{}]}`)}))
+	unnamedZip := buildZip(t, map[string][]byte{"manifest.json": []byte(`{"name":"hi","version":"1.0.0","tools":[{}]}`)})
+	unnamed, err := particle.UnpackParticle(bytes.NewReader(unnamedZip), int64(len(unnamedZip)))
 	if err != nil {
 		t.Fatal(err)
 	}

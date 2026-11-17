@@ -54,3 +54,7 @@ func (q BlobQueries) MarkPendingDeletesFailed(ctx context.Context, ids []int64, 
 	}
 	return q.markBlobPendingDeletesFailed(ctx, values, lastError)
 }
+
+// BlobContentStoreName is the name the content store of configuration blobs is
+// registered under, for transfer URLs.
+const BlobContentStoreName = "configuration-blob"

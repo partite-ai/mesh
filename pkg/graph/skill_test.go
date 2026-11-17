@@ -4,18 +4,24 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 
-	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	runtimemodel "github.com/partite-ai/mesh/pkg/runtime/model"
+	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
@@ -30,16 +36,16 @@ func skillTestResolver(t *testing.T) *Resolver {
 	return r
 }
 
-// skillArchive is a skill folder given as a zip.
 // newSkill is the input that creates a skill from a zip, under the name the
 // skill declares.
-func newSkill(t *testing.T, files map[string]string) model.NewSkill {
+func newSkill(t *testing.T, r *Resolver, files map[string]string) model.NewSkill {
 	t.Helper()
-	source := skillArchive(t, files)
+	source := skillArchive(t, r, files)
 	return model.NewSkill{Source: &source}
 }
 
-func skillArchive(t *testing.T, files map[string]string) model.SkillSource {
+// skillArchive is a skill folder given as an upload of a zip.
+func skillArchive(t *testing.T, r *Resolver, files map[string]string) model.SkillSource {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -55,8 +61,8 @@ func skillArchive(t *testing.T, files map[string]string) model.SkillSource {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upload := graphql.Upload{File: bytes.NewReader(buf.Bytes()), Size: int64(buf.Len()), Filename: "skill.zip"}
-	return model.SkillSource{Archive: graphql.OmittableOf(&upload)}
+	archive := pendingUpload(t, r, buf.Bytes())
+	return model.SkillSource{ArchiveUpload: graphql.OmittableOf(&archive)}
 }
 
 // skillFileContents reads the files of a skill through the resolvers, by path.
@@ -66,16 +72,48 @@ func skillFileContents(ctx context.Context, t *testing.T, r *Resolver, s *config
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A file in the blob store is read from its download URL, which this
+	// server serves.
+	mux := http.NewServeMux()
+	transfersOf(t, r).Mount(mux)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	base, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = baseurl.WithBaseURL(ctx, base)
+
 	contents := make(map[string]string, len(files))
 	for _, f := range files {
 		content, err := r.SkillFile().Content(ctx, f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.Size != int64(len(content)) {
-			t.Errorf("%s has size %d, want %d", f.Path, f.Size, len(content))
+		download, err := r.SkillFile().DownloadURL(ctx, f)
+		if err != nil {
+			t.Fatal(err)
 		}
-		contents[f.Path] = content
+		if (content == nil) == (download == nil) {
+			t.Fatalf("%s has content %v and download URL %v, want exactly one", f.Path, content, download)
+		}
+		if content == nil {
+			resp, err := http.Get(*download)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("download %s: status %d, %v", f.Path, resp.StatusCode, err)
+			}
+			text := string(read)
+			content = &text
+		}
+		if f.Size != int64(len(*content)) {
+			t.Errorf("%s has size %d, want %d", f.Path, f.Size, len(*content))
+		}
+		contents[f.Path] = *content
 	}
 	return contents
 }
@@ -112,7 +150,7 @@ func TestSkillLifecycle(t *testing.T) {
 	// Front matter beyond the name and description is kept, since SKILL.md is
 	// stored as it was written.
 	written := "---\nname: haiku\ndescription: Write haiku.\nlicense: MIT\n---\nFive, seven, five.\n"
-	created, err := m.CreateSkill(ctx, newSkill(t, map[string]string{
+	created, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{
 		"haiku/SKILL.md":         written,
 		"haiku/examples/pond.md": "An old silent pond",
 	}))
@@ -126,7 +164,7 @@ func TestSkillLifecycle(t *testing.T) {
 		t.Fatalf("files of the created skill = %v", files)
 	}
 
-	if _, err := m.CreateSkill(ctx, newSkill(t, map[string]string{
+	if _, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{
 		"SKILL.md": "---\nname: haiku\ndescription: Again.\n---\nbody\n",
 	})); err == nil {
 		t.Error("a second skill named haiku was created")
@@ -168,13 +206,12 @@ func TestSkillLifecycle(t *testing.T) {
 		t.Error("a skill an agent uses was deleted")
 	}
 
-	// An upload over the skill changes it in place, given as files this time:
-	// one as text and one as an upload. The file left out is deleted.
+	// An upload over the skill changes it in place, given as files this
+	// time. The file left out is deleted.
 	skillText := "---\nname: haiku\ndescription: Write haiku about nature.\n---\nFive, seven, five syllables.\n"
-	frog := graphql.Upload{File: bytes.NewReader([]byte("A frog jumps in")), Filename: "frog.md"}
 	source := model.SkillSource{Files: graphql.OmittableOf([]*model.SkillSourceFile{
-		{Path: "haiku/SKILL.md", Text: graphql.OmittableOf(&skillText)},
-		{Path: "haiku/examples/frog.md", Upload: graphql.OmittableOf(&frog)},
+		putFile(t, r, "haiku/SKILL.md", skillText),
+		putFile(t, r, "haiku/examples/frog.md", "A frog jumps in"),
 	})}
 	updated, err := m.UpdateSkill(ctx, created.ID, model.UpdateSkill{Source: graphql.OmittableOf(&source)})
 	if err != nil {
@@ -210,8 +247,10 @@ func TestSkillLifecycle(t *testing.T) {
 }
 
 func TestASkillSourceIsAZipOrFilesButNotBoth(t *testing.T) {
+	r := skillTestResolver(t)
 	text := "---\nname: a\ndescription: b\n---\nbody\n"
-	archive := graphql.Upload{File: bytes.NewReader(nil)}
+	archive := pendingUpload(t, r, nil)
+	file := pendingUpload(t, r, []byte(text))
 
 	tests := []struct {
 		name   string
@@ -219,23 +258,23 @@ func TestASkillSourceIsAZipOrFilesButNotBoth(t *testing.T) {
 	}{
 		{"neither", model.SkillSource{}},
 		{"both", model.SkillSource{
-			Archive: graphql.OmittableOf(&archive),
-			Files:   graphql.OmittableOf([]*model.SkillSourceFile{{Path: "SKILL.md", Text: graphql.OmittableOf(&text)}}),
+			ArchiveUpload: graphql.OmittableOf(&archive),
+			Files:         graphql.OmittableOf([]*model.SkillSourceFile{{Path: "SKILL.md", ContentUpload: graphql.OmittableOf(&file)}}),
 		}},
 		{"a file with no content", model.SkillSource{
 			Files: graphql.OmittableOf([]*model.SkillSourceFile{{Path: "SKILL.md"}}),
 		}},
 		{"a file with text and an upload", model.SkillSource{
 			Files: graphql.OmittableOf([]*model.SkillSourceFile{{
-				Path:   "SKILL.md",
-				Text:   graphql.OmittableOf(&text),
-				Upload: graphql.OmittableOf(&archive),
+				Path:          "SKILL.md",
+				Text:          graphql.OmittableOf(&text),
+				ContentUpload: graphql.OmittableOf(&file),
 			}}),
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := readSkillSource(tt.source); err == nil || !strings.Contains(err.Error(), "exactly one") {
+			if _, err := r.readSkillSource(t.Context(), tt.source); err == nil || !strings.Contains(err.Error(), "exactly one") {
 				t.Errorf("err = %v", err)
 			}
 		})
@@ -256,7 +295,7 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 	}
 	defer done()
 
-	haiku, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
+	haiku, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,10 +304,10 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 	}
 
 	// The same folder again needs a name of its own.
-	if _, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": haikuSkillFile})); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if _, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{"SKILL.md": haikuSkillFile})); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("a second skill named haiku: err = %v", err)
 	}
-	acme := newSkill(t, map[string]string{"SKILL.md": haikuSkillFile})
+	acme := newSkill(t, r, map[string]string{"SKILL.md": haikuSkillFile})
 	acmeName := "acme-haiku"
 	acme.Name = graphql.OmittableOf(&acmeName)
 	acmeHaiku, err := m.CreateSkill(ctx, acme)
@@ -282,7 +321,7 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 	// A skill's own name is free text. Only the declared name is held to the
 	// rules of SKILL.md.
 	displayName := "Acme Haiku (Classic)"
-	display := newSkill(t, map[string]string{"SKILL.md": haikuSkillFile})
+	display := newSkill(t, r, map[string]string{"SKILL.md": haikuSkillFile})
 	display.Name = graphql.OmittableOf(&displayName)
 	displayed, err := m.CreateSkill(ctx, display)
 	if err != nil {
@@ -339,7 +378,7 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 
 	// A new folder can't make a skill declare a name another skill of the same
 	// agent declares.
-	forms, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": "---\nname: pdf-forms\ndescription: Fill in forms.\n---\nRead the form.\n"}))
+	forms, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{"SKILL.md": "---\nname: pdf-forms\ndescription: Fill in forms.\n---\nRead the form.\n"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +387,7 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	clash := skillArchive(t, map[string]string{"SKILL.md": haikuSkillFile})
+	clash := skillArchive(t, r, map[string]string{"SKILL.md": haikuSkillFile})
 	if _, err := m.UpdateSkill(ctx, forms.ID, model.UpdateSkill{Source: graphql.OmittableOf(&clash)}); err == nil || !strings.Contains(err.Error(), "can't declare the name") {
 		t.Errorf("pdf-forms declaring haiku: err = %v", err)
 	}
@@ -371,8 +410,11 @@ func TestSkillsWithTheSameDeclaredName(t *testing.T) {
 	}
 }
 
-func putText(path, text string) *model.SkillSourceFile {
-	return &model.SkillSourceFile{Path: path, Text: graphql.OmittableOf(&text)}
+// putFile is a file of a skill folder, given as an upload of content.
+func putFile(t *testing.T, r *Resolver, path, content string) *model.SkillSourceFile {
+	t.Helper()
+	upload := pendingUpload(t, r, []byte(content))
+	return &model.SkillSourceFile{Path: path, ContentUpload: graphql.OmittableOf(&upload)}
 }
 
 func editFiles(put []*model.SkillSourceFile, remove []string) model.EditSkillFiles {
@@ -396,7 +438,7 @@ func TestEditSkillFiles(t *testing.T) {
 	}
 	defer done()
 
-	haiku, err := m.CreateSkill(ctx, newSkill(t, map[string]string{
+	haiku, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{
 		"haiku/SKILL.md":          haikuSkillFile,
 		"haiku/examples/pond.md":  "An old silent pond",
 		"haiku/examples/frog.md":  "A frog jumps in",
@@ -410,10 +452,9 @@ func TestEditSkillFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upload := graphql.Upload{File: bytes.NewReader([]byte("Splash! Silence again."))}
 	edited, err := m.EditSkillFiles(ctx, haiku.ID, editFiles([]*model.SkillSourceFile{
-		putText("./examples/pond.md", "An old silent pond..."),
-		{Path: "examples/splash.md", Upload: graphql.OmittableOf(&upload)},
+		putFile(t, r, "./examples/pond.md", "An old silent pond..."),
+		putFile(t, r, "examples/splash.md", "Splash! Silence again."),
 	}, []string{"examples/frog.md"}))
 	if err != nil {
 		t.Fatal(err)
@@ -453,7 +494,7 @@ func TestEditSkillFiles(t *testing.T) {
 	// Putting SKILL.md changes what the skill declares.
 	newSkillFile := "---\nname: haiku\ndescription: Write haiku about nature.\n---\nFive, seven, five syllables.\n"
 	edited, err = m.EditSkillFiles(ctx, haiku.ID, editFiles([]*model.SkillSourceFile{
-		putText("SKILL.md", newSkillFile),
+		putFile(t, r, "SKILL.md", newSkillFile),
 	}, nil))
 	if err != nil {
 		t.Fatal(err)
@@ -475,11 +516,11 @@ func TestEditSkillFilesRefuses(t *testing.T) {
 	}
 	defer done()
 
-	haiku, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
+	haiku, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	forms, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": "---\nname: pdf-forms\ndescription: Fill in forms.\n---\nRead the form.\n"}))
+	forms, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{"SKILL.md": "---\nname: pdf-forms\ndescription: Fill in forms.\n---\nRead the form.\n"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,14 +541,14 @@ func TestEditSkillFilesRefuses(t *testing.T) {
 	}{
 		{"removing SKILL.md", editFiles(nil, []string{"SKILL.md"}), "can't be removed"},
 		{"removing a missing file", editFiles(nil, []string{"missing.md"}), "no file missing.md"},
-		{"putting a path twice", editFiles([]*model.SkillSourceFile{putText("a.md", "1"), putText("./a.md", "2")}, nil), "put twice"},
-		{"putting and removing a path", editFiles([]*model.SkillSourceFile{putText("pond.md", "x")}, []string{"pond.md"}), "both put and removed"},
-		{"a script", editFiles([]*model.SkillSourceFile{putText("scripts/run.sh", "echo hi")}, nil), "scripts are not supported"},
-		{"a binary file", editFiles([]*model.SkillSourceFile{putText("logo.png", "\x89PNG\x00")}, nil), "not a text file"},
-		{"an unsafe path", editFiles([]*model.SkillSourceFile{putText("../evil.md", "x")}, nil), "unsafe path"},
-		{"a broken SKILL.md", editFiles([]*model.SkillSourceFile{putText("SKILL.md", "no front matter")}, nil), "front matter"},
+		{"putting a path twice", editFiles([]*model.SkillSourceFile{putFile(t, r, "a.md", "1"), putFile(t, r, "./a.md", "2")}, nil), "put twice"},
+		{"putting and removing a path", editFiles([]*model.SkillSourceFile{putFile(t, r, "pond.md", "x")}, []string{"pond.md"}), "both put and removed"},
+		{"a script", editFiles([]*model.SkillSourceFile{putFile(t, r, "scripts/run.sh", "echo hi")}, nil), "scripts are not supported"},
+		{"a binary file", editFiles([]*model.SkillSourceFile{putFile(t, r, "logo.png", "\x89PNG\x00")}, nil), "not a text file"},
+		{"an unsafe path", editFiles([]*model.SkillSourceFile{putFile(t, r, "../evil.md", "x")}, nil), "unsafe path"},
+		{"a broken SKILL.md", editFiles([]*model.SkillSourceFile{putFile(t, r, "SKILL.md", "no front matter")}, nil), "front matter"},
 		{"a declared name another skill of the agent has", editFiles([]*model.SkillSourceFile{
-			putText("SKILL.md", "---\nname: pdf-forms\ndescription: d\n---\nbody\n"),
+			putFile(t, r, "SKILL.md", "---\nname: pdf-forms\ndescription: d\n---\nbody\n"),
 		}, nil), "can't declare the name"},
 	}
 	for _, tt := range tests {
@@ -541,8 +582,8 @@ func TestSkillFilesInTheBlobStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobBackend.Close() })
+	useBlobBackend(r, blobBackend, 8)
 	queue := configuration.NewBlobQueries(r.db)
-	r.blobs = blob.NewStore(r.db, queue, blobBackend, 8)
 
 	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
 	if err != nil {
@@ -558,7 +599,7 @@ func TestSkillFilesInTheBlobStore(t *testing.T) {
 		return len(pending)
 	}
 
-	haiku, err := m.CreateSkill(ctx, newSkill(t, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
+	haiku, err := m.CreateSkill(ctx, newSkill(t, r, map[string]string{"SKILL.md": haikuSkillFile, "pond.md": "An old silent pond"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +617,7 @@ func TestSkillFilesInTheBlobStore(t *testing.T) {
 		t.Errorf("files of the copy = %v", files)
 	}
 
-	edited, err := m.EditSkillFiles(ctx, copied.ID, editFiles([]*model.SkillSourceFile{putText("pond.md", "A frog jumps in")}, nil))
+	edited, err := m.EditSkillFiles(ctx, copied.ID, editFiles([]*model.SkillSourceFile{putFile(t, r, "pond.md", "A frog jumps in")}, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -585,5 +626,40 @@ func TestSkillFilesInTheBlobStore(t *testing.T) {
 	}
 	if files := skillFileContents(ctx, t, r, edited); files["pond.md"] != "A frog jumps in" || files["SKILL.md"] != haikuSkillFile {
 		t.Errorf("files after the edit = %v", files)
+	}
+}
+
+// An edit counts the files it keeps toward the most a skill may hold, but not
+// the files it replaces or removes.
+func TestAnEditCountsTheFilesItKeeps(t *testing.T) {
+	r := skillTestResolver(t)
+	m := r.Mutation()
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	// Whole files up to the most a skill may hold, less one byte.
+	files := map[string]string{"SKILL.md": haikuSkillFile}
+	room := skill.MaxContentSize - len(haikuSkillFile) - 1
+	for i := 0; room > 0; i++ {
+		size := min(room, skill.MaxFileSize)
+		files[fmt.Sprintf("part%d.md", i)] = strings.Repeat("a", size)
+		room -= size
+	}
+	created, err := m.CreateSkill(ctx, newSkill(t, r, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	two := "ab"
+	if _, err := m.EditSkillFiles(ctx, created.ID, editFiles([]*model.SkillSourceFile{putFile(t, r, "more.md", two)}, nil)); err == nil {
+		t.Error("a full skill took another file")
+	}
+	if _, err := m.EditSkillFiles(ctx, created.ID, editFiles([]*model.SkillSourceFile{putFile(t, r, "part0.md", two)}, nil)); err != nil {
+		t.Errorf("replacing a large file: %v", err)
+	}
+	if _, err := m.EditSkillFiles(ctx, created.ID, editFiles([]*model.SkillSourceFile{putFile(t, r, "more.md", two)}, nil)); err != nil {
+		t.Errorf("adding a file once there is room: %v", err)
 	}
 }

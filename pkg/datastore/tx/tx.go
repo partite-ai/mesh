@@ -159,6 +159,18 @@ func (p *DB) TransactionCtx(ctx context.Context, opts *Opts) (context.Context, f
 		}, nil
 }
 
+// CallAfterCommit calls callback once the transaction of ctx commits. A nested
+// transaction's callback waits for the outermost transaction to commit. It
+// fails when ctx has no transaction.
+func (p *DB) CallAfterCommit(ctx context.Context, callback func()) error {
+	txi, ok := ctx.Value(p).(*txInfo)
+	if !ok {
+		return fmt.Errorf("no transaction to call back after")
+	}
+	txi.CallAfterCommit(callback)
+	return nil
+}
+
 // CallAfterRollback calls callback if the transaction of ctx ends without
 // committing, or a nested transaction it is in rolls back. It fails when ctx
 // has no transaction.

@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 
+	"github.com/partite-ai/mesh/pkg/artifactcache"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -22,7 +24,7 @@ import (
 type WebhookDestinationResolver struct {
 	rsc            *remoteStoreClient
 	db             *tx.DB
-	cache          BlobCache
+	artifacts      *artifactcache.Cache
 	credentials    credential.Service
 	webhookRuntime *webhook.Runtime
 	webhookLimiter webhook.Limiter
@@ -30,14 +32,14 @@ type WebhookDestinationResolver struct {
 
 // NewWebhookDestinationResolver returns a resolver that reads webhook
 // destinations from the cloud. A webhook's conversation and request are
-// written to db, the mesh's own database. Handler code is fetched through
-// blobCache, which may be nil. Handler secrets are read through credentials.
+// written to db, the mesh's own database. Handler code is fetched into the
+// artifact cache. Handler secrets are read through credentials.
 func NewWebhookDestinationResolver(
 	serverURL *url.URL,
 	apiToken string,
 	configCache *ConfigCache,
 	db *tx.DB,
-	blobCache BlobCache,
+	artifacts *artifactcache.Cache,
 	credentials credential.Service,
 	webhookRuntime *webhook.Runtime,
 	webhookLimiter webhook.Limiter,
@@ -49,7 +51,7 @@ func NewWebhookDestinationResolver(
 			cache:    configCache,
 		},
 		db:             db,
-		cache:          blobCache,
+		artifacts:      artifacts,
 		credentials:    credentials,
 		webhookRuntime: webhookRuntime,
 		webhookLimiter: webhookLimiter,
@@ -81,8 +83,14 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
 			Type:       configuration.WebhookHandlerType(webhookInfo.HandlerType),
 			CodeSHA256: webhookInfo.HandlerArtifactSHA256,
-			LoadCode: func(ctx context.Context) ([]byte, error) {
-				return fetchArtifactBytes(ctx, r.rsc, r.cache, codePath, webhookInfo.HandlerArtifactSHA256)
+			OpenCode: func(ctx context.Context) (io.ReadCloser, error) {
+				file, err := r.artifacts.Open(ctx, webhookInfo.HandlerArtifactSHA256, func(ctx context.Context) (io.ReadCloser, error) {
+					return r.rsc.Download(ctx, requestInfo{Path: codePath})
+				})
+				if err != nil {
+					return nil, fmt.Errorf("fetch webhook handler code: %w", err)
+				}
+				return file, nil
 			},
 			Config:  webhookInfo.HandlerConfig,
 			Secrets: secrets,

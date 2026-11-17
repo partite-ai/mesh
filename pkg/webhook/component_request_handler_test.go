@@ -1,11 +1,13 @@
 package webhook
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,9 +67,15 @@ func newTestRuntime(t *testing.T) *Runtime {
 	return rt
 }
 
-// codeLoader returns a HandlerCode.LoadCode that reads code.
-func codeLoader(code []byte) func(context.Context) ([]byte, error) {
-	return func(context.Context) ([]byte, error) { return code, nil }
+// codeOpener returns a HandlerCode.OpenCode that opens code.
+func codeOpener(code []byte) func(context.Context) (io.ReadCloser, error) {
+	return func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(code)), nil }
+}
+
+// codeSHA256 is the digest a handler's code is kept under.
+func codeSHA256(code []byte) string {
+	sum := sha256.Sum256(code)
+	return hex.EncodeToString(sum[:])
 }
 
 func sign(secret, body string) string {
@@ -100,8 +108,8 @@ func TestJavaScriptHandler(t *testing.T) {
 	code := []byte(githubStyleJS)
 	rh := rt.NewRequestHandler(&HandlerCode{
 		Type:       configuration.WebhookHandlerTypeJavaScript,
-		LoadCode:   codeLoader(code),
-		CodeSHA256: CodeSHA256(code),
+		OpenCode:   codeOpener(code),
+		CodeSHA256: codeSHA256(code),
 		Config:     map[string]string{"source": "github"},
 		Secrets:    map[string]string{"secret": "s3cret"},
 	}, NewMemoryBudget(1024))
@@ -151,8 +159,8 @@ func TestJavaScriptHandlerThrows(t *testing.T) {
 	code := []byte(`export function handle() { throw new Error("boom"); }`)
 	rh := rt.NewRequestHandler(&HandlerCode{
 		Type:       configuration.WebhookHandlerTypeJavaScript,
-		LoadCode:   codeLoader(code),
-		CodeSHA256: CodeSHA256(code),
+		OpenCode:   codeOpener(code),
+		CodeSHA256: codeSHA256(code),
 	}, NewMemoryBudget(1024))
 	rec, input := serve(t, rh, `{}`, nil)
 	if rec.Code != http.StatusInternalServerError {
@@ -167,17 +175,39 @@ func TestValidateHandlerCode(t *testing.T) {
 	rt := newTestRuntime(t)
 	ctx := context.Background()
 
-	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, []byte(githubStyleJS)); err != nil {
+	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, strings.NewReader(githubStyleJS)); err != nil {
 		t.Errorf("valid script: %v", err)
 	}
-	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, []byte(`export function handle( {`)); err == nil {
+	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, strings.NewReader(`export function handle( {`)); err == nil {
 		t.Error("script with a syntax error passed validation")
 	}
-	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, []byte(`export const x = 1;`)); err == nil {
+	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, strings.NewReader(`export const x = 1;`)); err == nil {
 		t.Error("script without handle passed validation")
 	}
-	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeWasmComponent, []byte("not wasm")); err == nil {
+	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeWasmComponent, strings.NewReader("not wasm")); err == nil {
 		t.Error("invalid component passed validation")
+	}
+}
+
+// Code that can run has been read to the end, so a caller can hash it as it
+// is checked.
+func TestValidatedCodeIsReadToTheEnd(t *testing.T) {
+	rt := newTestRuntime(t)
+	component, err := os.ReadFile("testdata/rust-handler.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for handlerType, code := range map[configuration.WebhookHandlerType][]byte{
+		configuration.WebhookHandlerTypeJavaScript:    []byte(githubStyleJS),
+		configuration.WebhookHandlerTypeWasmComponent: component,
+	} {
+		content := bytes.NewReader(code)
+		if err := rt.ValidateHandlerCode(t.Context(), handlerType, content); err != nil {
+			t.Fatalf("%s: %v", handlerType, err)
+		}
+		if content.Len() != 0 {
+			t.Errorf("%s: %d bytes were left unread", handlerType, content.Len())
+		}
 	}
 }
 
@@ -209,7 +239,7 @@ export function handle(request) {
   }));
   console.log("logged", { ok: true });
 }`
-	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, LoadCode: codeLoader([]byte(code)), CodeSHA256: CodeSHA256([]byte(code))}, NewMemoryBudget(1024))
+	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, OpenCode: codeOpener([]byte(code)), CodeSHA256: codeSHA256([]byte(code))}, NewMemoryBudget(1024))
 	rec, input := serve(t, rh, `{}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
@@ -254,7 +284,7 @@ export function handle(request) {
 func TestJavaScriptLoadError(t *testing.T) {
 	rt := newTestRuntime(t)
 	code := "function f() { null.x }\nf();\nexport function handle() {}"
-	err := rt.ValidateHandlerCode(context.Background(), configuration.WebhookHandlerTypeJavaScript, []byte(code))
+	err := rt.ValidateHandlerCode(context.Background(), configuration.WebhookHandlerTypeJavaScript, strings.NewReader(code))
 	if err == nil {
 		t.Fatal("script that throws while loading passed validation")
 	}
@@ -271,13 +301,13 @@ func TestWasmComponentHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.ValidateHandlerCode(context.Background(), configuration.WebhookHandlerTypeWasmComponent, code); err != nil {
+	if err := rt.ValidateHandlerCode(context.Background(), configuration.WebhookHandlerTypeWasmComponent, bytes.NewReader(code)); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	rh := rt.NewRequestHandler(&HandlerCode{
 		Type:       configuration.WebhookHandlerTypeWasmComponent,
-		LoadCode:   codeLoader(code),
-		CodeSHA256: CodeSHA256(code),
+		OpenCode:   codeOpener(code),
+		CodeSHA256: codeSHA256(code),
 		Config:     map[string]string{"token": "t1"},
 	}, NewMemoryBudget(1024))
 

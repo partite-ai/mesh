@@ -24,6 +24,10 @@ const (
 
 	// MaxContentSize is the most a skill may hold, counting every file.
 	MaxContentSize = 10 << 20
+	// MaxFileSize is the most one file of a skill may hold. It is also the
+	// most of a file an agent is given, for a file stored before there was
+	// this limit.
+	MaxFileSize = 256 << 10
 )
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -108,8 +112,8 @@ func ParseFiles(files []SourceFile) (Definition, error) {
 		if total > MaxContentSize {
 			return Definition{}, errTooLarge
 		}
-		if !utf8.Valid(f.Content) || bytes.IndexByte(f.Content, 0) >= 0 {
-			return Definition{}, fmt.Errorf("%s is not a text file; skills can only hold text files", clean)
+		if err := checkFile(clean, f.Content); err != nil {
+			return Definition{}, err
 		}
 		contents[clean] = string(f.Content)
 	}
@@ -125,8 +129,8 @@ func ParseFiles(files []SourceFile) (Definition, error) {
 		if rel == name && root != "" {
 			return Definition{}, fmt.Errorf("%s is outside the skill folder %s", name, strings.TrimSuffix(root, "/"))
 		}
-		if rel == "scripts" || strings.HasPrefix(rel, "scripts/") {
-			return Definition{}, fmt.Errorf("the skill has a scripts folder; skills with scripts are not supported")
+		if isScript(rel) {
+			return Definition{}, errScripts
 		}
 		if rel == SkillFileName {
 			d.Name, d.Description, d.Instructions, err = parseSkillFile(content)
@@ -139,6 +143,75 @@ func ParseFiles(files []SourceFile) (Definition, error) {
 	slices.SortFunc(d.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
 	return d, nil
+}
+
+// ParseEdit reads the files an edit puts into a skill folder, by the same rules
+// as [ParseFiles]. keptSize is the size of the files the edit keeps, so the
+// folder it leaves is no larger than [MaxContentSize]. The paths are clean, and
+// relative to the folder. The name, description and instructions are read when
+// the edit puts SKILL.md.
+func ParseEdit(put map[string][]byte, keptSize int64) (Definition, error) {
+	total := keptSize
+	var d Definition
+	for p, content := range put {
+		total += int64(len(content))
+		if total > MaxContentSize {
+			return Definition{}, errTooLarge
+		}
+		if err := checkFile(p, content); err != nil {
+			return Definition{}, err
+		}
+		if isScript(p) {
+			return Definition{}, errScripts
+		}
+		if p == SkillFileName {
+			var err error
+			d.Name, d.Description, d.Instructions, err = parseSkillFile(string(content))
+			if err != nil {
+				return Definition{}, err
+			}
+		}
+		d.Files = append(d.Files, File{Path: p, Content: string(content)})
+	}
+	slices.SortFunc(d.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return d, nil
+}
+
+var errScripts = fmt.Errorf("the skill has a scripts folder; skills with scripts are not supported")
+
+func isScript(rel string) bool {
+	return rel == "scripts" || strings.HasPrefix(rel, "scripts/")
+}
+
+// checkFile refuses a file that is too large or isn't text.
+func checkFile(p string, content []byte) error {
+	if len(content) > MaxFileSize {
+		return fmt.Errorf("%s is larger than %d KiB, the most a skill file may hold", p, MaxFileSize>>10)
+	}
+	if !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 {
+		return fmt.Errorf("%s is not a text file; skills can only hold text files", p)
+	}
+	return nil
+}
+
+// ReadFileStart reads at most the first MaxFileSize bytes of a file, cut
+// back to the start of a character when the limit falls inside one.
+func ReadFileStart(r io.Reader) (string, error) {
+	content, err := io.ReadAll(io.LimitReader(r, MaxFileSize))
+	if err != nil {
+		return "", err
+	}
+	if len(content) == MaxFileSize {
+		end := len(content)
+		for end > 0 && !utf8.RuneStart(content[end-1]) {
+			end--
+		}
+		// content[end-1] starts the last character; keep it if it is whole.
+		if end > 0 && !utf8.FullRune(content[end-1:]) {
+			content = content[:end-1]
+		}
+	}
+	return string(content), nil
 }
 
 // CleanSourcePath is an uploaded path as the skill keeps it, such as

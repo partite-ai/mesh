@@ -355,6 +355,13 @@ type ComplexityRoot struct {
 		Type       func(childComplexity int) int
 	}
 
+	ContentUpload struct {
+		ExpiresAt func(childComplexity int) int
+		Headers   func(childComplexity int) int
+		ID        func(childComplexity int) int
+		URL       func(childComplexity int) int
+	}
+
 	ConversationHistoryPart struct {
 		Turns func(childComplexity int) int
 	}
@@ -429,6 +436,11 @@ type ComplexityRoot struct {
 	EmbeddingProfileSummaryEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	HTTPHeader struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
 	}
 
 	HttpMcpTransport struct {
@@ -1237,6 +1249,7 @@ type ComplexityRoot struct {
 		CreateModelSet                   func(childComplexity int, input model.NewModelSet) int
 		CreateRoute                      func(childComplexity int, input model.NewRoute) int
 		CreateSkill                      func(childComplexity int, input model.NewSkill) int
+		CreateUpload                     func(childComplexity int, size int, sha256 *string) int
 		CreateWebhookDestination         func(childComplexity int, input model.NewWebhookDestination) int
 		CreateWorkspace                  func(childComplexity int, input model.NewWorkspace) int
 		CreateWorkspaceFileUpload        func(childComplexity int, workspaceID common.EntityID[configuration.Workspace], conversationID *string, folder string, name string) int
@@ -1320,7 +1333,7 @@ type ComplexityRoot struct {
 		UpdateRoute                      func(childComplexity int, routeID common.EntityID[configuration.Route], input model.UpdateRoute) int
 		UpdateSkill                      func(childComplexity int, skillID common.EntityID[configuration.Skill], input model.UpdateSkill) int
 		UpdateWebhookDestination         func(childComplexity int, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) int
-		UploadParticleArtifact           func(childComplexity int, bytes graphql.Upload) int
+		UploadParticleArtifact           func(childComplexity int, bytes *graphql.Upload, upload *string) int
 		UploadWorkspaceFile              func(childComplexity int, id common.EntityID[configuration.Workspace], conversationID *string, folder string, name string, bytes graphql.Upload) int
 	}
 
@@ -1372,6 +1385,7 @@ type ComplexityRoot struct {
 		CreatedAt      func(childComplexity int) int
 		Credentials    func(childComplexity int) int
 		Description    func(childComplexity int) int
+		DownloadURL    func(childComplexity int) int
 		ID             func(childComplexity int) int
 		Name           func(childComplexity int) int
 		Tools          func(childComplexity int) int
@@ -1636,10 +1650,11 @@ type ComplexityRoot struct {
 	}
 
 	SkillFile struct {
-		Content func(childComplexity int) int
-		ID      func(childComplexity int) int
-		Path    func(childComplexity int) int
-		Size    func(childComplexity int) int
+		Content     func(childComplexity int) int
+		DownloadURL func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Path        func(childComplexity int) int
+		Size        func(childComplexity int) int
 	}
 
 	ToolDefinitionPart struct {
@@ -1786,9 +1801,10 @@ type ComplexityRoot struct {
 	}
 
 	WebhookHandlerCode struct {
-		SHA256 func(childComplexity int) int
-		Script func(childComplexity int) int
-		Size   func(childComplexity int) int
+		DownloadURL func(childComplexity int) int
+		SHA256      func(childComplexity int) int
+		Script      func(childComplexity int) int
+		Size        func(childComplexity int) int
 	}
 
 	Workspace struct {
@@ -3048,6 +3064,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ClientTaskUIForm.Type(childComplexity), true
 
+	case "ContentUpload.expiresAt":
+		if e.ComplexityRoot.ContentUpload.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContentUpload.ExpiresAt(childComplexity), true
+
+	case "ContentUpload.headers":
+		if e.ComplexityRoot.ContentUpload.Headers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContentUpload.Headers(childComplexity), true
+
+	case "ContentUpload.id":
+		if e.ComplexityRoot.ContentUpload.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContentUpload.ID(childComplexity), true
+
+	case "ContentUpload.url":
+		if e.ComplexityRoot.ContentUpload.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContentUpload.URL(childComplexity), true
+
 	case "ConversationHistoryPart.turns":
 		if e.ComplexityRoot.ConversationHistoryPart.Turns == nil {
 			break
@@ -3327,6 +3371,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.EmbeddingProfileSummaryEdge.Node(childComplexity), true
+
+	case "HTTPHeader.name":
+		if e.ComplexityRoot.HTTPHeader.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.HTTPHeader.Name(childComplexity), true
+
+	case "HTTPHeader.value":
+		if e.ComplexityRoot.HTTPHeader.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.HTTPHeader.Value(childComplexity), true
 
 	case "HttpMcpTransport.authFlow":
 		if e.ComplexityRoot.HttpMcpTransport.AuthFlow == nil {
@@ -7086,6 +7144,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.CreateSkill(childComplexity, args["input"].(model.NewSkill)), true
 
+	case "Mutation.createUpload":
+		if e.ComplexityRoot.Mutation.CreateUpload == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createUpload_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateUpload(childComplexity, args["size"].(int), args["sha256"].(*string)), true
+
 	case "Mutation.createWebhookDestination":
 		if e.ComplexityRoot.Mutation.CreateWebhookDestination == nil {
 			break
@@ -8092,7 +8162,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.UploadParticleArtifact(childComplexity, args["bytes"].(graphql.Upload)), true
+		return e.ComplexityRoot.Mutation.UploadParticleArtifact(childComplexity, args["bytes"].(*graphql.Upload), args["upload"].(*string)), true
 
 	case "Mutation.uploadWorkspaceFile":
 		if e.ComplexityRoot.Mutation.UploadWorkspaceFile == nil {
@@ -8287,6 +8357,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ParticleArtifact.Description(childComplexity), true
+
+	case "ParticleArtifact.downloadURL":
+		if e.ComplexityRoot.ParticleArtifact.DownloadURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ParticleArtifact.DownloadURL(childComplexity), true
 
 	case "ParticleArtifact.id":
 		if e.ComplexityRoot.ParticleArtifact.ID == nil {
@@ -9925,6 +10002,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SkillFile.Content(childComplexity), true
 
+	case "SkillFile.downloadURL":
+		if e.ComplexityRoot.SkillFile.DownloadURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkillFile.DownloadURL(childComplexity), true
+
 	case "SkillFile.id":
 		if e.ComplexityRoot.SkillFile.ID == nil {
 			break
@@ -10589,6 +10673,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WebhookHandler.Type(childComplexity), true
+
+	case "WebhookHandlerCode.downloadURL":
+		if e.ComplexityRoot.WebhookHandlerCode.DownloadURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCode.DownloadURL(childComplexity), true
 
 	case "WebhookHandlerCode.sha256":
 		if e.ComplexityRoot.WebhookHandlerCode.SHA256 == nil {
@@ -12077,9 +12168,16 @@ type WebhookHandlerCode
   "The SHA-256 of the code, in hex."
   sha256: String!
   """
-  The script, for JAVASCRIPT. Null for WASM_COMPONENT, whose code is binary.
+  The script, for JAVASCRIPT, when it is 64 KiB or less. Null for
+  WASM_COMPONENT, whose code is binary, and for a larger script: read that
+  from downloadURL.
   """
   script: String
+  """
+  A short-lived URL to GET the code from: for WASM_COMPONENT, and for a script
+  larger than 64 KiB. Null for a smaller script.
+  """
+  downloadURL: String
 }
 
 type WebhookDestinationsConnection {
@@ -13397,23 +13495,30 @@ input UpdateSkill {
 }
 
 """
-A skill folder, as a zip or as its files. Give exactly one of archive and files.
+A skill folder, as a zip or as its files. Give exactly one of archive,
+archiveUpload and files. A skill holds at most 10 MiB, and each file at most
+256 KiB.
 """
 input SkillSource {
   "A zip of the skill folder."
-  archive: Upload
+  archive: Upload @deprecated(reason: "Use archiveUpload.")
+  "The id of an upload holding a zip of the skill folder."
+  archiveUpload: ID
   "The files of the skill folder."
   files: [SkillSourceFile!]
 }
 
 """
-One file of a skill folder. Give exactly one of text and upload.
+One file of a skill folder. Give exactly one of text, upload and contentUpload.
 """
 input SkillSourceFile {
   "The path of the file in the folder, such as pdf-forms/reference/fields.md."
   path: String!
-  text: String
-  upload: Upload
+  "The file as text, of at most 64 KiB."
+  text: String @deprecated(reason: "Use contentUpload.")
+  upload: Upload @deprecated(reason: "Use contentUpload.")
+  "The id of an upload holding the file."
+  contentUpload: ID
 }
 
 input NewSkillAgentAssociation {
@@ -13694,8 +13799,15 @@ type CreateApiKeyResult {
 
 input WebhookHandlerCreateInput {
   type: WebhookHandlerType!
-  "A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT."
-  code: Upload!
+  """
+  A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT. Give
+  exactly one of code, codeUpload and script.
+  """
+  code: Upload @deprecated(reason: "Use codeUpload.")
+  "The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB."
+  codeUpload: ID
+  "The script of a JAVASCRIPT handler, as text of at most 64 KiB."
+  script: String @deprecated(reason: "Use codeUpload.")
   config: JSON
   """
   Values the handler reads with secrets.get, such as a signing key, as a map
@@ -13706,8 +13818,15 @@ input WebhookHandlerCreateInput {
 
 input WebhookHandlerUpdateInput {
   type: WebhookHandlerType
-  "Required when type changes."
-  code: Upload
+  """
+  New code, given as at most one of code, codeUpload and script. Required
+  when type changes.
+  """
+  code: Upload @deprecated(reason: "Use codeUpload.")
+  "The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB."
+  codeUpload: ID
+  "The script of a JAVASCRIPT handler, as text of at most 64 KiB."
+  script: String @deprecated(reason: "Use codeUpload.")
   config: JSON
   """
   Changes the handler's secrets by name, as a map of name to string or null.
@@ -14271,8 +14390,22 @@ type Mutation {
   updateModelSet(id: ModelSetID!, input: UpdateModelSet!): ModelSet!
   deleteModelSets(modelSetIDs: [ModelSetID!]!): DeleteResults!
 
-  "Upload a .particle tarball. Returns the parsed artifact with manifest details. The artifact is not yet attached to any install."
-  uploadParticleArtifact(bytes: Upload!): ParticleArtifact!
+  """
+  Make an upload: a URL to send content to, and an id that a mutation such as
+  uploadParticleArtifact takes in place of the content. size is the length
+  of the content in bytes, at most 256 MiB; the mutation that takes the
+  upload refuses content larger than it allows. sha256, its digest in
+  lowercase hex, is optional; when given, content with another digest is
+  refused.
+  """
+  createUpload(size: Int!, sha256: String): ContentUpload! @noTransaction
+
+  """
+  Store a .particle tarball of at most 256 MiB, given as exactly one of bytes
+  and upload, the id of an upload holding it. Returns the parsed artifact
+  with manifest details. The artifact is not yet attached to any install.
+  """
+  uploadParticleArtifact(bytes: Upload @deprecated(reason: "Use upload."), upload: ID): ParticleArtifact! @preparedOperation
 
   "Create a new installed particle backed by the given artifact. Captures credentials inline if the artifact's manifest declares the credentials capability."
   createInstalledParticle(
@@ -14371,7 +14504,7 @@ type Mutation {
     folder: String!
     name: String!
     bytes: Upload!
-  ): OperationResult! @noTransaction
+  ): OperationResult! @noTransaction @deprecated(reason: "Use createWorkspaceFileUpload.")
 
   """
   Mint a short-lived URL that makes one workspace file from the bytes PUT
@@ -14567,6 +14700,8 @@ type ParticleArtifact
   tools: [ParticleTool!]!
   "SHA-256 hex digest of the uploaded .particle file."
   sha256: String! @goField(name: "ArtifactSHA256")
+  "A short-lived URL to GET the .particle file from."
+  downloadURL: String!
   createdAt: Time!
 }
 
@@ -14724,6 +14859,30 @@ type WorkspaceFileDownload {
 }
 
 """
+Where to send the bytes of an upload. Once they are sent, the upload's id is
+given in place of the bytes to the mutation that uses them, such as
+uploadParticleArtifact. An upload no mutation uses is deleted after a day.
+"""
+type ContentUpload {
+  "The upload's id, given to the mutation that uses it."
+  id: ID!
+  """
+  PUT exactly the size of bytes asked for here, with headers. The URL carries
+  its own authorization, so anyone holding it can upload until it expires.
+  """
+  url: String!
+  "Headers the PUT must send, besides Content-Length."
+  headers: [HTTPHeader!]!
+  "When the URL stops working."
+  expiresAt: Time!
+}
+
+type HTTPHeader {
+  name: String!
+  value: String!
+}
+
+"""
 A time-limited, unguessable URL for uploading one workspace file.
 """
 type WorkspaceFileUpload {
@@ -14853,8 +15012,17 @@ type SkillFile
   path: String!
   "The length of the content in bytes."
   size: Int!
-  "Read only when asked for, so listing files does not read their content."
-  content: String! @goField(forceResolver: true)
+  """
+  The content, when it is 64 KiB or less; null for a larger file, which is read
+  from downloadURL. Read only when asked for, so listing files does not read
+  their content.
+  """
+  content: String @goField(forceResolver: true)
+  """
+  A short-lived URL to GET the content from, when it is larger than 64 KiB.
+  Null for a smaller file.
+  """
+  downloadURL: String @goField(forceResolver: true)
 }
 
 type SkillAgentAssociation
@@ -17298,6 +17466,20 @@ func (ec *executionContext) childFields_ClientTaskUIForm(ctx context.Context, fi
 	return nil, fmt.Errorf("no field named %q was found under type ClientTaskUIForm", field.Name)
 }
 
+func (ec *executionContext) childFields_ContentUpload(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ContentUpload_id(ctx, field)
+	case "url":
+		return ec.fieldContext_ContentUpload_url(ctx, field)
+	case "headers":
+		return ec.fieldContext_ContentUpload_headers(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_ContentUpload_expiresAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ContentUpload", field.Name)
+}
+
 func (ec *executionContext) childFields_ConversationHistoryPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "turns":
@@ -17448,6 +17630,16 @@ func (ec *executionContext) childFields_EmbeddingProfileSummaryEdge(ctx context.
 		return ec.fieldContext_EmbeddingProfileSummaryEdge_cursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EmbeddingProfileSummaryEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_HTTPHeader(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_HTTPHeader_name(ctx, field)
+	case "value":
+		return ec.fieldContext_HTTPHeader_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type HTTPHeader", field.Name)
 }
 
 func (ec *executionContext) childFields_HttpMcpTransport(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -19016,6 +19208,8 @@ func (ec *executionContext) childFields_ParticleArtifact(ctx context.Context, fi
 		return ec.fieldContext_ParticleArtifact_tools(ctx, field)
 	case "sha256":
 		return ec.fieldContext_ParticleArtifact_sha256(ctx, field)
+	case "downloadURL":
+		return ec.fieldContext_ParticleArtifact_downloadURL(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_ParticleArtifact_createdAt(ctx, field)
 	}
@@ -19392,6 +19586,8 @@ func (ec *executionContext) childFields_SkillFile(ctx context.Context, field gra
 		return ec.fieldContext_SkillFile_size(ctx, field)
 	case "content":
 		return ec.fieldContext_SkillFile_content(ctx, field)
+	case "downloadURL":
+		return ec.fieldContext_SkillFile_downloadURL(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SkillFile", field.Name)
 }
@@ -19690,6 +19886,8 @@ func (ec *executionContext) childFields_WebhookHandlerCode(ctx context.Context, 
 		return ec.fieldContext_WebhookHandlerCode_sha256(ctx, field)
 	case "script":
 		return ec.fieldContext_WebhookHandlerCode_script(ctx, field)
+	case "downloadURL":
+		return ec.fieldContext_WebhookHandlerCode_downloadURL(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WebhookHandlerCode", field.Name)
 }

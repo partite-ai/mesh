@@ -25,6 +25,15 @@ import (
 	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 )
 
+// maxContentFieldSize is the most content a field such as SkillFile.content
+// returns, or an input such as SkillSourceFile.text takes. Larger content is
+// read from the field's downloadURL, and given as an upload.
+const maxContentFieldSize = 64 << 10
+
+// maxUploadSize is the most an upload holds: the most any mutation that takes
+// an upload allows, a particle artifact's.
+const maxUploadSize = particle.MaxArtifactSize
+
 type Resolver struct {
 	db                                              *tx.DB
 	agentVersionQueries                             configuration.AgentVersionQueries

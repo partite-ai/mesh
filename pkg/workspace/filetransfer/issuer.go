@@ -13,26 +13,25 @@
 // There are two ways to produce a download link. When the backing fs.File
 // implements filestore.DownloadLinker, the backend mints the URL itself —
 // an S3-backed file returns a presigned URL, and the bytes never transit
-// this process. Otherwise Issuer records a Grant and returns a URL
-// pointing at the download handler in filestore/filetransfer, which this
-// package's grant stores plug into. An upload link is always a Grant
-// redeemed by the upload handler there, so the file is written through the
-// file store. That fallback needs nothing from the backend
-// beyond a plain fs.FS, so every workspace can serve downloads whether
-// or not its filestore knows how.
+// this process. Otherwise Issuer makes a transfer URL, which a
+// transfer.Service serves through this package's content store. An upload
+// link is always a transfer URL, so the file is written through the file
+// store. That fallback
+// needs nothing from the backend beyond a plain fs.FS, so every workspace can
+// serve downloads whether or not its filestore knows how.
 package filetransfer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"path"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/filestore"
-	fstransfer "github.com/partite-ai/mesh/pkg/filestore/filetransfer"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/workspace"
 )
 
@@ -56,25 +55,26 @@ type DownloadLink struct {
 
 // Issuer mints download and upload links for workspace files.
 type Issuer struct {
-	grants GrantStore
-	ttl    time.Duration
+	transfers *transfer.Service
+	ttl       time.Duration
 }
 
-func NewIssuer(grants GrantStore, ttl time.Duration) *Issuer {
+// NewIssuer returns an issuer whose links last ttl, or DefaultTTL when ttl is
+// zero. transfers serves the links a file store can't make itself, with this
+// package's content store registered on it as ContentStoreName.
+func NewIssuer(transfers *transfer.Service, ttl time.Duration) *Issuer {
 	if ttl <= 0 {
 		ttl = DefaultTTL
 	}
-	return &Issuer{grants: grants, ttl: ttl}
+	return &Issuer{transfers: transfers, ttl: ttl}
 }
 
-// Issue returns a link that downloads filePath out of wsp. baseURL is
-// the absolute root of the server handling this request, used to make
-// the fallback URL absolute; it is unused when the filestore mints its
-// own link.
+// IssueDownload returns a link that downloads filePath out of wsp. A link the
+// file store can't make is made under the base URL of ctx.
 //
-// filePath must name a regular file. Directories are rejected rather
-// than silently producing a link that serves nothing.
-func (i *Issuer) IssueDownload(ctx context.Context, wsp *workspace.Workspace, access workspace.AccessContext, filePath string, baseURL *url.URL) (DownloadLink, error) {
+// filePath must name a regular file. Folders are rejected rather than
+// silently producing a link that serves nothing.
+func (i *Issuer) IssueDownload(ctx context.Context, wsp *workspace.Workspace, access workspace.AccessContext, filePath string) (DownloadLink, error) {
 	if !fs.ValidPath(filePath) || filePath == "." {
 		return DownloadLink{}, errors.New("download: invalid file path")
 	}
@@ -104,9 +104,8 @@ func (i *Issuer) IssueDownload(ctx context.Context, wsp *workspace.Workspace, ac
 
 	opts := filestore.DownloadLinkOptions{TTL: i.ttl, FileName: fileName}
 	link, err := filestore.DownloadLinkFor(ctx, f, opts, &grantIssuer{
-		grants:  i.grants,
-		baseURL: baseURL,
-		grant: Grant{
+		transfers: i.transfers,
+		grant: fileGrant{
 			WorkspaceID:    wsp.ID,
 			ConversationID: access.ConversationID,
 			Path:           filePath,
@@ -130,16 +129,12 @@ type UploadLink struct {
 	ExpiresAt time.Time
 }
 
-// IssueUpload returns a link that makes filePath in wsp from the bytes PUT
-// to it. The file's folder must exist, and the file must not.
-func (i *Issuer) IssueUpload(ctx context.Context, wsp *workspace.Workspace, access workspace.AccessContext, filePath string, baseURL *url.URL) (UploadLink, error) {
+// IssueUpload returns a link, under the base URL of ctx, that makes filePath
+// in wsp from the bytes PUT to it. The file's folder must exist, and the file
+// must not.
+func (i *Issuer) IssueUpload(ctx context.Context, wsp *workspace.Workspace, access workspace.AccessContext, filePath string) (UploadLink, error) {
 	if !fs.ValidPath(filePath) || filePath == "." {
 		return UploadLink{}, errors.New("upload: invalid file path")
-	}
-	// Only reachable for a request that arrived over HTTP, since the URL
-	// has to name the host the caller can reach the handler on.
-	if baseURL == nil {
-		return UploadLink{}, errors.New("upload: cannot build an absolute upload URL for this request")
 	}
 
 	wsFS, err := wsp.FS(ctx, access)
@@ -161,46 +156,40 @@ func (i *Issuer) IssueUpload(ctx context.Context, wsp *workspace.Workspace, acce
 		return UploadLink{}, err
 	}
 
-	token, expiresAt, err := i.grants.Issue(ctx, Grant{
+	payload, err := json.Marshal(fileGrant{
 		WorkspaceID:    wsp.ID,
 		ConversationID: access.ConversationID,
 		Path:           filePath,
-		Upload:         true,
-	}, i.ttl)
+	})
 	if err != nil {
 		return UploadLink{}, err
 	}
-	return UploadLink{URL: fstransfer.UploadURL(baseURL, token), ExpiresAt: expiresAt}, nil
+	url, expiresAt, err := i.transfers.GenerateURL(ctx, transfer.Grant{Store: ContentStoreName, Direction: transfer.DirectionUpload, Payload: payload}, i.ttl)
+	if err != nil {
+		return UploadLink{}, err
+	}
+	return UploadLink{URL: url, ExpiresAt: expiresAt}, nil
 }
 
-// grantIssuer is the fallback half of filestore.DownloadLinkFor: it
-// records a grant and points the URL at the filestore/filetransfer
-// download handler, which streams the file the grant store opens for it.
-// This is the path that needs nothing from the filestore beyond a plain
-// fs.FS, so it works for every workspace whether or not its backend can
-// sign its own URLs.
+// grantIssuer is the fallback half of filestore.DownloadLinkFor: it makes a
+// transfer URL, which serves the file through the file store. This is the
+// path that needs nothing from the file store beyond a plain fs.FS, so it
+// works for every workspace whether or not its backend can sign its own URLs.
 type grantIssuer struct {
-	grants  GrantStore
-	baseURL *url.URL
-	grant   Grant
+	transfers *transfer.Service
+	grant     fileGrant
 }
 
 var _ filestore.DownloadLinkIssuer = (*grantIssuer)(nil)
 
 func (g *grantIssuer) IssueDownloadLink(ctx context.Context, opts filestore.DownloadLinkOptions) (filestore.DownloadLink, error) {
-	// Only reachable for a request that arrived over HTTP, since the URL
-	// has to name the host the caller can reach the handler on.
-	if g.baseURL == nil {
-		return filestore.DownloadLink{}, errors.New("download: cannot build an absolute download URL for this request")
-	}
-
-	token, expiresAt, err := g.grants.Issue(ctx, g.grant, opts.TTL)
+	payload, err := json.Marshal(g.grant)
 	if err != nil {
 		return filestore.DownloadLink{}, err
 	}
-
-	return filestore.DownloadLink{
-		URL:       fstransfer.DownloadURL(g.baseURL, token),
-		ExpiresAt: expiresAt,
-	}, nil
+	url, expiresAt, err := g.transfers.GenerateURL(ctx, transfer.Grant{Store: ContentStoreName, Direction: transfer.DirectionDownload, Payload: payload}, opts.TTL)
+	if err != nil {
+		return filestore.DownloadLink{}, err
+	}
+	return filestore.DownloadLink{URL: url, ExpiresAt: expiresAt}, nil
 }

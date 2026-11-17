@@ -8,7 +8,6 @@ package graph
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -3461,31 +3461,64 @@ func (r *mutationResolver) DeleteModelSets(ctx context.Context, modelSetIDs []co
 	}, nil
 }
 
+// CreateUpload is the resolver for the createUpload field.
+func (r *mutationResolver) CreateUpload(ctx context.Context, size int, sha256 *string) (*model.ContentUpload, error) {
+	if size < 0 || int64(size) > maxUploadSize {
+		return nil, fmt.Errorf("an upload is from 0 to %d bytes", maxUploadSize)
+	}
+	digest := optional.OfPtr(sha256)
+	if digest.HasValue() {
+		decoded, err := hex.DecodeString(digest.Value())
+		if err != nil || len(decoded) != 32 || strings.ToLower(digest.Value()) != digest.Value() {
+			return nil, fmt.Errorf("sha256 must be 64 lowercase hex digits")
+		}
+	}
+	pending := r.blobs.CreatePendingUpload(int64(size), digest)
+	target, expiresAt, err := pending.UploadURL(ctx)
+	if err != nil {
+		log.Error(ctx, "failed to issue an upload URL", "error", err)
+		return nil, err
+	}
+	headers := make([]*model.HTTPHeader, 0, len(target.Headers))
+	for _, name := range slices.Sorted(maps.Keys(target.Headers)) {
+		for _, value := range target.Headers[name] {
+			headers = append(headers, &model.HTTPHeader{Name: name, Value: value})
+		}
+	}
+	return &model.ContentUpload{ID: pending.ID(), URL: target.URL, Headers: headers, ExpiresAt: expiresAt}, nil
+}
+
 // UploadParticleArtifact is the resolver for the uploadParticleArtifact field.
-func (r *mutationResolver) UploadParticleArtifact(ctx context.Context, bytes graphql.Upload) (*configuration.ParticleArtifact, error) {
-	data, err := io.ReadAll(bytes.File)
-	if err != nil {
-		return nil, fmt.Errorf("read upload: %w", err)
+func (r *mutationResolver) UploadParticleArtifact(ctx context.Context, bytes *graphql.Upload, upload *string) (*configuration.ParticleArtifact, error) {
+	prepared := uploadParticleArtifactPreparedFrom(ctx)
+	var blobID configuration.BlobID
+	if upload != nil {
+		claimed, digest, err := r.blobs.Claim(ctx, *upload, particle.MaxArtifactSize)
+		if err != nil {
+			return nil, particleUploadError(*upload, err)
+		}
+		// The upload URL takes a PUT until it expires, so the content may
+		// have changed since prepare read it.
+		if digest != prepared.sha256 {
+			return nil, fmt.Errorf("the upload %q changed after it was checked; upload the artifact again", *upload)
+		}
+		blobID = claimed
+	} else {
+		if _, err := bytes.File.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		var err error
+		blobID, err = r.blobs.Put(ctx, bytes.File, bytes.Size)
+		if err != nil {
+			return nil, fmt.Errorf("store artifact: %w", err)
+		}
 	}
-	fsys, err := particle.UnpackParticle(data)
-	if err != nil {
-		return nil, err
-	}
-	manifestBytes, manifest, err := particle.ReadManifest(fsys)
-	if err != nil {
-		return nil, err
-	}
-	blobID, err := r.blobs.PutBytes(ctx, data)
-	if err != nil {
-		return nil, fmt.Errorf("store artifact: %w", err)
-	}
-	sum := sha256.Sum256(data)
 	return r.particleArtifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-		Name:           manifest.Name,
-		Version:        manifest.Version,
-		ManifestJSON:   manifestBytes,
+		Name:           prepared.manifest.Name,
+		Version:        prepared.manifest.Version,
+		ManifestJSON:   prepared.manifestJSON,
 		BlobID:         blobID,
-		ArtifactSHA256: hex.EncodeToString(sum[:]),
+		ArtifactSHA256: prepared.sha256,
 	})
 }
 
@@ -3742,7 +3775,7 @@ func (r *mutationResolver) DeleteClientTaskDefinitions(ctx context.Context, clie
 
 // CreateSkill is the resolver for the createSkill field.
 func (r *mutationResolver) CreateSkill(ctx context.Context, input model.NewSkill) (*configuration.Skill, error) {
-	d, err := readSkillSource(*input.Source)
+	d, err := r.readSkillSource(ctx, *input.Source)
 	if err != nil {
 		return nil, skillInputError(err)
 	}
@@ -3771,7 +3804,7 @@ func (r *mutationResolver) CreateSkill(ctx context.Context, input model.NewSkill
 func (r *mutationResolver) UpdateSkill(ctx context.Context, skillID common.EntityID[configuration.Skill], input model.UpdateSkill) (*configuration.Skill, error) {
 	var d *skill.Definition
 	if input.Source.IsSet() && input.Source.Value() != nil {
-		read, err := readSkillSource(*input.Source.Value())
+		read, err := r.readSkillSource(ctx, *input.Source.Value())
 		if err != nil {
 			return nil, skillInputError(err)
 		}
@@ -3817,7 +3850,7 @@ func (r *mutationResolver) UpdateSkill(ctx context.Context, skillID common.Entit
 
 // EditSkillFiles is the resolver for the editSkillFiles field.
 func (r *mutationResolver) EditSkillFiles(ctx context.Context, skillID common.EntityID[configuration.Skill], input model.EditSkillFiles) (*configuration.Skill, error) {
-	edit, err := readSkillFolderEdit(input)
+	edit, err := r.readSkillFolderEdit(ctx, input)
 	if err != nil {
 		return nil, skillInputError(err)
 	}
@@ -4007,7 +4040,7 @@ func (r *mutationResolver) CreateWorkspaceFileUpload(ctx context.Context, worksp
 	}
 
 	link, err := log.Check(
-		r.workspaceFileTransfers.IssueUpload(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
+		r.workspaceFileTransfers.IssueUpload(ctx, wsp, ac, path.Join(folder, name)),
 	).LogError(ctx, "failed to issue workspace file upload link")
 	if err != nil {
 		return nil, err
@@ -4955,6 +4988,22 @@ func (r *particleArtifactResolver) Tools(ctx context.Context, obj *configuration
 	return out, nil
 }
 
+// DownloadURL is the resolver for the downloadURL field.
+func (r *particleArtifactResolver) DownloadURL(ctx context.Context, obj *configuration.ParticleArtifact) (string, error) {
+	artifact, err := log.Check(
+		r.blobs.OpenHandle(ctx, obj.BlobID),
+	).LogError(ctx, "failed to read particle artifact", "particleArtifactID", obj.ID)
+	if err != nil {
+		return "", err
+	}
+	download, err := artifact.DownloadURL(ctx)
+	if err != nil {
+		log.Error(ctx, "failed to issue a particle artifact download URL", "particleArtifactID", obj.ID, "error", err)
+		return "", err
+	}
+	return download, nil
+}
+
 // AgentMeshCount is the resolver for the agentMeshCount field.
 func (r *queryResolver) AgentMeshCount(ctx context.Context, agentID common.EntityID[configuration.Agent]) (int, error) {
 	return log.Check(
@@ -5776,7 +5825,7 @@ func (r *queryResolver) WorkspaceFileDownload(ctx context.Context, workspaceID c
 	}
 
 	link, err := log.Check(
-		r.workspaceFileTransfers.IssueDownload(ctx, wsp, ac, path.Join(folder, name), baseurl.BaseURL(ctx)),
+		r.workspaceFileTransfers.IssueDownload(ctx, wsp, ac, path.Join(folder, name)),
 	).LogError(ctx, "failed to issue workspace file download link")
 	if err != nil {
 		return nil, err
@@ -6455,15 +6504,39 @@ func (r *skillAgentAssociationResolver) Skill(ctx context.Context, obj *configur
 }
 
 // Content is the resolver for the content field.
-func (r *skillFileResolver) Content(ctx context.Context, obj *configuration.SkillFile) (string, error) {
+func (r *skillFileResolver) Content(ctx context.Context, obj *configuration.SkillFile) (*string, error) {
 	// The queries that list files leave the content out, so it is read here.
+	// Larger content is read from downloadURL instead.
+	if obj.Size > maxContentFieldSize {
+		return nil, nil
+	}
 	content, err := log.Check(
-		r.blobs.ReadAll(ctx, obj.BlobID),
+		r.blobs.ReadLimited(ctx, obj.BlobID, maxContentFieldSize),
 	).LogError(ctx, "failed to read skill file", "skillFileID", obj.ID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(content), nil
+	text := string(content)
+	return &text, nil
+}
+
+// DownloadURL is the resolver for the downloadURL field.
+func (r *skillFileResolver) DownloadURL(ctx context.Context, obj *configuration.SkillFile) (*string, error) {
+	if obj.Size <= maxContentFieldSize {
+		return nil, nil
+	}
+	content, err := log.Check(
+		r.blobs.OpenHandle(ctx, obj.BlobID),
+	).LogError(ctx, "failed to read skill file", "skillFileID", obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	download, err := content.DownloadURL(ctx)
+	if err != nil {
+		log.Error(ctx, "failed to issue a skill file download URL", "skillFileID", obj.ID, "error", err)
+		return nil, err
+	}
+	return &download, nil
 }
 
 // MeshSnapshot is the resolver for the meshSnapshot field.
@@ -6870,6 +6943,7 @@ func (r *webhookHandlerResolver) Code(ctx context.Context, obj *configuration.We
 	}
 	return &model.WebhookHandlerCode{
 		ArtifactID:  obj.ArtifactID,
+		BlobID:      artifact.BlobID,
 		HandlerType: obj.Type,
 		Size:        int(artifact.ArtifactSize),
 		SHA256:      artifact.ArtifactSHA256,
@@ -6881,16 +6955,38 @@ func (r *webhookHandlerCodeResolver) Script(ctx context.Context, obj *model.Webh
 	if obj.HandlerType != configuration.WebhookHandlerTypeJavaScript {
 		return nil, nil
 	}
-	artifact, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifact(ctx, obj.ArtifactID)
-	if err != nil {
-		return log.Check[*string](nil, err).LogError(ctx, "failed to get webhook handler artifact", "webhookHandlerArtifactID", obj.ArtifactID)
+	// A larger script is read from downloadURL instead.
+	if int64(obj.Size) > maxContentFieldSize {
+		return nil, nil
 	}
-	code, err := r.blobs.ReadAll(ctx, artifact.BlobID)
+	code, err := log.Check(
+		r.blobs.ReadLimited(ctx, obj.BlobID, maxContentFieldSize),
+	).LogError(ctx, "failed to read webhook handler code", "webhookHandlerArtifactID", obj.ArtifactID)
 	if err != nil {
-		return log.Check[*string](nil, err).LogError(ctx, "failed to read webhook handler code", "webhookHandlerArtifactID", obj.ArtifactID)
+		return nil, err
 	}
 	script := string(code)
 	return &script, nil
+}
+
+// DownloadURL is the resolver for the downloadURL field.
+func (r *webhookHandlerCodeResolver) DownloadURL(ctx context.Context, obj *model.WebhookHandlerCode) (*string, error) {
+	// A component is binary, so it is read only from here.
+	if obj.HandlerType == configuration.WebhookHandlerTypeJavaScript && int64(obj.Size) <= maxContentFieldSize {
+		return nil, nil
+	}
+	code, err := log.Check(
+		r.blobs.OpenHandle(ctx, obj.BlobID),
+	).LogError(ctx, "failed to read webhook handler code", "webhookHandlerArtifactID", obj.ArtifactID)
+	if err != nil {
+		return nil, err
+	}
+	download, err := code.DownloadURL(ctx)
+	if err != nil {
+		log.Error(ctx, "failed to issue a webhook handler code download URL", "webhookHandlerArtifactID", obj.ArtifactID, "error", err)
+		return nil, err
+	}
+	return &download, nil
 }
 
 // Scope is the resolver for the scope field.

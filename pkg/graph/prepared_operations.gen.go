@@ -23,6 +23,7 @@ type preparedMutationOperations interface {
 	prepareUpdateModelProvider(ctx context.Context, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) (updateModelProviderPrepared, error)
 	prepareCreateModelProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewModelProfile) (createModelProfilePrepared, error)
 	prepareUpdateModelProfile(ctx context.Context, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) (updateModelProfilePrepared, error)
+	prepareUploadParticleArtifact(ctx context.Context, bytes *graphql.Upload, upload *string) (uploadParticleArtifactPrepared, error)
 	prepareCreateInstalledParticle(ctx context.Context, input model.CreateInstalledParticleInput) (createInstalledParticlePrepared, error)
 	prepareUpdateInstalledParticle(ctx context.Context, input model.UpdateInstalledParticleInput) (updateInstalledParticlePrepared, error)
 	prepareCreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (createEmbeddingProfilePrepared, error)
@@ -111,6 +112,17 @@ func (r *Resolver) PrepareOperation(ctx context.Context, fc *graphql.FieldContex
 		}
 		prepared, err := (&mutationResolver{r}).prepareUpdateModelProfile(ctx, id, input)
 		return prepared, true, err
+	case "Mutation.uploadParticleArtifact":
+		bytes, ok := fc.Args["bytes"].(*graphql.Upload)
+		if !ok {
+			return nil, true, fmt.Errorf("argument %s of Mutation.uploadParticleArtifact is %T", "bytes", fc.Args["bytes"])
+		}
+		upload, ok := fc.Args["upload"].(*string)
+		if !ok {
+			return nil, true, fmt.Errorf("argument %s of Mutation.uploadParticleArtifact is %T", "upload", fc.Args["upload"])
+		}
+		prepared, err := (&mutationResolver{r}).prepareUploadParticleArtifact(ctx, bytes, upload)
+		return prepared, true, err
 	case "Mutation.createInstalledParticle":
 		input, ok := fc.Args["input"].(model.CreateInstalledParticleInput)
 		if !ok {
@@ -197,6 +209,12 @@ func createModelProfilePreparedFrom(ctx context.Context) createModelProfilePrepa
 // returned, in the context its resolver runs in.
 func updateModelProfilePreparedFrom(ctx context.Context) updateModelProfilePrepared {
 	return PreparedResult[updateModelProfilePrepared](ctx)
+}
+
+// uploadParticleArtifactPreparedFrom returns what prepareUploadParticleArtifact
+// returned, in the context its resolver runs in.
+func uploadParticleArtifactPreparedFrom(ctx context.Context) uploadParticleArtifactPrepared {
+	return PreparedResult[uploadParticleArtifactPrepared](ctx)
 }
 
 // createInstalledParticlePreparedFrom returns what prepareCreateInstalledParticle

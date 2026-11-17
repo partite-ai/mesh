@@ -2,13 +2,17 @@ package graph
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"strings"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -120,32 +124,78 @@ func (r *Resolver) storeWebhookHandlerSecrets(ctx context.Context, destinationID
 	return nil
 }
 
-// checkedWebhookHandlerCode is uploaded handler code, read and checked to run
-// as its type.
+// checkedWebhookHandlerCode is handler code checked to run as its type, and
+// its SHA-256 as lowercase hex.
 type checkedWebhookHandlerCode struct {
 	handlerType configuration.WebhookHandlerType
-	bytes       []byte
+	source      webhookHandlerCodeSource
+	sha256      string
 }
 
-// checkWebhookHandlerCode reads uploaded handler code and checks that it runs
-// as handlerType, which compiles it. It reads nothing stored.
-func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, code *graphql.Upload) (*checkedWebhookHandlerCode, error) {
+// webhookHandlerCodeSource is the code a handler input gives: in the
+// request, as an upload's id, or as a script's text. At most one is set.
+type webhookHandlerCodeSource struct {
+	upload   *graphql.Upload
+	uploadID *string
+	script   *string
+}
+
+// checkWebhookHandlerCode reads handler code and checks that it runs as
+// handlerType, which compiles it. It reads no stored record, so it runs with
+// no transaction open.
+func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, source webhookHandlerCodeSource) (*checkedWebhookHandlerCode, error) {
+	given := 0
+	for _, set := range []bool{source.upload != nil, source.uploadID != nil, source.script != nil} {
+		if set {
+			given++
+		}
+	}
+	if given != 1 {
+		return nil, fmt.Errorf("give the handler's code as exactly one of code, codeUpload and script")
+	}
 	maxSize := webhook.MaxCodeSizeBytes(handlerType)
-	if code.Size > int64(maxSize) {
+	var code io.Reader
+	var size int64
+	switch {
+	case source.upload != nil:
+		code, size = source.upload.File, source.upload.Size
+	case source.uploadID != nil:
+		content, contentSize, err := r.blobs.PendingBlob(*source.uploadID).Open(ctx)
+		if err != nil {
+			return nil, webhookUploadError(ctx, *source.uploadID, maxSize, err)
+		}
+		defer content.Close()
+		code, size = content, contentSize
+	default:
+		if handlerType != configuration.WebhookHandlerTypeJavaScript {
+			return nil, fmt.Errorf("a script is code for a JAVASCRIPT handler only")
+		}
+		if len(*source.script) > maxContentFieldSize {
+			return nil, fmt.Errorf("the script is larger than %d KiB; give it as codeUpload", maxContentFieldSize>>10)
+		}
+		code, size = strings.NewReader(*source.script), int64(len(*source.script))
+	}
+	if size > int64(maxSize) {
 		return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
 	}
-	codeBytes, err := io.ReadAll(io.LimitReader(code.File, int64(maxSize)+1))
-	if err != nil {
-		log.Error(ctx, "failed to read webhook handler code", "error", err)
-		return nil, fmt.Errorf("failed to read webhook handler code: %w", err)
-	}
-	if len(codeBytes) > maxSize {
-		return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
-	}
-	if err := r.webhookRuntime.ValidateHandlerCode(ctx, handlerType, codeBytes); err != nil {
+	hash := sha256.New()
+	if err := r.webhookRuntime.ValidateHandlerCode(ctx, handlerType, io.TeeReader(code, hash)); err != nil {
 		return nil, fmt.Errorf("invalid webhook handler code: %w", err)
 	}
-	return &checkedWebhookHandlerCode{handlerType: handlerType, bytes: codeBytes}, nil
+	return &checkedWebhookHandlerCode{handlerType: handlerType, source: source, sha256: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
+// webhookUploadError says what is wrong with the upload of handler code
+// uploadID names, for a handler that takes at most maxSize bytes.
+func webhookUploadError(ctx context.Context, uploadID string, maxSize int, err error) error {
+	switch {
+	case errors.Is(err, blob.ErrNotFound):
+		return fmt.Errorf("there is no upload %q, or it has expired", uploadID)
+	case errors.Is(err, blob.ErrTooLarge):
+		return fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
+	}
+	log.Error(ctx, "failed to read webhook handler code", "error", err)
+	return fmt.Errorf("failed to read webhook handler code: %w", err)
 }
 
 // createWebhookHandlerArtifact stores checked handler code for a handler of
@@ -158,14 +208,42 @@ func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType
 	if code.handlerType != handlerType {
 		return zeroID, fmt.Errorf("webhook handler code was checked as %s, and the handler is %s", code.handlerType, handlerType)
 	}
-	blobID, err := r.blobs.PutBytes(ctx, code.bytes)
-	if err != nil {
-		log.Error(ctx, "failed to store webhook handler code", "error", err)
-		return zeroID, err
+	var blobID configuration.BlobID
+	if code.source.uploadID != nil {
+		uploadID := *code.source.uploadID
+		maxSize := webhook.MaxCodeSizeBytes(handlerType)
+		claimed, digest, err := r.blobs.Claim(ctx, uploadID, int64(maxSize))
+		if err != nil {
+			return zeroID, webhookUploadError(ctx, uploadID, maxSize, err)
+		}
+		// The upload URL takes a PUT until it expires, so the content may
+		// have changed since it was checked.
+		if digest != code.sha256 {
+			return zeroID, fmt.Errorf("the upload %q changed after it was checked; upload the code again", uploadID)
+		}
+		blobID = claimed
+	} else {
+		var content io.Reader
+		var size int64
+		if code.source.upload != nil {
+			file := code.source.upload.File
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				return zeroID, err
+			}
+			content, size = file, code.source.upload.Size
+		} else {
+			content, size = strings.NewReader(*code.source.script), int64(len(*code.source.script))
+		}
+		var err error
+		blobID, err = r.blobs.Put(ctx, content, size)
+		if err != nil {
+			log.Error(ctx, "failed to store webhook handler code", "error", err)
+			return zeroID, err
+		}
 	}
 	artifact, err := r.webhookHandlerArtifactQueries.CreateWebhookHandlerArtifact(ctx, &configuration.WebhookHandlerArtifactCreateParams{
 		BlobID:         blobID,
-		ArtifactSHA256: webhook.CodeSHA256(code.bytes),
+		ArtifactSHA256: code.sha256,
 	})
 	if err != nil {
 		log.Error(ctx, "failed to store webhook handler code", "error", err)
@@ -287,7 +365,7 @@ func (r *Resolver) updateWebhookHandler(ctx context.Context, destinationID confi
 			return err
 		}
 	}
-	if input.Code.Value() != nil && code == nil {
+	if (input.Code.Value() != nil || input.CodeUpload.Value() != nil || input.Script.Value() != nil) && code == nil {
 		// The handler appeared after the update was prepared, so its code was
 		// not checked against it.
 		return fmt.Errorf("the webhook handler changed while it was being updated; try again")
@@ -363,7 +441,11 @@ func (r *mutationResolver) prepareCreateWebhookDestination(ctx context.Context, 
 	if err != nil {
 		return createWebhookDestinationPrepared{}, err
 	}
-	code, err := r.checkWebhookHandlerCode(ctx, handlerType, &handler.Code)
+	code, err := r.checkWebhookHandlerCode(ctx, handlerType, webhookHandlerCodeSource{
+		upload:   handler.Code.Value(),
+		uploadID: handler.CodeUpload.Value(),
+		script:   handler.Script.Value(),
+	})
 	if err != nil {
 		return createWebhookDestinationPrepared{}, err
 	}
@@ -381,7 +463,7 @@ type updateWebhookDestinationPrepared struct {
 // handler's.
 func (r *mutationResolver) prepareUpdateWebhookDestination(ctx context.Context, id common.EntityID[configuration.WebhookDestination], input model.UpdateWebhookDestination) (updateWebhookDestinationPrepared, error) {
 	handler := input.Handler.Value()
-	if handler == nil || handler.Code.Value() == nil {
+	if handler == nil || (handler.Code.Value() == nil && handler.CodeUpload.Value() == nil && handler.Script.Value() == nil) {
 		return updateWebhookDestinationPrepared{}, nil
 	}
 	var handlerType configuration.WebhookHandlerType
@@ -405,7 +487,11 @@ func (r *mutationResolver) prepareUpdateWebhookDestination(ctx context.Context, 
 		}
 		handlerType = stored.Type
 	}
-	code, err := r.checkWebhookHandlerCode(ctx, handlerType, handler.Code.Value())
+	code, err := r.checkWebhookHandlerCode(ctx, handlerType, webhookHandlerCodeSource{
+		upload:   handler.Code.Value(),
+		uploadID: handler.CodeUpload.Value(),
+		script:   handler.Script.Value(),
+	})
 	if err != nil {
 		return updateWebhookDestinationPrepared{}, err
 	}

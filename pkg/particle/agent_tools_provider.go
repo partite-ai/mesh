@@ -22,11 +22,11 @@ import (
 // equivalent which holds a pre-resolved list of connection selectors).
 //
 // Per call, for each association the provider:
-//  1. Asks the Loader for the install's active manifest.
+//  1. Asks the ManifestReader for the install's active manifest.
 //  2. Applies the association's tool filter.
 //  3. Emits a particle:// tool URL per surviving tool.
 type AgentToolsProvider struct {
-	loader       Loader
+	manifests    ManifestReader
 	associations []*Association
 	// particleNames are the installed particles' names, by ID, as boundary
 	// rules see them.
@@ -34,12 +34,12 @@ type AgentToolsProvider struct {
 }
 
 func NewAgentToolsProvider(
-	loader Loader,
+	manifests ManifestReader,
 	associations []*Association,
 	particleNames map[string]string,
 ) *AgentToolsProvider {
 	return &AgentToolsProvider{
-		loader:        loader,
+		manifests:     manifests,
 		associations:  associations,
 		particleNames: particleNames,
 	}
@@ -58,14 +58,14 @@ func (p *AgentToolsProvider) PrepareAllowedContext(ctx context.Context, _ conver
 // ToolDescriber says what particle tool a particle:// URL calls, as boundary
 // rules see it, and what input it takes. particleNames are the names of the
 // installed particles a mesh's agents have, by ID; the mesh fills it in as it
-// is built. A tool's input is read from the manifest loader gives, as a call
+// is built. A tool's input is read from the manifest manifests gives, as a call
 // loads the particle.
-func ToolDescriber(loader Loader, particleNames map[string]string) boundary.ToolDescriber {
-	return toolDescriber{loader: loader, particleNames: particleNames}
+func ToolDescriber(manifests ManifestReader, particleNames map[string]string) boundary.ToolDescriber {
+	return toolDescriber{manifests: manifests, particleNames: particleNames}
 }
 
 type toolDescriber struct {
-	loader        Loader
+	manifests     ManifestReader
 	particleNames map[string]string
 }
 
@@ -74,14 +74,14 @@ func (d toolDescriber) DescribeTool(toolURL *url.URL) (boundary.Tool, error) {
 }
 
 func (d toolDescriber) PrepareToolInput(ctx context.Context, _ conversation.Conversation, toolURL *url.URL) (boundary.ToolInputFetch, error) {
-	if d.loader == nil {
+	if d.manifests == nil {
 		return nil, fmt.Errorf("this mesh runs no particles")
 	}
 	installedID, err := installedIDFromURL(toolURL)
 	if err != nil {
 		return nil, err
 	}
-	manifest, err := d.loader.Manifest(ctx, installedID)
+	manifest, err := d.manifests.Manifest(ctx, installedID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (d toolDescriber) PrepareToolInput(ctx context.Context, _ conversation.Conv
 func (p *AgentToolsProvider) toolDefinitions(ctx context.Context, allowed func(boundary.Provided) bool) ([]*externaltool.Definition, error) {
 	out := make([]*externaltool.Definition, 0)
 	for _, a := range p.associations {
-		manifest, err := p.loader.Manifest(ctx, a.InstalledParticleID)
+		manifest, err := p.manifests.Manifest(ctx, a.InstalledParticleID)
 		if err != nil {
 			return nil, err
 		}

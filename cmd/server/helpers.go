@@ -5,13 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/partite-ai/mesh/pkg/blob"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
@@ -158,10 +159,15 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 		handler = r.webhookRuntime.NewRequestHandler(&webhook.HandlerCode{
 			Type:       webhookHandler.Type,
 			CodeSHA256: artifact.ArtifactSHA256,
-			LoadCode: func(ctx context.Context) ([]byte, error) {
-				return tx.DoTx(ctx, r.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) ([]byte, error) {
-					return r.blobs.ReadAll(ctx, artifact.BlobID)
+			OpenCode: func(ctx context.Context) (io.ReadCloser, error) {
+				handle, err := tx.DoTx(ctx, r.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*blob.Handle, error) {
+					return r.blobs.OpenHandle(ctx, artifact.BlobID)
 				})
+				if err != nil {
+					return nil, err
+				}
+				content, _, err := handle.Open(ctx)
+				return content, err
 			},
 			Config:  webhookHandler.Config,
 			Secrets: secrets,

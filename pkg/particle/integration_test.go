@@ -5,8 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/partite-ai/mesh/pkg/blob"
-	"github.com/partite-ai/mesh/pkg/blob/file"
 	"io/fs"
 	"net/url"
 	"os"
@@ -15,7 +13,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/transfer"
 
 	_ "modernc.org/sqlite"
 	"zombiezen.com/go/sqlite/sqlitex"
@@ -65,8 +66,8 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer blobBackend.Close()
-	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10)
-	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs)
+	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10, transfer.NewService(transfer.NewMemGrantStore()), configuration.BlobContentStoreName)
+	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs, nil)
 	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
 	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
 	engine := wacogo.NewEngine(ctx)
@@ -83,7 +84,7 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 	}
 	defer svc.Close(ctx)
 
-	fsys, err := particle.UnpackParticle(artifactBytes)
+	fsys, err := particle.UnpackParticle(bytes.NewReader(artifactBytes), int64(len(artifactBytes)))
 	if err != nil {
 		if strings.Contains(err.Error(), "not a valid zip file") {
 			t.Skipf("hello.particle is not a zip archive; rebuild per testdata/README.md")

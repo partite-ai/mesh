@@ -22,13 +22,9 @@ type AssetStore struct {
 
 var _ asset.AssetStore = (*AssetStore)(nil)
 
-// NewAssetStore keeps the content of an asset of at most maxInlineSize bytes
-// in the database, and that of a larger one in backend.
-func NewAssetStore(db *tx.DB, backend blob.Backend, maxInlineSize int64) *AssetStore {
-	return &AssetStore{
-		queries: convdb.NewAssetQueries(db),
-		blobs:   blob.NewStore(db, convdb.NewBlobQueries(db), backend, maxInlineSize),
-	}
+// NewAssetStore keeps the content of assets in blobs.
+func NewAssetStore(db *tx.DB, blobs *blob.Store[convdb.BlobID]) *AssetStore {
+	return &AssetStore{queries: convdb.NewAssetQueries(db), blobs: blobs}
 }
 
 func (s *AssetStore) StoreAsset(ctx context.Context, info *asset.AssetInfo) (asset.Asset, error) {
@@ -110,7 +106,7 @@ func (a *Asset) ContentType() string {
 }
 
 func (a *Asset) Open(ctx context.Context) (io.ReadCloser, error) {
-	content, err := a.store.blobs.Open(ctx, a.ai.BlobID)
+	content, _, err := a.store.blobs.Open(ctx, a.ai.BlobID)
 	if errors.Is(err, blob.ErrNotFound) {
 		return nil, asset.ErrNotFound
 	}

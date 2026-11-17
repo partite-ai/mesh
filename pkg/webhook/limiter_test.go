@@ -136,8 +136,8 @@ func TestARefusedCallIsAnsweredWithoutRunningTheHandler(t *testing.T) {
 		limiter := &refusingLimiter{err: refusal.err}
 		rh := rt.NewRequestHandler(&HandlerCode{
 			Type:       configuration.WebhookHandlerTypeWasmComponent,
-			LoadCode:   codeLoader([]byte("not a component")),
-			CodeSHA256: CodeSHA256([]byte("not a component")),
+			OpenCode:   codeOpener([]byte("not a component")),
+			CodeSHA256: codeSHA256([]byte("not a component")),
 		}, limiter)
 		rec, input := serve(t, rh, `{}`, nil)
 		if rec.Code != refusal.status || rec.Header().Get("Retry-After") == "" {
@@ -160,7 +160,7 @@ func TestAJavaScriptCallAsksForTheMemoryOfAnInstance(t *testing.T) {
 
 	limiter := &refusingLimiter{err: ErrNoCapacity}
 	code := `export function handle(request) {}`
-	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, LoadCode: codeLoader([]byte(code)), CodeSHA256: CodeSHA256([]byte(code))}, limiter)
+	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, OpenCode: codeOpener([]byte(code)), CodeSHA256: codeSHA256([]byte(code))}, limiter)
 	serve(t, rh, `{}`, nil)
 	if len(limiter.asked) != 1 || limiter.asked[0] != int64(len(onlyIdleInstance(t, rt.js).memory.buf)) {
 		t.Errorf("the call asked for %v, want the memory of one instance", limiter.asked)

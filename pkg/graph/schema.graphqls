@@ -1096,9 +1096,16 @@ type WebhookHandlerCode
   "The SHA-256 of the code, in hex."
   sha256: String!
   """
-  The script, for JAVASCRIPT. Null for WASM_COMPONENT, whose code is binary.
+  The script, for JAVASCRIPT, when it is 64 KiB or less. Null for
+  WASM_COMPONENT, whose code is binary, and for a larger script: read that
+  from downloadURL.
   """
   script: String
+  """
+  A short-lived URL to GET the code from: for WASM_COMPONENT, and for a script
+  larger than 64 KiB. Null for a smaller script.
+  """
+  downloadURL: String
 }
 
 type WebhookDestinationsConnection {
@@ -2416,23 +2423,30 @@ input UpdateSkill {
 }
 
 """
-A skill folder, as a zip or as its files. Give exactly one of archive and files.
+A skill folder, as a zip or as its files. Give exactly one of archive,
+archiveUpload and files. A skill holds at most 10 MiB, and each file at most
+256 KiB.
 """
 input SkillSource {
   "A zip of the skill folder."
-  archive: Upload
+  archive: Upload @deprecated(reason: "Use archiveUpload.")
+  "The id of an upload holding a zip of the skill folder."
+  archiveUpload: ID
   "The files of the skill folder."
   files: [SkillSourceFile!]
 }
 
 """
-One file of a skill folder. Give exactly one of text and upload.
+One file of a skill folder. Give exactly one of text, upload and contentUpload.
 """
 input SkillSourceFile {
   "The path of the file in the folder, such as pdf-forms/reference/fields.md."
   path: String!
-  text: String
-  upload: Upload
+  "The file as text, of at most 64 KiB."
+  text: String @deprecated(reason: "Use contentUpload.")
+  upload: Upload @deprecated(reason: "Use contentUpload.")
+  "The id of an upload holding the file."
+  contentUpload: ID
 }
 
 input NewSkillAgentAssociation {
@@ -2713,8 +2727,15 @@ type CreateApiKeyResult {
 
 input WebhookHandlerCreateInput {
   type: WebhookHandlerType!
-  "A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT."
-  code: Upload!
+  """
+  A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT. Give
+  exactly one of code, codeUpload and script.
+  """
+  code: Upload @deprecated(reason: "Use codeUpload.")
+  "The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB."
+  codeUpload: ID
+  "The script of a JAVASCRIPT handler, as text of at most 64 KiB."
+  script: String @deprecated(reason: "Use codeUpload.")
   config: JSON
   """
   Values the handler reads with secrets.get, such as a signing key, as a map
@@ -2725,8 +2746,15 @@ input WebhookHandlerCreateInput {
 
 input WebhookHandlerUpdateInput {
   type: WebhookHandlerType
-  "Required when type changes."
-  code: Upload
+  """
+  New code, given as at most one of code, codeUpload and script. Required
+  when type changes.
+  """
+  code: Upload @deprecated(reason: "Use codeUpload.")
+  "The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB."
+  codeUpload: ID
+  "The script of a JAVASCRIPT handler, as text of at most 64 KiB."
+  script: String @deprecated(reason: "Use codeUpload.")
   config: JSON
   """
   Changes the handler's secrets by name, as a map of name to string or null.
@@ -3290,8 +3318,22 @@ type Mutation {
   updateModelSet(id: ModelSetID!, input: UpdateModelSet!): ModelSet!
   deleteModelSets(modelSetIDs: [ModelSetID!]!): DeleteResults!
 
-  "Upload a .particle tarball. Returns the parsed artifact with manifest details. The artifact is not yet attached to any install."
-  uploadParticleArtifact(bytes: Upload!): ParticleArtifact!
+  """
+  Make an upload: a URL to send content to, and an id that a mutation such as
+  uploadParticleArtifact takes in place of the content. size is the length
+  of the content in bytes, at most 256 MiB; the mutation that takes the
+  upload refuses content larger than it allows. sha256, its digest in
+  lowercase hex, is optional; when given, content with another digest is
+  refused.
+  """
+  createUpload(size: Int!, sha256: String): ContentUpload! @noTransaction
+
+  """
+  Store a .particle tarball of at most 256 MiB, given as exactly one of bytes
+  and upload, the id of an upload holding it. Returns the parsed artifact
+  with manifest details. The artifact is not yet attached to any install.
+  """
+  uploadParticleArtifact(bytes: Upload @deprecated(reason: "Use upload."), upload: ID): ParticleArtifact! @preparedOperation
 
   "Create a new installed particle backed by the given artifact. Captures credentials inline if the artifact's manifest declares the credentials capability."
   createInstalledParticle(
@@ -3390,7 +3432,7 @@ type Mutation {
     folder: String!
     name: String!
     bytes: Upload!
-  ): OperationResult! @noTransaction
+  ): OperationResult! @noTransaction @deprecated(reason: "Use createWorkspaceFileUpload.")
 
   """
   Mint a short-lived URL that makes one workspace file from the bytes PUT
@@ -3586,6 +3628,8 @@ type ParticleArtifact
   tools: [ParticleTool!]!
   "SHA-256 hex digest of the uploaded .particle file."
   sha256: String! @goField(name: "ArtifactSHA256")
+  "A short-lived URL to GET the .particle file from."
+  downloadURL: String!
   createdAt: Time!
 }
 
@@ -3743,6 +3787,30 @@ type WorkspaceFileDownload {
 }
 
 """
+Where to send the bytes of an upload. Once they are sent, the upload's id is
+given in place of the bytes to the mutation that uses them, such as
+uploadParticleArtifact. An upload no mutation uses is deleted after a day.
+"""
+type ContentUpload {
+  "The upload's id, given to the mutation that uses it."
+  id: ID!
+  """
+  PUT exactly the size of bytes asked for here, with headers. The URL carries
+  its own authorization, so anyone holding it can upload until it expires.
+  """
+  url: String!
+  "Headers the PUT must send, besides Content-Length."
+  headers: [HTTPHeader!]!
+  "When the URL stops working."
+  expiresAt: Time!
+}
+
+type HTTPHeader {
+  name: String!
+  value: String!
+}
+
+"""
 A time-limited, unguessable URL for uploading one workspace file.
 """
 type WorkspaceFileUpload {
@@ -3872,8 +3940,17 @@ type SkillFile
   path: String!
   "The length of the content in bytes."
   size: Int!
-  "Read only when asked for, so listing files does not read their content."
-  content: String! @goField(forceResolver: true)
+  """
+  The content, when it is 64 KiB or less; null for a larger file, which is read
+  from downloadURL. Read only when asked for, so listing files does not read
+  their content.
+  """
+  content: String @goField(forceResolver: true)
+  """
+  A short-lived URL to GET the content from, when it is larger than 64 KiB.
+  Null for a smaller file.
+  """
+  downloadURL: String @goField(forceResolver: true)
 }
 
 type SkillAgentAssociation

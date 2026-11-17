@@ -11,6 +11,7 @@ import (
 // script resolver uses them to read the code only when it is asked for.
 type WebhookHandlerCode struct {
 	ArtifactID  configuration.WebhookHandlerArtifactID `json:"-"`
+	BlobID      configuration.BlobID                   `json:"-"`
 	HandlerType configuration.WebhookHandlerType       `json:"-"`
 	Size        int                                    `json:"size"`
 	SHA256      string                                 `json:"sha256"`

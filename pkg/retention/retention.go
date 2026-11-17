@@ -1,6 +1,5 @@
 // Package retention deletes conversations and traces that have not been used
-// for longer than they are kept, deletes assets no resource names any more or
-// none named within a day of being stored, removes the workspace data deleted
+// for longer than they are kept, removes the workspace data deleted
 // conversations leave behind, and deletes from the blob store the content of
 // deleted blobs.
 package retention
@@ -31,22 +30,16 @@ const (
 	drainBatchSize   = 16
 	drainRetryAfter  = 2 * time.Minute
 	drainMaxAttempts = 20
-
-	// unlinkedAssetBatchSize is how many assets one transaction deletes.
-	// SQLite has one writer.
-	unlinkedAssetBatchSize = 100
 )
 
-// Worker deletes idle conversations and traces, and deletes the assets no
-// resource names once they are due to be reclaimed. A retention of zero keeps
-// that kind forever. A ConversationCleanup removes the workspace data of the
-// conversations it deletes, and a BlobCleanup the content of the assets.
+// Worker deletes idle conversations and traces. A retention of zero keeps that
+// kind forever. A ConversationCleanup removes the workspace data of the
+// conversations it deletes, and a BlobCleanup the content of their assets.
 type Worker struct {
 	db            *tx.DB
 	conversations convdb.ConversationQueries
 	// store deletes conversations, ending their active requests first.
 	store     *convruntime.ConversationStore
-	assets    convdb.AssetQueries
 	traces    tracedb.TraceQueries
 	snapshots tracedb.TraceSnapshotQueries
 
@@ -59,7 +52,6 @@ func NewWorker(db *tx.DB, store *convruntime.ConversationStore, conversationRete
 		db:                    db,
 		conversations:         convdb.NewConversationQueries(db),
 		store:                 store,
-		assets:                convdb.NewAssetQueries(db),
 		traces:                tracedb.NewTraceQueries(db),
 		snapshots:             tracedb.NewTraceSnapshotQueries(db),
 		conversationRetention: conversationRetention,
@@ -100,7 +92,6 @@ func (w *Worker) RunOnce(ctx context.Context) {
 	if w.conversationRetention > 0 {
 		w.deleteIdleConversations(ctx, time.Now().Add(-w.conversationRetention))
 	}
-	w.deleteUnlinkedAssets(ctx, time.Now())
 	if w.traceRetention > 0 {
 		w.deleteIdleTraces(ctx, time.Now().Add(-w.traceRetention))
 	}
@@ -157,26 +148,6 @@ func (w *Worker) deleteIdleTraces(ctx context.Context, idleSince time.Time) {
 	})
 	if err != nil {
 		log.Error(ctx, "retention: failed to delete unused trace snapshots", "error", err)
-	}
-}
-
-// deleteUnlinkedAssets deletes the assets due to be reclaimed by now. Each
-// takes its blob with it.
-func (w *Worker) deleteUnlinkedAssets(ctx context.Context, now time.Time) {
-	for ctx.Err() == nil {
-		deleted, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) ([]convdb.AssetID, error) {
-			return w.assets.DeleteAssetsDueToBeReclaimed(ctx, now, unlinkedAssetBatchSize)
-		})
-		if err != nil {
-			log.Error(ctx, "retention: failed to delete unlinked assets", "error", err)
-			return
-		}
-		if len(deleted) > 0 {
-			log.Info(ctx, "retention: deleted unlinked assets", "count", len(deleted))
-		}
-		if len(deleted) < unlinkedAssetBatchSize {
-			return
-		}
 	}
 }
 
@@ -276,5 +247,27 @@ func (c *BlobCleanup) Run(ctx context.Context) {
 func (c *BlobCleanup) RunOnce(ctx context.Context) {
 	if err := c.cleanup.Run(ctx); err != nil {
 		log.Error(ctx, "retention: failed to delete the content of deleted blobs", "error", err)
+	}
+}
+
+// A PendingBlobSweep deletes pending blobs a day after they were put, for a
+// blob store that doesn't expire them itself.
+type PendingBlobSweep struct {
+	sweeper blob.PendingSweeper
+}
+
+func NewPendingBlobSweep(sweeper blob.PendingSweeper) *PendingBlobSweep {
+	return &PendingBlobSweep{sweeper: sweeper}
+}
+
+// Run blocks until ctx is cancelled.
+func (s *PendingBlobSweep) Run(ctx context.Context) {
+	runEvery(ctx, s.RunOnce)
+}
+
+// RunOnce deletes the pending blobs put more than a day ago.
+func (s *PendingBlobSweep) RunOnce(ctx context.Context) {
+	if err := s.sweeper.DeletePendingBlobsPutBefore(ctx, time.Now().Add(-24*time.Hour)); err != nil {
+		log.Error(ctx, "retention: failed to delete expired pending blobs", "error", err)
 	}
 }

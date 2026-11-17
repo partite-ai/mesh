@@ -23,9 +23,16 @@ var pdfForms = Skill{
 // mapFileReader holds file content by skill ID, then path.
 type mapFileReader map[string]map[string]string
 
-func (m mapFileReader) ReadSkillFile(_ context.Context, skillID, path string) (string, bool, error) {
+func (m mapFileReader) ReadSkillFile(_ context.Context, skillID, path string) (string, int64, bool, error) {
 	content, ok := m[skillID][path]
-	return content, ok, nil
+	return content, int64(len(content)), ok, nil
+}
+
+// cutFileReader reads the start of a file larger than an agent is given.
+type cutFileReader struct{}
+
+func (cutFileReader) ReadSkillFile(context.Context, string, string) (string, int64, bool, error) {
+	return "Every field", 900 << 10, true, nil
 }
 
 var pdfFormsFiles = mapFileReader{"skill-1": {"reference/fields.md": "Every field has a name."}}
@@ -91,6 +98,16 @@ func TestReadSkillFile(t *testing.T) {
 		if isError || text != "Every field has a name." {
 			t.Errorf("path %q: isError = %v, text = %q", path, isError, text)
 		}
+	}
+}
+
+// The start of a file too large to read whole says it was cut short, and how
+// large the file is.
+func TestReadSkillFileSaysAFileWasCutShort(t *testing.T) {
+	h := NewToolHandler(map[string][]Skill{"poet": {pdfForms}}, cutFileReader{})
+	text, isError := callTool(t, h, "poet", ReadSkillFileToolName, map[string]string{"name": "pdf-forms", "path": "reference/fields.md"})
+	if isError || !strings.HasPrefix(text, "Every field\n\n[This is the first 256 KiB") || !strings.Contains(text, "921600 bytes") {
+		t.Errorf("isError = %v, text = %q", isError, text)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func zipOf(t *testing.T, files map[string]string) []byte {
@@ -249,5 +250,77 @@ func TestParseFilesKeepsSkillFileAsWritten(t *testing.T) {
 	}
 	if d.Instructions != "# Filling forms" {
 		t.Errorf("instructions = %q", d.Instructions)
+	}
+}
+
+// An edit is checked by the rules of an upload, counting the size of the files
+// it keeps; SKILL.md is read only when the edit puts it.
+func TestAnEditIsCheckedAgainstTheFilesItKeeps(t *testing.T) {
+	skillFile := []byte("---\nname: haiku\ndescription: Write haiku.\n---\nFive, seven, five.\n")
+	d, err := ParseEdit(map[string][]byte{"SKILL.md": skillFile, "pond.md": []byte("An old silent pond")}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Name != "haiku" || len(d.Files) != 2 || d.Files[0].Path != "SKILL.md" {
+		t.Errorf("definition = %+v", d)
+	}
+	d, err = ParseEdit(map[string][]byte{"pond.md": []byte("An old silent pond")}, 0)
+	if err != nil || d.Name != "" {
+		t.Errorf("an edit without SKILL.md: name %q, %v", d.Name, err)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		put      map[string][]byte
+		keptSize int64
+	}{
+		{"too large with the kept files", map[string][]byte{"pond.md": []byte("ab")}, MaxContentSize - 1},
+		{"not text", map[string][]byte{"pond.md": {0xff, 0}}, 0},
+		{"a script", map[string][]byte{"scripts/run.md": []byte("x")}, 0},
+		{"a bad SKILL.md", map[string][]byte{"SKILL.md": []byte("no front matter")}, 0},
+	} {
+		if _, err := ParseEdit(tc.put, tc.keptSize); err == nil {
+			t.Errorf("%s: the edit was taken", tc.name)
+		}
+	}
+	if _, err := ParseEdit(map[string][]byte{"pond.md": []byte("ab")}, MaxContentSize-2); err != nil {
+		t.Errorf("an edit that just fits: %v", err)
+	}
+}
+
+// One file may hold at most MaxFileSize bytes, in an upload or an edit.
+func TestAFileMayHoldAtMostMaxFileSize(t *testing.T) {
+	skillFile := []byte("---\nname: haiku\ndescription: Write haiku.\n---\nFive, seven, five.\n")
+	for size, fits := range map[int]bool{MaxFileSize: true, MaxFileSize + 1: false} {
+		big := bytes.Repeat([]byte("a"), size)
+		_, err := ParseFiles([]SourceFile{{Path: "SKILL.md", Content: skillFile}, {Path: "big.md", Content: big}})
+		if (err == nil) != fits {
+			t.Errorf("an upload with a file of %d bytes: %v", size, err)
+		}
+		_, err = ParseEdit(map[string][]byte{"big.md": big}, 0)
+		if (err == nil) != fits {
+			t.Errorf("an edit with a file of %d bytes: %v", size, err)
+		}
+	}
+}
+
+// The start of a file is cut back to the start of a character the limit falls
+// inside, and a file within the limit is read whole.
+func TestTheStartOfAFileEndsOnACharacter(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    int
+	}{
+		{"short", "An old silent pond", 18},
+		{"exactly the limit", strings.Repeat("a", MaxFileSize), MaxFileSize},
+		{"a character across the limit", strings.Repeat("a", MaxFileSize-1) + "é", MaxFileSize - 1},
+		{"a character ending at the limit", strings.Repeat("a", MaxFileSize-2) + "é" + "b", MaxFileSize},
+		{"a long character across the limit", strings.Repeat("a", MaxFileSize-2) + "😀", MaxFileSize - 2},
+	} {
+		got, err := ReadFileStart(strings.NewReader(tc.content))
+		if err != nil || len(got) != tc.want || !utf8.ValidString(got) {
+			t.Errorf("%s: %d bytes, valid %v, %v; want %d", tc.name, len(got), utf8.ValidString(got), err, tc.want)
+		}
 	}
 }

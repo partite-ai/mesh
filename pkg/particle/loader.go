@@ -2,6 +2,7 @@ package particle
 
 import (
 	"context"
+	"io"
 	"io/fs"
 
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -18,31 +19,40 @@ import (
 // the local mesh IDKey.
 type ID string
 
+// A ManifestReader reads the manifest of an installed particle's active
+// artifact, which is all it takes to enumerate a particle's tools.
+type ManifestReader interface {
+	// Manifest returns the parsed manifest of the install's currently
+	// active artifact, without reading the artifact's bytes. Returns
+	// (nil, nil) when the install is not found so callers can skip the
+	// slot quietly.
+	Manifest(ctx context.Context, id ID) (*prt.Manifest, error)
+}
+
 // Loader resolves an installed-particle ID into the metadata + bytes the
 // runtime needs to enumerate and execute tools. It is the single facade
 // the particle runtime depends on; callers never see the install →
 // active-artifact → bytes chain. Local mode walks the local DB; cloud mode
 // hits HTTP endpoints on the cloud.
 type Loader interface {
-	// Manifest returns the parsed manifest of the install's currently
-	// active artifact. Used by AgentToolsProvider to enumerate tools
-	// without paying the byte-fetch cost. Returns (nil, nil) when the
-	// install is not found so callers can skip the slot quietly.
-	Manifest(ctx context.Context, id ID) (*prt.Manifest, error)
+	ManifestReader
 
-	// Load returns the manifest plus an unpacked filesystem ready to
-	// hand to runtime.NewParticle — used by ToolExecutor and
-	// Service.Ping when actually instantiating a particle. Returns
-	// (nil, nil) when the install is not found.
+	// Load returns the manifest plus a way to open the artifact's files
+	// for runtime.NewParticle — used by ToolExecutor and Service.Ping when
+	// actually instantiating a particle. Returns (nil, nil) when the
+	// install is not found.
 	Load(ctx context.Context, id ID) (*Loaded, error)
 }
 
-// Loaded is a particle ready for runtime.NewParticle: the parsed manifest
-// alongside the filesystem unpacked from the install's active artifact
-// bytes.
+// Loaded is a particle ready for runtime.NewParticle: the parsed manifest,
+// and a way to open the files of the install's active artifact.
 type Loaded struct {
 	Manifest *prt.Manifest
-	FS       fs.FS
+	// OpenFiles opens the particle's files. It is called when the particle
+	// runs, after the transaction Load ran in is over, and may download the
+	// artifact. The caller closes what it returns once the particle is done
+	// with the files.
+	OpenFiles func(ctx context.Context) (fs.FS, io.Closer, error)
 }
 
 // Association is one installed-particle slot on an agent: which install

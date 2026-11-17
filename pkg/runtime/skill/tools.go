@@ -249,12 +249,15 @@ func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.C
 			return replyError(err.Error()), nil
 		}
 		filePath = cleanFilePath(filePath)
-		content, found, err := h.files.ReadSkillFile(ctx, s.ID, filePath)
+		content, size, found, err := h.files.ReadSkillFile(ctx, s.ID, filePath)
 		if err != nil {
 			return nil, fmt.Errorf("read file %q of skill %q: %w", filePath, s.Name, err)
 		}
 		if !found {
 			return replyError(fmt.Sprintf("The skill %q has no file %q. %s", s.Name, filePath, fileListText(s))), nil
+		}
+		if int64(len(content)) < size {
+			content += fmt.Sprintf("\n\n[This is the first %d KiB of %s, which is %d bytes. The rest can't be read.]", MaxFileSize>>10, filePath, size)
 		}
 		return replyText(content), nil
 	default:

@@ -446,6 +446,8 @@ type conversationTaskQueries interface {
 }
 
 // An Asset's content is kept in the blob BlobID names, which belongs to it.
+// An asset belongs to the one resource that names it, which is added in the
+// transaction that stores the asset, and is deleted with that resource.
 type Asset struct {
 	ID            AssetID `modelg:"pk,computed"`
 	ExposeToModel bool
@@ -466,11 +468,9 @@ type AssetInfo struct {
 }
 
 type assetQueries interface {
-	createAsset(ctx context.Context, params *AssetCreateParams) (*Asset, error)
-	insertUnlinkedAsset(ctx context.Context, assetID AssetID, reclaimAt time.Time) error
+	CreateAsset(ctx context.Context, params *AssetCreateParams) (*Asset, error)
 	GetAssetInfo(ctx context.Context, id AssetID) (*AssetInfo, error)
 	DeleteAsset(ctx context.Context, id AssetID) error
-	DeleteAssetsDueToBeReclaimed(ctx context.Context, now time.Time, limit int) ([]AssetID, error)
 }
 
 // A Blob is the record of content an asset owns: the content itself when it

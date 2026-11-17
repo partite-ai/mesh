@@ -3,8 +3,6 @@ package graph
 import (
 	"context"
 	"database/sql"
-	"github.com/partite-ai/mesh/pkg/blob"
-	"github.com/partite-ai/mesh/pkg/blob/file"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +11,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"zombiezen.com/go/sqlite/sqlitex"
 
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confmigrations "github.com/partite-ai/mesh/pkg/datastore/configuration/migrations"
@@ -67,14 +66,15 @@ func subscriptionResolver(t *testing.T) (*Resolver, *tx.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobBackend.Close() })
-	return &Resolver{
+	r := &Resolver{
 		db:                               txDB,
-		blobs:                            blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10),
 		credentials:                      credential.NewStoreService(credential.NewMemoryStore(), nil),
 		mcpConnectionSubscriptionQueries: configuration.NewMcpConnectionSubscriptionQueries(txDB),
 		mcpConnectionTunnelKeyQueries:    configuration.NewMcpConnectionTunnelKeyQueries(txDB),
 		mcpTunnelStore:                   confruntime.NewMcpTunnelStore(txDB),
-	}, txDB
+	}
+	useBlobBackend(r, blobBackend, 64<<10)
+	return r, txDB
 }
 
 func subscriptionTestConnection(t *testing.T, txDB *tx.DB, name string) configuration.McpConnectionID {

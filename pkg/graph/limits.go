@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"time"
 
@@ -37,9 +36,9 @@ const (
 	// run at once.
 	MaxConcurrentRootFields = 4
 
-	// maxJSONBodyBytes bounds a request body that is not a multipart upload.
-	// gqlgen bounds an upload itself, at 32 MB.
-	maxJSONBodyBytes = 4 << 20
+	// maxBodyBytes bounds a request body. Content goes to upload URLs, not
+	// through GraphQL, so a body holds only the operation and its variables.
+	maxBodyBytes = 1 << 20
 )
 
 // CheckPageSize returns an error for a page size below zero or above
@@ -53,23 +52,21 @@ func CheckPageSize(first int) error {
 	return nil
 }
 
-// LimitRequestBody reads a request body that is not a multipart upload into
-// memory before next runs, up to maxJSONBodyBytes, and refuses a larger one
-// with 413. gqlgen reads such a body whole, with no limit of its own.
+// LimitRequestBody reads a request body into memory before next runs, up to
+// maxBodyBytes, and refuses a larger one with 413. gqlgen reads a JSON body
+// whole, with no limit of its own.
 func LimitRequestBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "multipart/form-data" {
-			data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
-			if err != nil {
-				if _, ok := perrors.AsT[*http.MaxBytesError](err); ok {
-					http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
-					return
-				}
-				http.Error(w, "the request body could not be read", http.StatusBadRequest)
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		if err != nil {
+			if _, ok := perrors.AsT[*http.MaxBytesError](err); ok {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 				return
 			}
-			r.Body = io.NopCloser(bytes.NewReader(data))
+			http.Error(w, "the request body could not be read", http.StatusBadRequest)
+			return
 		}
+		r.Body = io.NopCloser(bytes.NewReader(data))
 		next.ServeHTTP(w, r)
 	})
 }

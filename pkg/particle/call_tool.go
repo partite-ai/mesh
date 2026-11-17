@@ -125,7 +125,13 @@ func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure 
 	}
 	defer closeMounts()
 
-	p, err := s.rt.NewParticle(ctx, c.loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
+	files, closeFiles, err := c.loaded.OpenFiles(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("particle call tool: open the particle's files: %w", err)
+	}
+	defer closeFiles.Close()
+
+	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle call tool: NewParticle: %w", err)
 	}

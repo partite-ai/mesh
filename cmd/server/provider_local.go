@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/partite-ai/mesh/pkg/blob"
-	"github.com/partite-ai/mesh/pkg/retention"
 	"net/http"
 	"time"
 
@@ -20,6 +18,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
 	"github.com/partite-ai/mesh/pkg/authz"
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
@@ -31,7 +30,6 @@ import (
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/filestore"
-	fstransfer "github.com/partite-ai/mesh/pkg/filestore/filetransfer"
 	"github.com/partite-ai/mesh/pkg/graph"
 	"github.com/partite-ai/mesh/pkg/graph/generated"
 	"github.com/partite-ai/mesh/pkg/log"
@@ -40,8 +38,10 @@ import (
 	"github.com/partite-ai/mesh/pkg/oauth"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/rest"
+	"github.com/partite-ai/mesh/pkg/retention"
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/webhook"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
@@ -92,7 +92,10 @@ type localConfigProvider struct {
 	webhookLimiter     webhook.Limiter
 	workspaceRegistry  *workspace.Registry
 	downloadLinkTTL    time.Duration
-	memoryService      *memory.Service
+	// transfers serves the upload and download URLs of workspace files and
+	// blobs.
+	transfers     *transfer.Service
+	memoryService *memory.Service
 	// blobs keeps the content of particle artifacts, webhook handler code
 	// and skill files.
 	blobs *blob.Store[configuration.BlobID]
@@ -116,6 +119,7 @@ func newLocalConfigProvider(
 	downloadLinkTTL time.Duration,
 	memorySettings memorySettings,
 	blobBackend blob.Backend,
+	transfers *transfer.Service,
 ) (_ *localConfigProvider, err error) {
 	sealer, err := credentialSealer(credentialKeyProvider)
 	if err != nil {
@@ -136,7 +140,8 @@ func newLocalConfigProvider(
 
 	// Content of up to 64 KiB is kept in the database, and larger content in
 	// files.
-	blobs := blob.NewStore(db, configuration.NewBlobQueries(db), blobBackend, 64<<10)
+	blobs := blob.NewStore(db, configuration.NewBlobQueries(db), blobBackend, 64<<10, transfers, configuration.BlobContentStoreName)
+	transfers.Register(configuration.BlobContentStoreName, blob.NewContentStore(blobs))
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:      engine,
 		Credentials: credentials,
@@ -145,10 +150,13 @@ func newLocalConfigProvider(
 			configuration.NewInstalledParticleMountQueries(db),
 			workspaceRegistry,
 		),
+		// The blob store is on local disk, so artifacts are read from it a
+		// range at a time, with no cache.
 		Loader: confruntime.NewLocalParticleLoader(
 			configuration.NewInstalledParticleQueries(db),
 			configuration.NewParticleArtifactQueries(db),
 			blobs,
+			nil,
 		),
 		ToolCallTimeout: particleToolCallTimeout,
 	})
@@ -177,6 +185,7 @@ func newLocalConfigProvider(
 		webhookLimiter:    webhookLimiter,
 		workspaceRegistry: workspaceRegistry,
 		downloadLinkTTL:   downloadLinkTTL,
+		transfers:         transfers,
 		memoryService:     memoryService,
 		blobs:             blobs,
 	}, nil
@@ -364,8 +373,6 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		nil,
 	)
 
-	fileTransferGrants := filetransfer.NewMemGrantStore(p.db, p.workspaceRegistry)
-
 	resolver := graph.NewResolver(
 		p.db,
 		p.credentials,
@@ -378,7 +385,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		p.particleService,
 		p.webhookRuntime,
 		p.workspaceRegistry,
-		filetransfer.NewIssuer(fileTransferGrants, p.downloadLinkTTL),
+		filetransfer.NewIssuer(p.transfers, p.downloadLinkTTL),
 		p.memoryService,
 		conversations,
 		scopeChecker,
@@ -442,11 +449,6 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 	mux.Handle("GET /playground", playground.Handler("GraphQL playground", "/graphql"))
 	// The state in the URL is the callback's credential.
 	mux.Handle(oauthCallbackPath, oauth.NewCallbackHandler(oauthExchangeStore, &http.Client{Timeout: 30 * time.Second}))
-
-	// The download and upload tokens in the URL are the whole credential,
-	// because the process redeeming one has no API key of its own.
-	mux.Handle(fstransfer.NewDownloadHandler(fileTransferGrants))
-	mux.Handle(fstransfer.NewUploadHandler(fileTransferGrants))
 }
 
 func (p *localConfigProvider) Close() {

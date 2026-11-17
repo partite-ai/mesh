@@ -3,9 +3,7 @@ package webhook
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -54,9 +52,9 @@ const (
 type HandlerCode struct {
 	Type       configuration.WebhookHandlerType
 	CodeSHA256 string
-	// LoadCode reads the code, whose digest is CodeSHA256. The runtime calls
-	// it only when it has no copy of that code already.
-	LoadCode func(ctx context.Context) ([]byte, error)
+	// OpenCode opens the code. The runtime calls it only when it has no copy
+	// of the code with digest CodeSHA256 already.
+	OpenCode func(ctx context.Context) (io.ReadCloser, error)
 	Config   map[string]string
 	// Secrets are the handler's secrets, by name.
 	Secrets map[string]string
@@ -212,17 +210,22 @@ func (rt *Runtime) instanceBytes(handlerType configuration.WebhookHandlerType) i
 }
 
 // ValidateHandlerCode checks that code can run: a script must load, and a
-// component must export the handler interface.
-func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, code []byte) error {
+// component must export the handler interface. Code that can run has been
+// read to the end.
+func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, code io.Reader) error {
 	ctx, cancel := rt.withCallTimeout(ctx)
 	defer cancel()
 
 	if sr := rt.scriptRuntime(handlerType); sr != nil {
+		script, err := io.ReadAll(code)
+		if err != nil {
+			return fmt.Errorf("read webhook handler code: %w", err)
+		}
 		inst, err := sr.acquire(ctx)
 		if err != nil {
 			return err
 		}
-		err = inst.loadScript(ctx, code)
+		err = inst.loadScript(ctx, script)
 		sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected))
 		return err
 	}
@@ -230,7 +233,7 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 		return fmt.Errorf("unsupported webhook handler type: %s", handlerType)
 	}
 	// A component that is only checked is not kept.
-	comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(code))
+	comp, err := rt.engine.LoadComponent(ctx, code)
 	if err != nil {
 		return fmt.Errorf("load webhook handler component: %w", err)
 	}
@@ -240,12 +243,6 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 		return err
 	}
 	return inst.close(ctx)
-}
-
-// CodeSHA256 returns the hex sha256 of handler code, used as its cache key.
-func CodeSHA256(code []byte) string {
-	sum := sha256.Sum256(code)
-	return hex.EncodeToString(sum[:])
 }
 
 func (rt *Runtime) withCallTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -363,11 +360,12 @@ func (rt *Runtime) uploadedComponent(ctx context.Context, code *HandlerCode) (*w
 		if comp, ok := rt.uploadedComponents.Get(code.CodeSHA256); ok {
 			return comp, nil
 		}
-		data, err := loadCode(ctx, code)
+		content, err := code.OpenCode(ctx)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("open webhook handler code: %w", err)
 		}
-		comp, err := rt.engine.LoadComponent(ctx, bytes.NewReader(data))
+		defer content.Close()
+		comp, err := rt.engine.LoadComponent(ctx, content)
 		if err != nil {
 			return nil, fmt.Errorf("load webhook handler component: %w", err)
 		}
@@ -385,24 +383,17 @@ func (rt *Runtime) script(ctx context.Context, code *HandlerCode) ([]byte, error
 	if script, ok := rt.scripts.Get(code.CodeSHA256); ok {
 		return script, nil
 	}
-	script, err := loadCode(ctx, code)
+	content, err := code.OpenCode(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open webhook handler code: %w", err)
 	}
-	rt.scripts.Add(code.CodeSHA256, script)
-	return script, nil
-}
-
-// loadCode reads the code of a handler, and checks it against its digest.
-func loadCode(ctx context.Context, code *HandlerCode) ([]byte, error) {
-	data, err := code.LoadCode(ctx)
+	defer content.Close()
+	script, err := io.ReadAll(content)
 	if err != nil {
 		return nil, fmt.Errorf("read webhook handler code: %w", err)
 	}
-	if CodeSHA256(data) != code.CodeSHA256 {
-		return nil, errors.New("webhook handler code does not match its digest")
-	}
-	return data, nil
+	rt.scripts.Add(code.CodeSHA256, script)
+	return script, nil
 }
 
 // typesHost implements the types interface's functions. The request and

@@ -84,10 +84,9 @@ func NewMeshProvider(
 	if graphLoader == nil {
 		graphLoader = NewMeshGraphLoader(db)
 	}
-	particleLoader := NewLocalParticleLoader(
+	particleManifests := NewLocalParticleManifests(
 		configuration.NewInstalledParticleQueries(db),
 		configuration.NewParticleArtifactQueries(db),
-		blobs,
 	)
 	return &MeshProvider{
 		meshVersionQueries: configuration.NewMeshVersionQueries(db),
@@ -98,7 +97,7 @@ func NewMeshProvider(
 			credentials,
 			mcpGateway,
 			particleService,
-			particleLoader,
+			particleManifests,
 			memoryProvider,
 			localSkillFileReader{configuration.NewSkillFileQueries(db), blobs},
 			checkpointer,

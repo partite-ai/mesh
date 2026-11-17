@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/blob/file"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
@@ -18,6 +19,7 @@ import (
 	conversation "github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	_ "modernc.org/sqlite"
@@ -67,7 +69,7 @@ func setupStoreWithAssets(t *testing.T, opts ...runtime.ConversationStoreOption)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobs.Close() })
-	assets := runtime.NewAssetStore(txDB, blobs, 0)
+	assets := runtime.NewAssetStore(txDB, blob.NewStore(txDB, convdb.NewBlobQueries(txDB), blobs, 0, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), assets, opts...), txDB, assets
 }
 

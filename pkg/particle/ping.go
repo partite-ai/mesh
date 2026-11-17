@@ -64,7 +64,13 @@ func (pp *PreparedPing) Run(ctx context.Context) (*prt.PingResult, *prt.HealthEr
 		}
 	}
 
-	p, err := s.rt.NewParticle(ctx, loaded.FS, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
+	files, closeFiles, err := loaded.OpenFiles(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("particle ping: open the particle's files: %w", err)
+	}
+	defer closeFiles.Close()
+
+	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle ping: NewParticle: %w", err)
 	}

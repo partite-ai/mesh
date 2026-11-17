@@ -5,17 +5,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/partite-ai/mesh/pkg/blob"
-	"github.com/partite-ai/mesh/pkg/blob/file"
 	"io"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	confruntime "github.com/partite-ai/mesh/pkg/datastore/configuration/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/particle"
+	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/wacogo"
 )
@@ -86,14 +87,14 @@ func TestPingAParticleThatRequiresAMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer blobBackend.Close()
-	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10)
+	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10, transfer.NewService(transfer.NewMemGrantStore()), configuration.BlobContentStoreName)
 	engine := wacogo.NewEngine(ctx)
 	defer engine.Close(ctx)
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:                          engine,
 		Credentials:                     credential.NewStoreService(credential.NewMemoryStore(), nil),
 		InstalledParticleMountsResolver: confruntime.NewLocalInstalledParticleMountsResolver(installQueries, configuration.NewInstalledParticleMountQueries(txDB), registry),
-		Loader:                          confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs),
+		Loader:                          confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs, nil),
 	})
 	if err != nil {
 		t.Fatal(err)

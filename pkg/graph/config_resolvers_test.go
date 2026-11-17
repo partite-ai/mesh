@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -28,6 +29,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/filestore"
 	"github.com/partite-ai/mesh/pkg/filestore/disk"
 	"github.com/partite-ai/mesh/pkg/graph/model"
 	"github.com/partite-ai/mesh/pkg/mcp"
@@ -41,7 +43,9 @@ import (
 func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Helper()
 	base, txDB := subscriptionResolver(t)
-	return NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, convruntime.NewConversationStore(txDB, nil, nil), &authz.AllowAllScopeChecker{}, base.blobs), txDB
+	r := NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, convruntime.NewConversationStore(txDB, nil, nil), &authz.AllowAllScopeChecker{}, base.blobs)
+	testTransfers.Store(r, transfersOf(t, base))
+	return r, txDB
 }
 
 // inTx runs fn in a transaction that is committed if fn succeeds. Its context
@@ -218,6 +222,42 @@ func TestAParticleCredentialHasOneVariant(t *testing.T) {
 	}
 }
 
+// createWorkspaceFile makes the file folder/name of a global workspace, as a
+// PUT to a link from createWorkspaceFileUpload does.
+func createWorkspaceFile(t *testing.T, r *Resolver, id common.EntityID[configuration.Workspace], folder, name, content string) {
+	t.Helper()
+	wsFS, err := r.workspaceFS(t.Context(), id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wsFS.Close()
+	folder, err = normalizeWorkspacePath(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := wsFS.Open(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	oa, ok := filestore.As[filestore.OpenAter](dir)
+	if !ok {
+		t.Fatal("the workspace can't make files")
+	}
+	f, err := oa.OpenAt(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w, ok := filestore.As[io.Writer](f)
+	if !ok {
+		t.Fatal("the workspace's files can't be written")
+	}
+	if _, err := io.WriteString(w, content); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The workspace file fields get no transaction, so they run with none open,
 // as the server runs them. Deleting a file under a path that is a file is
 // refused, rather than crashing.
@@ -236,9 +276,7 @@ func TestWorkspaceFilesWithNoTransactionOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", "plain.txt", graphql.Upload{File: strings.NewReader("hi"), Filename: "plain.txt", Size: 2}); err != nil {
-		t.Fatal(err)
-	}
+	createWorkspaceFile(t, r, ws.ID, "/", "plain.txt", "hi")
 	if _, err := m.CreateWorkspaceFolder(ctx, ws.ID, nil, "/", "notes"); err != nil {
 		t.Fatal(err)
 	}
@@ -327,9 +365,7 @@ func TestDeletingAWorkspaceFileNeedsOneName(t *testing.T) {
 	if _, err := m.CreateWorkspaceFolder(ctx, ws.ID, nil, "/", "notes"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/notes", "a.txt", graphql.Upload{File: strings.NewReader("hi"), Filename: "a.txt", Size: 2}); err != nil {
-		t.Fatal(err)
-	}
+	createWorkspaceFile(t, r, ws.ID, "/notes", "a.txt", "hi")
 
 	for _, name := range []string{"", ".", "a/..", "x/y"} {
 		if _, err := m.DeleteWorkspaceFile(ctx, ws.ID, nil, "/notes", name); err == nil || !strings.Contains(err.Error(), "invalid file name") {
@@ -363,9 +399,7 @@ func TestWorkspaceFilesPageInNameOrder(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, name := range []string{"e.txt", "b.txt", "d.txt", "a.txt", "c.txt"} {
-		if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", name, graphql.Upload{File: strings.NewReader("hi"), Filename: name, Size: 2}); err != nil {
-			t.Fatal(err)
-		}
+		createWorkspaceFile(t, r, ws.ID, "/", name, "hi")
 	}
 	listPage := func(after *string) ([]string, *model.PageInfo) {
 		t.Helper()
@@ -416,9 +450,7 @@ func TestWorkspaceFilesLeaveNoDescriptorsOpen(t *testing.T) {
 	use := func(i int) {
 		t.Helper()
 		name := fmt.Sprintf("file-%d.txt", i)
-		if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", name, graphql.Upload{File: strings.NewReader("hi"), Filename: name, Size: 2}); err != nil {
-			t.Fatal(err)
-		}
+		createWorkspaceFile(t, r, ws.ID, "/", name, "hi")
 		if _, err := m.CreateWorkspaceFolder(ctx, ws.ID, nil, "/", fmt.Sprintf("folder-%d", i)); err != nil {
 			t.Fatal(err)
 		}
@@ -537,7 +569,14 @@ func TestParticleHashAndCredentials(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	uploaded, err := r.Mutation().UploadParticleArtifact(ctx, graphql.Upload{File: bytes.NewReader(file.Bytes())})
+	upload := pendingUpload(t, r, file.Bytes())
+	uploaded, err := prepareAndRun(ctx,
+		func(ctx context.Context) (uploadParticleArtifactPrepared, error) {
+			return (&mutationResolver{r}).prepareUploadParticleArtifact(ctx, nil, &upload)
+		},
+		func(ctx context.Context) (*configuration.ParticleArtifact, error) {
+			return r.Mutation().UploadParticleArtifact(ctx, nil, &upload)
+		})
 	if err != nil {
 		t.Fatal(err)
 	}

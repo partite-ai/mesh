@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,6 +50,7 @@ func TestAWebhookHandlersSecretsAreReadUnderItsDestinationsID(t *testing.T) {
 	t.Cleanup(func() { webhookRuntime.Close(ctx) })
 
 	r := &WebhookDestinationResolver{
+		artifacts:      testArtifacts(t),
 		credentials:    credentials,
 		webhookRuntime: webhookRuntime,
 		rsc: clientAgainst(t, func(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +64,7 @@ func TestAWebhookHandlersSecretsAreReadUnderItsDestinationsID(t *testing.T) {
 				InputName:             "ask",
 				HandlerType:           "javascript",
 				HandlerArtifactID:     "cwha_1",
-				HandlerArtifactSHA256: webhook.CodeSHA256(code),
+				HandlerArtifactSHA256: fmt.Sprintf("%x", sha256.Sum256(code)),
 			})
 		}),
 	}
@@ -86,6 +89,7 @@ func TestAWebhookHandlersCodeIsDownloadedOnce(t *testing.T) {
 
 	var downloads atomic.Int32
 	r := &WebhookDestinationResolver{
+		artifacts:      testArtifacts(t),
 		credentials:    credential.NewStoreService(credential.NewMemoryStore(), nil),
 		webhookRuntime: webhookRuntime,
 		webhookLimiter: webhook.NewMemoryBudget(1024),
@@ -101,7 +105,7 @@ func TestAWebhookHandlersCodeIsDownloadedOnce(t *testing.T) {
 				InputName:             "ask",
 				HandlerType:           "javascript",
 				HandlerArtifactID:     "cwha_1",
-				HandlerArtifactSHA256: webhook.CodeSHA256(code),
+				HandlerArtifactSHA256: fmt.Sprintf("%x", sha256.Sum256(code)),
 			})
 		}),
 	}

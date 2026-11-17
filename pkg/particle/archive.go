@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"strings"
@@ -14,9 +15,13 @@ import (
 
 const maxArtifactUncompressedSize = 256 << 20
 
+// MaxArtifactSize is the most a .particle artifact may hold, packed.
+const MaxArtifactSize = 256 << 20
+
 // UnpackParticle decodes a .particle artifact (a zip archive produced by
-// `particle build --pack`) into an fs.FS suitable for passing to
-// runtime.NewParticle.
+// `particle build --pack`) of size bytes, read from r, into an fs.FS suitable
+// for passing to runtime.NewParticle. Each file is read from r when it is
+// opened.
 //
 // Rejects entries with absolute paths, "..", or other path-traversal
 // patterns so the resulting FS view contains only intended files.
@@ -25,8 +30,8 @@ const maxArtifactUncompressedSize = 256 << 20
 // maxArtifactUncompressedSize. A zip entry that decompresses to more than its
 // size fails to read, so this limit bounds the memory that reading the whole
 // artifact takes.
-func UnpackParticle(artifactBytes []byte) (fs.FS, error) {
-	zr, err := zip.NewReader(bytes.NewReader(artifactBytes), int64(len(artifactBytes)))
+func UnpackParticle(r io.ReaderAt, size int64) (fs.FS, error) {
+	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("zip reader: %w", err)
 	}

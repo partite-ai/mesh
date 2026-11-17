@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/url"
 
 	prt "github.com/partite-ai/particles/runtime"
 
+	"github.com/partite-ai/mesh/pkg/artifactcache"
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 )
@@ -15,20 +18,19 @@ import (
 // RemoteParticleLoader is the cloud-mode implementation of particle.Loader.
 // IDs flow through opaquely: the cloud-emitted ExternalRep is the URL path
 // segment for installs and artifacts, so no parsing or re-encoding is
-// needed. The optional BlobCache, keyed by ParticleArtifactInfo.BytesSHA256,
-// short-circuits the bytes fetch when the same content is already on local
-// disk.
+// needed. An artifact is downloaded once into the artifact cache, by its
+// ParticleArtifactInfo.BytesSHA256, and its files are read from there.
 type RemoteParticleLoader struct {
-	rsc   *remoteStoreClient
-	cache BlobCache
+	rsc       *remoteStoreClient
+	artifacts *artifactcache.Cache
 }
 
-func NewRemoteParticleLoader(serverURL *url.URL, apiToken string, configCache *ConfigCache, blobCache BlobCache) *RemoteParticleLoader {
+func NewRemoteParticleLoader(serverURL *url.URL, apiToken string, configCache *ConfigCache, artifacts *artifactcache.Cache) *RemoteParticleLoader {
 	return &RemoteParticleLoader{
 		rsc: &remoteStoreClient{
 			baseURL: serverURL, apiToken: apiToken, cache: configCache,
 		},
-		cache: blobCache,
+		artifacts: artifacts,
 	}
 }
 
@@ -65,15 +67,27 @@ func (l *RemoteParticleLoader) Load(ctx context.Context, id particle.ID) (*parti
 	if err != nil {
 		return nil, err
 	}
-	data, err := l.fetchBytes(ctx, artifactID, info.BytesSHA256)
-	if err != nil {
-		return nil, err
+	bytesPath := fmt.Sprintf("/particle_artifacts/%s/bytes", url.PathEscape(artifactID))
+	openFiles := func(ctx context.Context) (fs.FS, io.Closer, error) {
+		file, err := l.artifacts.Open(ctx, info.BytesSHA256, func(ctx context.Context) (io.ReadCloser, error) {
+			return l.rsc.Download(ctx, requestInfo{Path: bytesPath})
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("fetch artifact bytes: %w", err)
+		}
+		stat, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return nil, nil, err
+		}
+		fsys, err := particle.UnpackParticle(file, stat.Size())
+		if err != nil {
+			file.Close()
+			return nil, nil, fmt.Errorf("unpack artifact: %w", err)
+		}
+		return fsys, file, nil
 	}
-	fsys, err := particle.UnpackParticle(data)
-	if err != nil {
-		return nil, fmt.Errorf("unpack artifact: %w", err)
-	}
-	return &particle.Loaded{Manifest: manifest, FS: fsys}, nil
+	return &particle.Loaded{Manifest: manifest, OpenFiles: openFiles}, nil
 }
 
 // activeArtifactID resolves an install ID to its active artifact's opaque
@@ -102,10 +116,6 @@ func (l *RemoteParticleLoader) artifactInfo(ctx context.Context, id string) (*re
 		return nil, fmt.Errorf("fetch artifact metadata: %w", err)
 	}
 	return &info, nil
-}
-
-func (l *RemoteParticleLoader) fetchBytes(ctx context.Context, id string, sha256Hex string) ([]byte, error) {
-	return fetchArtifactBytes(ctx, l.rsc, l.cache, fmt.Sprintf("/particle_artifacts/%s/bytes", url.PathEscape(id)), sha256Hex)
 }
 
 func parseManifest(raw []byte) (*prt.Manifest, error) {

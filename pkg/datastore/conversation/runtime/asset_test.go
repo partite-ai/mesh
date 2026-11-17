@@ -13,11 +13,11 @@ import (
 	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/blob/file"
-	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/runtime/resource"
+	"github.com/partite-ai/mesh/pkg/transfer"
 )
 
 // countBlobs returns how many files the blob store's folder holds.
@@ -47,7 +47,7 @@ func TestSmallAssetsStayInTheDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobs.Close() })
-	assets := runtime.NewAssetStore(txDB, blobs, 5)
+	assets := runtime.NewAssetStore(txDB, blob.NewStore(txDB, convdb.NewBlobQueries(txDB), blobs, 5, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 
 	for _, tc := range []struct {
 		content string
@@ -107,7 +107,7 @@ func TestARolledBackAssetLeavesNoBlob(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobs.Close() })
-	assets := runtime.NewAssetStore(txDB, blobs, 0)
+	assets := runtime.NewAssetStore(txDB, blob.NewStore(txDB, convdb.NewBlobQueries(txDB), blobs, 0, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 
 	refused := errors.New("refused")
 	_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
@@ -137,7 +137,7 @@ func TestASmallAssetMustHoldItsSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobs.Close() })
-	assets := runtime.NewAssetStore(txDB, blobs, 64)
+	assets := runtime.NewAssetStore(txDB, blob.NewStore(txDB, convdb.NewBlobQueries(txDB), blobs, 64, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 
 	for _, content := range []string{"hell", "hello!"} {
 		_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (asset.Asset, error) {
@@ -165,7 +165,7 @@ func TestDeletingAnAssetQueuesItsContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobs.Close() })
-	assets := runtime.NewAssetStore(txDB, blobs, 5)
+	assets := runtime.NewAssetStore(txDB, blob.NewStore(txDB, convdb.NewBlobQueries(txDB), blobs, 5, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
 	queue := convdb.NewBlobQueries(txDB)
 	queued := func() int {
 		t.Helper()
@@ -242,9 +242,9 @@ func TestDeletingAnAssetQueuesItsContent(t *testing.T) {
 	}
 }
 
-// No resource may name an asset that is due to be reclaimed, since it may
-// already be deleted. One that isn't due yet may be named.
-func TestNoResourceNamesAnAssetDueToBeReclaimed(t *testing.T) {
+// An asset belongs to the one resource that names it: a second resource
+// naming it is refused.
+func TestAnAssetBelongsToOneResource(t *testing.T) {
 	ctx := t.Context()
 	cs, txDB, assets := setupStoreWithAssets(t)
 
@@ -254,38 +254,20 @@ func TestNoResourceNamesAnAssetDueToBeReclaimed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var due, notDue asset.Asset
-	_, err = tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		for _, stored := range []*asset.Asset{&due, &notDue} {
-			*stored, err = assets.StoreAsset(ctx, &asset.AssetInfo{ContentType: "text/plain", Size: 2, Body: strings.NewReader("hi")})
-			if err != nil {
-				return struct{}{}, err
-			}
-		}
-		dueID, err := common.ParseID[convdb.Asset](due.ID())
+	stored, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (asset.Asset, error) {
+		stored, err := assets.StoreAsset(ctx, &asset.AssetInfo{ContentType: "text/plain", Size: 2, Body: strings.NewReader("hi")})
 		if err != nil {
-			return struct{}{}, err
+			return nil, err
 		}
-		// An asset stored now is due a day later. This one is made due now.
-		_, err = txDB.Exec(ctx, "UPDATE conversation_asset_unlinked SET reclaim_at = NOW() WHERE asset_id = ?", int64(dueID))
-		return struct{}{}, err
+		_, err = conv.AddResource(ctx, resource.NewFile(stored))
+		return stored, err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	for _, tc := range []struct {
-		stored  asset.Asset
-		refused bool
-	}{
-		{due, true},
-		{notDue, false},
-	} {
-		_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (resource.Handle, error) {
-			return conv.AddResource(ctx, resource.NewFile(tc.stored))
-		})
-		if refused := err != nil; refused != tc.refused {
-			t.Errorf("naming asset %s: %v, want refused %v", tc.stored.ID(), err, tc.refused)
-		}
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (resource.Handle, error) {
+		return conv.AddResource(ctx, resource.NewFile(stored))
+	}); err == nil {
+		t.Error("a second resource named the asset")
 	}
 }

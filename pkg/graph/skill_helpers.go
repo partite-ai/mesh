@@ -9,6 +9,7 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	perrors "github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/graph/model"
@@ -18,11 +19,18 @@ import (
 
 // readSkillSource reads a skill from an uploaded skill folder, given as a zip
 // or as its files.
-func readSkillSource(source model.SkillSource) (skill.Definition, error) {
+func (r *Resolver) readSkillSource(ctx context.Context, source model.SkillSource) (skill.Definition, error) {
 	archive := source.Archive.Value()
+	archiveUpload := source.ArchiveUpload.Value()
 	files := source.Files.Value()
-	if (archive == nil) == (files == nil) {
-		return skill.Definition{}, fmt.Errorf("give a skill folder as exactly one of archive and files")
+	given := 0
+	for _, set := range []bool{archive != nil, archiveUpload != nil, files != nil} {
+		if set {
+			given++
+		}
+	}
+	if given != 1 {
+		return skill.Definition{}, fmt.Errorf("give a skill folder as exactly one of archive, archiveUpload and files")
 	}
 
 	if archive != nil {
@@ -32,10 +40,17 @@ func readSkillSource(source model.SkillSource) (skill.Definition, error) {
 		}
 		return skill.ParseArchive(data)
 	}
+	if archiveUpload != nil {
+		data, err := r.readSkillContentUpload(ctx, *archiveUpload, skill.MaxContentSize)
+		if err != nil {
+			return skill.Definition{}, err
+		}
+		return skill.ParseArchive(data)
+	}
 
 	sourceFiles := make([]skill.SourceFile, 0, len(files))
 	for _, f := range files {
-		content, err := readSkillSourceFile(f)
+		content, err := r.readSkillSourceFile(ctx, f)
 		if err != nil {
 			return skill.Definition{}, err
 		}
@@ -45,21 +60,51 @@ func readSkillSource(source model.SkillSource) (skill.Definition, error) {
 }
 
 // readSkillSourceFile reads the content of one file of a skill folder, given as
-// text or as an upload.
-func readSkillSourceFile(f *model.SkillSourceFile) ([]byte, error) {
+// text, as an upload in the request, or as the id of an upload.
+func (r *Resolver) readSkillSourceFile(ctx context.Context, f *model.SkillSourceFile) ([]byte, error) {
 	text := f.Text.Value()
 	upload := f.Upload.Value()
-	if (text == nil) == (upload == nil) {
-		return nil, fmt.Errorf("give the file %s as exactly one of text and upload", f.Path)
+	contentUpload := f.ContentUpload.Value()
+	given := 0
+	for _, set := range []bool{text != nil, upload != nil, contentUpload != nil} {
+		if set {
+			given++
+		}
+	}
+	if given != 1 {
+		return nil, fmt.Errorf("give the file %s as exactly one of text, upload and contentUpload", f.Path)
 	}
 	if text != nil {
+		if len(*text) > maxContentFieldSize {
+			return nil, fmt.Errorf("the file %s is larger than %d KiB; give it as contentUpload", f.Path, maxContentFieldSize>>10)
+		}
 		return []byte(*text), nil
+	}
+	if contentUpload != nil {
+		data, err := r.readSkillContentUpload(ctx, *contentUpload, skill.MaxFileSize)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Path, err)
+		}
+		return data, nil
 	}
 	data, err := readSkillUpload(*upload)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path, err)
 	}
 	return data, nil
+}
+
+// readSkillContentUpload reads the upload an id names, of at most maxSize
+// bytes. The upload is left to expire.
+func (r *Resolver) readSkillContentUpload(ctx context.Context, uploadID string, maxSize int64) ([]byte, error) {
+	data, err := r.blobs.ReadPendingLimited(ctx, uploadID, maxSize)
+	if errors.Is(err, blob.ErrTooLarge) {
+		return nil, fmt.Errorf("the upload is larger than %d KiB", maxSize>>10)
+	}
+	if errors.Is(err, blob.ErrNotFound) {
+		return nil, fmt.Errorf("there is no upload %q, or it has expired", uploadID)
+	}
+	return data, err
 }
 
 // readSkillUpload reads one upload of a skill, up to the most a skill may hold.
@@ -158,7 +203,7 @@ type skillFolderEdit struct {
 
 // readSkillFolderEdit reads the files of an edit and checks that it names each
 // path once.
-func readSkillFolderEdit(input model.EditSkillFiles) (skillFolderEdit, error) {
+func (r *Resolver) readSkillFolderEdit(ctx context.Context, input model.EditSkillFiles) (skillFolderEdit, error) {
 	edit := skillFolderEdit{put: make(map[string][]byte), remove: make(map[string]bool)}
 	for _, f := range input.Put.Value() {
 		p, err := skill.CleanSourcePath(f.Path)
@@ -168,7 +213,7 @@ func readSkillFolderEdit(input model.EditSkillFiles) (skillFolderEdit, error) {
 		if _, ok := edit.put[p]; ok {
 			return edit, fmt.Errorf("the file %s is put twice", p)
 		}
-		content, err := readSkillSourceFile(f)
+		content, err := r.readSkillSourceFile(ctx, f)
 		if err != nil {
 			return edit, err
 		}
@@ -190,39 +235,29 @@ func readSkillFolderEdit(input model.EditSkillFiles) (skillFolderEdit, error) {
 	return edit, nil
 }
 
-// editSkillFiles applies an edit to the files of a skill. It builds the folder
-// the edit leaves, checks it as it would an upload, and writes only the files
-// that changed.
+// editSkillFiles applies an edit to the files of a skill. It checks the files
+// the edit puts as it would an upload, against the stored sizes of the files it
+// keeps, and writes only the files it puts.
 func (r *Resolver) editSkillFiles(ctx context.Context, current *configuration.Skill, edit skillFolderEdit) (*configuration.Skill, error) {
 	existing, err := r.skillFileQueries.FindSkillFilesForSkill(ctx, current.ID)
 	if err != nil {
 		return nil, err
 	}
-	folder := make(map[string][]byte, len(existing)+len(edit.put))
-	existingContent := make(map[string]string, len(existing))
+	existingPaths := make(map[string]bool, len(existing))
+	var keptSize int64
 	for _, f := range existing {
-		content, err := r.blobs.ReadAll(ctx, f.BlobID)
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", f.Path, err)
+		existingPaths[f.Path] = true
+		_, replaced := edit.put[f.Path]
+		if !replaced && !edit.remove[f.Path] {
+			keptSize += f.Size
 		}
-		folder[f.Path] = content
-		existingContent[f.Path] = string(content)
 	}
 	for p := range edit.remove {
-		if _, ok := folder[p]; !ok {
+		if !existingPaths[p] {
 			return nil, skillInputError(fmt.Errorf("the skill %q has no file %s to remove", current.Name, p))
 		}
-		delete(folder, p)
 	}
-	for p, content := range edit.put {
-		folder[p] = content
-	}
-
-	sourceFiles := make([]skill.SourceFile, 0, len(folder))
-	for p, content := range folder {
-		sourceFiles = append(sourceFiles, skill.SourceFile{Path: p, Content: content})
-	}
-	d, err := skill.ParseFiles(sourceFiles)
+	d, err := skill.ParseEdit(edit.put, keptSize)
 	if err != nil {
 		return nil, skillInputError(err)
 	}
@@ -245,9 +280,6 @@ func (r *Resolver) editSkillFiles(ctx context.Context, current *configuration.Sk
 	}
 
 	for _, f := range d.Files {
-		if content, ok := existingContent[f.Path]; ok && content == f.Content {
-			continue
-		}
 		blobID, err := r.blobs.PutBytes(ctx, []byte(f.Content))
 		if err != nil {
 			return nil, fmt.Errorf("store %s: %w", f.Path, err)

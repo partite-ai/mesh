@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
+	"github.com/partite-ai/mesh/pkg/artifactcache"
 	"github.com/partite-ai/mesh/pkg/authz"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
@@ -49,16 +50,17 @@ type remoteConfigProvider struct {
 	particleLoader  particle.Loader
 	memoryService   *memory.Service
 
-	// webhookRuntime runs webhook handlers. Their code is fetched through
-	// blobCache, which may be nil.
+	// webhookRuntime runs webhook handlers. Their code is fetched into
+	// artifacts, as particle artifacts are.
 	webhookRuntime *webhook.Runtime
 	webhookLimiter webhook.Limiter
-	blobCache      remoteruntime.BlobCache
+	artifacts      *artifactcache.Cache
 }
 
 // newRemoteConfigProvider returns the provider of a mesh configured from the
 // cloud at cloudBaseURL, which it reaches with the API key token
-// apiToken. Particle code is cached in blobCacheDir, and configuration in
+// apiToken. Particle artifacts and webhook handler code are cached in
+// blobCacheDir, up to blobCacheMaxSize bytes, and configuration in
 // configCacheDir, each in the default data directory when it is empty.
 // Configuration is used for configCacheTTL, and after that while it is fetched
 // again when staleWhileRevalidate is on.
@@ -67,6 +69,7 @@ func newRemoteConfigProvider(
 	cloudBaseURL string,
 	apiToken string,
 	blobCacheDir string,
+	blobCacheMaxSize int64,
 	db *tx.DB,
 	engine *wacogo.Engine,
 	particleToolCallTimeout time.Duration,
@@ -91,13 +94,10 @@ func newRemoteConfigProvider(
 			return nil, fmt.Errorf("default particle blob cache dir: %w", err)
 		}
 	}
-	var blobCache remoteruntime.BlobCache
-	if disk, err := remoteruntime.NewDiskBlobCache(blobCacheDir); err != nil {
-		// Cache is best-effort; log and continue without it so a
-		// read-only filesystem doesn't break tool dispatch.
-		log.Warn(ctx, "particle blob cache unavailable; running uncached", "dir", blobCacheDir, "error", err)
-	} else {
-		blobCache = disk
+	// Particles and webhook handlers run from artifacts on local disk.
+	artifacts, err := artifactcache.New(blobCacheDir, blobCacheMaxSize)
+	if err != nil {
+		return nil, fmt.Errorf("PARTICLE_BLOB_CACHE_DIR: %w", err)
 	}
 
 	if configCacheDir == "" {
@@ -116,7 +116,7 @@ func newRemoteConfigProvider(
 		}
 	}
 
-	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiToken, configCache, blobCache)
+	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiToken, configCache, artifacts)
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:      engine,
 		Credentials: credentials,
@@ -153,7 +153,7 @@ func newRemoteConfigProvider(
 		memoryService:   memoryService,
 		webhookRuntime:  webhookRuntime,
 		webhookLimiter:  webhookLimiter,
-		blobCache:       blobCache,
+		artifacts:       artifacts,
 	}, nil
 }
 
@@ -235,7 +235,7 @@ func (p *remoteConfigProvider) WebhookDestinationResolver() rest.WebhookDestinat
 		p.apiToken,
 		p.configCache,
 		p.db,
-		p.blobCache,
+		p.artifacts,
 		p.credentials,
 		p.webhookRuntime,
 		p.webhookLimiter,

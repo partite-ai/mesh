@@ -181,9 +181,14 @@ type SkillInfo struct {
 
 // SkillFileInfo is one file of a skill, as /skills/{skill_id}/file?path={path}
 // returns it. The endpoint answers 404 when the skill has no file at the path.
+// SkillFileInfo is one file of a skill: at most its first skill.MaxFileSize
+// bytes, and its size.
 type SkillFileInfo struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
+	// Size is left out by a server older than the limit on what is read of a
+	// file, which sent the whole file.
+	Size int64 `json:"size,omitempty"`
 }
 
 type ModelComplexityType string

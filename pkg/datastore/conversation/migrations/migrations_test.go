@@ -239,7 +239,7 @@ func TestAssetsNoResourceNamesAreListedUnlinked(t *testing.T) {
 			t.Fatalf("seed: %s: %v", stmt, err)
 		}
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 20261110000002); err != nil {
 		t.Fatal(err)
 	}
 
@@ -414,5 +414,65 @@ func TestAssetsMoveTheirContentToBlobs(t *testing.T) {
 	}
 	if got := query(`SELECT group_concat(blob_key) FROM conversation_blob_pending_delete`); got != "key2" {
 		t.Errorf("queued keys = %q, want key2", got)
+	}
+}
+
+// An asset no resource names is deleted, with its blob, and the key of content
+// in the blob store is queued. Afterwards no second resource may name an asset,
+// and deleting a resource deletes its asset.
+func TestEachAssetBelongsToOneResource(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(t.TempDir(), "test.db"))+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	provider, err := newProvider(db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261117000001); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(stmt string) error {
+		_, err := db.Exec(stmt)
+		return err
+	}
+	for _, stmt := range []string{
+		`INSERT INTO conversation (id, mesh_id, mesh_version_id, created_at, updated_at, last_activity_at) VALUES (1, '1', '10', '2026-01-01', '2026-01-01', '2026-01-01')`,
+		`INSERT INTO conversation_blob (id, size, data, blob_key, created_at) VALUES (1, 1, x'01', NULL, '2026-01-01'), (2, 9, NULL, 'key2', '2026-01-01')`,
+		`INSERT INTO conversation_asset (id, filename, expose_to_model, content_type, blob_id, created_at) VALUES (1, 'a.png', 1, 'image/png', 1, '2026-01-01'), (2, 'b.png', 1, 'image/png', 2, '2026-01-01')`,
+		`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r1', 'file', 1, '', '', '', '', '', '2026-01-01')`,
+	} {
+		if err := exec(stmt); err != nil {
+			t.Fatalf("seed: %s: %v", stmt, err)
+		}
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	query := func(q string) string {
+		t.Helper()
+		var got sql.NullString
+		if err := db.QueryRow(q).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return got.String
+	}
+	if got := query(`SELECT group_concat(id) FROM conversation_asset`) + " " + query(`SELECT group_concat(id) FROM conversation_blob`); got != "1 1" {
+		t.Errorf("assets and blobs left = %q, want the named asset and its blob, 1 1", got)
+	}
+	if got := query(`SELECT group_concat(blob_key) FROM conversation_blob_pending_delete`); got != "key2" {
+		t.Errorf("queued keys = %q, want key2", got)
+	}
+	if err := exec(`INSERT INTO conversation_resource (conversation_id, handle, kind, asset_id, source, uri, name, description, mime_type, created_at) VALUES (1, 'r2', 'file', 1, '', '', '', '', '', '2026-01-01')`); err == nil {
+		t.Error("a second resource named the asset")
+	}
+	if err := exec(`DELETE FROM conversation_resource`); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(`SELECT count(*) FROM conversation_asset`) + query(`SELECT count(*) FROM conversation_blob`); got != "00" {
+		t.Errorf("after the resource is deleted, %s assets and blobs are left, want none", got)
 	}
 }

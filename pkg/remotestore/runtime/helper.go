@@ -107,32 +107,40 @@ func (c *remoteStoreClient) getJSON(ctx context.Context, r requestInfo) ([]byte,
 	return body, nil
 }
 
-// GetRaw is Get without JSON decoding — used for endpoints that return raw
-// bytes (e.g. particle artifact tarballs).
-func (c *remoteStoreClient) GetRaw(ctx context.Context, r requestInfo) ([]byte, error) {
+// Download returns the body of a GET of r, for endpoints that return raw
+// bytes, such as particle artifacts. Closing it ends the request.
+func (c *remoteStoreClient) Download(ctx context.Context, r requestInfo) (io.ReadCloser, error) {
 	ctx, cancel := context.WithTimeout(ctx, artifactDownloadTimeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.toURL(c.baseURL), nil)
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("error creating request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiToken)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("error fetching: %w", err)
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		cancel()
 		return nil, fmt.Errorf("error fetching: received status code %d", resp.StatusCode)
 	}
+	return downloadBody{ReadCloser: resp.Body, cancel: cancel}, nil
+}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("error reading response body: %w", err)
-	}
-	return body, nil
+// downloadBody is the body of a download, which ends its request when closed.
+type downloadBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b downloadBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 func (c *remoteStoreClient) Post(ctx context.Context, r requestInfo, body any) error {

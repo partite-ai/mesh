@@ -349,6 +349,21 @@ type ClientTaskUIFormInput struct {
 	Definition string `json:"definition"`
 }
 
+// Where to send the bytes of an upload. Once they are sent, the upload's id is
+// given in place of the bytes to the mutation that uses them, such as
+// uploadParticleArtifact. An upload no mutation uses is deleted after a day.
+type ContentUpload struct {
+	// The upload's id, given to the mutation that uses it.
+	ID string `json:"id"`
+	// PUT exactly the size of bytes asked for here, with headers. The URL carries
+	// its own authorization, so anyone holding it can upload until it expires.
+	URL string `json:"url"`
+	// Headers the PUT must send, besides Content-Length.
+	Headers []*HTTPHeader `json:"headers"`
+	// When the URL stops working.
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 // The turns of a conversation that were put in the prompt for the agent to read.
 type ConversationHistoryPart struct {
 	Turns []*ConversationTurnPart `json:"turns"`
@@ -461,6 +476,11 @@ type EmbeddingProfileSummaryConnection struct {
 type EmbeddingProfileSummaryEdge struct {
 	Node   *configuration.EmbeddingProfileSummary `json:"node"`
 	Cursor string                                 `json:"cursor"`
+}
+
+type HTTPHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type HTTPMcpTransport struct {
@@ -2120,20 +2140,27 @@ type SkillEdge struct {
 	Cursor string               `json:"cursor"`
 }
 
-// A skill folder, as a zip or as its files. Give exactly one of archive and files.
+// A skill folder, as a zip or as its files. Give exactly one of archive,
+// archiveUpload and files. A skill holds at most 10 MiB, and each file at most
+// 256 KiB.
 type SkillSource struct {
 	// A zip of the skill folder.
 	Archive graphql.Omittable[*graphql.Upload] `json:"archive,omitempty"`
+	// The id of an upload holding a zip of the skill folder.
+	ArchiveUpload graphql.Omittable[*string] `json:"archiveUpload,omitempty"`
 	// The files of the skill folder.
 	Files graphql.Omittable[[]*SkillSourceFile] `json:"files,omitempty"`
 }
 
-// One file of a skill folder. Give exactly one of text and upload.
+// One file of a skill folder. Give exactly one of text, upload and contentUpload.
 type SkillSourceFile struct {
 	// The path of the file in the folder, such as pdf-forms/reference/fields.md.
-	Path   string                             `json:"path"`
+	Path string `json:"path"`
+	// The file as text, of at most 64 KiB.
 	Text   graphql.Omittable[*string]         `json:"text,omitempty"`
 	Upload graphql.Omittable[*graphql.Upload] `json:"upload,omitempty"`
+	// The id of an upload holding the file.
+	ContentUpload graphql.Omittable[*string] `json:"contentUpload,omitempty"`
 }
 
 type ToolDefinitionPart struct {
@@ -2512,9 +2539,14 @@ type WebhookDestinationsConnection struct {
 
 type WebhookHandlerCreateInput struct {
 	Type WebhookHandlerType `json:"type"`
-	// A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT.
-	Code   graphql.Upload         `json:"code"`
-	Config graphql.Omittable[any] `json:"config,omitempty"`
+	// A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT. Give
+	// exactly one of code, codeUpload and script.
+	Code graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
+	// The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB.
+	CodeUpload graphql.Omittable[*string] `json:"codeUpload,omitempty"`
+	// The script of a JAVASCRIPT handler, as text of at most 64 KiB.
+	Script graphql.Omittable[*string] `json:"script,omitempty"`
+	Config graphql.Omittable[any]     `json:"config,omitempty"`
 	// Values the handler reads with secrets.get, such as a signing key, as a map
 	// of name to string. They are stored apart from config and never returned.
 	Secrets graphql.Omittable[any] `json:"secrets,omitempty"`
@@ -2522,9 +2554,14 @@ type WebhookHandlerCreateInput struct {
 
 type WebhookHandlerUpdateInput struct {
 	Type graphql.Omittable[*WebhookHandlerType] `json:"type,omitempty"`
-	// Required when type changes.
-	Code   graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
-	Config graphql.Omittable[any]             `json:"config,omitempty"`
+	// New code, given as at most one of code, codeUpload and script. Required
+	// when type changes.
+	Code graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
+	// The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB.
+	CodeUpload graphql.Omittable[*string] `json:"codeUpload,omitempty"`
+	// The script of a JAVASCRIPT handler, as text of at most 64 KiB.
+	Script graphql.Omittable[*string] `json:"script,omitempty"`
+	Config graphql.Omittable[any]     `json:"config,omitempty"`
 	// Changes the handler's secrets by name, as a map of name to string or null.
 	// A string sets that secret, null deletes it, and names left out keep their
 	// values. Null in place of the map removes them all.

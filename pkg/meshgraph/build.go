@@ -53,9 +53,9 @@ type Builder struct {
 	credentials credential.Service
 	mcpGateway  *mcp.Gateway
 
-	// particleService and particleLoader are nil where particles do not run.
-	particleService *particle.Service
-	particleLoader  particle.Loader
+	// particleService and particleManifests are nil where particles do not run.
+	particleService   *particle.Service
+	particleManifests particle.ManifestReader
 	// memoryProvider is nil where agents have no memory.
 	memoryProvider AgentMemoryProvider
 	skillFiles     skill.FileReader
@@ -79,7 +79,7 @@ func NewBuilder(
 	credentials credential.Service,
 	mcpGateway *mcp.Gateway,
 	particleService *particle.Service,
-	particleLoader particle.Loader,
+	particleManifests particle.ManifestReader,
 	memoryProvider AgentMemoryProvider,
 	skillFiles skill.FileReader,
 	checkpointer mesh.Checkpointer,
@@ -95,7 +95,7 @@ func NewBuilder(
 		credentials:            credentials,
 		mcpGateway:             mcpGateway,
 		particleService:        particleService,
-		particleLoader:         particleLoader,
+		particleManifests:      particleManifests,
 		memoryProvider:         memoryProvider,
 		skillFiles:             skillFiles,
 		checkpointer:           checkpointer,
@@ -125,7 +125,7 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 		"mcp":                   mcp.ToolDescriber(b.mcpGateway, connectionNames),
 		resource.ReadToolScheme: mcp.ResourceReaderDescriber,
 		"task":                  task.ToolDescriber(taskDefUnion),
-		"particle":              particle.ToolDescriber(b.particleLoader, particleNames),
+		"particle":              particle.ToolDescriber(b.particleManifests, particleNames),
 		skill.URLScheme:         skill.ToolDescriber(skillsByAgent),
 	}
 	if b.memoryProvider != nil {
@@ -161,8 +161,8 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 				ToolFilter:          p.ToolFilter,
 			})
 		}
-		if len(associations) > 0 && b.particleLoader != nil {
-			sources = append(sources, particle.NewAgentToolsProvider(b.particleLoader, associations, particleNames))
+		if len(associations) > 0 && b.particleManifests != nil {
+			sources = append(sources, particle.NewAgentToolsProvider(b.particleManifests, associations, particleNames))
 		}
 
 		if b.memoryProvider != nil && len(av.MemoryProfiles) > 0 {
