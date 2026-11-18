@@ -1075,7 +1075,6 @@ type WebhookDestination
 
 enum WebhookHandlerType {
   JAVASCRIPT
-  WASM_COMPONENT
 }
 
 type WebhookHandler
@@ -1095,16 +1094,9 @@ type WebhookHandlerCode
   size: Int!
   "The SHA-256 of the code, in hex."
   sha256: String!
-  """
-  The script, for JAVASCRIPT, when it is 64 KiB or less. Null for
-  WASM_COMPONENT, whose code is binary, and for a larger script: read that
-  from downloadURL.
-  """
+  "The script, when it is 64 KiB or less. Read a larger one from downloadURL."
   script: String
-  """
-  A short-lived URL to GET the code from: for WASM_COMPONENT, and for a script
-  larger than 64 KiB. Null for a smaller script.
-  """
+  "A short-lived URL to GET a script larger than 64 KiB from. Null for a smaller script."
   downloadURL: String
 }
 
@@ -2728,11 +2720,10 @@ type CreateApiKeyResult {
 input WebhookHandlerCreateInput {
   type: WebhookHandlerType!
   """
-  A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT. Give
-  exactly one of code, codeUpload and script.
+  The script. Give exactly one of code, codeUpload and script.
   """
   code: Upload @deprecated(reason: "Use codeUpload.")
-  "The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB."
+  "The id of an upload holding the script, of at most 100 KB."
   codeUpload: ID
   "The script of a JAVASCRIPT handler, as text of at most 64 KiB."
   script: String @deprecated(reason: "Use codeUpload.")
@@ -2751,7 +2742,7 @@ input WebhookHandlerUpdateInput {
   when type changes.
   """
   code: Upload @deprecated(reason: "Use codeUpload.")
-  "The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB."
+  "The id of an upload holding the script, of at most 100 KB."
   codeUpload: ID
   "The script of a JAVASCRIPT handler, as text of at most 64 KiB."
   script: String @deprecated(reason: "Use codeUpload.")

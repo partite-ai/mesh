@@ -2539,10 +2539,9 @@ type WebhookDestinationsConnection struct {
 
 type WebhookHandlerCreateInput struct {
 	Type WebhookHandlerType `json:"type"`
-	// A script for JAVASCRIPT, or a wasm component for WASM_COMPONENT. Give
-	// exactly one of code, codeUpload and script.
+	// The script. Give exactly one of code, codeUpload and script.
 	Code graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
-	// The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB.
+	// The id of an upload holding the script, of at most 100 KB.
 	CodeUpload graphql.Omittable[*string] `json:"codeUpload,omitempty"`
 	// The script of a JAVASCRIPT handler, as text of at most 64 KiB.
 	Script graphql.Omittable[*string] `json:"script,omitempty"`
@@ -2557,7 +2556,7 @@ type WebhookHandlerUpdateInput struct {
 	// New code, given as at most one of code, codeUpload and script. Required
 	// when type changes.
 	Code graphql.Omittable[*graphql.Upload] `json:"code,omitempty"`
-	// The id of an upload holding the code: a script of at most 100 KB, or a component of at most 5 MB.
+	// The id of an upload holding the script, of at most 100 KB.
 	CodeUpload graphql.Omittable[*string] `json:"codeUpload,omitempty"`
 	// The script of a JAVASCRIPT handler, as text of at most 64 KiB.
 	Script graphql.Omittable[*string] `json:"script,omitempty"`
@@ -6123,18 +6122,16 @@ func (e WebhookDestinationOrderBy) MarshalJSON() ([]byte, error) {
 type WebhookHandlerType string
 
 const (
-	WebhookHandlerTypeJavascript    WebhookHandlerType = "JAVASCRIPT"
-	WebhookHandlerTypeWasmComponent WebhookHandlerType = "WASM_COMPONENT"
+	WebhookHandlerTypeJavascript WebhookHandlerType = "JAVASCRIPT"
 )
 
 var AllWebhookHandlerType = []WebhookHandlerType{
 	WebhookHandlerTypeJavascript,
-	WebhookHandlerTypeWasmComponent,
 }
 
 func (e WebhookHandlerType) IsValid() bool {
 	switch e {
-	case WebhookHandlerTypeJavascript, WebhookHandlerTypeWasmComponent:
+	case WebhookHandlerTypeJavascript:
 		return true
 	}
 	return false

@@ -678,12 +678,10 @@ type webhookHandlerQueries interface {
 type WebhookHandlerType string
 
 const (
-	WebhookHandlerTypeJavaScript    WebhookHandlerType = "javascript"
-	WebhookHandlerTypeWasmComponent WebhookHandlerType = "wasm-component"
+	WebhookHandlerTypeJavaScript WebhookHandlerType = "javascript"
 )
 
-// WebhookHandlerArtifact is the code of a webhook handler: a script for the
-// javascript type, or a wasm component. Its code is kept in the blob BlobID
+// WebhookHandlerArtifact is the code of a webhook handler, a script. Its code is kept in the blob BlobID
 // names. It is deleted when its handler is removed or replaced, or its
 // destination is deleted. ArtifactSize is the length of the code in bytes.
 type WebhookHandlerArtifact struct {

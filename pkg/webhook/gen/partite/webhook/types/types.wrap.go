@@ -16,6 +16,8 @@ import (
 type typesWrapper struct {
 	callerInst               *host.ComponentInstance
 	fnLog                    *host.ExportedFunc
+	fnRandomBytes            *host.ExportedFunc
+	fnUnixTimeMicros         *host.ExportedFunc
 	fnRequestBody            *host.ExportedFunc
 	fnRequestHeader          *host.ExportedFunc
 	fnRequestHeaders         *host.ExportedFunc
@@ -34,6 +36,8 @@ type typesWrapper struct {
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) Types {
 	w_ := &typesWrapper{callerInst: caller}
 	w_.fnLog = host.WrapExportedFunc(callee.ExportedFunc("log"))
+	w_.fnRandomBytes = host.WrapExportedFunc(callee.ExportedFunc("random-bytes"))
+	w_.fnUnixTimeMicros = host.WrapExportedFunc(callee.ExportedFunc("unix-time-micros"))
 	w_.fnRequestBody = host.WrapExportedFunc(callee.ExportedFunc("[method]request.body"))
 	w_.fnRequestHeader = host.WrapExportedFunc(callee.ExportedFunc("[method]request.header"))
 	w_.fnRequestHeaders = host.WrapExportedFunc(callee.ExportedFunc("[method]request.headers"))
@@ -67,4 +71,48 @@ func (w *typesWrapper) Log(ctx context.Context, destination LogStream, message s
 		}
 	}
 	return nil
+}
+
+func (w *typesWrapper) RandomBytes(ctx context.Context, length uint32) ([]uint8, error) {
+	var resVal_ []uint8
+	arg0_ := length
+	{
+		callErr_ := w.fnRandomBytes.CallRaw(ctx, w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				stack[0] = uint64(arg0_)
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemListU8(ctx, caller, callee, w.callerInst, w.fnRandomBytes.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, callErr_
+		}
+	}
+	return resVal_, nil
+}
+
+func (w *typesWrapper) UnixTimeMicros(ctx context.Context) (uint64, error) {
+	var resVal_ uint64
+	{
+		callErr_ := w.fnUnixTimeMicros.CallRaw(ctx, w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				resVal_ = stack[0]
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return 0, callErr_
+		}
+	}
+	return resVal_, nil
 }

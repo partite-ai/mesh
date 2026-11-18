@@ -25,6 +25,11 @@ type Types interface {
 	// no handle, so a runtime whose instances are reused can log without
 	// holding one between calls.
 	Log(ctx context.Context, destination LogStream, message string) error
+	// length random bytes. length is at most 65536.
+	RandomBytes(ctx context.Context, length uint32) ([]uint8, error)
+	// The time, in microseconds since the unix epoch. The javascript runtime
+	// imports nothing from WASI, so its clock and randomness come from here.
+	UnixTimeMicros(ctx context.Context) (uint64, error)
 }
 
 // Request is the method set of the request resource. A Go value

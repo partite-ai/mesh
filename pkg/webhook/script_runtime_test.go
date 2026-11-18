@@ -220,3 +220,84 @@ func TestScriptInstancesClosedWhenIdle(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
+
+// bodyField returns a field of the body the mesh received, as text.
+func bodyField(t *testing.T, input serializable.Value, name string) string {
+	t.Helper()
+	m, ok := input.(serializable.VMap)
+	if !ok {
+		t.Fatalf("input = %#v, want a map", input)
+	}
+	v, _ := m.Get(name)
+	return fmt.Sprint(v)
+}
+
+// A script that recurses too deeply gets a RangeError it can catch, and the
+// instance is kept for the next request.
+func TestDeepRecursionIsARangeError(t *testing.T) {
+	rt := newTestRuntime(t)
+	rh := newJavaScriptHandler(rt, `function f(n) { return f(n + 1) + 1; }
+export function handle(request) {
+  try { f(0); } catch (e) { request.setBody(JSON.stringify({ caught: e.name })); }
+}`)
+	rec, input := serve(t, rh, `{}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := bodyField(t, input, "caught"); got != "RangeError" {
+		t.Errorf("caught %s, want RangeError", got)
+	}
+	onlyIdleInstance(t, rt.js)
+}
+
+// A sender's body nested too deeply for JSON.parse is a RangeError the
+// handler can answer, not a failure of the instance.
+func TestADeeplyNestedBodyIsAnsweredByTheHandler(t *testing.T) {
+	rt := newTestRuntime(t)
+	rh := newJavaScriptHandler(rt, `export function handle(request) {
+  try { JSON.parse(new TextDecoder().decode(request.body())); }
+  catch (e) { return { status: 400, message: e.name }; }
+}`)
+	rec, input := serve(t, rh, strings.Repeat("[", 200000)+strings.Repeat("]", 200000), nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "RangeError") {
+		t.Fatalf("status %d: %s; want 400 with RangeError", rec.Code, rec.Body.String())
+	}
+	if input != nil {
+		t.Errorf("mesh was called with %#v", input)
+	}
+	onlyIdleInstance(t, rt.js)
+}
+
+// A handler can use the heap the snapshot reserved: the runtime's Rust code
+// and QuickJS allocate from the same one, and memory cannot grow.
+func TestAHandlerCanUseItsHeap(t *testing.T) {
+	rt := newTestRuntime(t)
+	rh := newJavaScriptHandler(rt, `export function handle(request) {
+  const parts = [];
+  for (let i = 0; i < 32; i++) parts.push("x".repeat(65536));
+  request.setBody(JSON.stringify({ length: String(parts.join("").length) }));
+}`)
+	rec, input := serve(t, rh, `{}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := bodyField(t, input, "length"); got != "2097152" {
+		t.Errorf("length = %s, want 2097152", got)
+	}
+}
+
+// Date reads the host's clock.
+func TestDateIsTheHostClock(t *testing.T) {
+	rt := newTestRuntime(t)
+	rh := newJavaScriptHandler(rt, `export function handle(request) {
+  request.setBody(JSON.stringify({ now: String(Date.now()) }));
+}`)
+	before := time.Now().UnixMilli()
+	_, input := serve(t, rh, `{}`, nil)
+	after := time.Now().UnixMilli()
+	var now int64
+	fmt.Sscan(bodyField(t, input, "now"), &now)
+	if now < before || now > after {
+		t.Errorf("Date.now() = %d, want between %d and %d", now, before, after)
+	}
+}

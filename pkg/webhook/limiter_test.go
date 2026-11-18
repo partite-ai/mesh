@@ -3,6 +3,7 @@ package webhook
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"sync"
 	"testing"
@@ -123,7 +124,8 @@ func (l *refusingLimiter) Acquire(_ context.Context, bytes int64) (func(), error
 
 // A refused call runs no handler. It is answered 429 when the caller reached
 // its own limit and 503 when there is no room, and both ask the sender to
-// retry.
+// retry. Before any instance was made its size is unknown, so the call asks
+// for all the memory there is.
 func TestARefusedCallIsAnsweredWithoutRunningTheHandler(t *testing.T) {
 	rt := newTestRuntime(t)
 	for _, refusal := range []struct {
@@ -134,10 +136,11 @@ func TestARefusedCallIsAnsweredWithoutRunningTheHandler(t *testing.T) {
 		{ErrNoCapacity, http.StatusServiceUnavailable},
 	} {
 		limiter := &refusingLimiter{err: refusal.err}
+		code := []byte(`export function handle(request) {}`)
 		rh := rt.NewRequestHandler(&HandlerCode{
-			Type:       configuration.WebhookHandlerTypeWasmComponent,
-			OpenCode:   codeOpener([]byte("not a component")),
-			CodeSHA256: codeSHA256([]byte("not a component")),
+			Type:       configuration.WebhookHandlerTypeJavaScript,
+			OpenCode:   codeOpener(code),
+			CodeSHA256: codeSHA256(code),
 		}, limiter)
 		rec, input := serve(t, rh, `{}`, nil)
 		if rec.Code != refusal.status || rec.Header().Get("Retry-After") == "" {
@@ -146,8 +149,8 @@ func TestARefusedCallIsAnsweredWithoutRunningTheHandler(t *testing.T) {
 		if input != nil {
 			t.Errorf("%v: the mesh was called", refusal.err)
 		}
-		if len(limiter.asked) != 1 || limiter.asked[0] != 64*megabyte {
-			t.Errorf("%v: the call asked for %v, want the component's memory limit", refusal.err, limiter.asked)
+		if len(limiter.asked) != 1 || limiter.asked[0] != math.MaxInt64 {
+			t.Errorf("%v: the call asked for %v, want all the memory there is", refusal.err, limiter.asked)
 		}
 	}
 }

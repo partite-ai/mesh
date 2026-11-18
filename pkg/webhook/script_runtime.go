@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 	"time"
 
@@ -28,7 +29,8 @@ var errScriptRejected = errors.New("load webhook handler script")
 // back. That makes it the same as a fresh instance because the runtime is
 // built so that memory is its only changing state: it has one core module
 // with one memory, requests leave the stack pointer and tables where they
-// found them, and it holds no WASI handle between calls. Memory may not grow after instantiation, since a
+// found them, and it imports nothing but the types interface, whose
+// functions keep no state. Memory may not grow after instantiation, since a
 // grown memory could not be reset. The snapshot has heap headroom instead,
 // and that headroom is all the memory a handler gets.
 type scriptRuntime struct {
@@ -62,13 +64,13 @@ type scriptInstance struct {
 	lastUsed time.Time
 }
 
-// instanceBytes is the memory of one instance, or fallback before any instance
-// was made.
-func (sr *scriptRuntime) instanceBytes(fallback int64) int64 {
+// instanceBytes is the memory of one instance. Before any instance was made
+// it is unknown, and is math.MaxInt64.
+func (sr *scriptRuntime) instanceBytes() int64 {
 	sr.mu.Lock()
 	defer sr.mu.Unlock()
 	if sr.memoryBytes == 0 {
-		return fallback
+		return math.MaxInt64
 	}
 	return sr.memoryBytes
 }
@@ -249,8 +251,7 @@ func (m *instanceMemory) Free() {
 }
 
 // switchableWriter sends writes to the current request's output. A pooled
-// instance keeps one WASI world, so its stdout and stderr are fixed when it
-// is created.
+// instance keeps one types instance, so its log is fixed when it is created.
 type switchableWriter struct {
 	mu sync.Mutex
 	w  io.Writer

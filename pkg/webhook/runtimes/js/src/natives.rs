@@ -7,12 +7,6 @@ use url::Url;
 
 use crate::bindings::partite::webhook::types;
 
-unsafe extern "C" {
-    // wasi-libc's getentropy, which reads WASI random. It fills at most 256
-    // bytes per call.
-    fn getentropy(buffer: *mut u8, length: usize) -> i32;
-}
-
 pub fn object<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let natives = Object::new(ctx.clone())?;
     natives.set("log", Function::new(ctx.clone(), log)?)?;
@@ -64,10 +58,11 @@ fn atob(ctx: Ctx<'_>, text: String) -> rquickjs::Result<String> {
     Ok(bytes.into_iter().map(char::from).collect())
 }
 
+// fill_random fills buffer from the host's random-bytes, which returns at
+// most 65536 bytes per call.
 fn fill_random(buffer: &mut [u8]) {
-    for chunk in buffer.chunks_mut(256) {
-        let status = unsafe { getentropy(chunk.as_mut_ptr(), chunk.len()) };
-        assert_eq!(status, 0, "getentropy failed");
+    for chunk in buffer.chunks_mut(65536) {
+        chunk.copy_from_slice(&types::random_bytes(chunk.len() as u32));
     }
 }
 
@@ -163,25 +158,27 @@ fn form_serialize(pairs: Vec<Vec<String>>) -> String {
 
 // bytes_from_js reads a Uint8Array (including a Buffer), an ArrayBuffer, or
 // another typed array or DataView as bytes. undefined reads as no bytes.
+// Each as_bytes slice is copied before any JavaScript runs, which is what
+// makes reading it safe.
 pub fn bytes_from_js<'js>(ctx: &Ctx<'js>, value: &Value<'js>) -> rquickjs::Result<Vec<u8>> {
     if value.is_undefined() {
         return Ok(Vec::new());
     }
     if let Ok(array) = TypedArray::<u8>::from_value(value.clone()) {
-        if let Some(bytes) = array.as_bytes() {
+        if let Some(bytes) = unsafe { array.as_bytes() } {
             return Ok(bytes.to_vec());
         }
     }
     if let Some(object) = value.as_object() {
         if let Some(buffer) = ArrayBuffer::from_object(object.clone()) {
-            if let Some(bytes) = buffer.as_bytes() {
+            if let Some(bytes) = unsafe { buffer.as_bytes() } {
                 return Ok(bytes.to_vec());
             }
         }
         if let Ok(buffer) = object.get::<_, Object>("buffer") {
             let offset: usize = object.get("byteOffset").unwrap_or(0);
             let length: usize = object.get("byteLength").unwrap_or(0);
-            if let Some(bytes) = ArrayBuffer::from_object(buffer).and_then(|buffer| buffer.as_bytes().map(<[u8]>::to_vec)) {
+            if let Some(bytes) = ArrayBuffer::from_object(buffer).and_then(|buffer| unsafe { buffer.as_bytes() }.map(<[u8]>::to_vec)) {
                 if offset + length <= bytes.len() {
                     return Ok(bytes[offset..offset + length].to_vec());
                 }

@@ -27,8 +27,6 @@ func webhookHandlerTypeFromGraphQL(handlerType model.WebhookHandlerType) (config
 	switch handlerType {
 	case model.WebhookHandlerTypeJavascript:
 		return configuration.WebhookHandlerTypeJavaScript, nil
-	case model.WebhookHandlerTypeWasmComponent:
-		return configuration.WebhookHandlerTypeWasmComponent, nil
 	default:
 		return "", fmt.Errorf("unsupported webhook handler type: %s", handlerType)
 	}
@@ -38,8 +36,6 @@ func webhookHandlerTypeToGraphQL(handlerType configuration.WebhookHandlerType) (
 	switch handlerType {
 	case configuration.WebhookHandlerTypeJavaScript:
 		return model.WebhookHandlerTypeJavascript, nil
-	case configuration.WebhookHandlerTypeWasmComponent:
-		return model.WebhookHandlerTypeWasmComponent, nil
 	default:
 		return "", fmt.Errorf("unknown webhook handler type: %s", handlerType)
 	}
@@ -153,7 +149,6 @@ func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType conf
 	if given != 1 {
 		return nil, fmt.Errorf("give the handler's code as exactly one of code, codeUpload and script")
 	}
-	maxSize := webhook.MaxCodeSizeBytes(handlerType)
 	var code io.Reader
 	var size int64
 	switch {
@@ -162,21 +157,18 @@ func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType conf
 	case source.uploadID != nil:
 		content, contentSize, err := r.blobs.PendingBlob(*source.uploadID).Open(ctx)
 		if err != nil {
-			return nil, webhookUploadError(ctx, *source.uploadID, maxSize, err)
+			return nil, webhookUploadError(ctx, *source.uploadID, err)
 		}
 		defer content.Close()
 		code, size = content, contentSize
 	default:
-		if handlerType != configuration.WebhookHandlerTypeJavaScript {
-			return nil, fmt.Errorf("a script is code for a JAVASCRIPT handler only")
-		}
 		if len(*source.script) > maxContentFieldSize {
 			return nil, fmt.Errorf("the script is larger than %d KiB; give it as codeUpload", maxContentFieldSize>>10)
 		}
 		code, size = strings.NewReader(*source.script), int64(len(*source.script))
 	}
-	if size > int64(maxSize) {
-		return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
+	if size > webhook.WebhookHandlerMaxScriptSizeBytes {
+		return nil, fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", webhook.WebhookHandlerMaxScriptSizeBytes)
 	}
 	hash := sha256.New()
 	if err := r.webhookRuntime.ValidateHandlerCode(ctx, handlerType, io.TeeReader(code, hash)); err != nil {
@@ -186,13 +178,13 @@ func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType conf
 }
 
 // webhookUploadError says what is wrong with the upload of handler code
-// uploadID names, for a handler that takes at most maxSize bytes.
-func webhookUploadError(ctx context.Context, uploadID string, maxSize int, err error) error {
+// uploadID names.
+func webhookUploadError(ctx context.Context, uploadID string, err error) error {
 	switch {
 	case errors.Is(err, blob.ErrNotFound):
 		return fmt.Errorf("there is no upload %q, or it has expired", uploadID)
 	case errors.Is(err, blob.ErrTooLarge):
-		return fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", maxSize)
+		return fmt.Errorf("webhook handler code size exceeds maximum allowed size of %d bytes", webhook.WebhookHandlerMaxScriptSizeBytes)
 	}
 	log.Error(ctx, "failed to read webhook handler code", "error", err)
 	return fmt.Errorf("failed to read webhook handler code: %w", err)
@@ -211,10 +203,9 @@ func (r *Resolver) createWebhookHandlerArtifact(ctx context.Context, handlerType
 	var blobID configuration.BlobID
 	if code.source.uploadID != nil {
 		uploadID := *code.source.uploadID
-		maxSize := webhook.MaxCodeSizeBytes(handlerType)
-		claimed, digest, err := r.blobs.Claim(ctx, uploadID, int64(maxSize))
+		claimed, digest, err := r.blobs.Claim(ctx, uploadID, webhook.WebhookHandlerMaxScriptSizeBytes)
 		if err != nil {
-			return zeroID, webhookUploadError(ctx, uploadID, maxSize, err)
+			return zeroID, webhookUploadError(ctx, uploadID, err)
 		}
 		// The upload URL takes a PUT until it expires, so the content may
 		// have changed since it was checked.

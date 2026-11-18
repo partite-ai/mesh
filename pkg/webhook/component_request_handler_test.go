@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +56,6 @@ func newTestRuntime(t *testing.T) *Runtime {
 	ctx := context.Background()
 	rt, err := NewRuntime(ctx, RuntimeOptions{
 		CallTimeout:         30 * time.Second,
-		MemoryLimitMB:       64,
 		IdleScriptInstances: 2,
 	})
 	if err != nil {
@@ -184,8 +182,8 @@ func TestValidateHandlerCode(t *testing.T) {
 	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, strings.NewReader(`export const x = 1;`)); err == nil {
 		t.Error("script without handle passed validation")
 	}
-	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeWasmComponent, strings.NewReader("not wasm")); err == nil {
-		t.Error("invalid component passed validation")
+	if err := rt.ValidateHandlerCode(ctx, configuration.WebhookHandlerType("wasm-component"), strings.NewReader(githubStyleJS)); err == nil {
+		t.Error("a handler type other than javascript passed validation")
 	}
 }
 
@@ -193,21 +191,12 @@ func TestValidateHandlerCode(t *testing.T) {
 // is checked.
 func TestValidatedCodeIsReadToTheEnd(t *testing.T) {
 	rt := newTestRuntime(t)
-	component, err := os.ReadFile("testdata/rust-handler.wasm")
-	if err != nil {
+	content := strings.NewReader(githubStyleJS)
+	if err := rt.ValidateHandlerCode(t.Context(), configuration.WebhookHandlerTypeJavaScript, content); err != nil {
 		t.Fatal(err)
 	}
-	for handlerType, code := range map[configuration.WebhookHandlerType][]byte{
-		configuration.WebhookHandlerTypeJavaScript:    []byte(githubStyleJS),
-		configuration.WebhookHandlerTypeWasmComponent: component,
-	} {
-		content := bytes.NewReader(code)
-		if err := rt.ValidateHandlerCode(t.Context(), handlerType, content); err != nil {
-			t.Fatalf("%s: %v", handlerType, err)
-		}
-		if content.Len() != 0 {
-			t.Errorf("%s: %d bytes were left unread", handlerType, content.Len())
-		}
+	if content.Len() != 0 {
+		t.Errorf("%d bytes were left unread", content.Len())
 	}
 }
 
@@ -292,42 +281,5 @@ func TestJavaScriptLoadError(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not contain %q", err, want)
 		}
-	}
-}
-
-func TestWasmComponentHandler(t *testing.T) {
-	rt := newTestRuntime(t)
-	code, err := os.ReadFile("testdata/rust-handler.wasm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.ValidateHandlerCode(context.Background(), configuration.WebhookHandlerTypeWasmComponent, bytes.NewReader(code)); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	rh := rt.NewRequestHandler(&HandlerCode{
-		Type:       configuration.WebhookHandlerTypeWasmComponent,
-		OpenCode:   codeOpener(code),
-		CodeSHA256: codeSHA256(code),
-		Config:     map[string]string{"token": "t1"},
-	}, NewMemoryBudget(1024))
-
-	rec, input := serve(t, rh, `{"a":1}`, http.Header{"X-Token": {"t1"}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body %q", rec.Code, rec.Body.String())
-	}
-	inputMap, ok := input.(serializable.VMap)
-	if !ok {
-		t.Fatalf("input = %#v, want a map", input)
-	}
-	if _, ok := inputMap.Get("payload"); !ok {
-		t.Errorf("input has no payload: %#v", input)
-	}
-
-	rec, input = serve(t, rh, `{"a":1}`, http.Header{"X-Token": {"wrong"}})
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
-	}
-	if input != nil {
-		t.Errorf("mesh was called with %#v", input)
 	}
 }

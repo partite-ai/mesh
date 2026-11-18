@@ -3,9 +3,9 @@
 // request.rs.
 //
 // The host reuses an instance by copying its starting memory back after
-// each request, so the runtime must not hold a WASI handle between calls.
-// It opens none: console output goes through the types interface's log
-// function, and nothing touches the filesystem or the WASI streams.
+// each request, so the runtime must keep no state outside its memory. It is
+// built for wasm32-unknown-unknown and imports only the types interface:
+// console output, the clock and randomness all come from there.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,8 +14,17 @@ use rquickjs::convert::Coerced;
 use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
 use rquickjs::{CatchResultExt, CaughtError, Class, Context, Ctx, Exception, Function, Module, Persistent, Runtime, Value};
 
+mod libc_alloc;
 mod natives;
 mod request;
+
+#[global_allocator]
+static ALLOCATOR: libc_alloc::LibcAlloc = libc_alloc::LibcAlloc;
+
+// The most stack QuickJS may use, of the 1 MB the module has. Past it a
+// script gets a RangeError. Without a limit it would run off the end of the
+// stack and trap.
+const MAX_STACK_BYTES: usize = 256 * 1024;
 
 mod bindings {
     wit_bindgen::generate!({
@@ -56,6 +65,13 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 
 struct WebhookRuntime;
 
+// rquickjs's clock for wasm32-unknown-unknown, which it expects the host to
+// provide as an import. Defined here, it reads the types interface instead.
+#[unsafe(no_mangle)]
+pub extern "C" fn __rquickjs_host_now_us() -> f64 {
+    types::unix_time_micros() as f64
+}
+
 impl bindings::Guest for WebhookRuntime {
     // Starts QuickJS and installs the globals, then allocates and frees the
     // heap headroom so malloc owns that free space in the snapshot.
@@ -65,6 +81,7 @@ impl bindings::Guest for WebhookRuntime {
         }));
 
         let runtime = Runtime::new().expect("create quickjs runtime");
+        runtime.set_max_stack_size(MAX_STACK_BYTES);
         runtime.set_loader(
             BuiltinResolver::default().with_module("buffer").with_module("node:buffer"),
             BuiltinLoader::default()

@@ -6971,7 +6971,7 @@ func (r *webhookHandlerCodeResolver) Script(ctx context.Context, obj *model.Webh
 
 // DownloadURL is the resolver for the downloadURL field.
 func (r *webhookHandlerCodeResolver) DownloadURL(ctx context.Context, obj *model.WebhookHandlerCode) (*string, error) {
-	// A component is binary, so it is read only from here.
+	// A larger script is read only from here.
 	if obj.HandlerType == configuration.WebhookHandlerTypeJavaScript && int64(obj.Size) <= maxContentFieldSize {
 		return nil, nil
 	}

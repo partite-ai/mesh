@@ -93,10 +93,6 @@ type config struct {
 	// WebhookHandlerCallTimeout bounds one webhook handler call, including
 	// loading its script.
 	WebhookHandlerCallTimeout time.Duration `env:"WEBHOOK_HANDLER_CALL_TIMEOUT" default:"10s"`
-	// WebhookHandlerMemoryLimitMB caps the memory of an uploaded
-	// wasm-component handler. JavaScript handlers get the fixed heap their
-	// runtime is built with.
-	WebhookHandlerMemoryLimitMB int `env:"WEBHOOK_HANDLER_MEMORY_LIMIT_MB" default:"64"`
 	// WebhookHandlerMemoryBudgetMB is how much memory the webhook handlers
 	// running at once may have between them: a component's memory limit
 	// each, and a JavaScript handler's fixed heap. A request that finds no
@@ -385,7 +381,6 @@ func run(ctx context.Context) error {
 
 	webhookRuntime, err := webhook.NewRuntime(ctx, webhook.RuntimeOptions{
 		CallTimeout:               conf.WebhookHandlerCallTimeout,
-		MemoryLimitMB:             conf.WebhookHandlerMemoryLimitMB,
 		IdleScriptInstances:       conf.WebhookHandlerIdleInstances,
 		IdleScriptInstanceTimeout: conf.WebhookHandlerIdleTimeout,
 		CompilationCache:          webhookCompilationCache,

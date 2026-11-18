@@ -5,46 +5,42 @@ request before the mesh sees it. It can check the request, reject it, or
 replace the body. Whatever body it leaves is parsed as JSON and sent to the
 destination's mesh input.
 
-There are two handler types. Both implement the `webhook-handler` world in
-[wit/webhook.wit](wit/webhook.wit).
-
-- `javascript`: an ES module that exports `handle(request, config, secrets)`.
-- `wasm-component`: a component that implements `webhook-handler` directly.
+A handler is JavaScript: an ES module that exports
+`handle(request, config, secrets)`. It runs in a JavaScript runtime that mesh
+embeds, so the only wasm mesh runs for webhooks is its own.
 
 `handle` returns nothing to accept the request, or `{status, message}` to
 reject it. The sender then gets that status and message. If `handle` throws,
-the sender gets a 500 and the error is written to the log. A component reports
-these as the `rejected` and `failed` cases of `handle-error`. Handlers have
-no network access.
+the sender gets a 500 and the error is written to the log. Handlers have no
+network access.
 
 ## Limits
 
 - Request body: 1 MB, and the body a handler sets is limited to 1 MB too.
 - Time: `WEBHOOK_HANDLER_CALL_TIMEOUT` (default 10s) per request, including
   loading the script.
-- Memory: JavaScript handlers get an 8 MB heap, built into their runtime.
-  That is enough to parse a 1 MB JSON body. Uploaded components get
-  `WEBHOOK_HANDLER_MEMORY_LIMIT_MB` (default 64).
-- Code: 100 KB for a JavaScript script, which shares the heap with the
-  request. 5 MB for an uploaded component.
+- Memory: an 8 MB heap, built into the runtime. That is enough to parse a
+  1 MB JSON body.
+- Code: 100 KB, since the script shares the heap with the request.
+- Stack: 256 KB. A script that recurses deeper, or a `JSON.parse` of a body
+  nested too deeply, gets a `RangeError` it can catch.
 
-JavaScript handlers run on a pool of instances shared by all handlers.
+Handlers run on a pool of instances shared by all handlers.
 After each request the instance's memory is copied back from its starting
 state, so a request sees nothing left by an earlier one, including globals.
-That only works because the runtime holds no WASI handle between requests:
-it logs through the `log` function of the `types` interface and opens no
-streams or files. An instance that traps or runs out of time is closed
-instead. Instances are created on first use, and an instance unused for
+That only works because memory is the runtime's only state: it imports
+nothing but the `types` interface, which gives it its log, clock and random
+bytes and keeps nothing between calls. An instance that traps or runs out of
+time is closed instead. Instances are created on first use, and an instance unused for
 `WEBHOOK_HANDLER_IDLE_TIMEOUT` (default 1m) is closed, so a server with no
-JavaScript handler traffic holds none.
+webhook handler traffic holds none.
 
 A handler has config and secrets, both maps of name to string. Config is
 for settings, such as which events to accept, and is read back through the
 configuration API. Secrets are for values such as a signing key. They are
 stored as credentials, and the configuration API returns only their names,
 never their values. An update changes secrets by name: a string sets one,
-null deletes one, and the others keep their values. A component reads a
-secret with `config.secret(name)`.
+null deletes one, and the others keep their values.
 
 ## The request, config and secrets objects
 
@@ -92,8 +88,8 @@ export function handle(request, config, secrets) {
 ## Building the JavaScript runtime
 
 The JavaScript runtime is a wasm component embedded in mesh,
-`runtimes/script-webhook-handler-js.wasm.zst`. It implements
-`script-webhook-handler`, which adds `load-script` to `webhook-handler`.
+`runtimes/script-webhook-handler-js.wasm.zst`. It implements the
+`script-webhook-handler` world in [wit/webhook.wit](wit/webhook.wit).
 
 - `runtimes/js` is QuickJS through rquickjs. `src/lib.rs` has the exports,
   `src/request.rs` the request and config objects, and `src/prelude.js` the
@@ -101,11 +97,24 @@ The JavaScript runtime is a wasm component embedded in mesh,
   `buffer` package, bundled at build time.
 - `runtimes/snapshot` is the Wizer tool that snapshots it.
 
+It is built for wasm32-unknown-unknown, not a WASI target, and made a
+component with `wasm-tools component new`. On WASI, QuickJS turns its stack
+check off, so a deep recursion runs off the end of the stack and traps. On
+wasm32-unknown-unknown the check works once a limit is set, and rquickjs
+supplies the C library. Two things make that fit:
+
+- `src/libc_alloc.rs` makes Rust allocate with the C library's `malloc`, the
+  one QuickJS uses. Otherwise Rust brings its own allocator, and the heap
+  headroom would belong to only one of the two.
+- rquickjs expects the host to provide its clock as the import
+  `env.__rquickjs_host_now_us`. `src/lib.rs` defines that function and reads
+  the `types` interface's clock, so the component imports only `types`.
+
 The runtime is snapshotted at build time with QuickJS already started and
 8 MB of free heap, so an instance does not pay for startup. Memory may not
 grow after an instance starts: the pool resets instances by copying memory
 back, which only works while memory keeps its starting size.
 
 Rebuild it with `make` in `runtimes/js` after changing the WIT or the
-runtime, and rebuild `testdata/rust-handler` after changing the WIT. After
-changing the WIT, also run `go generate` in this directory.
+runtime. It needs rustup with the wasm32-unknown-unknown target first in
+`PATH`, and `wasm-tools`. After changing the WIT, also run `go generate` in this directory.

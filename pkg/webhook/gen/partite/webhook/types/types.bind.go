@@ -57,6 +57,16 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 		Results: []host.ResultDecl{},
 	}, wrapLog(f_))
 
+	b_.AddFunction("random-bytes", &host.FuncType{
+		Params:  []host.Param{{Name: "length", Type: host.U32}},
+		Results: []host.ResultDecl{{Name: "", Type: host.List{Elem: host.U8}}},
+	}, wrapRandomBytes(f_))
+
+	b_.AddFunction("unix-time-micros", &host.FuncType{
+		Params:  []host.Param{},
+		Results: []host.ResultDecl{{Name: "", Type: host.U64}},
+	}, wrapUnixTimeMicros(f_))
+
 	b_.AddFunction("[method]request.body", &host.FuncType{
 		Params:  []host.Param{{Name: "self", Type: f_.requestRT.Borrow()}},
 		Results: []host.ResultDecl{{Name: "", Type: host.List{Elem: host.U8}}},
@@ -1284,6 +1294,42 @@ func wrapLog(f *Factory) host.Func {
 		if err_ := state_.impl.Log(ctx, destination, message); err_ != nil {
 			return fmt.Errorf("wacogo/witgen: log: impl returned error: %w", err_)
 		}
+		return nil
+	}
+}
+
+func wrapRandomBytes(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		state_ := h.UserState().(*instanceState)
+		fnType_ := cc.Instance().ExportedFunc("random-bytes").Type()
+		_ = fnType_
+		length := uint32(stack[0])
+		result_, implErr_ := state_.impl.RandomBytes(ctx, length)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: random-bytes: impl returned error: %w", implErr_)
+		}
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 8)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: random-bytes: realloc failed: %w", rerr_)
+		}
+		if err_ := fromGoMemListU8(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
+}
+
+func wrapUnixTimeMicros(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		state_ := h.UserState().(*instanceState)
+		fnType_ := cc.Instance().ExportedFunc("unix-time-micros").Type()
+		_ = fnType_
+		result_, implErr_ := state_.impl.UnixTimeMicros(ctx)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: unix-time-micros: impl returned error: %w", implErr_)
+		}
+		stack[0] = result_
 		return nil
 	}
 }

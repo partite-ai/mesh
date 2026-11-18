@@ -1,7 +1,6 @@
 package graph
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -135,17 +133,6 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 		t.Errorf("old artifact still exists: %v", err)
 	}
 
-	// A type change without code is refused.
-	wasmComponent := model.WebhookHandlerTypeWasmComponent
-	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
-		Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
-			Type: graphql.OmittableOf(&wasmComponent),
-		}),
-	})
-	if err == nil {
-		t.Error("type change without code was accepted")
-	}
-
 	// Code that does not load is refused.
 	_, err = updateWebhookDestinationIn(ctx, r, dest.ID, model.UpdateWebhookDestination{
 		Handler: graphql.OmittableOf(&model.WebhookHandlerUpdateInput{
@@ -232,19 +219,13 @@ func TestWebhookHandlerCode(t *testing.T) {
 
 	serverCtx := uploadServer(t, r)
 
-	component, err := os.ReadFile("../webhook/testdata/rust-handler.wasm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := `export function handle() {}`
 	cases := []struct {
 		name       string
-		handler    *model.WebhookHandlerCreateInput
-		code       []byte
+		script     string
 		wantScript bool
 	}{
-		{"javascript", &model.WebhookHandlerCreateInput{Type: model.WebhookHandlerTypeJavascript, CodeUpload: graphql.OmittableOf(codeUpload(t, r, script))}, []byte(script), true},
-		{"wasm-component", &model.WebhookHandlerCreateInput{Type: model.WebhookHandlerTypeWasmComponent, CodeUpload: graphql.OmittableOf(codeUpload(t, r, string(component)))}, component, false},
+		{"small", `export function handle() {}`, true},
+		{"large", "export function handle() {}\n//" + strings.Repeat("x", maxContentFieldSize), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,7 +240,10 @@ func TestWebhookHandlerCode(t *testing.T) {
 				Name:      tc.name,
 				MeshID:    meshID,
 				InputName: "event",
-				Handler:   graphql.OmittableOf(tc.handler),
+				Handler: graphql.OmittableOf(&model.WebhookHandlerCreateInput{
+					Type:       model.WebhookHandlerTypeJavascript,
+					CodeUpload: graphql.OmittableOf(codeUpload(t, r, tc.script)),
+				}),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -273,10 +257,10 @@ func TestWebhookHandlerCode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if code.Size != len(tc.code) {
-				t.Errorf("code size = %d, want %d", code.Size, len(tc.code))
+			if code.Size != len(tc.script) {
+				t.Errorf("code size = %d, want %d", code.Size, len(tc.script))
 			}
-			if want := fmt.Sprintf("%x", sha256.Sum256(tc.code)); code.SHA256 != want {
+			if want := fmt.Sprintf("%x", sha256.Sum256([]byte(tc.script))); code.SHA256 != want {
 				t.Errorf("code sha256 = %s, want %s", code.SHA256, want)
 			}
 
@@ -285,15 +269,15 @@ func TestWebhookHandlerCode(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.wantScript {
-				if gotScript == nil || *gotScript != script {
-					t.Errorf("script = %v, want %q", gotScript, script)
+				if gotScript == nil || *gotScript != tc.script {
+					t.Errorf("script = %v, want %q", gotScript, tc.script)
 				}
 			} else if gotScript != nil {
 				t.Errorf("script = %q, want null", *gotScript)
 			}
 
-			// A component, binary and small as it is, is read from its
-			// download URL; a small script has none.
+			// A large script is read from its download URL; a small one has
+			// none.
 			download, err := r.WebhookHandlerCode().DownloadURL(ctx, code)
 			if err != nil {
 				t.Fatal(err)
@@ -316,8 +300,8 @@ func TestWebhookHandlerCode(t *testing.T) {
 			}
 			got, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if !bytes.Equal(got, tc.code) {
-				t.Errorf("the download holds %d bytes, want the component's %d", len(got), len(tc.code))
+			if string(got) != tc.script {
+				t.Errorf("the download holds %d bytes, want the script's %d", len(got), len(tc.script))
 			}
 		})
 	}

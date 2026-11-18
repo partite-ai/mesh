@@ -26,7 +26,7 @@ func TestCompiledCodeIsKeptInTheCacheDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rt, err := NewRuntime(ctx, RuntimeOptions{CallTimeout: 30 * time.Second, MemoryLimitMB: 64, CompilationCache: cache})
+		rt, err := NewRuntime(ctx, RuntimeOptions{CallTimeout: 30 * time.Second, CompilationCache: cache})
 		if err != nil {
 			t.Fatal(err)
 		}

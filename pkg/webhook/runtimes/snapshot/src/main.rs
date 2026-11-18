@@ -2,32 +2,19 @@
 //!
 //! Usage: webhook-runtime-snapshot <input.wasm> <output.wasm>
 //!
-//! The runtime's wizer-initialize export starts the runtime. Calls to
-//! partite:webhook/types trap: init must not touch a request.
+//! The runtime's wizer-initialize export starts the runtime. It imports only
+//! partite:webhook/types. Starting QuickJS reads the clock, so
+//! unix-time-micros gives the time; every other function traps, since init
+//! must not touch a request.
 
 use wasmtime::error::Context as _;
 use wasmtime::{Result, bail};
 use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{Component, Linker, ResourceTable, ResourceType};
+use wasmtime::component::{Component, Linker, ResourceType};
 use wasmtime::{Config, Engine, Store};
-use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use wasmtime_wizer::Wizer;
 
 const TYPES_INTERFACE: &str = "partite:webhook/types@0.1.0";
-
-struct Host {
-    table: ResourceTable,
-    wasi: WasiCtx,
-}
-
-impl WasiView for Host {
-    fn ctx(&mut self) -> WasiCtxView<'_> {
-        WasiCtxView {
-            ctx: &mut self.wasi,
-            table: &mut self.table,
-        }
-    }
-}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
@@ -41,14 +28,7 @@ async fn main() -> Result<()> {
     config.wasm_component_model(true);
     let engine = Engine::new(&config)?;
 
-    let wasi = WasiCtxBuilder::new().inherit_stdout().inherit_stderr().build();
-    let mut store = Store::new(
-        &engine,
-        Host {
-            table: ResourceTable::new(),
-            wasi,
-        },
-    );
+    let mut store = Store::new(&engine, ());
 
     let mut wizer = Wizer::new();
     wizer.init_func("wizer-initialize");
@@ -56,10 +36,9 @@ async fn main() -> Result<()> {
     wizer.keep_init_func(true);
 
     let snapshot = wizer
-        .run_component(&mut store, &wasm, async |store: &mut Store<Host>, component: &Component| {
-            let mut linker: Linker<Host> = Linker::new(store.engine());
-            wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
-            define_types_as_traps(&mut linker, component)?;
+        .run_component(&mut store, &wasm, async |store: &mut Store<()>, component: &Component| {
+            let mut linker: Linker<()> = Linker::new(store.engine());
+            define_types(&mut linker, component)?;
             linker.instantiate_async(store, component).await
         })
         .await?;
@@ -69,10 +48,9 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Defines every function in partite:webhook/types as a trap. Only this
-/// interface is stubbed: Linker::define_unknown_imports_as_traps would also
-/// shadow WASI imports whose version differs from wasmtime-wasi's.
-fn define_types_as_traps(linker: &mut Linker<Host>, component: &Component) -> Result<()> {
+/// Defines partite:webhook/types: unix-time-micros gives the time, and every
+/// other function traps.
+fn define_types(linker: &mut Linker<()>, component: &Component) -> Result<()> {
     let engine = linker.engine().clone();
     for (name, item) in component.component_type().imports(&engine) {
         if name != TYPES_INTERFACE {
@@ -86,6 +64,12 @@ fn define_types_as_traps(linker: &mut Linker<Host>, component: &Component) -> Re
             match export.ty {
                 ComponentItem::Resource(_) => {
                     instance.resource(export_name, ResourceType::host::<()>(), |_, _| Ok(()))?;
+                }
+                ComponentItem::ComponentFunc(_) if export_name == "unix-time-micros" => {
+                    instance.func_wrap(export_name, |_, (): ()| {
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+                        Ok((now.as_micros() as u64,))
+                    })?;
                 }
                 ComponentItem::ComponentFunc(_) => {
                     let func_name = format!("{TYPES_INTERFACE}#{export_name}");

@@ -19,8 +19,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
 )
 
-// ComponentRequestHandler runs a javascript or wasm-component handler on
-// the incoming request. The handler can change the body or reject the
+// ComponentRequestHandler runs a javascript handler on the incoming
+// request. The handler can change the body or reject the
 // request. The body it leaves is parsed as JSON and sent to the mesh.
 type ComponentRequestHandler struct {
 	runtime *Runtime
@@ -47,7 +47,7 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 		body:   body,
 	}
 
-	release, err := rh.limiter.Acquire(ctx, rh.runtime.instanceBytes(rh.code.Type))
+	release, err := rh.limiter.Acquire(ctx, rh.runtime.js.instanceBytes())
 	if err != nil {
 		writeLimited(w, err)
 		return
@@ -111,30 +111,22 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 		}
 	}()
 
-	if sr := rh.runtime.scriptRuntime(rh.code.Type); sr != nil {
-		script, err := rh.runtime.script(ctx, rh.code)
-		if err != nil {
-			return nil, err
-		}
-		inst, err := sr.acquire(ctx)
-		if err != nil {
-			return nil, err
-		}
-		inst.output.set(output)
-		rejection, err := rh.runScript(ctx, inst, script, req)
-		sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected) || errors.Is(err, errHandlerFailed))
-		return rejection, err
-	}
-
-	if rh.code.Type != configuration.WebhookHandlerTypeWasmComponent {
+	if rh.code.Type != configuration.WebhookHandlerTypeJavaScript {
 		return nil, fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
 	}
-	hi, err := rh.runtime.newUploadedInstance(ctx, rh.code, output)
+	script, err := rh.runtime.script(ctx, rh.code)
 	if err != nil {
 		return nil, err
 	}
-	defer hi.close(context.WithoutCancel(ctx))
-	return rh.handle(ctx, hi, req)
+	sr := rh.runtime.js
+	inst, err := sr.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inst.output.set(output)
+	rejection, err := rh.runScript(ctx, inst, script, req)
+	sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected) || errors.Is(err, errHandlerFailed))
+	return rejection, err
 }
 
 func (rh *ComponentRequestHandler) runScript(ctx context.Context, inst *scriptInstance, script []byte, req *requestResource) (*handler.Rejection, error) {
