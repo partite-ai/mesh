@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -22,6 +23,8 @@ type sweepQueueStore struct {
 	mu      sync.Mutex
 	stalled []*StalledRequest
 	failed  map[string]*QueueRequest
+	// answeredBefore is the time the sweeper deleted unread answers before.
+	answeredBefore time.Time
 }
 
 func (s *sweepQueueStore) FindStalledRequests(_ context.Context, _ time.Time, after string) ([]*StalledRequest, error) {
@@ -40,6 +43,11 @@ func (s *sweepQueueStore) FailRequest(_ context.Context, id string, content *Que
 	}
 	s.failed[id] = content
 	return nil
+}
+
+func (s *sweepQueueStore) DeleteUnreadResponses(_ context.Context, answeredBefore time.Time) (int, error) {
+	s.answeredBefore = answeredBefore
+	return 0, nil
 }
 
 // attachedStore reports which relays are attached to each subscription.
@@ -84,6 +92,19 @@ func stalledCall(hash string, tags ...Tag) *StalledRequest {
 		RequiredToolHash: hash,
 		CreatedAt:        time.Now().Add(-2 * stalledAfter),
 	}
+}
+
+// A sweep deletes the answers nobody read in the week since they came.
+func TestSweeperDeletesAnswersUnreadForAWeek(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue := &sweepQueueStore{}
+		if err := newSweeper(queue, nil, nil).Sweep(t.Context()); err != nil {
+			t.Fatalf("Sweep: %v", err)
+		}
+		if want := time.Now().Add(-7 * 24 * time.Hour); !queue.answeredBefore.Equal(want) {
+			t.Errorf("deleted answers from before %v, want %v", queue.answeredBefore, want)
+		}
+	})
 }
 
 // Nothing attached means the relay is offline, which is the good path: the call

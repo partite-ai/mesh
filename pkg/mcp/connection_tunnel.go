@@ -71,9 +71,9 @@ type QueueRequestStore interface {
 	ExtendRequestLease(ctx context.Context, receipt string, leaseTime optional.Optional[time.Duration]) error
 	ReleaseRequest(ctx context.Context, receipt string) error
 
-	// ClaimAsyncResponse claims the oldest reply that has a run to resume and
-	// is due at now, in the caller's transaction on the queue's database. It
-	// reports false when there is none.
+	// ClaimAsyncResponse deletes and returns the oldest reply that has a run
+	// to resume and is due at now, in the caller's transaction on the queue's
+	// database. It reports false when there is none.
 	ClaimAsyncResponse(ctx context.Context, now time.Time) (*AsyncResponse, bool, error)
 
 	// RetryAsyncResponse puts off a reply that failed to resume its run until

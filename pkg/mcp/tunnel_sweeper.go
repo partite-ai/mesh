@@ -41,7 +41,17 @@ type StalledRequestStore interface {
 	// FailRequest answers a request no relay holds with content. A relay
 	// whose lease on it expired can no longer answer it.
 	FailRequest(ctx context.Context, id string, content *QueueRequest) error
+	// DeleteUnreadResponses deletes the answers to requests answered before
+	// answeredBefore, and returns how many it deleted.
+	DeleteUnreadResponses(ctx context.Context, answeredBefore time.Time) (int, error)
 }
+
+// unreadResponseAge is how old an answer nobody read is before it is
+// deleted. A caller reads its answer as soon as it is told of it, and reading
+// deletes it. A caller can be told late: after an outage of the change stream,
+// every waiting caller checks again. A week outlasts any outage, and leaves
+// time to look into an answer that was never read.
+const unreadResponseAge = 7 * 24 * time.Hour
 
 // stalledAfter is how long a call waits before it is a candidate. A call a few
 // seconds old is usually waiting for the next poll, and the delay also keeps a
@@ -86,12 +96,21 @@ func NewTunnelSweeper(
 }
 
 // Sweep fails every stalled call that nothing will serve, including one a relay
-// claimed and then stopped serving, whose lease expired.
+// claimed and then stopped serving, whose lease expired. It also deletes
+// answers nobody read, such as one whose caller's process ended while it
+// waited.
 //
 // It is run periodically rather than triggered because there is no event to
 // trigger on: a relay that crashes never detaches, its lease lapses.
 func (s *TunnelSweeper) Sweep(ctx context.Context) error {
 	now := time.Now()
+	deleted, err := s.store.DeleteUnreadResponses(ctx, now.Add(-unreadResponseAge))
+	if deleted > 0 {
+		log.Info(ctx, "deleted answers nobody read", "count", deleted)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to delete answers nobody read: %w", err)
+	}
 
 	// One connection's subscriptions and declarations are read once, however many
 	// of its calls are stalled.

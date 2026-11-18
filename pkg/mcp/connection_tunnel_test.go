@@ -64,6 +64,10 @@ func (s *fakeQueueStore) FindStalledRequests(context.Context, time.Time, string)
 
 func (s *fakeQueueStore) FailRequest(context.Context, string, *QueueRequest) error { return nil }
 
+func (s *fakeQueueStore) DeleteUnreadResponses(context.Context, time.Time) (int, error) {
+	return 0, nil
+}
+
 func (s *fakeQueueStore) TakeOutboundRequest(context.Context, string, *Subscription, []string, []string, optional.Optional[time.Duration]) (*DeliveredRequest, error) {
 	return nil, fmt.Errorf("not used by these tests")
 }

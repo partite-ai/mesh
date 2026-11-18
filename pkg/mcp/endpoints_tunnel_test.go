@@ -889,6 +889,10 @@ func (a queueStoreAdapter) FindStalledRequests(context.Context, time.Time, strin
 
 func (a queueStoreAdapter) FailRequest(context.Context, string, *QueueRequest) error { return nil }
 
+func (a queueStoreAdapter) DeleteUnreadResponses(context.Context, time.Time) (int, error) {
+	return 0, nil
+}
+
 func (a queueStoreAdapter) CreateRequest(context.Context, string, string, serializable.Value, *QueueRequest) error {
 	return nil
 }

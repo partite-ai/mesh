@@ -125,17 +125,18 @@ FROM mcp_queue_request
 WHERE connection_id = :connection_id
 AND request_id = :request_id;
 
--- name: GetQueueRequestResponse
-SELECT 
-    response,
-    response_correlation_key
-FROM mcp_queue_request
+-- name: TakeQueueRequestResponse
+-- Reads and deletes the answer to a synchronous request.
+DELETE FROM mcp_queue_request
 WHERE connection_id = :connection_id
 AND request_id = :request_id
-AND status = 2;
+AND status = 2
+RETURNING mcp_queue_request.response,
+          mcp_queue_request.response_correlation_key;
 
--- name: DeliverAsyncResponse
--- Claims the oldest reply that has a run to resume and is due at now.
+-- name: TakeDueAsyncResponse
+-- Reads and deletes the oldest reply that has a run to resume and is due at
+-- now. A reply that fails to resume its run is kept by rolling this back.
 WITH selected_request AS (
     SELECT id FROM mcp_queue_request
     WHERE status = 3
@@ -144,8 +145,7 @@ WITH selected_request AS (
     ORDER BY id ASC
     LIMIT 1
 )
-UPDATE mcp_queue_request
-SET status = 2
+DELETE FROM mcp_queue_request
 WHERE id = (SELECT id FROM selected_request)
 RETURNING mcp_queue_request.id,
           mcp_queue_request.response,
@@ -210,6 +210,20 @@ SET status = CASE WHEN response_correlation_key IS NOT NULL THEN 3 ELSE 2 END,
     updated_at = NOW()
 WHERE id = :id
 AND (status = 0 OR (status = 1 AND redeliver_at IS NOT NULL AND redeliver_at < NOW()))
+RETURNING mcp_queue_request.id;
+
+-- name: DeleteUnreadMcpQueueResponses
+-- Deletes up to 1,000 answered requests last changed before :answered_before.
+-- An answer is deleted when it is read, so these are answers nobody will read,
+-- such as one whose caller's process ended while it waited.
+DELETE FROM mcp_queue_request
+WHERE id IN (
+    SELECT id FROM mcp_queue_request
+    WHERE status = 2
+    AND updated_at < :answered_before
+    ORDER BY id ASC
+    LIMIT 1000
+)
 RETURNING mcp_queue_request.id;
 
 -- name: DeleteMcpQueueRequest

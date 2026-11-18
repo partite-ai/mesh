@@ -66,7 +66,7 @@ type McpQueueRequest struct {
 	ReplyRetryAt  optional.Optional[time.Time]
 
 	CreatedAt time.Time `modelg:"computed"`
-	UpdatedAt   time.Time `modelg:"computed"`
+	UpdatedAt time.Time `modelg:"computed"`
 }
 
 type DeliverMcpQueueRequestForConnectionResult struct {
@@ -128,10 +128,11 @@ type mcpQueueRequestQueries interface {
 	FindStalledMcpQueueRequests(ctx context.Context, stalledBefore time.Time, after McpQueueRequestID) ([]*StalledMcpQueueRequest, error)
 	FailMcpQueueRequest(ctx context.Context, params *FailMcpQueueRequestParams) (McpQueueRequestID, error)
 	DeleteMcpQueueRequest(ctx context.Context, connectionID, requestID string) error
+	DeleteUnreadMcpQueueResponses(ctx context.Context, answeredBefore time.Time) ([]McpQueueRequestID, error)
 
 	GetIDForConnectionRequest(ctx context.Context, connectionID, requestID string) (McpQueueRequestID, error)
-	GetQueueRequestResponse(ctx context.Context, connectionID, requestID string) (*GetQueueResponseResult, error)
-	DeliverAsyncResponse(ctx context.Context, now time.Time) (*ClaimedAsyncResponse, error)
+	TakeQueueRequestResponse(ctx context.Context, connectionID, requestID string) (*GetQueueResponseResult, error)
+	TakeDueAsyncResponse(ctx context.Context, now time.Time) (*ClaimedAsyncResponse, error)
 	RetryAsyncResponse(ctx context.Context, id McpQueueRequestID, retryAt time.Time) error
 	NextAsyncResponseRetry(ctx context.Context) (optional.Optional[time.Time], error)
 }

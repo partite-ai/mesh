@@ -330,26 +330,29 @@ func (s *McpRequestStore) awaitResponse(ctx context.Context, connectionID, reque
 
 	w := s.changeNotifier.Watch(changenotifier.EventTypeUpdate, "mcp_queue_request", changenotifier.IdEq(reqID), changenotifier.IntEq("status", int64(mcpqdb.McpRequestStatusResponseDelivered)))
 	defer w.Close()
+	// The answer is deleted as it is read: nothing else reads it.
 	return changenotifier.Poll(ctx, w, func(ctx context.Context) (*mcp.QueueRequest, bool, error) {
-		ctx, _, done, err := s.db.TransactionCtx(ctx, nil)
+		ctx, commit, done, err := s.db.TransactionCtx(ctx, nil)
 		if err != nil {
 			return nil, false, err
 		}
 		defer done()
-		resp, err := s.mcpQueueRequestQueries.GetQueueRequestResponse(ctx, connectionID, requestID)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, false, nil // No response yet
-			}
-			return nil, false, err // Some other error
+		resp, err := s.mcpQueueRequestQueries.TakeQueueRequestResponse(ctx, connectionID, requestID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
 		}
-
-		return resp.Response, true, nil // Response found
+		if err != nil {
+			return nil, false, err
+		}
+		if err := commit(); err != nil {
+			return nil, false, err
+		}
+		return resp.Response, true, nil
 	})
 }
 
 func (s *McpRequestStore) ClaimAsyncResponse(ctx context.Context, now time.Time) (*mcp.AsyncResponse, bool, error) {
-	result, err := s.mcpQueueRequestQueries.DeliverAsyncResponse(ctx, now)
+	result, err := s.mcpQueueRequestQueries.TakeDueAsyncResponse(ctx, now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -418,6 +421,21 @@ func (s *McpRequestStore) FindStalledRequests(ctx context.Context, stalledBefore
 		})
 	}
 	return out, nil
+}
+
+// DeleteUnreadResponses deletes the answers to requests answered before
+// answeredBefore, a batch at a time, and returns how many it deleted.
+func (s *McpRequestStore) DeleteUnreadResponses(ctx context.Context, answeredBefore time.Time) (int, error) {
+	deleted := 0
+	for {
+		batch, err := tx.DoTx(ctx, s.db, nil, func(ctx context.Context) ([]mcpqdb.McpQueueRequestID, error) {
+			return s.mcpQueueRequestQueries.DeleteUnreadMcpQueueResponses(ctx, answeredBefore)
+		})
+		deleted += len(batch)
+		if err != nil || len(batch) == 0 {
+			return deleted, err
+		}
+	}
 }
 
 // FailRequest answers a request that was never delivered, so the run waiting on

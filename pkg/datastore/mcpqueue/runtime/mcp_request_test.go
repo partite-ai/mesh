@@ -19,6 +19,7 @@ import (
 	mcpqruntime "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
+	"github.com/partite-ai/mesh/pkg/serializable"
 	pkgsqlite "github.com/partite-ai/mesh/pkg/sqlite"
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
@@ -29,6 +30,12 @@ import (
 var registerStdlibOnce sync.Once
 
 func setup(t *testing.T) (*mcpqruntime.McpRequestStore, changenotifier.ChangeNotifier) {
+	t.Helper()
+	store, notifier, _ := setupWithDB(t)
+	return store, notifier
+}
+
+func setupWithDB(t *testing.T) (*mcpqruntime.McpRequestStore, changenotifier.ChangeNotifier, *tx.DB) {
 	t.Helper()
 	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
 
@@ -56,7 +63,7 @@ func setup(t *testing.T) (*mcpqruntime.McpRequestStore, changenotifier.ChangeNot
 
 	txp := pkgsqlite.NewSqliteTXProvider(modelg.NewSqliteDB(pool))
 	db := tx.NewDB(txp)
-	return mcpqruntime.NewMcpRequestStore(db, txp.ChangeNotifier(), mcpqdb.NewMcpQueueRequestQueries(db)), txp.ChangeNotifier()
+	return mcpqruntime.NewMcpRequestStore(db, txp.ChangeNotifier(), mcpqdb.NewMcpQueueRequestQueries(db)), txp.ChangeNotifier(), db
 }
 
 func queueRequest(t *testing.T, store *mcpqruntime.McpRequestStore, requestID string, tags []mcp.Tag) {
@@ -694,5 +701,131 @@ func TestARequestNobodyWaitsForIsDeleted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// answerRequest queues a request and answers it as a relay does. One with a
+// correlation key waits to resume a run; one without waits for its caller.
+func answerRequest(t *testing.T, store *mcpqruntime.McpRequestStore, requestID string, correlationKey serializable.Value) {
+	t.Helper()
+	if err := store.CreateRequest(context.Background(), "conn-1", requestID, correlationKey, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"` + requestID + `","method":"tools/list"}`),
+	}); err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+	delivered := take(t, store, nil, nil, time.Minute)
+	if err := store.CompleteRequest(context.Background(), delivered.Receipt, &mcp.QueueRequest{
+		Message: json.RawMessage(`{"jsonrpc":"2.0","id":"` + requestID + `","result":{}}`),
+	}); err != nil {
+		t.Fatalf("CompleteRequest: %v", err)
+	}
+}
+
+// claimAsyncResponse claims a reply in a transaction, and commits the claim
+// when commit is set. It reports whether there was a reply.
+func claimAsyncResponse(t *testing.T, store *mcpqruntime.McpRequestStore, db *tx.DB, commit bool) bool {
+	t.Helper()
+	ctx, commitClaim, done, err := db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	_, ok, err := store.ClaimAsyncResponse(ctx, time.Now())
+	if err != nil {
+		t.Fatalf("ClaimAsyncResponse: %v", err)
+	}
+	if commit {
+		if err := commitClaim(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ok
+}
+
+// A request's answer is deleted when it is read: by the caller waiting for a
+// synchronous request, or by the claim that resumes a run with a reply. A
+// claim that is rolled back keeps the reply for the next one.
+func TestAnAnswerIsDeletedWhenRead(t *testing.T) {
+	t.Run("synchronous", func(t *testing.T) {
+		store, _ := setup(t)
+		sent := make(chan error, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, err := store.SendSynchronousRequest(ctx, "conn-1", "req-1", &mcp.QueueRequest{
+				Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","method":"tools/list"}`),
+			})
+			sent <- err
+		}()
+		delivered := take(t, store, nil, nil, time.Minute)
+		if err := store.CompleteRequest(context.Background(), delivered.Receipt, &mcp.QueueRequest{
+			Message: json.RawMessage(`{"jsonrpc":"2.0","id":"req-1","result":{}}`),
+		}); err != nil {
+			t.Fatalf("CompleteRequest: %v", err)
+		}
+		if err := <-sent; err != nil {
+			t.Fatalf("SendSynchronousRequest: %v", err)
+		}
+		if deleted, err := store.DeleteUnreadResponses(context.Background(), time.Now().Add(time.Hour)); err != nil || deleted != 0 {
+			t.Errorf("%d answers were left after the caller read its own, %v; want none", deleted, err)
+		}
+	})
+
+	t.Run("async", func(t *testing.T) {
+		store, _, db := setupWithDB(t)
+		answerRequest(t, store, "req-1", serializable.NewMap(serializable.ObjectProperty{Key: "conversation_id", Value: serializable.VString("convo-1")}))
+		if !claimAsyncResponse(t, store, db, false) {
+			t.Fatal("no reply to claim")
+		}
+		if !claimAsyncResponse(t, store, db, true) {
+			t.Fatal("a claim that was rolled back took the reply")
+		}
+		if claimAsyncResponse(t, store, db, true) {
+			t.Error("a delivered reply was claimed again")
+		}
+		if deleted, err := store.DeleteUnreadResponses(context.Background(), time.Now().Add(time.Hour)); err != nil || deleted != 0 {
+			t.Errorf("%d answers were left after the reply was delivered, %v; want none", deleted, err)
+		}
+	})
+}
+
+// Answers nobody read are deleted once older than the time given, in batches
+// until none is left. Requests waiting for a relay, and replies waiting to
+// resume a run, are kept.
+func TestUnreadAnswersAreDeleted(t *testing.T) {
+	store, _, db := setupWithDB(t)
+	ctx := context.Background()
+	queries := mcpqdb.NewMcpQueueRequestQueries(db)
+	const unread = 1001
+	if _, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) (struct{}, error) {
+		for i := range unread {
+			if _, err := queries.CreateMcpQueueRequest(ctx, &mcpqdb.McpQueueRequestCreateParams{
+				RequestType:  mcpqdb.McpRequestTypeRequest,
+				ConnectionID: "conn-old",
+				RequestID:    optional.Of(fmt.Sprintf("old-%d", i)),
+				Status:       mcpqdb.McpRequestStatusResponseDelivered,
+				Message:      &mcp.QueueRequest{Message: json.RawMessage(`{}`)},
+			}); err != nil {
+				return struct{}{}, err
+			}
+		}
+		return struct{}{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	answerRequest(t, store, "req-reply", serializable.NewMap(serializable.ObjectProperty{Key: "conversation_id", Value: serializable.VString("convo-1")}))
+	queueRequest(t, store, "req-waiting", nil)
+
+	if deleted, err := store.DeleteUnreadResponses(ctx, time.Now().Add(-time.Hour)); err != nil || deleted != 0 {
+		t.Fatalf("deleted %d answers newer than the time given, %v; want none", deleted, err)
+	}
+	if deleted, err := store.DeleteUnreadResponses(ctx, time.Now().Add(time.Hour)); err != nil || deleted != unread {
+		t.Fatalf("deleted %d answers, %v; want %d", deleted, err, unread)
+	}
+	if delivered := take(t, store, nil, nil, time.Minute); !bytesContain(delivered.Request.Message, "req-waiting") {
+		t.Errorf("took %s, want the request still waiting", delivered.Request.Message)
+	}
+	if !claimAsyncResponse(t, store, db, true) {
+		t.Error("the reply waiting to resume a run was deleted")
 	}
 }
