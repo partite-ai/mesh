@@ -16113,9 +16113,9 @@ input NewMemoryStore {
   embeddingProfileID: EmbeddingProfileID
   "The tag key that holds the name of the person a request came from."
   userNameTagKey: String
-  "How often the turns of this store are packed into extraction work. Zero takes the default."
+  "How often the turns of this store are packed into extraction work, at least 60 seconds. Zero takes the default."
   extractIntervalSeconds: Int! = 300
-  "How often the facts of this store are queued into consolidation passes. Zero takes the default."
+  "How often the facts of this store are queued into consolidation passes, at least 60 seconds. Zero takes the default."
   consolidateIntervalSeconds: Int! = 28800
   scopes: [NewMemoryStoreScope!]
 }
@@ -16127,7 +16127,9 @@ input UpdateMemoryStore {
   indexConversationMessages: Boolean
   embeddingProfileID: EmbeddingProfileID
   userNameTagKey: String
+  "How often the turns of this store are packed into extraction work, at least 60 seconds. Zero takes the default."
   extractIntervalSeconds: Int
+  "How often the facts of this store are queued into consolidation passes, at least 60 seconds. Zero takes the default."
   consolidateIntervalSeconds: Int
 
   """

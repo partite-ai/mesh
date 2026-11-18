@@ -77,3 +77,18 @@ func TestEveryKindOfWorkBelongsToOnePool(t *testing.T) {
 		}
 	}
 }
+
+// A store that names an interval under the minimum, as one could before the
+// minimum was checked, is planned at the minimum.
+func TestAnIntervalUnderTheMinimumIsPlannedAtTheMinimum(t *testing.T) {
+	store := &Store{ExtractIntervalSeconds: 1, ConsolidateIntervalSeconds: 30}
+	start := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+
+	_, _, at := dueLayers(storeSchedule{}, store, start)
+	if got := at.extract.Sub(start); got != MinInterval {
+		t.Errorf("the extraction runs again in %s, want the minimum of %s", got, MinInterval)
+	}
+	if got := at.consolidate.Sub(start); got != MinInterval {
+		t.Errorf("the consolidation runs again in %s, want the minimum of %s", got, MinInterval)
+	}
+}

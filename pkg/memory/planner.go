@@ -20,6 +20,13 @@ const (
 	DefaultExtractInterval     = 5 * time.Minute
 	DefaultConsolidateInterval = 8 * time.Hour
 
+	// MinInterval is the shortest interval a store may set for either layer.
+	// Planning a store reads what it took in since the last time, and stores
+	// are planned one at a time, so a store planned every second would keep
+	// the scheduler from every other store. A shorter interval is refused
+	// when it is set, and planned as this one.
+	MinInterval = time.Minute
+
 	// planFloor and planCeiling bound how long a planner waits between two
 	// looks. It waits for the store that is due soonest, so the floor keeps a
 	// short interval from spinning the loop and the ceiling makes it read the
@@ -167,7 +174,7 @@ func interval(seconds int, fallback time.Duration) time.Duration {
 	if seconds <= 0 {
 		return fallback
 	}
-	return time.Duration(seconds) * time.Second
+	return max(time.Duration(seconds)*time.Second, MinInterval)
 }
 
 // planStore plans one store and reports a failure of it rather than returning

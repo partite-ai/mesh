@@ -534,6 +534,19 @@ func (r *Resolver) memoryStoreWork(ctx context.Context, id configuration.MemoryS
 // Callers pass the store as it will be after their change, so one rule covers
 // creating a store, creating or changing a scope, and clearing an embedding
 // profile.
+// checkMemoryStoreIntervals refuses an interval shorter than memory.MinInterval.
+// Zero takes the default.
+func checkMemoryStoreIntervals(extractSeconds, consolidateSeconds int) error {
+	minSeconds := int(memory.MinInterval / time.Second)
+	if extractSeconds != 0 && extractSeconds < minSeconds {
+		return fmt.Errorf("extractIntervalSeconds is %d; it must be at least %d, or 0 for the default", extractSeconds, minSeconds)
+	}
+	if consolidateSeconds != 0 && consolidateSeconds < minSeconds {
+		return fmt.Errorf("consolidateIntervalSeconds is %d; it must be at least %d, or 0 for the default", consolidateSeconds, minSeconds)
+	}
+	return nil
+}
+
 func checkMemoryStoreEmbedding(indexMessages, hasProfile bool, scopes ...memoryScopeWork) error {
 	if hasProfile {
 		return nil

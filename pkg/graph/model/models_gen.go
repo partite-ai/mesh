@@ -1692,9 +1692,9 @@ type NewMemoryStore struct {
 	EmbeddingProfileID        graphql.Omittable[*common.EntityID[configuration.EmbeddingProfile]] `json:"embeddingProfileID,omitempty"`
 	// The tag key that holds the name of the person a request came from.
 	UserNameTagKey graphql.Omittable[*string] `json:"userNameTagKey,omitempty"`
-	// How often the turns of this store are packed into extraction work. Zero takes the default.
+	// How often the turns of this store are packed into extraction work, at least 60 seconds. Zero takes the default.
 	ExtractIntervalSeconds int `json:"extractIntervalSeconds"`
-	// How often the facts of this store are queued into consolidation passes. Zero takes the default.
+	// How often the facts of this store are queued into consolidation passes, at least 60 seconds. Zero takes the default.
 	ConsolidateIntervalSeconds int                                       `json:"consolidateIntervalSeconds"`
 	Scopes                     graphql.Omittable[[]*NewMemoryStoreScope] `json:"scopes,omitempty"`
 }
@@ -2396,14 +2396,16 @@ type UpdateMemoryInteractionProfile struct {
 }
 
 type UpdateMemoryStore struct {
-	Name                       graphql.Omittable[*string]                                          `json:"name,omitempty"`
-	Description                graphql.Omittable[*string]                                          `json:"description,omitempty"`
-	IngestConversations        graphql.Omittable[*bool]                                            `json:"ingestConversations,omitempty"`
-	IndexConversationMessages  graphql.Omittable[*bool]                                            `json:"indexConversationMessages,omitempty"`
-	EmbeddingProfileID         graphql.Omittable[*common.EntityID[configuration.EmbeddingProfile]] `json:"embeddingProfileID,omitempty"`
-	UserNameTagKey             graphql.Omittable[*string]                                          `json:"userNameTagKey,omitempty"`
-	ExtractIntervalSeconds     graphql.Omittable[*int]                                             `json:"extractIntervalSeconds,omitempty"`
-	ConsolidateIntervalSeconds graphql.Omittable[*int]                                             `json:"consolidateIntervalSeconds,omitempty"`
+	Name                      graphql.Omittable[*string]                                          `json:"name,omitempty"`
+	Description               graphql.Omittable[*string]                                          `json:"description,omitempty"`
+	IngestConversations       graphql.Omittable[*bool]                                            `json:"ingestConversations,omitempty"`
+	IndexConversationMessages graphql.Omittable[*bool]                                            `json:"indexConversationMessages,omitempty"`
+	EmbeddingProfileID        graphql.Omittable[*common.EntityID[configuration.EmbeddingProfile]] `json:"embeddingProfileID,omitempty"`
+	UserNameTagKey            graphql.Omittable[*string]                                          `json:"userNameTagKey,omitempty"`
+	// How often the turns of this store are packed into extraction work, at least 60 seconds. Zero takes the default.
+	ExtractIntervalSeconds graphql.Omittable[*int] `json:"extractIntervalSeconds,omitempty"`
+	// How often the facts of this store are queued into consolidation passes, at least 60 seconds. Zero takes the default.
+	ConsolidateIntervalSeconds graphql.Omittable[*int] `json:"consolidateIntervalSeconds,omitempty"`
 	// Scopes to remove with this update. Removing a scope removes the facts and the
 	// observations it produced.
 	DeleteScopeIDs graphql.Omittable[[]common.EntityID[configuration.MemoryStoreScope]] `json:"deleteScopeIDs,omitempty"`

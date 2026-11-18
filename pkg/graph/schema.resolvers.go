@@ -4200,6 +4200,9 @@ func (r *mutationResolver) DeleteEmbeddingProfiles(ctx context.Context, embeddin
 
 // CreateMemoryStore is the resolver for the createMemoryStore field.
 func (r *mutationResolver) CreateMemoryStore(ctx context.Context, input model.NewMemoryStore) (*configuration.MemoryStore, error) {
+	if err := checkMemoryStoreIntervals(input.ExtractIntervalSeconds, input.ConsolidateIntervalSeconds); err != nil {
+		return nil, err
+	}
 	scopes := input.Scopes.Value()
 	works := make([]memoryScopeWork, 0, len(scopes))
 	for _, scope := range scopes {
@@ -4244,6 +4247,16 @@ func (r *mutationResolver) CreateMemoryStore(ctx context.Context, input model.Ne
 
 // UpdateMemoryStore is the resolver for the updateMemoryStore field.
 func (r *mutationResolver) UpdateMemoryStore(ctx context.Context, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) (*configuration.MemoryStore, error) {
+	var extractSeconds, consolidateSeconds int
+	if v := input.ExtractIntervalSeconds.Value(); v != nil {
+		extractSeconds = *v
+	}
+	if v := input.ConsolidateIntervalSeconds.Value(); v != nil {
+		consolidateSeconds = *v
+	}
+	if err := checkMemoryStoreIntervals(extractSeconds, consolidateSeconds); err != nil {
+		return nil, err
+	}
 	existingStore, err := log.Check(
 		r.memoryStoreQueries.GetMemoryStore(ctx, id),
 	).LogError(ctx, "failed to get memory store", "memoryStoreID", id)
