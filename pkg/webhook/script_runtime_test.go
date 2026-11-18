@@ -30,7 +30,7 @@ func onlyIdleInstance(t *testing.T, sr *scriptRuntime) *scriptInstance {
 }
 
 func newJavaScriptHandler(rt *Runtime, code string) RequestHandler {
-	return rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, OpenCode: codeOpener([]byte(code)), CodeSHA256: codeSHA256([]byte(code))}, NewMemoryBudget(1024))
+	return rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, OpenCode: codeOpener([]byte(code)), CodeSHA256: codeSHA256([]byte(code))}, NewMemoryBudget(1024), nil)
 }
 
 // counterBody returns the "count" field of the body the mesh received, as

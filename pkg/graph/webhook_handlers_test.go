@@ -26,6 +26,7 @@ func webhookHandlerTestResolver(t *testing.T) *Resolver {
 	r.webhookDestinationQueries = configuration.NewWebhookDestinationQueries(txDB)
 	r.webhookHandlerQueries = configuration.NewWebhookHandlerQueries(txDB)
 	r.webhookHandlerArtifactQueries = configuration.NewWebhookHandlerArtifactQueries(txDB)
+	r.webhookHandlerCallQueries = configuration.NewWebhookHandlerCallQueries(txDB)
 
 	ctx := context.Background()
 	webhookRuntime, err := webhook.NewRuntime(ctx, webhook.RuntimeOptions{CallTimeout: 30 * time.Second})
@@ -166,6 +167,90 @@ func TestWebhookHandlerLifecycle(t *testing.T) {
 	}
 	if _, err := r.webhookHandlerArtifactQueries.GetWebhookHandlerArtifact(ctx, second.ArtifactID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("artifact still exists: %v", err)
+	}
+}
+
+// TestRecentWebhookHandlerCalls checks that a destination keeps its five
+// newest calls, that they read back as they were recorded, and that they are
+// deleted with the destination.
+func TestRecentWebhookHandlerCalls(t *testing.T) {
+	r := webhookHandlerTestResolver(t)
+	meshID := routeTestMesh(t, r, r.db, "hooks")
+
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	dest, err := createWebhookDestinationIn(ctx, r, model.NewWebhookDestination{
+		Name:      "github",
+		MeshID:    meshID,
+		InputName: "event",
+		Handler: graphql.OmittableOf(&model.WebhookHandlerCreateInput{
+			Type:       model.WebhookHandlerTypeJavascript,
+			CodeUpload: graphql.OmittableOf(codeUpload(t, r, `export function handle() {}`)),
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 7 {
+		err := r.webhookHandlerCallQueries.CreateWebhookHandlerCall(ctx, &configuration.WebhookHandlerCallCreateParams{
+			WebhookDestinationID: dest.ID,
+			Outcome:              configuration.WebhookHandlerCallRejected,
+			Status:               http.StatusUnauthorized,
+			Message:              fmt.Sprintf("call %d", i),
+			Error:                "",
+			Output:               "checked\n",
+			DurationMs:           12,
+			RequestMethod:        http.MethodPost,
+			RequestHeaders:       "Authorization: [redacted]\nX-Hub-Signature-256: sha256=ab: cd\n",
+			RequestBody:          []byte("{\"x\":1}\xff"),
+			RequestBodySize:      100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	calls, err := r.WebhookDestination().RecentCalls(ctx, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, call := range calls {
+		messages = append(messages, call.Message)
+	}
+	if want := []string{"call 6", "call 5", "call 4", "call 3", "call 2"}; fmt.Sprint(messages) != fmt.Sprint(want) {
+		t.Errorf("recent calls = %q, want %q", messages, want)
+	}
+
+	outcome, err := r.WebhookHandlerCall().Outcome(ctx, calls[0])
+	if err != nil || outcome != model.WebhookHandlerCallOutcomeRejected {
+		t.Errorf("outcome = %q, %v, want REJECTED", outcome, err)
+	}
+	request, err := r.WebhookHandlerCall().Request(ctx, calls[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHeaders := []model.HTTPHeader{{Name: "Authorization", Value: "[redacted]"}, {Name: "X-Hub-Signature-256", Value: "sha256=ab: cd"}}
+	var gotHeaders []model.HTTPHeader
+	for _, header := range request.Headers {
+		gotHeaders = append(gotHeaders, *header)
+	}
+	if fmt.Sprint(gotHeaders) != fmt.Sprint(wantHeaders) {
+		t.Errorf("headers = %v, want %v", gotHeaders, wantHeaders)
+	}
+	if request.Body != "{\"x\":1}\uFFFD" || request.BodySize != 100 || request.Method != http.MethodPost {
+		t.Errorf("request = %+v", request)
+	}
+
+	if _, err := r.Mutation().DeleteWebhookDestinations(ctx, []configuration.WebhookDestinationID{dest.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if calls, err := r.webhookHandlerCallQueries.FindWebhookHandlerCallsByDestinationID(ctx, dest.ID); err != nil || len(calls) != 0 {
+		t.Errorf("calls left after the destination was deleted: %d, %v", len(calls), err)
 	}
 }
 

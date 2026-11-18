@@ -31,7 +31,7 @@ func TestHandlerCodeIsReadOnce(t *testing.T) {
 			Type:       configuration.WebhookHandlerTypeJavaScript,
 			CodeSHA256: codeSHA256(script),
 			OpenCode:   countingOpener(script, &reads),
-		}, NewMemoryBudget(1024))
+		}, NewMemoryBudget(1024), nil)
 		for range 2 {
 			if rec, _ := serve(t, rh, `{}`, nil); rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())

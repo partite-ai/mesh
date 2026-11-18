@@ -15,12 +15,14 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/handler"
+	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/script"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
 	"github.com/partite-ai/wacogo"
 	"github.com/partite-ai/wacogo/host"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
+	"golang.org/x/sync/semaphore"
 )
 
 //go:embed runtimes/script-webhook-handler-js.wasm.zst
@@ -32,8 +34,15 @@ const (
 	scriptCacheSize = 256
 
 	// maxHandlerOutputBytes caps how much stdout and stderr from one handler
-	// call is kept for logging.
+	// call is kept for logging. A handler's error is cut to the same size.
 	maxHandlerOutputBytes = 16 * 1024
+
+	// maxLiftBytes is the most memory one call between mesh and the runtime
+	// can make the other side allocate. The most a handler needs is a body,
+	// read or set, so this leaves room to spare; anything larger, such as a
+	// rejection message of megabytes, fails the call instead of costing the
+	// host its size.
+	maxLiftBytes = 2 * WebhookHandlerMaxBodySizeBytes
 
 	handlerInterfaceName = "partite:webhook/handler@0.1.0"
 	scriptInterfaceName  = "partite:webhook/script@0.1.0"
@@ -76,6 +85,8 @@ type Runtime struct {
 	callTimeout  time.Duration
 
 	js *scriptRuntime
+	// checking lets one ValidateHandlerCode check run at a time.
+	checking *semaphore.Weighted
 
 	// scripts are javascript handler scripts, by their digest.
 	scripts *lru.Cache[string, []byte]
@@ -97,7 +108,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if opts.CompilationCache != nil {
 		wasmConfig = wasmConfig.WithCompilationCache(opts.CompilationCache)
 	}
-	engine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(wasmConfig))
+	engine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(wasmConfig), wacogo.WithMaxLiftBytes(maxLiftBytes))
 
 	typesFactory, err := types.NewFactory(ctx, engine)
 	if err != nil {
@@ -113,6 +124,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		engine:       engine,
 		typesFactory: typesFactory,
 		callTimeout:  opts.CallTimeout,
+		checking:     semaphore.NewWeighted(1),
 		scripts:      scripts,
 	}
 	rt.js = &scriptRuntime{
@@ -154,30 +166,45 @@ func (rt *Runtime) sweepIdleInstances(timeout time.Duration) {
 }
 
 // NewRequestHandler returns a RequestHandler that runs code on each request.
-// limiter decides whether a request's call may run.
-func (rt *Runtime) NewRequestHandler(code *HandlerCode, limiter Limiter) RequestHandler {
-	return &ComponentRequestHandler{runtime: rt, code: code, limiter: limiter}
+// limiter decides whether a request's call may run. recordCall is given what
+// happened on each call that ran, without its destination; nil records
+// nothing.
+func (rt *Runtime) NewRequestHandler(code *HandlerCode, limiter Limiter, recordCall func(context.Context, *configuration.WebhookHandlerCallCreateParams)) RequestHandler {
+	return &ComponentRequestHandler{runtime: rt, code: code, limiter: limiter, recordCall: recordCall}
 }
 
-// ValidateHandlerCode checks that code is a script that loads. Code that
-// loads has been read to the end.
+// ValidateHandlerCode checks that code is a script with valid syntax whose
+// imports exist. It runs none of the script, so a script that fails when it
+// runs passes. Code that passes has been read to the end.
 func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, code io.Reader) error {
 	if handlerType != configuration.WebhookHandlerTypeJavaScript {
 		return fmt.Errorf("unsupported webhook handler type: %s", handlerType)
 	}
-	script, err := io.ReadAll(code)
+	source, err := io.ReadAll(code)
 	if err != nil {
 		return fmt.Errorf("read webhook handler code: %w", err)
 	}
+	// A check takes milliseconds, so checks run one at a time, and hold at
+	// most one instance outside the limiter.
+	if err := rt.checking.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer rt.checking.Release(1)
 	inst, err := rt.js.acquire(ctx)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := rt.withCallTimeout(ctx)
 	defer cancel()
-	err = inst.loadScript(ctx, script)
-	rt.js.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected))
-	return err
+	result, err := inst.script.CheckScript(ctx, string(source))
+	rt.js.release(ctx, inst, err == nil)
+	if err != nil {
+		return fmt.Errorf("check webhook handler script: %w", err)
+	}
+	if checkErr, ok := result.(script.Result_StringErr); ok {
+		return errors.New(truncateText(checkErr.Value, maxHandlerOutputBytes))
+	}
+	return nil
 }
 
 func (rt *Runtime) withCallTimeout(ctx context.Context) (context.Context, context.CancelFunc) {

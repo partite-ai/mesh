@@ -3,11 +3,13 @@ package rest
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/webhook"
@@ -49,5 +51,25 @@ func TestWebhookToAMissingMeshVersionIsNotFound(t *testing.T) {
 	api.ServeHTTP(w, r)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status %d: %s; want 404", w.Code, w.Body)
+	}
+}
+
+// A body that isn't a JSON object is refused, and only its type is logged:
+// the body is the sender's data.
+func TestABodyThatIsNotAnObjectIsNotLogged(t *testing.T) {
+	api := NewWebhooksAPI(labeledDestination{}, noMeshVersions{}, nil)
+	var logs strings.Builder
+	r := httptest.NewRequest(http.MethodPost, "/webhooks/d1", strings.NewReader(`["s3cret-event"]`))
+	r = r.WithContext(log.WithLogger(r.Context(), slog.New(slog.NewTextHandler(&logs, nil))))
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status %d: %s; want 400", w.Code, w.Body)
+	}
+	if strings.Contains(logs.String(), "s3cret-event") {
+		t.Errorf("the log has the body: %s", logs.String())
+	}
+	if !strings.Contains(logs.String(), "type=array") {
+		t.Errorf("the log doesn't say the body is an array: %s", logs.String())
 	}
 }

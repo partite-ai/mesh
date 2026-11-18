@@ -56,7 +56,7 @@ type scriptRuntime struct {
 // scriptInstance is one pooled instance of a script runtime.
 type scriptInstance struct {
 	*handlerInstance
-	loader script.Script
+	script script.Script
 	memory *instanceMemory
 	output *switchableWriter
 	uses   int
@@ -193,7 +193,7 @@ func (sr *scriptRuntime) newInstance(ctx context.Context) (*scriptInstance, erro
 	}
 	return &scriptInstance{
 		handlerInstance: hi,
-		loader:          script.WrapInstance(hi.typesInst, scriptExport),
+		script:          script.WrapInstance(hi.typesInst, scriptExport),
 		memory:          memory,
 		output:          output,
 	}, nil
@@ -202,12 +202,12 @@ func (sr *scriptRuntime) newInstance(ctx context.Context) (*scriptInstance, erro
 // loadScript loads the handler script. A script the runtime rejects gives
 // an error wrapping errScriptRejected.
 func (inst *scriptInstance) loadScript(ctx context.Context, code []byte) error {
-	result, err := inst.loader.LoadScript(ctx, string(code))
+	result, err := inst.script.LoadScript(ctx, string(code))
 	if err != nil {
 		return fmt.Errorf("load webhook handler script: %w", err)
 	}
 	if loadErr, ok := result.(script.Result_StringErr); ok {
-		return fmt.Errorf("%w: %s", errScriptRejected, loadErr.Value)
+		return fmt.Errorf("%w: %s", errScriptRejected, truncateText(loadErr.Value, maxHandlerOutputBytes))
 	}
 	return nil
 }

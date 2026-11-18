@@ -136,9 +136,9 @@ type webhookHandlerCodeSource struct {
 	script   *string
 }
 
-// checkWebhookHandlerCode reads handler code and checks that it runs as
-// handlerType, which compiles it. It reads no stored record, so it runs with
-// no transaction open.
+// checkWebhookHandlerCode reads handler code and checks that it compiles as
+// handlerType. It reads no stored record, so it runs with no transaction
+// open.
 func (r *Resolver) checkWebhookHandlerCode(ctx context.Context, handlerType configuration.WebhookHandlerType, source webhookHandlerCodeSource) (*checkedWebhookHandlerCode, error) {
 	given := 0
 	for _, set := range []bool{source.upload != nil, source.uploadID != nil, source.script != nil} {

@@ -1069,12 +1069,70 @@ type WebhookDestination
   meshVersionLabel: String
   inputName: String!
   handler: WebhookHandler
+  """
+  What happened on the newest requests the handler ran on, newest first. The
+  last five are kept.
+  """
+  recentCalls: [WebhookHandlerCall!]!
   createdAt: Time!
   updatedAt: Time!
 }
 
 enum WebhookHandlerType {
   JAVASCRIPT
+}
+
+"What happened on one request a webhook destination's handler ran on."
+type WebhookHandlerCall
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookHandlerCall"
+  ) {
+  outcome: WebhookHandlerCallOutcome!
+  "The status the sender was answered with."
+  status: Int!
+  "The message the sender was answered with. Empty when the call was accepted."
+  message: String!
+  """
+  What the sender wasn't told: the error the handler threw, or why the mesh
+  refused the body the handler left. Empty when there is nothing more.
+  """
+  error: String!
+  "What the handler wrote with console, up to 16 KiB."
+  output: String!
+  durationMs: Int!
+  request: WebhookHandlerCallRequest!
+  "The conversation the call started, when it was accepted."
+  conversationID: String
+  "When the call ended."
+  createdAt: Time!
+}
+
+enum WebhookHandlerCallOutcome {
+  "The handler accepted the request, and the mesh started a conversation."
+  ACCEPTED
+  "The handler rejected the request."
+  REJECTED
+  "The handler threw, ran out of time, or its script didn't load."
+  FAILED
+  "The handler accepted the request, and the mesh refused its body."
+  UNDELIVERED
+}
+
+"""
+The request a webhook handler call ran on. Its headers and the start of its
+body are kept, 64 KiB in all, headers first.
+"""
+type WebhookHandlerCallRequest {
+  method: String!
+  """
+  The headers, sorted by name. Authorization, Proxy-Authorization and Cookie
+  are kept with their values redacted.
+  """
+  headers: [HTTPHeader!]!
+  "The start of the body, as UTF-8 text."
+  body: String!
+  "The size of the whole body in bytes."
+  bodySize: Int!
 }
 
 type WebhookHandler

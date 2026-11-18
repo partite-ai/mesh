@@ -14,6 +14,22 @@ reject it. The sender then gets that status and message. If `handle` throws,
 the sender gets a 500 and the error is written to the log. Handlers have no
 network access.
 
+Each request a handler runs on is recorded for the destination's owner, who
+reads the five newest as `recentCalls` on the destination in GraphQL. A
+record has the outcome, what the sender was answered, the error or reason
+the sender wasn't given, the handler's output, and the request: headers
+first, then as much of the body as fits in 64 KB. `Authorization`,
+`Proxy-Authorization` and `Cookie` are kept with their values redacted.
+Requests refused before the handler runs are not recorded. A mesh with cloud
+config doesn't store calls, since the cloud, where the owner reads them, has
+no access to its data; it logs each call as one "webhook handler call" line
+with the same fields instead.
+
+Saving a handler checks its syntax and that the modules it imports exist. It
+runs none of the script, so a missing `handle` or an error in the script's
+top level shows only when a request runs it. Checks run one at a time on one
+instance, since each takes milliseconds.
+
 ## Limits
 
 - Request body: 1 MB, and the body a handler sets is limited to 1 MB too.
@@ -27,6 +43,11 @@ network access.
   2 MB, counting the body each time it is named; more fails the request. The
   other checks hash it a segment at a time and take any amount, within the
   call's time.
+- Values passed between mesh and the runtime: 2 MB in one call, such as a
+  rejection message, a `console.log` line or the signed data of a check.
+  More fails the request, so a handler can't make mesh hold more than that.
+- Rejection message: the first 1 KB is sent, logged and recorded. A
+  handler's error is cut to 16 KB, like its output.
 - Stack: 256 KB. A script that recurses deeper, or a `JSON.parse` of a body
   nested too deeply, gets a `RangeError` it can catch.
 

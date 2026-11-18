@@ -14,8 +14,9 @@ import (
 // as a Script. Held internally; users hold it via the Script
 // interface.
 type scriptWrapper struct {
-	callerInst   *host.ComponentInstance
-	fnLoadScript *host.ExportedFunc
+	callerInst    *host.ComponentInstance
+	fnCheckScript *host.ExportedFunc
+	fnLoadScript  *host.ExportedFunc
 }
 
 // WrapInstance returns a Script that forwards method calls to
@@ -23,9 +24,37 @@ type scriptWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) Script {
 	w_ := &scriptWrapper{callerInst: caller}
+	w_.fnCheckScript = host.WrapExportedFunc(callee.ExportedFunc("check-script"))
 	w_.fnLoadScript = host.WrapExportedFunc(callee.ExportedFunc("load-script"))
 	return w_
 }
+func (w *scriptWrapper) CheckScript(ctx context.Context, source string) (Result_String, error) {
+	var resVal_ Result_String
+	arg0_ := source
+	{
+		callErr_ := w.fnCheckScript.CallRaw(ctx, w.callerInst,
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if err_ := lowerFlatString(ctx, caller, callee, w.callerInst, w.fnCheckScript.ParamType(0), stack[0:2], arg0_); err_ != nil {
+					return err_
+				}
+				return nil
+			},
+			func(caller, callee *host.CallContext, stack []uint64) error {
+				if v_, err_ := liftMemResult_String(ctx, caller, callee, w.callerInst, w.fnCheckScript.ResultType(0), uint32(stack[0])); err_ != nil {
+					return err_
+				} else {
+					resVal_ = v_
+				}
+				return nil
+			},
+		)
+		if callErr_ != nil {
+			return nil, callErr_
+		}
+	}
+	return resVal_, nil
+}
+
 func (w *scriptWrapper) LoadScript(ctx context.Context, source string) (Result_String, error) {
 	var resVal_ Result_String
 	arg0_ := source

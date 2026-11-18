@@ -79,6 +79,7 @@ type ResolverRoot interface {
 	TraceRequest() TraceRequestResolver
 	WebhookDestination() WebhookDestinationResolver
 	WebhookHandler() WebhookHandlerResolver
+	WebhookHandlerCall() WebhookHandlerCallResolver
 	WebhookHandlerCode() WebhookHandlerCodeResolver
 	Workspace() WorkspaceResolver
 }
@@ -1779,6 +1780,7 @@ type ComplexityRoot struct {
 		Mesh             func(childComplexity int) int
 		MeshVersionLabel func(childComplexity int) int
 		Name             func(childComplexity int) int
+		RecentCalls      func(childComplexity int) int
 		UpdatedAt        func(childComplexity int) int
 	}
 
@@ -1798,6 +1800,25 @@ type ComplexityRoot struct {
 		Config      func(childComplexity int) int
 		SecretNames func(childComplexity int) int
 		Type        func(childComplexity int) int
+	}
+
+	WebhookHandlerCall struct {
+		ConversationID func(childComplexity int) int
+		CreatedAt      func(childComplexity int) int
+		DurationMs     func(childComplexity int) int
+		Error          func(childComplexity int) int
+		Message        func(childComplexity int) int
+		Outcome        func(childComplexity int) int
+		Output         func(childComplexity int) int
+		Request        func(childComplexity int) int
+		Status         func(childComplexity int) int
+	}
+
+	WebhookHandlerCallRequest struct {
+		Body     func(childComplexity int) int
+		BodySize func(childComplexity int) int
+		Headers  func(childComplexity int) int
+		Method   func(childComplexity int) int
 	}
 
 	WebhookHandlerCode struct {
@@ -10604,6 +10625,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.WebhookDestination.Name(childComplexity), true
 
+	case "WebhookDestination.recentCalls":
+		if e.ComplexityRoot.WebhookDestination.RecentCalls == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookDestination.RecentCalls(childComplexity), true
+
 	case "WebhookDestination.updatedAt":
 		if e.ComplexityRoot.WebhookDestination.UpdatedAt == nil {
 			break
@@ -10673,6 +10701,97 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WebhookHandler.Type(childComplexity), true
+
+	case "WebhookHandlerCall.conversationID":
+		if e.ComplexityRoot.WebhookHandlerCall.ConversationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.ConversationID(childComplexity), true
+
+	case "WebhookHandlerCall.createdAt":
+		if e.ComplexityRoot.WebhookHandlerCall.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.CreatedAt(childComplexity), true
+
+	case "WebhookHandlerCall.durationMs":
+		if e.ComplexityRoot.WebhookHandlerCall.DurationMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.DurationMs(childComplexity), true
+
+	case "WebhookHandlerCall.error":
+		if e.ComplexityRoot.WebhookHandlerCall.Error == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.Error(childComplexity), true
+
+	case "WebhookHandlerCall.message":
+		if e.ComplexityRoot.WebhookHandlerCall.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.Message(childComplexity), true
+
+	case "WebhookHandlerCall.outcome":
+		if e.ComplexityRoot.WebhookHandlerCall.Outcome == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.Outcome(childComplexity), true
+
+	case "WebhookHandlerCall.output":
+		if e.ComplexityRoot.WebhookHandlerCall.Output == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.Output(childComplexity), true
+
+	case "WebhookHandlerCall.request":
+		if e.ComplexityRoot.WebhookHandlerCall.Request == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.Request(childComplexity), true
+
+	case "WebhookHandlerCall.status":
+		if e.ComplexityRoot.WebhookHandlerCall.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCall.Status(childComplexity), true
+
+	case "WebhookHandlerCallRequest.body":
+		if e.ComplexityRoot.WebhookHandlerCallRequest.Body == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCallRequest.Body(childComplexity), true
+
+	case "WebhookHandlerCallRequest.bodySize":
+		if e.ComplexityRoot.WebhookHandlerCallRequest.BodySize == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCallRequest.BodySize(childComplexity), true
+
+	case "WebhookHandlerCallRequest.headers":
+		if e.ComplexityRoot.WebhookHandlerCallRequest.Headers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCallRequest.Headers(childComplexity), true
+
+	case "WebhookHandlerCallRequest.method":
+		if e.ComplexityRoot.WebhookHandlerCallRequest.Method == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WebhookHandlerCallRequest.Method(childComplexity), true
 
 	case "WebhookHandlerCode.downloadURL":
 		if e.ComplexityRoot.WebhookHandlerCode.DownloadURL == nil {
@@ -12141,12 +12260,70 @@ type WebhookDestination
   meshVersionLabel: String
   inputName: String!
   handler: WebhookHandler
+  """
+  What happened on the newest requests the handler ran on, newest first. The
+  last five are kept.
+  """
+  recentCalls: [WebhookHandlerCall!]!
   createdAt: Time!
   updatedAt: Time!
 }
 
 enum WebhookHandlerType {
   JAVASCRIPT
+}
+
+"What happened on one request a webhook destination's handler ran on."
+type WebhookHandlerCall
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.WebhookHandlerCall"
+  ) {
+  outcome: WebhookHandlerCallOutcome!
+  "The status the sender was answered with."
+  status: Int!
+  "The message the sender was answered with. Empty when the call was accepted."
+  message: String!
+  """
+  What the sender wasn't told: the error the handler threw, or why the mesh
+  refused the body the handler left. Empty when there is nothing more.
+  """
+  error: String!
+  "What the handler wrote with console, up to 16 KiB."
+  output: String!
+  durationMs: Int!
+  request: WebhookHandlerCallRequest!
+  "The conversation the call started, when it was accepted."
+  conversationID: String
+  "When the call ended."
+  createdAt: Time!
+}
+
+enum WebhookHandlerCallOutcome {
+  "The handler accepted the request, and the mesh started a conversation."
+  ACCEPTED
+  "The handler rejected the request."
+  REJECTED
+  "The handler threw, ran out of time, or its script didn't load."
+  FAILED
+  "The handler accepted the request, and the mesh refused its body."
+  UNDELIVERED
+}
+
+"""
+The request a webhook handler call ran on. Its headers and the start of its
+body are kept, 64 KiB in all, headers first.
+"""
+type WebhookHandlerCallRequest {
+  method: String!
+  """
+  The headers, sorted by name. Authorization, Proxy-Authorization and Cookie
+  are kept with their values redacted.
+  """
+  headers: [HTTPHeader!]!
+  "The start of the body, as UTF-8 text."
+  body: String!
+  "The size of the whole body in bytes."
+  bodySize: Int!
 }
 
 type WebhookHandler
@@ -19825,6 +20002,8 @@ func (ec *executionContext) childFields_WebhookDestination(ctx context.Context, 
 		return ec.fieldContext_WebhookDestination_inputName(ctx, field)
 	case "handler":
 		return ec.fieldContext_WebhookDestination_handler(ctx, field)
+	case "recentCalls":
+		return ec.fieldContext_WebhookDestination_recentCalls(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_WebhookDestination_createdAt(ctx, field)
 	case "updatedAt":
@@ -19867,6 +20046,44 @@ func (ec *executionContext) childFields_WebhookHandler(ctx context.Context, fiel
 		return ec.fieldContext_WebhookHandler_code(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WebhookHandler", field.Name)
+}
+
+func (ec *executionContext) childFields_WebhookHandlerCall(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "outcome":
+		return ec.fieldContext_WebhookHandlerCall_outcome(ctx, field)
+	case "status":
+		return ec.fieldContext_WebhookHandlerCall_status(ctx, field)
+	case "message":
+		return ec.fieldContext_WebhookHandlerCall_message(ctx, field)
+	case "error":
+		return ec.fieldContext_WebhookHandlerCall_error(ctx, field)
+	case "output":
+		return ec.fieldContext_WebhookHandlerCall_output(ctx, field)
+	case "durationMs":
+		return ec.fieldContext_WebhookHandlerCall_durationMs(ctx, field)
+	case "request":
+		return ec.fieldContext_WebhookHandlerCall_request(ctx, field)
+	case "conversationID":
+		return ec.fieldContext_WebhookHandlerCall_conversationID(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_WebhookHandlerCall_createdAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WebhookHandlerCall", field.Name)
+}
+
+func (ec *executionContext) childFields_WebhookHandlerCallRequest(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "method":
+		return ec.fieldContext_WebhookHandlerCallRequest_method(ctx, field)
+	case "headers":
+		return ec.fieldContext_WebhookHandlerCallRequest_headers(ctx, field)
+	case "body":
+		return ec.fieldContext_WebhookHandlerCallRequest_body(ctx, field)
+	case "bodySize":
+		return ec.fieldContext_WebhookHandlerCallRequest_bodySize(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WebhookHandlerCallRequest", field.Name)
 }
 
 func (ec *executionContext) childFields_WebhookHandlerCode(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

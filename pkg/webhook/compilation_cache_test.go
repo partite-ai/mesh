@@ -34,7 +34,7 @@ func TestCompiledCodeIsKeptInTheCacheDirectory(t *testing.T) {
 			Type:       configuration.WebhookHandlerTypeJavaScript,
 			OpenCode:   codeOpener(code),
 			CodeSHA256: codeSHA256(code),
-		}, NewMemoryBudget(1024))
+		}, NewMemoryBudget(1024), nil)
 		if rec, _ := serve(t, rh, `{}`, http.Header{}); rec.Code != http.StatusOK {
 			t.Fatalf("run %d: status = %d, body %q", run, rec.Code, rec.Body.String())
 		}

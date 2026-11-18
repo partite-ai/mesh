@@ -95,6 +95,9 @@ interface handler {
 interface script {
   // Compiles the handler script. Must be called once before handler.handle.
   load-script: func(source: string) -> result<_, string>;
+  // Compiles the handler script and resolves the modules it imports, without
+  // running it. The error is a syntax error or an unknown module.
+  check-script: func(source: string) -> result<_, string>;
 }
 
 world script-webhook-handler {

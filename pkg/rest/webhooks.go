@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -70,7 +71,23 @@ func (api *WebhooksAPI) handleWebhookDestinationByID(w http.ResponseWriter, r *h
 	handler.HandleRequest(w, r, func(body serializable.Value) (conversation.Conversation, conversation.RequestID, error) {
 		bodyM, ok := body.(serializable.VMap)
 		if !ok {
-			log.LogAttrs(ctx, slog.LevelError, "request body is not a valid map", slog.Any("body", body))
+			// The body is the sender's data, so it is not logged.
+			var bodyType string
+			switch body.(type) {
+			case serializable.VList:
+				bodyType = "array"
+			case serializable.VString:
+				bodyType = "string"
+			case serializable.VInt, serializable.VFloat:
+				bodyType = "number"
+			case serializable.VBool:
+				bodyType = "boolean"
+			case nil:
+				bodyType = "null"
+			default:
+				bodyType = fmt.Sprintf("%T", body)
+			}
+			log.LogAttrs(ctx, slog.LevelInfo, "webhook body is not a JSON object", slog.String("type", bodyType))
 			return nil, "", errors.Enhanced(errors.New("invalid request body")).
 				WithCategory(errors.ErrorCategoryValidation).
 				WithUserMessage("the request body must be a JSON object")

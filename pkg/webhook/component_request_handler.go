@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/baseurl"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
@@ -17,15 +20,17 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/handler"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
+	"github.com/partite-ai/optional"
 )
 
 // ComponentRequestHandler runs a javascript handler on the incoming
 // request. The handler can change the body or reject the
 // request. The body it leaves is parsed as JSON and sent to the mesh.
 type ComponentRequestHandler struct {
-	runtime *Runtime
-	code    *HandlerCode
-	limiter Limiter
+	runtime    *Runtime
+	code       *HandlerCode
+	limiter    Limiter
+	recordCall func(context.Context, *configuration.WebhookHandlerCallCreateParams)
 }
 
 func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request *http.Request, invokeWebhook func(serializable.Value) (conversation.Conversation, conversation.RequestID, error)) {
@@ -54,37 +59,131 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 	}
 	defer release()
 
-	rejection, err := rh.run(ctx, req)
+	// A call that ran is recorded for the destination's owner, with what the
+	// sender was answered.
+	call := &configuration.WebhookHandlerCallCreateParams{RequestMethod: request.Method, RequestBodySize: int64(len(body))}
+	call.RequestHeaders, call.RequestBody = recordedRequest(request.Header, body)
+	answer := &recordedAnswer{ResponseWriter: w, message: limitedBuffer{limit: maxHandlerOutputBytes}}
+	w = answer
+	if rh.recordCall != nil {
+		started := time.Now()
+		defer func() {
+			call.DurationMs = time.Since(started).Milliseconds()
+			call.Status = answer.status
+			call.Message = strings.TrimSuffix(answer.message.String(), "\n")
+			rh.recordCall(context.WithoutCancel(ctx), call)
+		}()
+	}
+
+	rejection, output, err := rh.run(ctx, req)
+	call.Output = output
 	if err != nil {
 		log.Error(ctx, "webhook handler failed", "handlerType", rh.code.Type, "error", err)
+		call.Outcome = configuration.WebhookHandlerCallFailed
+		call.Error = err.Error()
 		http.Error(w, "Error processing webhook", http.StatusInternalServerError)
 		return
 	}
 	if rejection != nil {
-		log.Info(ctx, "webhook handler rejected request", "status", rejection.Status, "message", rejection.Message)
+		message := truncateText(rejection.Message, maxRejectionMessageBytes)
+		log.Info(ctx, "webhook handler rejected request", "status", rejection.Status, "message", message)
+		call.Outcome = configuration.WebhookHandlerCallRejected
 		status := int(rejection.Status)
 		if status < 400 || status > 599 {
 			status = http.StatusBadRequest
 		}
-		http.Error(w, rejection.Message, status)
+		http.Error(w, message, status)
 		return
 	}
 
 	input, err := serializable.ReadRawJSON(bytes.NewReader(req.body))
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelError, "webhook handler left a body that is not JSON", slog.Any("error", err))
+		call.Outcome = configuration.WebhookHandlerCallUndelivered
+		call.Error = fmt.Sprintf("the handler left a body that is not JSON: %v", err)
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	_, _, err = invokeWebhook(input)
+	convo, _, err := invokeWebhook(input)
 	if err != nil {
+		call.Outcome = configuration.WebhookHandlerCallUndelivered
+		call.Error = err.Error()
 		writeInvokeError(w, request, err)
 		return
+	}
+	call.Outcome = configuration.WebhookHandlerCallAccepted
+	if convo != nil {
+		call.ConversationID = optional.Of(string(convo.ID()))
 	}
 
 	w.Header().Set("Content-Type", "text/plain")
 	w.WriteHeader(http.StatusOK)
+}
+
+// maxRejectionMessageBytes is the most of a handler's rejection message that
+// is sent to the sender, logged or recorded.
+const maxRejectionMessageBytes = 1024
+
+// truncateText cuts s to at most limit bytes, without splitting a character.
+func truncateText(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "")
+}
+
+// maxRecordedRequestBytes is how much of a request a call record keeps: its
+// headers first, then as much of the body as fits.
+const maxRecordedRequestBytes = 64 * 1024
+
+// redactedHeaders may carry a credential, so a call record keeps them without
+// their values.
+var redactedHeaders = []string{"Authorization", "Proxy-Authorization", "Cookie"}
+
+// recordedRequest is the part of a request a call record keeps: its headers as
+// "Name: value" lines, then the start of its body.
+func recordedRequest(header http.Header, body []byte) (string, []byte) {
+	var lines strings.Builder
+headers:
+	for _, name := range slices.Sorted(maps.Keys(header)) {
+		for _, value := range header[name] {
+			if slices.Contains(redactedHeaders, http.CanonicalHeaderKey(name)) {
+				value = "[redacted]"
+			}
+			line := name + ": " + value + "\n"
+			if lines.Len()+len(line) > maxRecordedRequestBytes {
+				break headers
+			}
+			lines.WriteString(line)
+		}
+	}
+	recordedBody := make([]byte, min(len(body), maxRecordedRequestBytes-lines.Len()))
+	copy(recordedBody, body)
+	return lines.String(), recordedBody
+}
+
+// recordedAnswer passes the answer to a request through, and keeps its status
+// and the start of its body: the message a refused sender is given.
+type recordedAnswer struct {
+	http.ResponseWriter
+	status  int
+	message limitedBuffer
+}
+
+func (a *recordedAnswer) WriteHeader(status int) {
+	if a.status == 0 {
+		a.status = status
+	}
+	a.ResponseWriter.WriteHeader(status)
+}
+
+func (a *recordedAnswer) Write(p []byte) (int, error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	a.message.Write(p)
+	return a.ResponseWriter.Write(p)
 }
 
 // writeLimited answers a request whose call the limiter refused. Both answers
@@ -99,17 +198,18 @@ func writeLimited(w http.ResponseWriter, err error) {
 }
 
 // run calls the handler. It returns a rejection when the handler rejected
-// the request, and an error when the handler failed.
-func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource) (*handler.Rejection, error) {
+// the request, and an error when the handler failed, with the handler's
+// output either way.
+func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource) (*handler.Rejection, string, error) {
 	if rh.code.Type != configuration.WebhookHandlerTypeJavaScript {
-		return nil, fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
+		return nil, "", fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
 	}
 	// The time limit starts once there is an instance, so the first call
 	// does not pay for compiling the runtime.
 	sr := rh.runtime.js
 	inst, err := sr.acquire(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	ctx, cancel := rh.runtime.withCallTimeout(ctx)
 	defer cancel()
@@ -125,11 +225,14 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 	script, err := rh.runtime.script(ctx, rh.code)
 	if err != nil {
 		sr.release(ctx, inst, true)
-		return nil, err
+		return nil, "", err
 	}
 	rejection, err := rh.runScript(ctx, inst, script, req)
 	sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected) || errors.Is(err, errHandlerFailed))
-	return rejection, err
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("the handler ran past its time limit of %s: %w", rh.runtime.callTimeout, err)
+	}
+	return rejection, output.String(), err
 }
 
 func (rh *ComponentRequestHandler) runScript(ctx context.Context, inst *scriptInstance, script []byte, req *requestResource) (*handler.Rejection, error) {
@@ -159,7 +262,7 @@ func (rh *ComponentRequestHandler) handle(ctx context.Context, hi *handlerInstan
 	case handler.HandleErrorRejected:
 		return &handleErr.Value, nil
 	case handler.HandleErrorFailed:
-		return nil, fmt.Errorf("%w: %s", errHandlerFailed, handleErr.Value)
+		return nil, fmt.Errorf("%w: %s", errHandlerFailed, truncateText(handleErr.Value, maxHandlerOutputBytes))
 	default:
 		return nil, fmt.Errorf("unknown webhook handler error %T", handleErr)
 	}

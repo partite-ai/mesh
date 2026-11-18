@@ -2537,6 +2537,19 @@ type WebhookDestinationsConnection struct {
 	Edges      []*WebhookDestinationEdge `json:"edges"`
 }
 
+// The request a webhook handler call ran on. Its headers and the start of its
+// body are kept, 64 KiB in all, headers first.
+type WebhookHandlerCallRequest struct {
+	Method string `json:"method"`
+	// The headers, sorted by name. Authorization, Proxy-Authorization and Cookie
+	// are kept with their values redacted.
+	Headers []*HTTPHeader `json:"headers"`
+	// The start of the body, as UTF-8 text.
+	Body string `json:"body"`
+	// The size of the whole body in bytes.
+	BodySize int `json:"bodySize"`
+}
+
 type WebhookHandlerCreateInput struct {
 	Type WebhookHandlerType `json:"type"`
 	// The script. Give exactly one of code, codeUpload and script.
@@ -6114,6 +6127,69 @@ func (e *WebhookDestinationOrderBy) UnmarshalJSON(b []byte) error {
 }
 
 func (e WebhookDestinationOrderBy) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WebhookHandlerCallOutcome string
+
+const (
+	// The handler accepted the request, and the mesh started a conversation.
+	WebhookHandlerCallOutcomeAccepted WebhookHandlerCallOutcome = "ACCEPTED"
+	// The handler rejected the request.
+	WebhookHandlerCallOutcomeRejected WebhookHandlerCallOutcome = "REJECTED"
+	// The handler threw, ran out of time, or its script didn't load.
+	WebhookHandlerCallOutcomeFailed WebhookHandlerCallOutcome = "FAILED"
+	// The handler accepted the request, and the mesh refused its body.
+	WebhookHandlerCallOutcomeUndelivered WebhookHandlerCallOutcome = "UNDELIVERED"
+)
+
+var AllWebhookHandlerCallOutcome = []WebhookHandlerCallOutcome{
+	WebhookHandlerCallOutcomeAccepted,
+	WebhookHandlerCallOutcomeRejected,
+	WebhookHandlerCallOutcomeFailed,
+	WebhookHandlerCallOutcomeUndelivered,
+}
+
+func (e WebhookHandlerCallOutcome) IsValid() bool {
+	switch e {
+	case WebhookHandlerCallOutcomeAccepted, WebhookHandlerCallOutcomeRejected, WebhookHandlerCallOutcomeFailed, WebhookHandlerCallOutcomeUndelivered:
+		return true
+	}
+	return false
+}
+
+func (e WebhookHandlerCallOutcome) String() string {
+	return string(e)
+}
+
+func (e *WebhookHandlerCallOutcome) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WebhookHandlerCallOutcome(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WebhookHandlerCallOutcome", str)
+	}
+	return nil
+}
+
+func (e WebhookHandlerCallOutcome) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WebhookHandlerCallOutcome) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WebhookHandlerCallOutcome) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

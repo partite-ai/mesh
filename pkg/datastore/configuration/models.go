@@ -681,6 +681,53 @@ const (
 	WebhookHandlerTypeJavaScript WebhookHandlerType = "javascript"
 )
 
+// WebhookHandlerCall is what happened on one request a webhook destination's
+// handler ran on, kept so the destination's owner can see why it did what it
+// did. A trigger keeps only the five newest of each destination.
+//
+// Status and Message are what the sender was answered. Error says more, for
+// the owner, when the answer doesn't say enough: the error a handler threw,
+// or why the mesh refused the body. RequestHeaders are "Name: value" lines,
+// with credentials redacted. They and RequestBody are cut to fit a budget, and
+// RequestBodySize is the size of the whole body.
+type WebhookHandlerCall struct {
+	ID                   int64 `modelg:"pk,computed"`
+	WebhookDestinationID WebhookDestinationID
+	Outcome              WebhookHandlerCallOutcome
+	Status               int
+	Message              string
+	Error                string
+	Output               string
+	DurationMs           int64
+	RequestMethod        string
+	RequestHeaders       string
+	RequestBody          []byte
+	RequestBodySize      int64
+	ConversationID       optional.Optional[string]
+	CreatedAt            time.Time `modelg:"computed"`
+}
+
+type WebhookHandlerCallOutcome string
+
+const (
+	// WebhookHandlerCallAccepted is a request the handler accepted and the
+	// mesh started a conversation for.
+	WebhookHandlerCallAccepted WebhookHandlerCallOutcome = "accepted"
+	// WebhookHandlerCallRejected is a request the handler rejected.
+	WebhookHandlerCallRejected WebhookHandlerCallOutcome = "rejected"
+	// WebhookHandlerCallFailed is a request the handler failed on: it threw,
+	// ran out of time, or the script didn't load.
+	WebhookHandlerCallFailed WebhookHandlerCallOutcome = "failed"
+	// WebhookHandlerCallUndelivered is a request the handler accepted and the
+	// mesh refused, such as for a body that doesn't fit the input.
+	WebhookHandlerCallUndelivered WebhookHandlerCallOutcome = "undelivered"
+)
+
+type webhookHandlerCallQueries interface {
+	CreateWebhookHandlerCall(ctx context.Context, params *WebhookHandlerCallCreateParams) error
+	FindWebhookHandlerCallsByDestinationID(ctx context.Context, id WebhookDestinationID) ([]*WebhookHandlerCall, error)
+}
+
 // WebhookHandlerArtifact is the code of a webhook handler, a script. Its code is kept in the blob BlobID
 // names. It is deleted when its handler is removed or replaced, or its
 // destination is deleted. ArtifactSize is the length of the code in bytes.

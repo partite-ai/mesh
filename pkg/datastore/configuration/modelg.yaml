@@ -48,6 +48,8 @@ models:
   - name: WebhookHandler
   - name: WebhookHandlerArtifact
     skip_update_parameters: true
+  - name: WebhookHandlerCall
+    skip_update_parameters: true
   - name: InstalledParticle
     display_name: Particle
   - name: ParticleArtifact

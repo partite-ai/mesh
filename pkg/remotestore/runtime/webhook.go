@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/partite-ai/mesh/pkg/artifactcache"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/remotestore"
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -94,7 +97,26 @@ func (r *WebhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			},
 			Config:  webhookInfo.HandlerConfig,
 			Secrets: secrets,
-		}, r.webhookLimiter)
+		}, r.webhookLimiter, func(ctx context.Context, call *configuration.WebhookHandlerCallCreateParams) {
+			// The destination's owner reads its calls from the cloud, which
+			// doesn't have this mesh's, so the call is logged here instead.
+			log.LogAttrs(ctx, slog.LevelInfo, "webhook handler call",
+				slog.String("webhookDestinationID", webhookInfo.DestinationID),
+				slog.String("outcome", string(call.Outcome)),
+				slog.Int("status", call.Status),
+				slog.String("message", call.Message),
+				slog.String("error", call.Error),
+				slog.String("output", call.Output),
+				slog.Int64("durationMs", call.DurationMs),
+				slog.String("conversationID", call.ConversationID.Value()),
+				slog.Group("request",
+					slog.String("method", call.RequestMethod),
+					slog.String("headers", call.RequestHeaders),
+					slog.String("body", strings.ToValidUTF8(string(call.RequestBody), "\uFFFD")),
+					slog.Int64("bodySize", call.RequestBodySize),
+				),
+			)
+		})
 	} else {
 		handler = webhook.NewSimpleRequestHandler(webhook.WebhookHandlerMaxBodySizeBytes)
 	}

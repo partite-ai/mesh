@@ -124,6 +124,20 @@ impl script::Guest for WebhookRuntime {
             Ok(())
         })
     }
+
+    // Declaring a module compiles it and resolves its imports, but runs none
+    // of it. The declared module stays in the context until the host resets
+    // the instance's memory.
+    fn check_script(source: String) -> Result<(), String> {
+        with_state(|state| {
+            state.context.with(|ctx| {
+                Module::declare(ctx.clone(), SCRIPT_MODULE_NAME, source)
+                    .map(|_| ())
+                    .catch(&ctx)
+                    .map_err(describe_error)
+            })
+        })
+    }
 }
 
 // load_script evaluates the script as a module and returns its handle

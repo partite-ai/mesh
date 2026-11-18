@@ -6906,6 +6906,13 @@ func (r *webhookDestinationResolver) Handler(ctx context.Context, obj *configura
 	return log.Check(handler, err).LogError(ctx, "failed to get handler for webhook destination", "webhookDestinationID", obj.ID)
 }
 
+// RecentCalls is the resolver for the recentCalls field.
+func (r *webhookDestinationResolver) RecentCalls(ctx context.Context, obj *configuration.WebhookDestination) ([]*configuration.WebhookHandlerCall, error) {
+	return log.Check(
+		r.webhookHandlerCallQueries.FindWebhookHandlerCallsByDestinationID(ctx, obj.ID),
+	).LogError(ctx, "failed to get recent calls of webhook destination", "webhookDestinationID", obj.ID)
+}
+
 // Type is the resolver for the type field.
 func (r *webhookHandlerResolver) Type(ctx context.Context, obj *configuration.WebhookHandler) (model.WebhookHandlerType, error) {
 	return webhookHandlerTypeToGraphQL(obj.Type)
@@ -6947,6 +6954,37 @@ func (r *webhookHandlerResolver) Code(ctx context.Context, obj *configuration.We
 		HandlerType: obj.Type,
 		Size:        int(artifact.ArtifactSize),
 		SHA256:      artifact.ArtifactSHA256,
+	}, nil
+}
+
+// Outcome is the resolver for the outcome field.
+func (r *webhookHandlerCallResolver) Outcome(ctx context.Context, obj *configuration.WebhookHandlerCall) (model.WebhookHandlerCallOutcome, error) {
+	switch obj.Outcome {
+	case configuration.WebhookHandlerCallAccepted:
+		return model.WebhookHandlerCallOutcomeAccepted, nil
+	case configuration.WebhookHandlerCallRejected:
+		return model.WebhookHandlerCallOutcomeRejected, nil
+	case configuration.WebhookHandlerCallFailed:
+		return model.WebhookHandlerCallOutcomeFailed, nil
+	case configuration.WebhookHandlerCallUndelivered:
+		return model.WebhookHandlerCallOutcomeUndelivered, nil
+	default:
+		return "", fmt.Errorf("unknown webhook handler call outcome: %s", obj.Outcome)
+	}
+}
+
+// Request is the resolver for the request field.
+func (r *webhookHandlerCallResolver) Request(ctx context.Context, obj *configuration.WebhookHandlerCall) (*model.WebhookHandlerCallRequest, error) {
+	headers := []*model.HTTPHeader{}
+	for line := range strings.Lines(obj.RequestHeaders) {
+		name, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), ": ")
+		headers = append(headers, &model.HTTPHeader{Name: name, Value: value})
+	}
+	return &model.WebhookHandlerCallRequest{
+		Method:   obj.RequestMethod,
+		Headers:  headers,
+		Body:     strings.ToValidUTF8(string(obj.RequestBody), "\uFFFD"),
+		BodySize: int(obj.RequestBodySize),
 	}, nil
 }
 
@@ -7206,6 +7244,11 @@ func (r *Resolver) WebhookHandler() generated.WebhookHandlerResolver {
 	return &webhookHandlerResolver{r}
 }
 
+// WebhookHandlerCall returns generated.WebhookHandlerCallResolver implementation.
+func (r *Resolver) WebhookHandlerCall() generated.WebhookHandlerCallResolver {
+	return &webhookHandlerCallResolver{r}
+}
+
 // WebhookHandlerCode returns generated.WebhookHandlerCodeResolver implementation.
 func (r *Resolver) WebhookHandlerCode() generated.WebhookHandlerCodeResolver {
 	return &webhookHandlerCodeResolver{r}
@@ -7267,5 +7310,6 @@ type traceModelResolver struct{ *Resolver }
 type traceRequestResolver struct{ *Resolver }
 type webhookDestinationResolver struct{ *Resolver }
 type webhookHandlerResolver struct{ *Resolver }
+type webhookHandlerCallResolver struct{ *Resolver }
 type webhookHandlerCodeResolver struct{ *Resolver }
 type workspaceResolver struct{ *Resolver }

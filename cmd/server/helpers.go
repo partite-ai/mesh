@@ -17,6 +17,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/log"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/rest"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -119,6 +120,7 @@ type webhookDestinationResolver struct {
 	destinationQueries configuration.WebhookDestinationQueries
 	handlerQueries     configuration.WebhookHandlerQueries
 	artifactQueries    configuration.WebhookHandlerArtifactQueries
+	callQueries        configuration.WebhookHandlerCallQueries
 	blobs              *blob.Store[configuration.BlobID]
 	credentials        credential.Service
 	webhookRuntime     *webhook.Runtime
@@ -171,7 +173,15 @@ func (r *webhookDestinationResolver) ResolveWebhookDestination(ctx context.Conte
 			},
 			Config:  webhookHandler.Config,
 			Secrets: secrets,
-		}, r.webhookLimiter)
+		}, r.webhookLimiter, func(ctx context.Context, call *configuration.WebhookHandlerCallCreateParams) {
+			call.WebhookDestinationID = webhookDestination.ID
+			_, err := tx.DoTx(ctx, r.db, nil, func(ctx context.Context) (struct{}, error) {
+				return struct{}{}, r.callQueries.CreateWebhookHandlerCall(ctx, call)
+			})
+			if err != nil {
+				log.Error(ctx, "failed to record webhook handler call", "webhookDestinationID", webhookDestination.ID, "error", err)
+			}
+		})
 	}
 
 	return func(ctx context.Context, fn func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error)) (conversation.RequestID, error) {

@@ -33,6 +33,11 @@ func NewFactory(ctx context.Context, e *wacogo.Engine) (*Factory, error) {
 	f_ := &Factory{engine: e}
 	b_ := e.NewHostBuilder("partite_webhook_script")
 
+	b_.AddFunction("check-script", &host.FuncType{
+		Params:  []host.Param{{Name: "source", Type: host.String}},
+		Results: []host.ResultDecl{{Name: "", Type: host.Result{Err: host.String}}},
+	}, wrapCheckScript(f_))
+
 	b_.AddFunction("load-script", &host.FuncType{
 		Params:  []host.Param{{Name: "source", Type: host.String}},
 		Results: []host.ResultDecl{{Name: "", Type: host.Result{Err: host.String}}},
@@ -349,6 +354,35 @@ func lowerMemString(ctx context.Context, caller, callee *host.CallContext, h *ho
 		return fmt.Errorf("wacogo/witgen: lowerMemString: string len: bad memory write")
 	}
 	return nil
+}
+
+func wrapCheckScript(f *Factory) host.Func {
+	return func(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64) error {
+		state_ := h.UserState().(*instanceState)
+		fnType_ := cc.Instance().ExportedFunc("check-script").Type()
+		_ = fnType_
+		var source string
+		{
+			v_, err_ := toGoFlatString(ctx, cc, h, fnType_.Params[0].Type, stack[0:2])
+			if err_ != nil {
+				return err_
+			}
+			source = v_
+		}
+		result_, implErr_ := state_.impl.CheckScript(ctx, source)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: check-script: impl returned error: %w", implErr_)
+		}
+		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 12)
+		if rerr_ != nil {
+			return fmt.Errorf("wacogo/witgen: check-script: realloc failed: %w", rerr_)
+		}
+		if err_ := fromGoMemResult_String(ctx, cc, h, outPtr_, result_); err_ != nil {
+			return err_
+		}
+		stack[0] = uint64(outPtr_)
+		return nil
+	}
 }
 
 func wrapLoadScript(f *Factory) host.Func {

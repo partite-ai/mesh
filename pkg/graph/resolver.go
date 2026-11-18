@@ -52,6 +52,7 @@ type Resolver struct {
 	apiKeyQueries                                   configuration.ApiKeyQueries
 	webhookDestinationQueries                       configuration.WebhookDestinationQueries
 	webhookHandlerQueries                           configuration.WebhookHandlerQueries
+	webhookHandlerCallQueries                       configuration.WebhookHandlerCallQueries
 	webhookHandlerArtifactQueries                   configuration.WebhookHandlerArtifactQueries
 	modelProviderQueries                            configuration.ModelProviderQueries
 	modelProfileQueries                             configuration.ModelProfileQueries
@@ -204,6 +205,7 @@ func NewResolver(
 		apiKeyQueries:                                   apiKeyQueries,
 		webhookDestinationQueries:                       webhookDestinationQueries,
 		webhookHandlerQueries:                           webhookHandlerQueries,
+		webhookHandlerCallQueries:                       configuration.NewWebhookHandlerCallQueries(db),
 		modelProviderQueries:                            modelProviderQueries,
 		modelProfileQueries:                             modelProfileQueries,
 		embeddingProfileQueries:                         embeddingProfileQueries,

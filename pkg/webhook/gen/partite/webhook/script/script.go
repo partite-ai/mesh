@@ -17,6 +17,9 @@ const InterfaceName = "partite:webhook/script@0.1.0"
 // Resource-typed parameters and results appear as *<R>Handle values that can
 // be passed across component boundaries.
 type Script interface {
+	// Compiles the handler script and resolves the modules it imports, without
+	// running it. The error is a syntax error or an unknown module.
+	CheckScript(ctx context.Context, source string) (Result_String, error)
 	// Compiles the handler script. Must be called once before handler.handle.
 	LoadScript(ctx context.Context, source string) (Result_String, error)
 }
