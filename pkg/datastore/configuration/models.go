@@ -1094,7 +1094,7 @@ type ParticleArtifact struct {
 }
 
 type particleArtifactQueries interface {
-	DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) error
+	DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) ([]ParticleArtifactID, error)
 }
 
 // InstalledParticle is a user-controlled install with a user-chosen unique

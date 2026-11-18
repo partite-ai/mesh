@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/partite-ai/mesh/pkg/credential"
@@ -15,15 +17,56 @@ import (
 	"github.com/partite-ai/wacogo"
 )
 
-// ForwardParticleLog routes a wasi:logging/log call from a running particle
-// into mesh's slog-backed logger. The level enum maps onto slog severities
-// (trace → Debug-4, critical → Error+4 so they survive level filters).
-// The guest-supplied `scope` is attached as a structured attribute.
-func ForwardParticleLog(ctx context.Context, level prt.LogLevel, scope, message string) {
+// A call's particle forwards at most maxParticleLogLines lines, or
+// maxParticleLogBytes bytes, of its log to mesh's log, each cut at
+// maxParticleLogMessageBytes. The rest are dropped and counted.
+const (
+	maxParticleLogLines        = 1000
+	maxParticleLogBytes        = 256 << 10
+	maxParticleLogMessageBytes = 4 << 10
+)
+
+// A CallLog forwards the wasi:logging/log calls of one call's particle to
+// mesh's log, within the budget above. Forward is its runtime.LogCallback;
+// Close logs how many lines the budget dropped.
+type CallLog struct {
+	mu      sync.Mutex
+	lines   int
+	bytes   int
+	dropped int
+}
+
+// Forward logs a particle's log line. The level enum maps onto slog
+// severities (trace → Debug-4, critical → Error+4 so they survive level
+// filters). The guest-supplied `scope` is attached as a structured attribute.
+func (l *CallLog) Forward(ctx context.Context, level prt.LogLevel, scope, message string) {
+	if len(message) > maxParticleLogMessageBytes {
+		message = strings.ToValidUTF8(message[:maxParticleLogMessageBytes], "") + " [cut]"
+	}
+	l.mu.Lock()
+	if l.lines >= maxParticleLogLines || l.bytes+len(message) > maxParticleLogBytes {
+		l.dropped++
+		l.mu.Unlock()
+		return
+	}
+	l.lines++
+	l.bytes += len(message)
+	l.mu.Unlock()
 	log.Log(ctx, particleLogLevel(level), message,
 		slog.String("source", "particle"),
 		slog.String("scope", scope),
 	)
+}
+
+// Close logs how many of the particle's log lines the budget dropped, if any.
+func (l *CallLog) Close(ctx context.Context) {
+	l.mu.Lock()
+	dropped := l.dropped
+	l.mu.Unlock()
+	if dropped > 0 {
+		log.Warn(ctx, "a particle logged past its budget; the rest of its lines were dropped",
+			slog.String("source", "particle"), slog.Int("dropped", dropped))
+	}
 }
 
 func particleLogLevel(l prt.LogLevel) log.Level {

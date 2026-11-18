@@ -141,8 +141,8 @@ func TestWorkspaceKVQuota(t *testing.T) {
 
 	if err := do(func(ctx context.Context) error {
 		return kv.Set(ctx, "big", strings.Repeat("x", 64<<10+1))
-	}); !errors.Is(err, workspace.ErrKVQuota) {
-		t.Errorf("a value over 64 KiB should be refused, got %v", err)
+	}); !errors.Is(err, workspace.ErrKVQuota) || !errors.Is(err, kvpkg.ErrQuotaExceeded) {
+		t.Errorf("a value over 64 KiB should be refused as past a quota, got %v", err)
 	}
 	if err := do(func(ctx context.Context) error {
 		return kv.Set(ctx, "just-fits", strings.Repeat("x", 64<<10))

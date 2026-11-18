@@ -71,7 +71,9 @@ func (pp *PreparedPing) Run(ctx context.Context) (*prt.PingResult, *prt.HealthEr
 	}
 	defer closeFiles.Close()
 
-	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(ForwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
+	callLog := &CallLog{}
+	defer callLog.Close(ctx)
+	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(callLog.Forward), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle ping: NewParticle: %w", err)
 	}

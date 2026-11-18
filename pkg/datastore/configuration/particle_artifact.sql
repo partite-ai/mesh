@@ -24,8 +24,9 @@ WHERE id = :id;
 DELETE FROM particle_artifact WHERE id = :id;
 
 -- name: DeleteOrphanParticleArtifactsOlderThan
--- Sweeps artifacts that no install references and are older than :threshold.
--- Run from cmd/server on a timer.
+-- Sweeps artifacts that no install references and are older than :threshold,
+-- and returns the IDs of those it deleted. Run from cmd/server on a timer.
 DELETE FROM particle_artifact
 WHERE created_at < :threshold
-  AND id NOT IN (SELECT active_artifact_id FROM installed_particle);
+  AND id NOT IN (SELECT active_artifact_id FROM installed_particle)
+RETURNING id;

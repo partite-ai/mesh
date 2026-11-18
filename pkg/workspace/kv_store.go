@@ -31,8 +31,9 @@ var _ kvpkg.Store = (*workspaceKVStore)(nil)
 // ErrKVQuota is returned for a value larger than a workspace takes, or for a
 // key the database refuses by another check on workspace values, such as a
 // limit on keys. A value is at most 64 KiB: KV is for small values, and files
-// are for anything larger.
-var ErrKVQuota = errors.New("workspace: KV quota exceeded")
+// are for anything larger. It is a kv.ErrQuotaExceeded, so a particle is told
+// its write went past a quota.
+var ErrKVQuota = fmt.Errorf("workspace: %w", kvpkg.ErrQuotaExceeded)
 
 func (s *workspaceKVStore) Get(ctx context.Context, key string) (string, bool, error) {
 	v, err := s.q.Get(ctx, s.namespace, key)

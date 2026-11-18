@@ -154,7 +154,7 @@ func (q *generatedParticleArtifactQueries) CreateParticleArtifact(ctx context.Co
 
 }
 
-func (q *generatedParticleArtifactQueries) DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) error {
+func (q *generatedParticleArtifactQueries) DeleteOrphanParticleArtifactsOlderThan(ctx context.Context, threshold time.Time) ([]ParticleArtifactID, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -170,13 +170,43 @@ func (q *generatedParticleArtifactQueries) DeleteOrphanParticleArtifactsOlderTha
 	sqlText__ += "WHERE created_at < "
 	sqlText__ += vars__.CreatePlaceholder("threshold", threshold)
 	sqlText__ += " "
-	sqlText__ += "AND id NOT IN (SELECT active_artifact_id FROM installed_particle); "
+	sqlText__ += "AND id NOT IN (SELECT active_artifact_id FROM installed_particle) "
+	sqlText__ += "RETURNING id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+
+	var allRows__ []ParticleArtifactID
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		var result__ ParticleArtifactID
+
+		cvt__ := converters.EntityIDScanner(&result__, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		targets__ = []any{
+
+			cvt__,
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, result__)
+
+	}
+
+	return allRows__, nil
 
 }
 

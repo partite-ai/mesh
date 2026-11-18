@@ -216,6 +216,10 @@ github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85 h1:xMahvnd9Cfb
 github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85/go.mod h1:kzdzlKpoK3270uIXbyExLp+3yqanYYLXSN9FTQmbilY=
 github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16 h1:PueGjE6aPBmG5lWp/mCCVILaOIbtCmU93hflD05RO3Q=
 github.com/partite-ai/particles v1.0.0-rc.1.0.20261106182735-bd8e4b130b16/go.mod h1:VY34BYhCSBO58J7xaGbeQ4UgRen5ViaMQ+xgrQ7pFNI=
+github.com/partite-ai/particles v1.0.0-rc.1.0.20261118185401-2a56b77c3333 h1:Zw9ze4LJA8EJrZsqQC25E5KhvbIAAkVhieR6ncaRArc=
+github.com/partite-ai/particles v1.0.0-rc.1.0.20261118185401-2a56b77c3333/go.mod h1:VY34BYhCSBO58J7xaGbeQ4UgRen5ViaMQ+xgrQ7pFNI=
+github.com/partite-ai/particles v1.0.0-rc.1.0.20261118191922-fc9d80ca918e h1:lqq0dhD+reNRrsWc2NjvHTw7PQkXcZ1joRBkdDg5CDg=
+github.com/partite-ai/particles v1.0.0-rc.1.0.20261118191922-fc9d80ca918e/go.mod h1:VY34BYhCSBO58J7xaGbeQ4UgRen5ViaMQ+xgrQ7pFNI=
 github.com/partite-ai/wacogo v0.0.0-20261105003651-4e0b89b31748 h1:eX53pd7skdtxRIer5J8ZtmRniwiECLLiS2KOmMG0ens=
 github.com/partite-ai/wacogo v0.0.0-20261105003651-4e0b89b31748/go.mod h1:+oaZU20OpuFVhWVZYx80mW92qF/CJQt5GlzPWaNx3zE=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=

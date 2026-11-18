@@ -225,11 +225,13 @@ func runLocalSweeps(ctx context.Context, db *tx.DB, credentials credential.Servi
 				return
 			case <-ticker.C:
 				cutoff := time.Now().Add(-1 * time.Hour)
-				_, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) (struct{}, error) {
-					return struct{}{}, artifacts.DeleteOrphanParticleArtifactsOlderThan(ctx, cutoff)
+				deleted, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) ([]configuration.ParticleArtifactID, error) {
+					return artifacts.DeleteOrphanParticleArtifactsOlderThan(ctx, cutoff)
 				})
 				if err != nil {
 					log.Error(ctx, "particle artifact GC sweep failed", "error", err)
+				} else if len(deleted) > 0 {
+					log.Info(ctx, "deleted orphan particle artifacts", "count", len(deleted))
 				}
 			}
 		}
