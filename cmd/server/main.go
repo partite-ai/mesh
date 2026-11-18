@@ -92,11 +92,11 @@ type config struct {
 	ParticleToolCallTimeout time.Duration `env:"PARTICLE_TOOL_CALL_TIMEOUT" default:"3s"`
 	// WebhookHandlerCallTimeout bounds one webhook handler call, including
 	// loading its script.
-	WebhookHandlerCallTimeout time.Duration `env:"WEBHOOK_HANDLER_CALL_TIMEOUT" default:"10s"`
+	WebhookHandlerCallTimeout time.Duration `env:"WEBHOOK_HANDLER_CALL_TIMEOUT" default:"1s"`
 	// WebhookHandlerMemoryBudgetMB is how much memory the webhook handlers
-	// running at once may have between them: a component's memory limit
-	// each, and a JavaScript handler's fixed heap. A request that finds no
-	// room waits a moment, and is then answered 503.
+	// running at once may have between them, each reserving one JavaScript
+	// instance's memory. A request that finds no room waits a moment, and is
+	// then answered 503.
 	WebhookHandlerMemoryBudgetMB int `env:"WEBHOOK_HANDLER_MEMORY_BUDGET_MB" default:"1024"`
 	// WebhookHandlerIdleInstances is how many JavaScript handler instances
 	// are kept warm for reuse.

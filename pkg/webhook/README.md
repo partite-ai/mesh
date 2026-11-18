@@ -17,11 +17,16 @@ network access.
 ## Limits
 
 - Request body: 1 MB, and the body a handler sets is limited to 1 MB too.
-- Time: `WEBHOOK_HANDLER_CALL_TIMEOUT` (default 10s) per request, including
-  loading the script.
+- Time: `WEBHOOK_HANDLER_CALL_TIMEOUT` (default 1s) per request, including
+  loading the script. Making an instance, which on the first request
+  compiles the runtime, is not counted.
 - Memory: an 8 MB heap, built into the runtime. That is enough to parse a
   1 MB JSON body.
 - Code: 100 KB, since the script shares the heap with the request.
+- Signed data: an `ed25519` check takes the data whole, so it takes at most
+  2 MB, counting the body each time it is named; more fails the request. The
+  other checks hash it a segment at a time and take any amount, within the
+  call's time.
 - Stack: 256 KB. A script that recurses deeper, or a `JSON.parse` of a body
   nested too deeply, gets a `RangeError` it can catch.
 

@@ -53,8 +53,8 @@ type HandlerCode struct {
 
 // RuntimeOptions configures NewRuntime.
 type RuntimeOptions struct {
-	// CallTimeout bounds one handler call, including loading the script.
-	// Zero means no limit.
+	// CallTimeout bounds one handler call, including loading the script but
+	// not making the instance it runs in. Zero means no limit.
 	CallTimeout time.Duration
 	// IdleScriptInstances is how many javascript instances are kept for
 	// reuse between requests.
@@ -165,9 +165,6 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 	if handlerType != configuration.WebhookHandlerTypeJavaScript {
 		return fmt.Errorf("unsupported webhook handler type: %s", handlerType)
 	}
-	ctx, cancel := rt.withCallTimeout(ctx)
-	defer cancel()
-
 	script, err := io.ReadAll(code)
 	if err != nil {
 		return fmt.Errorf("read webhook handler code: %w", err)
@@ -176,6 +173,8 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 	if err != nil {
 		return err
 	}
+	ctx, cancel := rt.withCallTimeout(ctx)
+	defer cancel()
 	err = inst.loadScript(ctx, script)
 	rt.js.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected))
 	return err

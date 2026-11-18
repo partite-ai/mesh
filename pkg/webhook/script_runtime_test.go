@@ -3,6 +3,9 @@ package webhook
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -141,10 +144,6 @@ func TestScriptInstanceAfterFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { rt.Close(ctx) })
-	// Compile the runtime first, so the timeout only covers the handler.
-	if _, err := rt.js.component.get(ctx, rt.engine); err != nil {
-		t.Fatal(err)
-	}
 
 	cases := []struct {
 		name     string
@@ -171,6 +170,32 @@ func TestScriptInstanceAfterFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCompilingIsNotCountedInTheCallTime checks that the first request or
+// validation on a new runtime has its whole time limit for the script,
+// though compiling the runtime takes longer than the limit.
+func TestCompilingIsNotCountedInTheCallTime(t *testing.T) {
+	ctx := context.Background()
+	code := `export function handle() {}`
+	newRuntime := func(t *testing.T) *Runtime {
+		rt, err := NewRuntime(ctx, RuntimeOptions{CallTimeout: 50 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { rt.Close(ctx) })
+		return rt
+	}
+	t.Run("request", func(t *testing.T) {
+		if rec, _ := serve(t, newJavaScriptHandler(newRuntime(t), code), `{}`, nil); rec.Code != http.StatusOK {
+			t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("validation", func(t *testing.T) {
+		if err := newRuntime(t).ValidateHandlerCode(ctx, configuration.WebhookHandlerTypeJavaScript, strings.NewReader(code)); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // TestScriptInstancesClosedWhenIdle checks that idle instances are closed
@@ -266,6 +291,27 @@ func TestADeeplyNestedBodyIsAnsweredByTheHandler(t *testing.T) {
 		t.Errorf("mesh was called with %#v", input)
 	}
 	onlyIdleInstance(t, rt.js)
+}
+
+// A script can have an hmac checked over the body named many times; the host
+// hashes each segment as it comes.
+func TestAScriptCanSignTheBodyManyTimes(t *testing.T) {
+	body := `{"pad":"` + strings.Repeat("x", 100000) + `"}`
+	mac := hmac.New(sha256.New, []byte("key"))
+	mac.Write([]byte(strings.Repeat(body, 30)))
+	rt := newTestRuntime(t)
+	rh := newJavaScriptHandler(rt, `export function handle(request) {
+  const signedData = new Array(30).fill({ tag: "body" });
+  const ok = request.verifyHmac("sha256", new TextEncoder().encode("key"), signedData, Buffer.from("`+hex.EncodeToString(mac.Sum(nil))+`", "hex"));
+  request.setBody(JSON.stringify({ ok: String(ok) }));
+}`)
+	rec, input := serve(t, rh, body, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := bodyField(t, input, "ok"); got != "true" {
+		t.Errorf("verifyHmac = %s, want true", got)
+	}
 }
 
 // A handler can use the heap the snapshot reserved: the runtime's Rust code

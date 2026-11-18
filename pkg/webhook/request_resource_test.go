@@ -1,16 +1,19 @@
 package webhook
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -89,6 +92,67 @@ func TestVerifySignatureRefusesALargeRSAKey(t *testing.T) {
 				t.Errorf("algorithm %d: ok = %v, err = %v; want the key refused", algorithm, ok, err)
 			}
 		}
+	}
+}
+
+// An ed25519 check joins the signed data, so it is limited to
+// maxSignedDataBytes. The largest body with a short prefix is under it.
+func TestEd25519SignedDataIsLimited(t *testing.T) {
+	ctx := context.Background()
+	req := &requestResource{body: make([]byte, WebhookHandlerMaxBodySizeBytes)}
+	body := types.SignedSegmentBody{}
+	edPublic, edPrivate, _ := ed25519.GenerateKey(rand.Reader)
+
+	prefix := []byte("1700000000.")
+	signature := ed25519.Sign(edPrivate, append(prefix, req.body...))
+	ok, err := req.VerifySignature(ctx, types.SignatureAlgorithmEd25519, edPublic, []types.SignedSegment{types.SignedSegmentBytes{Value: prefix}, body}, signature)
+	if !ok || err != nil {
+		t.Errorf("prefix and body: ok = %v, err = %v; want verified", ok, err)
+	}
+
+	ok, err = req.VerifySignature(ctx, types.SignatureAlgorithmEd25519, edPublic, []types.SignedSegment{body, body, body}, signature)
+	if ok || err == nil || !strings.Contains(err.Error(), "signed data is larger than") {
+		t.Errorf("body three times: ok = %v, err = %v; want refused", ok, err)
+	}
+}
+
+// Checks that hash the signed data take any amount of it.
+func TestHashedSignedDataIsNotLimited(t *testing.T) {
+	ctx := context.Background()
+	req := &requestResource{body: make([]byte, WebhookHandlerMaxBodySizeBytes)}
+	body := types.SignedSegmentBody{}
+	thrice := []types.SignedSegment{body, body, body}
+	message := bytes.Repeat(req.body, 3)
+
+	mac := hmac.New(sha256.New, []byte("key"))
+	mac.Write(message)
+	ok, err := req.VerifyHmac(ctx, types.HmacAlgorithmSha256, []byte("key"), thrice, mac.Sum(nil))
+	if !ok || err != nil {
+		t.Errorf("hmac: ok = %v, err = %v; want verified", ok, err)
+	}
+
+	ecPrivate, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	digest := sha256.Sum256(message)
+	signature, _ := ecdsa.SignASN1(rand.Reader, ecPrivate, digest[:])
+	ok, err = req.VerifySignature(ctx, types.SignatureAlgorithmEcdsaP256Sha256, must(x509.MarshalPKIXPublicKey(&ecPrivate.PublicKey)), thrice, signature)
+	if !ok || err != nil {
+		t.Errorf("ecdsa: ok = %v, err = %v; want verified", ok, err)
+	}
+}
+
+// Hashing stops when the handler call ends, however many segments are left.
+func TestHashingStopsWhenTheCallEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := &requestResource{body: []byte(`{"a":1}`)}
+	signedData := []types.SignedSegment{types.SignedSegmentBody{}}
+	ecPrivate, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+
+	if _, err := req.VerifyHmac(ctx, types.HmacAlgorithmSha256, []byte("key"), signedData, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("hmac: err = %v, want context.Canceled", err)
+	}
+	if _, err := req.VerifySignature(ctx, types.SignatureAlgorithmEcdsaP256Sha256, must(x509.MarshalPKIXPublicKey(&ecPrivate.PublicKey)), signedData, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("ecdsa: err = %v, want context.Canceled", err)
 	}
 }
 

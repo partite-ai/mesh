@@ -90,7 +90,9 @@ func (r *requestResource) VerifyHmac(ctx context.Context, algorithm types.HmacAl
 	}
 
 	mac := hmac.New(newHash, key)
-	mac.Write(r.joinSignedData(signedData))
+	if err := r.writeSignedData(ctx, mac, signedData); err != nil {
+		return false, err
+	}
 	return hmac.Equal(mac.Sum(nil), expected), nil
 }
 
@@ -99,15 +101,14 @@ func (r *requestResource) VerifyHmac(ctx context.Context, algorithm types.HmacAl
 const maxRSAKeyBits = 8192
 
 func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.SignatureAlgorithm, publicKey []uint8, signedData []types.SignedSegment, signature []uint8) (bool, error) {
-	message := r.joinSignedData(signedData)
-
-	if algorithm == types.SignatureAlgorithmEd25519 && len(publicKey) == ed25519.PublicKeySize {
-		return ed25519.Verify(ed25519.PublicKey(publicKey), message, signature), nil
-	}
-
-	parsedKey, err := parsePublicKey(publicKey)
-	if err != nil {
-		return false, err
+	edKey := ed25519.PublicKey(publicKey)
+	var parsedKey any
+	if algorithm != types.SignatureAlgorithmEd25519 || len(publicKey) != ed25519.PublicKeySize {
+		var err error
+		parsedKey, err = parsePublicKey(publicKey)
+		if err != nil {
+			return false, err
+		}
 	}
 	// RSA verification takes time quadratic in the size of the key, and a
 	// host call can't be interrupted, so a handler could pass a key of
@@ -118,9 +119,15 @@ func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.S
 
 	switch algorithm {
 	case types.SignatureAlgorithmEd25519:
-		edKey, ok := parsedKey.(ed25519.PublicKey)
-		if !ok {
-			return false, errors.New("public key is not an ed25519 key")
+		if parsedKey != nil {
+			var ok bool
+			if edKey, ok = parsedKey.(ed25519.PublicKey); !ok {
+				return false, errors.New("public key is not an ed25519 key")
+			}
+		}
+		message, err := r.joinSignedData(signedData)
+		if err != nil {
+			return false, err
 		}
 		return ed25519.Verify(edKey, message, signature), nil
 
@@ -129,47 +136,94 @@ func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.S
 		if !ok {
 			return false, errors.New("public key is not an ecdsa key")
 		}
-		digest := sha256.Sum256(message)
+		digest, err := r.signedDataSHA256(ctx, signedData)
+		if err != nil {
+			return false, err
+		}
 		// Senders use either ASN.1 DER or the raw 64 byte r || s form.
 		if len(signature) == 64 {
 			rValue := new(big.Int).SetBytes(signature[:32])
 			sValue := new(big.Int).SetBytes(signature[32:])
-			return ecdsa.Verify(ecKey, digest[:], rValue, sValue), nil
+			return ecdsa.Verify(ecKey, digest, rValue, sValue), nil
 		}
-		return ecdsa.VerifyASN1(ecKey, digest[:], signature), nil
+		return ecdsa.VerifyASN1(ecKey, digest, signature), nil
 
 	case types.SignatureAlgorithmRsaPkcs1Sha256:
 		rsaKey, ok := parsedKey.(*rsa.PublicKey)
 		if !ok {
 			return false, errors.New("public key is not an rsa key")
 		}
-		digest := sha256.Sum256(message)
-		return rsa.VerifyPKCS1v15(rsaKey, crypto.SHA256, digest[:], signature) == nil, nil
+		digest, err := r.signedDataSHA256(ctx, signedData)
+		if err != nil {
+			return false, err
+		}
+		return rsa.VerifyPKCS1v15(rsaKey, crypto.SHA256, digest, signature) == nil, nil
 
 	case types.SignatureAlgorithmRsaPssSha256:
 		rsaKey, ok := parsedKey.(*rsa.PublicKey)
 		if !ok {
 			return false, errors.New("public key is not an rsa key")
 		}
-		digest := sha256.Sum256(message)
-		return rsa.VerifyPSS(rsaKey, crypto.SHA256, digest[:], signature, nil) == nil, nil
+		digest, err := r.signedDataSHA256(ctx, signedData)
+		if err != nil {
+			return false, err
+		}
+		return rsa.VerifyPSS(rsaKey, crypto.SHA256, digest, signature, nil) == nil, nil
 
 	default:
 		return false, fmt.Errorf("unknown signature algorithm %d", algorithm)
 	}
 }
 
-func (r *requestResource) joinSignedData(signedData []types.SignedSegment) []byte {
-	var message []byte
+// writeSignedData writes the signed data to a hash, a segment at a time, so
+// a body named many times is never copied. Hashing it still takes time, so
+// it stops once ctx, the handler call's, is done.
+func (r *requestResource) writeSignedData(ctx context.Context, h hash.Hash, signedData []types.SignedSegment) error {
 	for _, segment := range signedData {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		switch segment := segment.(type) {
 		case types.SignedSegmentBytes:
-			message = append(message, segment.Value...)
+			h.Write(segment.Value)
 		case types.SignedSegmentBody:
-			message = append(message, r.body...)
+			h.Write(r.body)
 		}
 	}
-	return message
+	return nil
+}
+
+func (r *requestResource) signedDataSHA256(ctx context.Context, signedData []types.SignedSegment) ([]byte, error) {
+	digest := sha256.New()
+	if err := r.writeSignedData(ctx, digest, signedData); err != nil {
+		return nil, err
+	}
+	return digest.Sum(nil), nil
+}
+
+// maxSignedDataBytes is the most signed data an ed25519 check takes. It
+// takes the message whole, so the data is joined, and a body segment costs
+// the handler a few bytes but the host the whole body. Senders sign the body
+// and a few short values such as a timestamp.
+const maxSignedDataBytes = 2 * WebhookHandlerMaxBodySizeBytes
+
+// joinSignedData is the signed data as one message, for ed25519.
+func (r *requestResource) joinSignedData(signedData []types.SignedSegment) ([]byte, error) {
+	var message []byte
+	for _, segment := range signedData {
+		var part []byte
+		switch segment := segment.(type) {
+		case types.SignedSegmentBytes:
+			part = segment.Value
+		case types.SignedSegmentBody:
+			part = r.body
+		}
+		if len(message)+len(part) > maxSignedDataBytes {
+			return nil, fmt.Errorf("the signed data is larger than %d bytes", maxSignedDataBytes)
+		}
+		message = append(message, part...)
+	}
+	return message, nil
 }
 
 // parsePublicKey accepts an SPKI public key as DER or PEM, or a PKCS #1 RSA

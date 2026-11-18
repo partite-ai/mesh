@@ -101,6 +101,16 @@ func writeLimited(w http.ResponseWriter, err error) {
 // run calls the handler. It returns a rejection when the handler rejected
 // the request, and an error when the handler failed.
 func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource) (*handler.Rejection, error) {
+	if rh.code.Type != configuration.WebhookHandlerTypeJavaScript {
+		return nil, fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
+	}
+	// The time limit starts once there is an instance, so the first call
+	// does not pay for compiling the runtime.
+	sr := rh.runtime.js
+	inst, err := sr.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := rh.runtime.withCallTimeout(ctx)
 	defer cancel()
 
@@ -110,20 +120,13 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 			log.Info(ctx, "webhook handler output", "output", output.String())
 		}
 	}()
+	inst.output.set(output)
 
-	if rh.code.Type != configuration.WebhookHandlerTypeJavaScript {
-		return nil, fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
-	}
 	script, err := rh.runtime.script(ctx, rh.code)
 	if err != nil {
+		sr.release(ctx, inst, true)
 		return nil, err
 	}
-	sr := rh.runtime.js
-	inst, err := sr.acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	inst.output.set(output)
 	rejection, err := rh.runScript(ctx, inst, script, req)
 	sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected) || errors.Is(err, errHandlerFailed))
 	return rejection, err
