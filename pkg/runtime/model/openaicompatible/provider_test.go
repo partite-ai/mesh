@@ -183,6 +183,32 @@ func TestTopKGoesOutAsTheExtensionFieldOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+// parallel_tool_calls is sent only with tools, because OpenAI refuses it on a
+// request without them.
+func TestParallelToolCallsGoOutOnlyWithTools(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer srv.Close()
+	m := NewChatModel(srv.URL, "", nil, false, &model.ProfileConfig{Model: "m"}, model.ModelOptions{})
+	for _, req := range []*model.Request{model.NewRequest(), model.NewRequest(model.NewToolDefinitionPart("search", "Search.", nil))} {
+		if _, err := m.HandleRequest(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := bodies[0]["parallel_tool_calls"]; ok {
+		t.Error("parallel_tool_calls sent on a request without tools")
+	}
+	if got := bodies[1]["parallel_tool_calls"]; got != true {
+		t.Errorf("parallel_tool_calls = %v on a request with a tool, want true", got)
+	}
+}
+
 // modelsTransport answers every request with a model list, in memory, and
 // counts the requests and keeps the last Authorization header.
 type modelsTransport struct {

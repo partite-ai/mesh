@@ -166,6 +166,11 @@ func (a *ConversationAPI) handleCreated(w http.ResponseWriter, r *http.Request, 
 	var failed response
 	made, err := tx.DoTx(r.Context(), a.db, nil, func(ctx context.Context) (*created, error) {
 		made, resp := create(r.WithContext(ctx))
+		// Only a request has events to stream. Refusing here rolls back what
+		// create made, so a refused POST makes nothing.
+		if resp == nil && mediaType != "application/json" && made.requestID == "" {
+			resp = varyAcceptResponse{notAcceptableResponse{}}
+		}
 		if resp != nil {
 			failed = resp
 			return nil, errors.New("not created")
@@ -183,10 +188,6 @@ func (a *ConversationAPI) handleCreated(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if mediaType != "application/json" {
-		if made.requestID == "" {
-			varyAcceptResponse{notAcceptableResponse{}}.WriteResponse(w)
-			return
-		}
 		w.Header().Set("Location", made.location)
 		a.streamRequestEvents(w, r, made.convo, made.requestID, mediaType, http.StatusCreated, optional.Optional[conversation.RequestOutputID]{})
 		return

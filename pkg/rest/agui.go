@@ -159,8 +159,9 @@ func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 		resp.WriteResponse(w)
 		return
 	}
-	if input.ThreadID == "" {
-		parameterErrorResponse{"threadId", "threadId is required"}.WriteResponse(w)
+	// The thread ID is the conversation's external ID.
+	if problem := externalIDProblem(input.ThreadID); problem != "" {
+		parameterErrorResponse{"threadId", "threadId " + problem}.WriteResponse(w)
 		return
 	}
 	if input.RunID == "" {

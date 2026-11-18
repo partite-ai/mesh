@@ -161,7 +161,7 @@ func (a *NotificationChannelAPI) streamEvents(r *http.Request, nChannelID convdb
 
 		var ew streamEventWriter
 		if jsonLines {
-			ew = newJSONLEventWriter(w, rc)
+			ew = newJSONLEventWriter(r.Context(), w, rc)
 		} else {
 			ew = newSSEEventWriter(r.Context(), w, rc)
 		}

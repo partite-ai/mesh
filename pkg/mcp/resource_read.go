@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -280,9 +281,12 @@ func (q *queuedRead) wholeOf(mediaType string, data []byte) bool {
 // the files of a directory, are resources of their own that came with their
 // content. A read that returned only those is of a directory, and says so.
 func (g *Gateway) readOutput(ctx context.Context, connectionID string, read *queuedRead, result *sdk.ReadResourceResult) ([]any, error) {
+	// A server that breaks the protocol can send null entries. They hold
+	// nothing.
+	allContents := slices.DeleteFunc(slices.Clone(result.Contents), func(contents *sdk.ResourceContents) bool { return contents == nil })
 	matching := -1
-	for i, contents := range result.Contents {
-		if contents.URI == read.URI || len(result.Contents) == 1 {
+	for i, contents := range allContents {
+		if contents.URI == read.URI || len(allContents) == 1 {
 			matching = i
 			break
 		}
@@ -292,7 +296,7 @@ func (g *Gateway) readOutput(ctx context.Context, connectionID string, read *que
 	if matching < 0 {
 		output = append(output, serializable.VString(fmt.Sprintf("%s holds these:", read.Handle)))
 	}
-	for i, contents := range result.Contents {
+	for i, contents := range allContents {
 		if i != matching {
 			embedded, err := g.embeddedResource(ctx, connectionID, contents, nil)
 			if err != nil {
@@ -328,7 +332,8 @@ func textPart(text string, offset, limit int) string {
 		offset = len(runes)
 	}
 	end := len(runes)
-	if limit > 0 && offset+limit < end {
+	// offset+limit can overflow, so the limit is compared with what is left.
+	if limit > 0 && limit < end-offset {
 		end = offset + limit
 	}
 	return string(runes[offset:end])

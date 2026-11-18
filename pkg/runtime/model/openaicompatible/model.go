@@ -132,7 +132,10 @@ func (m *OpenAIModel) HandleRequest(ctx context.Context, request *model.Request)
 		reqOpts = append(reqOpts, option.WithJSONSet("top_k", m.conf.TopK.Value()))
 	}
 
-	req.ParallelToolCalls = param.NewOpt(true)
+	// OpenAI refuses parallel_tool_calls on a request with no tools.
+	if len(encoder.toolDefs) > 0 {
+		req.ParallelToolCalls = param.NewOpt(true)
+	}
 
 	// A service that speaks the OpenAI API holds a model to a shape through the
 	// response format. The answer is then one JSON document, unless the model

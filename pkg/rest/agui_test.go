@@ -2,6 +2,8 @@ package rest
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -334,5 +336,27 @@ func TestAGUITaskOutput(t *testing.T) {
 	}
 	if _, err := aguiTaskOutput(json.RawMessage(`{`)); runErrorCode(t, err) != "invalid_task_output" {
 		t.Errorf("bad JSON error = %v", err)
+	}
+}
+
+// A run's threadId is the conversation's external ID, so it is held to the
+// same rules as one, before anything is looked up or made.
+func TestAGUIThreadIDIsCheckedAsAnExternalID(t *testing.T) {
+	for name, threadID := range map[string]string{
+		"empty":         "",
+		"too long":      strings.Repeat("t", maxExternalIDBytes+1),
+		"holding a NUL": "thread\x00",
+	} {
+		body, err := json.Marshal(map[string]any{"threadId": threadID, "runId": "run"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/agui/meshes/m", strings.NewReader(string(body)))
+		r.SetPathValue("mesh_id", "m")
+		w := httptest.NewRecorder()
+		(&AGUIAPI{}).handleRun(w, r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "threadId") {
+			t.Errorf("%s: %d %s, want a 400 naming threadId", name, w.Code, w.Body)
+		}
 	}
 }

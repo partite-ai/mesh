@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/99designs/gqlgen/client"
 	"github.com/99designs/gqlgen/graphql"
@@ -378,6 +379,45 @@ func TestDeletingAWorkspaceFileNeedsOneName(t *testing.T) {
 	}
 	if len(listed.Edges) != 1 {
 		t.Errorf("the folder has %d entries, want its file", len(listed.Edges))
+	}
+}
+
+// An upload whose content fails partway leaves no file behind, so the same
+// upload can be retried.
+func TestAFailedUploadLeavesNoFile(t *testing.T) {
+	r, txDB := configTestResolver(t)
+	backend, err := disk.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.workspaceRegistry = workspace.NewRegistry(r.workspaceQueries, conversation.NewWorkspaceKVQueries(txDB), backend)
+	m := r.Mutation()
+	ws, err := inTx(t, txDB, func(ctx context.Context) (*configuration.Workspace, error) {
+		return r.workspaceQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: "files", Scope: configuration.WorkspaceScopeGlobal})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	dropped := io.MultiReader(strings.NewReader("the first part"), iotest.ErrReader(errors.New("connection dropped")))
+	if _, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", "a.txt", graphql.Upload{File: struct {
+		io.Reader
+		io.Seeker
+	}{dropped, strings.NewReader("")}}); err == nil {
+		t.Fatal("an upload whose content failed succeeded")
+	}
+	listed, err := r.Query().WorkspaceFiles(ctx, ws.ID, nil, "/", nil, 10, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Edges) != 0 {
+		t.Errorf("the failed upload left %d entries, want none", len(listed.Edges))
+	}
+
+	result, err := m.UploadWorkspaceFile(ctx, ws.ID, nil, "/", "a.txt", graphql.Upload{File: strings.NewReader("all of it")})
+	if err != nil || !result.Success {
+		t.Fatalf("retrying the upload = %+v, %v; want it to succeed", result, err)
 	}
 }
 

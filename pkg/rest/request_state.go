@@ -197,7 +197,7 @@ func (a *ConversationAPI) streamRequestEvents(w http.ResponseWriter, r *http.Req
 	if mediaType == "text/event-stream" {
 		ew = newSSEEventWriter(r.Context(), w, rc)
 	} else {
-		ew = newJSONLEventWriter(w, rc)
+		ew = newJSONLEventWriter(r.Context(), w, rc)
 	}
 	defer ew.Close()
 

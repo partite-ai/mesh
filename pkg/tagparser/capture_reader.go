@@ -23,8 +23,10 @@ func newCaptureReader(reader *bufio.Reader) *captureReader {
 
 func (r *captureReader) readRune() (rune, error) {
 	rn, s, err := r.reader.ReadRune()
+	// A read that captured nothing, such as one at the end, leaves nothing
+	// for unreadRune to take back.
+	r.lastCapSize = s
 	if s > 0 {
-		r.lastCapSize = s
 		r.buf.WriteRune(rn)
 	} else if errors.Is(err, io.EOF) {
 		return eof, nil

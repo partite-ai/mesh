@@ -72,6 +72,34 @@ func TestSSEEventWriterPingsUntilClosed(t *testing.T) {
 	})
 }
 
+// A JSON Lines stream pings with a blank line, which a reader skips, until it
+// is closed.
+func TestJSONLEventWriterPingsUntilClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := &streamResponse{t: t, header: http.Header{}}
+		ew := newJSONLEventWriter(t.Context(), w, http.NewResponseController(w))
+
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		if err := ew.WriteEvent("1", "message", map[string]string{"a": "b"}); err != nil {
+			t.Fatalf("WriteEvent() = %v", err)
+		}
+		ew.Flush()
+		ew.Close()
+		w.done = true
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		if body, want := w.body.String(), "\n{\"a\":\"b\"}\n"; body != want {
+			t.Errorf("body = %q, want %q", body, want)
+		}
+		if w.flushes != 2 {
+			t.Errorf("flushed %d times, want the ping's and the handler's", w.flushes)
+		}
+	})
+}
+
 // A handler flushes while pings run. Run with -race: a flush outside the
 // writer's lock races with the ping.
 func TestSSEEventWriterFlushesWhilePinging(t *testing.T) {

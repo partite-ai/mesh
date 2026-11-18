@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,8 @@ func TestTextPart(t *testing.T) {
 		{6, 100, "wörld"},
 		{100, 5, ""},
 		{-3, 2, "hé"},
+		{1, math.MaxInt, "éllo wörld"},
+		{1024, math.MaxInt - 1000, ""},
 	}
 	for _, test := range tests {
 		if got := textPart("héllo wörld", test.offset, test.limit); got != test.want {

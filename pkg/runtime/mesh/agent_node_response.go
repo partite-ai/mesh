@@ -53,23 +53,25 @@ func interpretResponse(ctx context.Context, prompt *agentPrompt, resources *mode
 				continue
 			}
 
-			if handle, ok := unusableResourceHandle(resources, v.GetInput()); ok {
-				out.followUp = append(out.followUp, model.NewToolOutputPart(
-					v.GetToolCallID(),
-					[]serializable.Value{
-						serializable.VString(fmt.Sprintf("%q is not a resource of this conversation.", handle)),
-					},
-					true,
-				))
-				continue
-			}
-
 			action, err := selectTool(def, v.GetToolCallID(), v.GetInput())
 			if err != nil {
 				log.Info(ctx, "failed to invoke tool", "tool", v.GetToolName(), "error", err)
 				out.followUp = append(out.followUp, model.NewToolOutputPart(
 					v.GetToolCallID(),
 					[]serializable.Value{serializable.VString(err.Error())},
+					true,
+				))
+				continue
+			}
+
+			// A model's input holds no references until the tool's type makes
+			// them, so the input checked is the one selectTool returns.
+			if handle, ok := unusableResourceHandle(resources, action.input); ok {
+				out.followUp = append(out.followUp, model.NewToolOutputPart(
+					v.GetToolCallID(),
+					[]serializable.Value{
+						serializable.VString(fmt.Sprintf("%q is not a resource of this conversation.", handle)),
+					},
 					true,
 				))
 				continue

@@ -3999,10 +3999,28 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
 
-	w, ok := filestore.As[io.Writer](f)
-	if !ok {
+	w, writeable := filestore.As[io.Writer](f)
+	if writeable {
+		_, err = io.Copy(w, bytes.File)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if writeable && err == nil {
+		return &model.OperationResult{
+			Success: true,
+		}, nil
+	}
+
+	// A file that failed to be written is removed, so that a retry with the
+	// same name can create it.
+	if unlinker, ok := filestore.As[filestore.UnlinkAter](dir); !ok {
+		log.Error(ctx, "can't remove a partly written file", "fileName", name)
+	} else if removeErr := unlinker.UnlinkAt(name); removeErr != nil {
+		log.Error(ctx, "failed to remove a partly written file", "fileName", name, "err", removeErr)
+	}
+	if !writeable {
 		log.Error(ctx, "file is not writeable")
 		msg := "filesystem does not support file creation"
 		return &model.OperationResult{
@@ -4010,16 +4028,8 @@ func (r *mutationResolver) UploadWorkspaceFile(ctx context.Context, id common.En
 			Message: &msg,
 		}, nil
 	}
-
-	_, err = io.Copy(w, bytes.File)
-	if err != nil {
-		log.Error(ctx, "failed to copy file content", "err", err)
-		return nil, err
-	}
-
-	return &model.OperationResult{
-		Success: true,
-	}, nil
+	log.Error(ctx, "failed to copy file content", "err", err)
+	return nil, err
 }
 
 // CreateWorkspaceFileUpload is the resolver for the createWorkspaceFileUpload field.

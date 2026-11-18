@@ -194,3 +194,28 @@ func TestAConversationGetsTheTagsModificationsMake(t *testing.T) {
 		t.Error("the conversation is traced, want tracing off as the modification set")
 	}
 }
+
+// A new conversation with no input has no request whose events could be
+// streamed, so a POST that asks for a stream is refused, and makes nothing: the
+// same POST asking for JSON then works with the same external ID.
+func TestAStreamOfANewConversationWithNoInputMakesNothing(t *testing.T) {
+	store, db := setupConversationStore(t)
+	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{}, runtime.NewBoundaryDecisionStore(db))
+	post := func(accept string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","draft":true},"external_id":"thread-1"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", accept)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		return w
+	}
+
+	for _, accept := range []string{"text/event-stream", "application/jsonl"} {
+		if w := post(accept); w.Code != http.StatusNotAcceptable {
+			t.Fatalf("%s: status %d: %s, want 406", accept, w.Code, w.Body)
+		}
+	}
+	if w := post("application/json"); w.Code != http.StatusCreated {
+		t.Fatalf("the same POST asking for JSON: status %d: %s, want 201", w.Code, w.Body)
+	}
+}

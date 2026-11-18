@@ -280,13 +280,14 @@ type streamEventWriter interface {
 	Close()
 }
 
-// sseEventWriter writes server-sent events, and pings every 15 seconds so the
-// connection stays open while no events come.
+// pingingStream is a streamed response that writes a ping every 15 seconds,
+// so the connection stays open while no events come. A load balancer closes a
+// connection that is quiet for longer than its idle timeout.
 //
 // mu guards every write and flush of the response, the ping's included. Once
 // Close returns, nothing writes to or flushes the response, because net/http
 // finishes it when the handler returns.
-type sseEventWriter struct {
+type pingingStream struct {
 	mu     sync.Mutex
 	w      http.ResponseWriter
 	rc     *http.ResponseController
@@ -294,11 +295,10 @@ type sseEventWriter struct {
 	cancel func()
 }
 
-func newSSEEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController) *sseEventWriter {
-	ew := &sseEventWriter{w: w, rc: rc}
-
+// startPinging writes ping every 15 seconds until Close or ctx ends.
+func (s *pingingStream) startPinging(ctx context.Context, ping []byte) {
 	tickerCtx, cancel := context.WithCancel(ctx)
-	ew.cancel = cancel
+	s.cancel = cancel
 	go func() {
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
@@ -307,29 +307,56 @@ func newSSEEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.Resp
 			case <-tickerCtx.Done():
 				return
 			case <-ticker.C:
-				if !ew.ping() {
+				if !s.ping(ping) {
 					return
 				}
 			}
 		}
 	}()
-
-	return ew
 }
 
-// ping writes and flushes a comment. It reports false once the writer is
-// closed or the write fails.
-func (ew *sseEventWriter) ping() bool {
-	ew.mu.Lock()
-	defer ew.mu.Unlock()
-	if ew.closed {
+// ping writes and flushes ping. It reports false once the stream is closed
+// or the write fails.
+func (s *pingingStream) ping(ping []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
 		return false
 	}
-	if _, err := ew.w.Write([]byte(": ping\n\n")); err != nil {
+	if _, err := s.w.Write(ping); err != nil {
 		return false
 	}
-	ew.rc.Flush()
+	s.rc.Flush()
 	return true
+}
+
+func (s *pingingStream) Flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rc.Flush()
+}
+
+// Close stops the ping. A ping that is running finishes first, and no ping
+// writes after Close returns.
+func (s *pingingStream) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+}
+
+// sseEventWriter writes server-sent events, and pings with a comment.
+type sseEventWriter struct {
+	pingingStream
+}
+
+func newSSEEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController) *sseEventWriter {
+	ew := &sseEventWriter{pingingStream{w: w, rc: rc}}
+	ew.startPinging(ctx, []byte(": ping\n\n"))
+	return ew
 }
 
 func (ew *sseEventWriter) WriteEvent(id string, event string, data any) error {
@@ -366,34 +393,21 @@ func (ew *sseEventWriter) WriteError(msg string) {
 	_, _ = ew.w.Write([]byte("data: " + string(dataBytes) + "\n\n"))
 }
 
-func (ew *sseEventWriter) Flush() {
-	ew.mu.Lock()
-	defer ew.mu.Unlock()
-	ew.rc.Flush()
-}
-
-// Close stops the ping. A ping that is running finishes first, and no ping
-// writes after Close returns.
-func (ew *sseEventWriter) Close() {
-	ew.mu.Lock()
-	defer ew.mu.Unlock()
-	ew.closed = true
-	if ew.cancel != nil {
-		ew.cancel()
-		ew.cancel = nil
-	}
-}
-
+// jsonlEventWriter writes JSON Lines, and pings with a blank line, which a
+// reader skips.
 type jsonlEventWriter struct {
-	w  http.ResponseWriter
-	rc *http.ResponseController
+	pingingStream
 }
 
-func newJSONLEventWriter(w http.ResponseWriter, rc *http.ResponseController) *jsonlEventWriter {
-	return &jsonlEventWriter{w: w, rc: rc}
+func newJSONLEventWriter(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController) *jsonlEventWriter {
+	ew := &jsonlEventWriter{pingingStream{w: w, rc: rc}}
+	ew.startPinging(ctx, []byte("\n"))
+	return ew
 }
 
 func (ew *jsonlEventWriter) WriteEvent(id string, event string, data any) error {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
 	dataBytes, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -403,17 +417,11 @@ func (ew *jsonlEventWriter) WriteEvent(id string, event string, data any) error 
 }
 
 func (ew *jsonlEventWriter) WriteError(msg string) {
+	ew.mu.Lock()
+	defer ew.mu.Unlock()
 	dataBytes, _ := json.Marshal(map[string]string{
 		"type":  "server_error",
 		"error": msg,
 	})
 	_, _ = ew.w.Write(append(dataBytes, '\n'))
-}
-
-func (ew *jsonlEventWriter) Flush() {
-	ew.rc.Flush()
-}
-
-func (ew *jsonlEventWriter) Close() {
-	// no-op
 }

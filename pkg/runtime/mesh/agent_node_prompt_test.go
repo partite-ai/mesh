@@ -91,9 +91,17 @@ func TestACallToAnOfferedToolSelectsItsAction(t *testing.T) {
 }
 
 // A call is refused when its input refers to a resource the model may not
-// use: a read result, one only for the user, or one that doesn't exist.
+// use: a read result, one only for the user, or one that doesn't exist. The
+// input is as every provider reads it, with {"$ref": ...} objects that the
+// tool's type makes references of.
 func TestACallReferringToAResourceTheModelMayNotUseIsRefused(t *testing.T) {
-	prompt, _ := promptOf(t, false, testTools, nil)
+	prompt, _ := promptOf(t, false, []*externaltool.Definition{{
+		Name: "response",
+		URL:  makeUrl("link:///response"),
+		MessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{
+			Properties: serializable.TProperties{{Name: "document", Type: &serializable.TReference{ReferenceType: resource.ReferenceType}}},
+		}),
+	}}, nil)
 	note := assettest.New("a1", "text/plain", []byte("hello"))
 	resources := model.NewResources([]resource.Handle{
 		resource.NewHandle("r1", resource.NewFile(note)),
@@ -101,7 +109,9 @@ func TestACallReferringToAResourceTheModelMayNotUseIsRefused(t *testing.T) {
 		resource.NewHandle("r3", resource.NewToolMedia(assettest.New("a2", "image/png", []byte("png")), "conn", true)),
 	}, nil)
 	for handle, refused := range map[string]bool{"r1": false, "r2": true, "r3": true, "r9": true} {
-		input := serializable.NewMap(serializable.ObjectProperty{Key: "document", Value: resource.Reference(handle)})
+		input := serializable.NewMap(serializable.ObjectProperty{Key: "document", Value: serializable.NewMap(
+			serializable.ObjectProperty{Key: "$ref", Value: serializable.VString("resource://" + handle)},
+		)})
 		interp := interpretResponse(context.Background(), prompt, resources, []model.ModelResponsePart{
 			toolCallPart{callID: "1", toolName: "response", input: input},
 		})

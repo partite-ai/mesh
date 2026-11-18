@@ -185,7 +185,7 @@ func TestOAuth_AuthorizationCodeFlow(t *testing.T) {
 }
 
 // A denial with no error_description is still a failure: the exchange is
-// failed, not read as completed.
+// failed, not read as completed, with the error code as its message.
 func TestADenialWithNoDescriptionFailsTheExchange(t *testing.T) {
 	ctx := context.Background()
 	store := oauth.NewMemExchangeStore()
@@ -198,8 +198,8 @@ func TestADenialWithNoDescriptionFailsTheExchange(t *testing.T) {
 	if err := oauth.CompleteAuthorizationCodeExchange(ctx, http.DefaultClient, store, "", exchangeID, "access_denied", "", ""); err != nil {
 		t.Fatalf("CompleteAuthorizationCodeExchange: %v", err)
 	}
-	if state, _, err := store.Status(ctx, exchangeID); err != nil || state != oauth.ExchangeFailed {
-		t.Fatalf("state = %v, %v; want failed", state, err)
+	if state, message, err := store.Status(ctx, exchangeID); err != nil || state != oauth.ExchangeFailed || message != "access_denied" {
+		t.Fatalf("state = %v, %q, %v; want failed with access_denied", state, message, err)
 	}
 }
 

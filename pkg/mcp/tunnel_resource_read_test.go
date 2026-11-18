@@ -119,6 +119,27 @@ func TestReadOfADirectoryAddsWhatItHolds(t *testing.T) {
 	}
 }
 
+// Null contents from a server that breaks the protocol are skipped, not read.
+func TestAReadSkipsNullContents(t *testing.T) {
+	gateway := &Gateway{assetStore: memstore.New()}
+	result := &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{
+		nil,
+		{URI: "file:///notes.txt", MIMEType: "text/plain", Text: "hello"},
+		nil,
+	}}
+
+	output, err := gateway.readOutput(context.Background(), "conn-1", &queuedRead{Handle: "r2", URI: "file:///other.txt"}, result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(output) != 1 {
+		t.Fatalf("output = %v, want the one read", output)
+	}
+	if _, ok := output[0].(*resource.ReadResult); !ok {
+		t.Errorf("output 0 = %T, want a read result", output[0])
+	}
+}
+
 // An error the server answers with is a failed read or call the agent sees,
 // not a failure to deliver.
 func TestQueuedErrorReplyIsAnErrorResponse(t *testing.T) {

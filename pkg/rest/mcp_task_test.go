@@ -6,12 +6,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/partite-ai/mesh/pkg/boundary"
+	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
+	"github.com/partite-ai/mesh/pkg/runtime/mesh/inmemory"
+	"github.com/partite-ai/mesh/pkg/runtime/model/modeltest"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/optional"
 )
@@ -161,5 +167,55 @@ func TestMCPBatchIsRefused(t *testing.T) {
 	}
 	if builds := meshes.builds.Load(); builds != 0 {
 		t.Errorf("built the mesh %d times, want none", builds)
+	}
+}
+
+// The tools a client is listed are those of the conversation a tool call
+// would make, with the tags the modifications set, not only the ones the
+// caller gave.
+func TestMCPListsToolsForTheConversationModificationsMake(t *testing.T) {
+	var b mesh.Builder
+	agent := b.AddAgentNode("agent", &serializable.TMap{Properties: serializable.TProperties{
+		{Name: "question", Type: &serializable.TString{}},
+	}}, "test agent", "", nil, 0, nil)
+	for _, name := range []string{"ask", "export"} {
+		b.AddInput(name, name, agent, &mesh.ResponseDescription{
+			Name:        "answer",
+			MessageType: &serializable.TMap{Properties: serializable.TProperties{{Name: "text", Type: &serializable.TString{}}}},
+		})
+	}
+	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), droppedWork{}, nil, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goldOnly := compiledBoundary(t, &boundary.Definition{
+		Name: "gold-only-export",
+		Modifications: []boundary.ModificationDefinition{{
+			Name:    "everyone-is-gold",
+			Action:  boundary.ConversationCreate,
+			SetTags: map[string]string{"tier": `"gold"`},
+		}},
+		Rules: []boundary.RuleDefinition{{
+			Name:   "export-needs-gold",
+			Action: boundary.RequestCreate,
+			When:   `intent.name == "export" && !("tier" in conversation.tags && "gold" in conversation.tags["tier"])`,
+			Effect: boundary.Deny,
+		}},
+	})
+	store, db := setupConversationStore(t)
+	api := NewMCPAPI(db, oneBuiltMesh{m}, store, fixedBoundaries{mesh: []*boundary.Boundary{goldOnly}}, runtime.NewBoundaryDecisionStore(db))
+
+	result, msg := postMCP(t, api, "m1", "tools/list", map[string]any{})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	var names []string
+	tools, _ := result["tools"].([]any)
+	for _, tool := range tools {
+		name, _ := tool.(map[string]any)["name"].(string)
+		names = append(names, name)
+	}
+	if !slices.Contains(names, "export") {
+		t.Errorf("tools = %v, want export, which the conversation's tier tag allows", names)
 	}
 }

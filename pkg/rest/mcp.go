@@ -159,6 +159,14 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 				return mcpResolved{resp: resp}, nil
 			}
 			convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
+			// The conversation a tool call makes has what the modifications
+			// set, so its tools are listed with that.
+			if decision.Tags != nil {
+				boundaryConversation.Tags = decision.Tags
+			}
+			if decision.Tracing != nil {
+				boundaryConversation.Tracing = *decision.Tracing
+			}
 		}
 		names := make([]string, 0)
 		for _, intent := range m.Intents() {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -97,6 +98,10 @@ func externalIDProblem(externalID string) string {
 	}
 	if !utf8.ValidString(externalID) {
 		return "must be valid UTF-8"
+	}
+	// Postgres text can't hold a NUL.
+	if strings.ContainsRune(externalID, 0) {
+		return "must not contain NUL"
 	}
 	return ""
 }

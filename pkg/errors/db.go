@@ -150,6 +150,12 @@ func DBErrorTranslator(lookup func(tableName string) *modelg.ModelMetadata) mode
 					message: "The target agent version does not exist",
 					code:    400,
 				}
+			case "chk_model_set_rule_match_tag_names":
+				return &translatedError{
+					error:   err,
+					message: "A model set rule's match tags can name each tag only once.",
+					code:    400,
+				}
 			}
 			return &translatedError{
 				error:   err,

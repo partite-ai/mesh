@@ -3,7 +3,9 @@ package serializable
 import (
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
+	"unicode/utf8"
 
 	"github.com/partite-ai/optional"
 )
@@ -36,10 +38,12 @@ func (t *TString) Validate(value Value) (Value, error) {
 		return nil, fmt.Errorf("value is not a string")
 	}
 
-	if t.MinLength.Set && len(s) < t.MinLength.Value {
+	// JSON Schema lengths count characters, not bytes.
+	length := utf8.RuneCountInString(s)
+	if t.MinLength.Set && length < t.MinLength.Value {
 		return nil, fmt.Errorf("string is too short")
 	}
-	if t.MaxLength.Set && len(s) > t.MaxLength.Value {
+	if t.MaxLength.Set && length > t.MaxLength.Value {
 		return nil, fmt.Errorf("string is too long")
 	}
 	return value, nil
@@ -78,6 +82,10 @@ func (t *TNumber[VT]) Validate(value Value) (Value, error) {
 		if i, ok := value.(VInt); ok {
 			n = VT(i)
 		} else if f, ok := value.(VFloat); ok {
+			// An integer type takes only a whole number it can hold.
+			if _, integer := any(n).(VInt); integer && (float64(f) != math.Trunc(float64(f)) || f < math.MinInt64 || f >= math.MaxInt64) {
+				return nil, fmt.Errorf("value is not an integer")
+			}
 			n = VT(f)
 		} else {
 			return nil, fmt.Errorf("value is not a number")
@@ -352,8 +360,22 @@ func as[T any](v Value) (T, bool) {
 		return t, true
 	}
 
+	// reflect would also turn a float into an integer, dropping the fraction,
+	// and an integer into the string of one rune. Only conversions that keep
+	// the value are made: a float becomes an integer only when it is a whole
+	// number an int64 holds.
 	targetType := reflect.TypeFor[T]()
 	rv := reflect.ValueOf(v)
+	from, to := rv.Kind(), targetType.Kind()
+	if from == reflect.Float32 || from == reflect.Float64 {
+		f := rv.Float()
+		if to >= reflect.Int && to <= reflect.Uint64 && (f != math.Trunc(f) || f < math.MinInt64 || f >= math.MaxInt64) {
+			return t, false
+		}
+	}
+	if to == reflect.String && from != reflect.String {
+		return t, false
+	}
 	if rv.Type().ConvertibleTo(targetType) {
 		t = rv.Convert(targetType).Interface().(T)
 		return t, true

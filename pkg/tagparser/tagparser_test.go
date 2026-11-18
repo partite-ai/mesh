@@ -116,6 +116,21 @@ func TestTagParser_Parse(t *testing.T) {
 				TextChunk("after"),
 			},
 		},
+		{
+			name:     "text ending in <",
+			input:    "a <",
+			expected: []ContentChunk{TextChunk("a <")},
+		},
+		{
+			name:     "text ending in an unfinished tag name",
+			input:    "List<T",
+			expected: []ContentChunk{TextChunk("List<T")},
+		},
+		{
+			name:     "text ending in an unfinished attribute",
+			input:    "x <name attr",
+			expected: []ContentChunk{TextChunk("x <name attr")},
+		},
 	}
 
 	for _, tt := range tests {

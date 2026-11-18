@@ -272,6 +272,9 @@ func validateTextualMatch(expect serializable.Value, text string) error {
 	switch v := expect.(type) {
 	case serializable.VString:
 		candidate := strings.ToLower(stripTextRegex.ReplaceAllString(text, ""))
+		if strings.TrimSpace(candidate) == "" {
+			return fmt.Errorf("the citation of %q holds no text", string(v))
+		}
 		expected := strings.ToLower(stripTextRegex.ReplaceAllString(string(v), ""))
 		if !strings.Contains(expected, candidate) {
 			return fmt.Errorf("expected an exact substring of %q, got %q", string(v), text)

@@ -37,7 +37,13 @@ func CompleteAuthorizationCodeExchange(
 	}
 
 	if errText != "" {
-		return store.Fail(ctx, state, errorDescription)
+		// The description is optional; without one, the error code says what
+		// went wrong.
+		message := errorDescription
+		if message == "" {
+			message = errText
+		}
+		return store.Fail(ctx, state, message)
 	}
 
 	cfg := oauth2.Config{
