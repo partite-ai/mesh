@@ -15,10 +15,16 @@ import (
 	"github.com/partite-ai/mesh/pkg/particle"
 )
 
-// storeParticleCredentials stores the credentials supplied for an install.
+// storeParticleCredentials stores the credentials supplied for an install,
+// consuming the OAuth exchange each one's token came from as it does.
 func (r *Resolver) storeParticleCredentials(ctx context.Context, id configuration.InstalledParticleID, supplied []parsedParticleCredential) error {
 	credStore := particle.NewCredentialStore(r.credentials, particle.ID(id.ExternalRepresentation()))
 	for _, c := range supplied {
+		if c.exchangeID != "" {
+			if _, _, err := r.oauthExchangeStore.Consume(ctx, c.exchangeID); err != nil {
+				return fmt.Errorf("consume OAuth exchange for credential %q: %w", c.name, err)
+			}
+		}
 		if _, err := credStore.Put(ctx, c.name, c.method, c.meta, c.secrets...); err != nil {
 			return fmt.Errorf("write credential %q: %w", c.name, err)
 		}

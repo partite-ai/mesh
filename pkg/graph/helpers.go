@@ -259,13 +259,17 @@ type parsedParticleCredential struct {
 	method  string
 	meta    credentials.Metadata
 	secrets []credentials.Secret
+	// exchangeID is the OAuth exchange the token came from, which is
+	// consumed when the credential is stored, or empty.
+	exchangeID string
 }
 
 // resolveParticleCredential maps a ParticleCredentialInput to the metadata + secrets
 // that mesh's credentials store accepts. OAuth variants require manifest
 // context (to learn the TokenURL/Scopes for the method) and may perform a
-// synchronous network call (client_credentials grant) or consume a pending
-// exchange (oauth2ExchangeId).
+// synchronous network call (client_credentials grant) or read a pending
+// exchange (oauth2ExchangeId), which storeParticleCredentials consumes when it
+// stores the credential.
 //
 // Returns (zero, false, nil) when no variant is set — the caller decides
 // whether that's an error. More than one variant is an error.
@@ -390,14 +394,18 @@ func resolveParticleOAuth2Exchange(
 	if method.Kind != prt.MethodOAuth2 || method.OAuth2 == nil {
 		return parsedParticleCredential{}, false, fmt.Errorf("credential method %q is type %q, not oauth2", methodName, method.Kind)
 	}
-	clientInfo, token, err := r.oauthExchangeStore.Consume(ctx, exchangeID)
+	// The exchange is read, not consumed, so an install that fails before it
+	// is written leaves the authorization for a retry.
+	clientInfo, token, err := r.oauthExchangeStore.Peek(ctx, exchangeID)
 	if err != nil {
-		return parsedParticleCredential{}, false, fmt.Errorf("consume OAuth exchange: %w", err)
+		return parsedParticleCredential{}, false, fmt.Errorf("read OAuth exchange: %w", err)
 	}
 	// TokenURL is the value supplied at exchange begin time (input override
 	// or manifest default), round-tripped through ClientInfo. AuthorizationURL
 	// falls back to the manifest — overrides at begin time are not persisted.
-	return particleOAuth2ParsedCredentials(credentialName, methodName, string(prt.OAuth2FlowAuthorizationCode), method.OAuth2.AuthorizationURL, clientInfo.TokenURL, method.OAuth2.Scopes, clientInfo.ClientID, clientInfo.ClientSecret, token), true, nil
+	parsed := particleOAuth2ParsedCredentials(credentialName, methodName, string(prt.OAuth2FlowAuthorizationCode), method.OAuth2.AuthorizationURL, clientInfo.TokenURL, method.OAuth2.Scopes, clientInfo.ClientID, clientInfo.ClientSecret, token)
+	parsed.exchangeID = exchangeID
+	return parsed, true, nil
 }
 
 func particleOAuth2ParsedCredentials(
