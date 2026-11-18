@@ -159,14 +159,9 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 				return mcpResolved{resp: resp}, nil
 			}
 			convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
-			// The conversation a tool call makes has what the modifications
-			// set, so its tools are listed with that.
-			if decision.Tags != nil {
-				boundaryConversation.Tags = decision.Tags
-			}
-			if decision.Tracing != nil {
-				boundaryConversation.Tracing = *decision.Tracing
-			}
+			// A tool call's new conversation gets the tags and tracing the
+			// boundaries set, so tools are listed and calls checked with them.
+			boundaryConversation = applyBoundary(boundaryConversation, decision)
 		}
 		names := make([]string, 0)
 		for _, intent := range m.Intents() {
@@ -179,16 +174,18 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return mcpResolved{}, err
 		}
 		return mcpResolved{server: &mcpMeshServer{
-			api:           a,
-			meshID:        resolvedMeshID,
-			mesh:          m,
-			meshVersionID: meshVersionID,
-			listed:        listed,
-			externalID:    settings.ExternalID,
-			convoOpts:     convoOpts,
-			requestTags:   requestTags,
-			caller:        caller,
-			decisions:     decisions,
+			api:                  a,
+			meshID:               resolvedMeshID,
+			mesh:                 m,
+			meshVersionID:        meshVersionID,
+			listed:               listed,
+			externalID:           settings.ExternalID,
+			convoOpts:            convoOpts,
+			boundaryTarget:       boundaryTarget,
+			boundaryConversation: boundaryConversation,
+			requestTags:          requestTags,
+			caller:               caller,
+			decisions:            decisions,
 		}}, nil
 	})
 	if err != nil {
@@ -295,12 +292,16 @@ type mcpMeshServer struct {
 	meshVersionID mesh.VersionID
 	// listed are the intents the caller's boundaries may allow, which are
 	// the tools the server lists.
-	listed      []string
-	externalID  optional.Optional[string]
-	convoOpts   []runtime.ConversationOption
-	requestTags []*conversation.Tag
-	caller      boundary.Caller
-	decisions   DecisionRecorder
+	listed     []string
+	externalID optional.Optional[string]
+	convoOpts  []runtime.ConversationOption
+	// boundaryTarget and boundaryConversation are what a tool call that
+	// creates a conversation is checked against.
+	boundaryTarget       boundaryTarget
+	boundaryConversation boundary.Conversation
+	requestTags          []*conversation.Tag
+	caller               boundary.Caller
+	decisions            DecisionRecorder
 }
 
 func (s *mcpMeshServer) newServer(ctx context.Context) *sdk.Server {
@@ -496,44 +497,105 @@ func (s *mcpMeshServer) startToolRequest(ctx context.Context, toolName string, a
 		message = m
 	}
 
-	return tx.DoTx(ctx, s.api.db, &tx.Opts{}, func(ctx context.Context) (mcpToolRequest, error) {
-		convo, m, err := s.toolConversation(ctx)
-		if err != nil {
-			return mcpToolRequest{}, err
-		}
-		if !slices.ContainsFunc(m.Intents(), func(i *mesh.IntentDescription) bool { return i.Name == toolName }) {
-			return mcpToolRequest{}, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", toolName)}
-		}
-		decision, err := s.api.boundaries.decide(ctx, s.decisions, conversationTarget(convo), s.caller,
-			func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-				return boundary.CheckRequestCreate(ctx, boundaries, caller, mesh, route, convo.BoundaryConversation(), toolName, boundary.NewRequest(s.requestTags))
-			})
-		if err != nil {
-			return mcpToolRequest{}, err
-		}
-		if decision.Refused() {
-			return mcpToolRequest{}, &mcpInputError{refusalText(decision, s.caller)}
-		}
-
-		// The tool's type says where a reference can be, so the arguments
-		// are checked before their references are.
-		message, err = m.CheckInput(toolName, message)
-		if err != nil {
-			return mcpToolRequest{}, mcpRequestError(err)
-		}
-		invalidRefs, err := invalidInputReferences(ctx, convo, message)
-		if err != nil {
-			return mcpToolRequest{}, err
-		}
-		if len(invalidRefs) > 0 {
-			return mcpToolRequest{}, &mcpInputError{"the arguments contain invalid references"}
-		}
-		requestID, err := m.Request(ctx, convo, toolName, message, conversation.WithRequestTags(decidedRequestTags(decision, s.requestTags)))
-		if err != nil {
-			return mcpToolRequest{}, mcpRequestError(err)
-		}
-		return mcpToolRequest{convo: convo, requestID: requestID}, nil
+	// The checks read the mesh and the boundaries, which on a mesh with
+	// cloud config are calls to the configuration server, so they run
+	// outside the write transaction, as handleCreated does for REST.
+	toStart, err := tx.DoTx(ctx, s.api.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*mcpToolCallToStart, error) {
+		return s.checkToolCall(ctx, toolName, message)
 	})
+	if err != nil {
+		return mcpToolRequest{}, err
+	}
+	return tx.DoTx(ctx, s.api.db, nil, func(ctx context.Context) (mcpToolRequest, error) {
+		return s.startToolCall(ctx, toStart)
+	})
+}
+
+// mcpToolCallToStart is what a tool call reads and checks before it writes.
+type mcpToolCallToStart struct {
+	// convo is the conversation with the client's external ID, or nil when
+	// the call creates a conversation.
+	convo       *runtime.Conversation
+	mesh        *mesh.Mesh
+	toolName    string
+	message     serializable.VMap
+	requestTags []*conversation.Tag
+}
+
+// checkToolCall reads the conversation with the client's external ID, if
+// there is one, and its mesh version, and checks the call against the
+// boundaries. Without one, the call creates a conversation with the
+// conversation options, which serve checked.
+func (s *mcpMeshServer) checkToolCall(ctx context.Context, toolName string, message serializable.VMap) (*mcpToolCallToStart, error) {
+	toStart := &mcpToolCallToStart{mesh: s.mesh, toolName: toolName, message: message}
+	target, attributes := s.boundaryTarget, s.boundaryConversation
+	if s.externalID.HasValue() {
+		convo, err := s.api.convoStore.GetByExternalID(ctx, s.externalID.Value())
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil {
+			if convo.MeshID != s.meshID {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "this conversation belongs to a different mesh"}
+			}
+			if convo.MeshVersionID != s.meshVersionID {
+				if toStart.mesh, err = s.api.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID); err != nil {
+					return nil, err
+				}
+			}
+			toStart.convo = convo
+			target, attributes = conversationTarget(convo), convo.BoundaryConversation()
+		}
+	}
+	if !slices.ContainsFunc(toStart.mesh.Intents(), func(i *mesh.IntentDescription) bool { return i.Name == toolName }) {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", toolName)}
+	}
+	decision, err := s.api.boundaries.decide(ctx, s.decisions, target, s.caller,
+		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+			return boundary.CheckRequestCreate(ctx, boundaries, caller, mesh, route, attributes, toolName, boundary.NewRequest(s.requestTags))
+		})
+	if err != nil {
+		return nil, err
+	}
+	if decision.Refused() {
+		return nil, &mcpInputError{refusalText(decision, s.caller)}
+	}
+	toStart.requestTags = decidedRequestTags(decision, s.requestTags)
+	return toStart, nil
+}
+
+// startToolCall starts the request of a tool call that checkToolCall checked,
+// creating its conversation first if it has none.
+func (s *mcpMeshServer) startToolCall(ctx context.Context, toStart *mcpToolCallToStart) (mcpToolRequest, error) {
+	convo := toStart.convo
+	if convo == nil {
+		var err error
+		convo, err = s.api.convoStore.NewConversation(ctx, s.meshID, s.meshVersionID, s.convoOpts...)
+		if err != nil {
+			return mcpToolRequest{}, err
+		}
+		trace.Start(trace.ForConversation(ctx, convo), convo.ID(), string(s.meshVersionID))
+	}
+
+	// The tool's type says where a reference can be, so the arguments are
+	// checked before their references are.
+	m := toStart.mesh
+	message, err := m.CheckInput(toStart.toolName, toStart.message)
+	if err != nil {
+		return mcpToolRequest{}, mcpRequestError(err)
+	}
+	invalidRefs, err := invalidInputReferences(ctx, convo, message)
+	if err != nil {
+		return mcpToolRequest{}, err
+	}
+	if len(invalidRefs) > 0 {
+		return mcpToolRequest{}, &mcpInputError{"the arguments contain invalid references"}
+	}
+	requestID, err := m.Request(ctx, convo, toStart.toolName, message, conversation.WithRequestTags(toStart.requestTags))
+	if err != nil {
+		return mcpToolRequest{}, mcpRequestError(err)
+	}
+	return mcpToolRequest{convo: convo, requestID: requestID}, nil
 }
 
 // mcpRequestError is the error a tool call answers with when its request
@@ -550,35 +612,6 @@ func mcpRequestError(err error) error {
 		return &mcpInputError{msg}
 	}
 	return err
-}
-
-// toolConversation returns the conversation a tool call's request is made in,
-// and its mesh version. That is the conversation with the external ID, when
-// the client named one and it exists, and otherwise a new conversation. The
-// conversation options apply only to a new conversation.
-func (s *mcpMeshServer) toolConversation(ctx context.Context) (*runtime.Conversation, *mesh.Mesh, error) {
-	if s.externalID.HasValue() {
-		convo, err := s.api.convoStore.GetByExternalID(ctx, s.externalID.Value())
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, err
-		}
-		if err == nil {
-			if convo.MeshID != s.meshID {
-				return nil, nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "this conversation belongs to a different mesh"}
-			}
-			if convo.MeshVersionID == s.meshVersionID {
-				return convo, s.mesh, nil
-			}
-			m, err := s.api.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
-			return convo, m, err
-		}
-	}
-	convo, err := s.api.convoStore.NewConversation(ctx, s.meshID, s.meshVersionID, s.convoOpts...)
-	if err != nil {
-		return nil, nil, err
-	}
-	trace.Start(trace.ForConversation(ctx, convo), convo.ID(), string(s.meshVersionID))
-	return convo, s.mesh, nil
 }
 
 // continueToolCall continues a tool call that waited on a mesh task, with the

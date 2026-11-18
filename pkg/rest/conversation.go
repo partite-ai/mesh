@@ -148,10 +148,14 @@ type created struct {
 	requestID conversation.RequestID
 }
 
-// handleCreated runs create in a write transaction, then answers in the form the
-// Accept header and wait parameter ask for: the created resource as JSON, the same
-// once its request leaves running, or the request's events.
-func (a *ConversationAPI) handleCreated(w http.ResponseWriter, r *http.Request, create func(r *http.Request) (*created, response)) {
+// handleCreated runs check in a read-only transaction and create in a write
+// transaction. check reads the mesh and the boundaries, which on a mesh with
+// cloud config are calls to the configuration server; a write transaction on
+// SQLite holds a lock that stops every other write in the process, so those
+// calls must not run in it. It then answers in the form the Accept header and
+// wait parameter ask for: the created resource as JSON, the same once its
+// request leaves running, or the request's events.
+func handleCreated[T any](a *ConversationAPI, w http.ResponseWriter, r *http.Request, check func(r *http.Request) (T, response), create func(r *http.Request, checked T) (*created, response)) {
 	mediaType, ok := negotiateMediaType(r, []string{"application/json", "text/event-stream", "application/jsonl", "application/x-ndjson"})
 	if !ok {
 		varyAcceptResponse{notAcceptableResponse{}}.WriteResponse(w)
@@ -164,19 +168,30 @@ func (a *ConversationAPI) handleCreated(w http.ResponseWriter, r *http.Request, 
 	}
 
 	var failed response
-	made, err := tx.DoTx(r.Context(), a.db, nil, func(ctx context.Context) (*created, error) {
-		made, resp := create(r.WithContext(ctx))
-		// Only a request has events to stream. Refusing here rolls back what
-		// create made, so a refused POST makes nothing.
-		if resp == nil && mediaType != "application/json" && made.requestID == "" {
-			resp = varyAcceptResponse{notAcceptableResponse{}}
-		}
+	checked, err := tx.DoTx(r.Context(), a.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (T, error) {
+		checked, resp := check(r.WithContext(ctx))
 		if resp != nil {
 			failed = resp
-			return nil, errors.New("not created")
+			return checked, errors.New("not checked")
 		}
-		return made, nil
+		return checked, nil
 	})
+	var made *created
+	if failed == nil && err == nil {
+		made, err = tx.DoTx(r.Context(), a.db, nil, func(ctx context.Context) (*created, error) {
+			made, resp := create(r.WithContext(ctx), checked)
+			// Only a request has events to stream. Refusing here rolls back
+			// what create made, so a refused POST makes nothing.
+			if resp == nil && mediaType != "application/json" && made.requestID == "" {
+				resp = varyAcceptResponse{notAcceptableResponse{}}
+			}
+			if resp != nil {
+				failed = resp
+				return nil, errors.New("not created")
+			}
+			return made, nil
+		})
+	}
 	if failed != nil {
 		failed.WriteResponse(w)
 		return
@@ -208,145 +223,198 @@ func (a *ConversationAPI) handleCreated(w http.ResponseWriter, r *http.Request, 
 	createdResponse{location: made.location, data: made.body}.WriteResponse(w)
 }
 
-func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *http.Request) {
-	a.handleCreated(w, r, func(r *http.Request) (*created, response) {
-		var body createConversationBody
-		attachments, resp := readBody(r, &body, true)
-		if resp != nil {
-			return nil, resp
-		}
-
-		meshID, meshOrdinal, meshLabel, routeID, resp := body.target()
-		if resp != nil {
-			return nil, resp
-		}
-		input, resp := body.input()
-		if resp != nil {
-			return nil, resp
-		}
-		if input == nil && (len(attachments) > 0 || body.Intent.HasValue()) {
-			return nil, parameterErrorResponse{"input", "input is required with intent or attachments"}
-		}
-
-		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
-		if err != nil {
-			// An ID that does not parse names no mesh or route either.
-			ce, invalid := errors.AsT[errors.CategorizedError](err)
-			if errors.Is(err, sql.ErrNoRows) || (invalid && ce.ErrorCategory() == errors.ErrorCategoryValidation) {
-				log.LogAttrs(r.Context(), slog.LevelInfo, "mesh not found", slog.Any("error", err))
-				return nil, notFoundResponse{"mesh or route not found"}
-			}
-			log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
-		}
-
-		var intentName string
-		if input != nil {
-			if intentName, resp = pickIntent(m, body.Intent); resp != nil {
-				return nil, resp
-			}
-		}
-
-		convOpts, resp := body.options(r.Context(), a.channelQueries, "notification_channel")
-		if resp != nil {
-			return nil, resp
-		}
-		caller := boundary.CallerFromContext(r.Context())
-		target := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
-		if routeID.HasValue() {
-			target.routeID = string(routeID.Value())
-			convOpts = append(convOpts, runtime.WithRoute(target.routeID))
-		}
-		newConversation := newConversationAttributes(&body.newConversationSettings)
-		decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
-			func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-				return boundary.CheckConversationCreate(r.Context(), boundaries, caller, mesh, route, newConversation)
-			})
-		if resp != nil {
-			return nil, resp
-		}
-		convOpts = append(convOpts, decidedConversationOptions(decision, body.Tags)...)
-
-		convo, err := a.convoStore.NewConversation(r.Context(), resolvedMeshID, meshVersionID, convOpts...)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
-			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error creating conversation")}
-		}
-		trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(meshVersionID))
-
-		// Locations are relative, so they hold under any prefix the API is
-		// served at, such as an access point's.
-		made := &created{location: "conversations/" + convo.ID(), convo: convo}
-		record, err := a.convoStore.GetRecord(r.Context(), convo.ID())
-		if err != nil {
-			return nil, errorResponse{err}
-		}
-		made.body = conversationJSON(record)
-
-		if input != nil {
-			requestID, resp := a.sendMessage(r, m, convo, intentName, input, attachments, nil)
-			if resp != nil {
-				return nil, resp
-			}
-			made.requestID = requestID
-			request, resp := a.requestJSON(r.Context(), convo, requestID)
-			if resp != nil {
-				return nil, resp
-			}
-			made.body["request"] = request
-		}
-		return made, nil
-	})
+// conversationToCreate is what POST /conversations reads and checks before it
+// writes.
+type conversationToCreate struct {
+	meshID        mesh.ID
+	meshVersionID mesh.VersionID
+	mesh          *mesh.Mesh
+	options       []runtime.ConversationOption
+	// input is nil when the POST starts no request.
+	input       serializable.VMap
+	intentName  string
+	attachments []*multipart.FileHeader
+	requestTags []*conversation.Tag
 }
 
-func (a *ConversationAPI) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
-	a.handleCreated(w, r, func(r *http.Request) (*created, response) {
-		convo, resp := a.resolveConversation(r)
-		if resp != nil {
-			return nil, resp
-		}
+func (a *ConversationAPI) handleCreateConversation(w http.ResponseWriter, r *http.Request) {
+	handleCreated(a, w, r, a.checkConversation, a.createConversation)
+}
 
-		var body createRequestBody
-		attachments, resp := readBody(r, &body, true)
-		if resp != nil {
-			return nil, resp
-		}
-		input, resp := parseInput(body.Input)
-		if resp != nil {
-			return nil, resp
-		}
-		if input == nil {
-			return nil, parameterErrorResponse{"input", "input is required"}
-		}
-		if err := common.CheckTags(body.Tags); err != nil {
-			return nil, parameterErrorResponse{"tags", "tags " + err.Error()}
-		}
+// checkConversation reads the body of POST /conversations and its mesh, and
+// checks the conversation and its request against the boundaries.
+func (a *ConversationAPI) checkConversation(r *http.Request) (*conversationToCreate, response) {
+	var body createConversationBody
+	attachments, resp := readBody(r, &body, true)
+	if resp != nil {
+		return nil, resp
+	}
 
-		m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
-			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
-		}
-		intentName, resp := pickIntent(m, body.Intent)
-		if resp != nil {
-			return nil, resp
-		}
+	meshID, meshOrdinal, meshLabel, routeID, resp := body.target()
+	if resp != nil {
+		return nil, resp
+	}
+	input, resp := body.input()
+	if resp != nil {
+		return nil, resp
+	}
+	if input == nil && (len(attachments) > 0 || body.Intent.HasValue()) {
+		return nil, parameterErrorResponse{"input", "input is required with intent or attachments"}
+	}
 
-		requestID, resp := a.sendMessage(r, m, convo, intentName, input, attachments, commonToConversationTags(body.Tags))
+	resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
+	if err != nil {
+		// An ID that does not parse names no mesh or route either.
+		ce, invalid := errors.AsT[errors.CategorizedError](err)
+		if errors.Is(err, sql.ErrNoRows) || (invalid && ce.ErrorCategory() == errors.ErrorCategoryValidation) {
+			log.LogAttrs(r.Context(), slog.LevelInfo, "mesh not found", slog.Any("error", err))
+			return nil, notFoundResponse{"mesh or route not found"}
+		}
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
+		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+	}
+	toCreate := &conversationToCreate{meshID: resolvedMeshID, meshVersionID: meshVersionID, mesh: m, input: input, attachments: attachments}
+	if input != nil {
+		if toCreate.intentName, resp = pickIntent(m, body.Intent); resp != nil {
+			return nil, resp
+		}
+	}
+
+	toCreate.options, resp = body.options(r.Context(), a.channelQueries, "notification_channel")
+	if resp != nil {
+		return nil, resp
+	}
+	caller := boundary.CallerFromContext(r.Context())
+	target := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
+	if routeID.HasValue() {
+		target.routeID = string(routeID.Value())
+		toCreate.options = append(toCreate.options, runtime.WithRoute(target.routeID))
+	}
+	newConversation := newConversationAttributes(&body.newConversationSettings)
+	decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
+		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+			return boundary.CheckConversationCreate(r.Context(), boundaries, caller, mesh, route, newConversation)
+		})
+	if resp != nil {
+		return nil, resp
+	}
+	toCreate.options = append(toCreate.options, decidedConversationOptions(decision, body.Tags)...)
+
+	if input != nil {
+		toCreate.requestTags, resp = a.checkRequest(r, target, applyBoundary(newConversation, decision), toCreate.intentName, nil)
 		if resp != nil {
 			return nil, resp
 		}
+	}
+	return toCreate, nil
+}
+
+// createConversation creates the conversation POST /conversations checked,
+// and starts its request if it has one.
+func (a *ConversationAPI) createConversation(r *http.Request, toCreate *conversationToCreate) (*created, response) {
+	convo, err := a.convoStore.NewConversation(r.Context(), toCreate.meshID, toCreate.meshVersionID, toCreate.options...)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
+		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error creating conversation")}
+	}
+	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(toCreate.meshVersionID))
+
+	// Locations are relative, so they hold under any prefix the API is served
+	// at, such as an access point's.
+	made := &created{location: "conversations/" + convo.ID(), convo: convo}
+	record, err := a.convoStore.GetRecord(r.Context(), convo.ID())
+	if err != nil {
+		return nil, errorResponse{err}
+	}
+	made.body = conversationJSON(record)
+
+	if toCreate.input != nil {
+		requestID, resp := a.sendMessage(r, toCreate.mesh, convo, toCreate.intentName, toCreate.input, toCreate.attachments, toCreate.requestTags)
+		if resp != nil {
+			return nil, resp
+		}
+		made.requestID = requestID
 		request, resp := a.requestJSON(r.Context(), convo, requestID)
 		if resp != nil {
 			return nil, resp
 		}
-		return &created{
-			location:  "requests/" + string(requestID),
-			body:      request,
-			convo:     convo,
-			requestID: requestID,
-		}, nil
-	})
+		made.body["request"] = request
+	}
+	return made, nil
+}
+
+// requestToCreate is what POST /conversations/{id}/requests reads and checks
+// before it writes.
+type requestToCreate struct {
+	convo       *runtime.Conversation
+	mesh        *mesh.Mesh
+	intentName  string
+	input       serializable.VMap
+	attachments []*multipart.FileHeader
+	tags        []*conversation.Tag
+}
+
+func (a *ConversationAPI) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
+	handleCreated(a, w, r, a.checkRequestToCreate, a.createRequest)
+}
+
+// checkRequestToCreate reads the conversation and body of POST
+// /conversations/{id}/requests and the conversation's mesh, and checks the
+// request against the boundaries.
+func (a *ConversationAPI) checkRequestToCreate(r *http.Request) (*requestToCreate, response) {
+	convo, resp := a.resolveConversation(r)
+	if resp != nil {
+		return nil, resp
+	}
+
+	var body createRequestBody
+	attachments, resp := readBody(r, &body, true)
+	if resp != nil {
+		return nil, resp
+	}
+	input, resp := parseInput(body.Input)
+	if resp != nil {
+		return nil, resp
+	}
+	if input == nil {
+		return nil, parameterErrorResponse{"input", "input is required"}
+	}
+	if err := common.CheckTags(body.Tags); err != nil {
+		return nil, parameterErrorResponse{"tags", "tags " + err.Error()}
+	}
+
+	m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
+		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+	}
+	intentName, resp := pickIntent(m, body.Intent)
+	if resp != nil {
+		return nil, resp
+	}
+	tags, resp := a.checkRequest(r, conversationTarget(convo), convo.BoundaryConversation(), intentName, commonToConversationTags(body.Tags))
+	if resp != nil {
+		return nil, resp
+	}
+	return &requestToCreate{convo: convo, mesh: m, intentName: intentName, input: input, attachments: attachments, tags: tags}, nil
+}
+
+// createRequest starts the request POST /conversations/{id}/requests checked.
+func (a *ConversationAPI) createRequest(r *http.Request, toCreate *requestToCreate) (*created, response) {
+	requestID, resp := a.sendMessage(r, toCreate.mesh, toCreate.convo, toCreate.intentName, toCreate.input, toCreate.attachments, toCreate.tags)
+	if resp != nil {
+		return nil, resp
+	}
+	request, resp := a.requestJSON(r.Context(), toCreate.convo, requestID)
+	if resp != nil {
+		return nil, resp
+	}
+	return &created{
+		location:  "requests/" + string(requestID),
+		body:      request,
+		convo:     toCreate.convo,
+		requestID: requestID,
+	}, nil
 }
 
 // pickIntent returns the intent a message is for: the one named, or the
@@ -367,19 +435,23 @@ func pickIntent(m *mesh.Mesh, named optional.Optional[string]) (string, response
 	return "", parameterErrorResponse{"intent", "the mesh has no intent named " + named.Value()}
 }
 
+// checkRequest checks a request of intentName with tags in a conversation
+// against the boundaries, and returns the tags the request is made with.
+func (a *ConversationAPI) checkRequest(r *http.Request, target boundaryTarget, convo boundary.Conversation, intentName string, tags []*conversation.Tag) ([]*conversation.Tag, response) {
+	caller := boundary.CallerFromContext(r.Context())
+	decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), target, caller,
+		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
+			return boundary.CheckRequestCreate(r.Context(), boundaries, caller, mesh, route, convo, intentName, boundary.NewRequest(tags))
+		})
+	if resp != nil {
+		return nil, resp
+	}
+	return decidedRequestTags(decision, tags), nil
+}
+
 // sendMessage ingests a message's attachments and adds the message to the
 // conversation as a request of intentName.
 func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runtime.Conversation, intentName string, input serializable.VMap, attachments []*multipart.FileHeader, tags []*conversation.Tag) (conversation.RequestID, response) {
-	caller := boundary.CallerFromContext(r.Context())
-	decision, resp := a.boundaries.decideResponse(r.Context(), decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
-		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-			return boundary.CheckRequestCreate(r.Context(), boundaries, caller, mesh, route, convo.BoundaryConversation(), intentName, boundary.NewRequest(tags))
-		})
-	if resp != nil {
-		return "", resp
-	}
-	tags = decidedRequestTags(decision, tags)
-
 	added, resp := a.ingestFiles(r, convo, attachments)
 	if resp != nil {
 		return "", resp

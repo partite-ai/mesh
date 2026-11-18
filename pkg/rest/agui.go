@@ -181,9 +181,7 @@ func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	run, err := tx.DoTx(r.Context(), a.db, &tx.Opts{}, func(ctx context.Context) (*aguiRun, error) {
-		return a.startRun(r.WithContext(ctx), target, &input, settings, requestTags)
-	})
+	run, err := a.startRun(r, target, &input, settings, requestTags)
 	if respErr, ok := errors.AsT[*aguiResponseError](err); ok {
 		respErr.resp.WriteResponse(w)
 		return
@@ -257,34 +255,73 @@ func (a *AGUIAPI) handleRun(w http.ResponseWriter, r *http.Request) {
 	a.cancelAbandonedRun(r.Context(), run)
 }
 
-// startRun finds or creates the thread's conversation and adds a request to it.
+// startRun reads and checks what a run needs in a read-only transaction, then
+// makes its writes in a write transaction, as handleCreated does for REST.
 func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInput, settings *newConversationSettings, requestTags []*conversation.Tag) (*aguiRun, error) {
 	ctx := r.Context()
-
 	var props aguiForwardedProps
 	if len(input.ForwardedProps) > 0 && input.ForwardedProps[0] == '{' {
 		if err := json.Unmarshal(input.ForwardedProps, &props); err != nil {
 			return nil, &aguiRunError{"invalid_input", "forwardedProps is not valid: " + err.Error()}
 		}
 	}
+	readOnly := &tx.Opts{ReadOnly: true}
 
 	// A run that answers a task continues the task's request, and its messages
 	// are not read.
-	if len(input.Resume) > 0 {
-		return a.answerInterrupts(ctx, target, input)
-	}
-	if props.A2UIAction != nil && props.A2UIAction.UserAction != nil {
-		return a.answerA2UIAction(ctx, target, input.ThreadID, props.A2UIAction.UserAction)
+	action := props.A2UIAction
+	if len(input.Resume) > 0 || (action != nil && action.UserAction != nil) {
+		thread, err := tx.DoTx(ctx, a.db, readOnly, func(ctx context.Context) (*aguiThread, error) {
+			return a.existingThreadConversation(ctx, target, input.ThreadID)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return tx.DoTx(ctx, a.db, nil, func(ctx context.Context) (*aguiRun, error) {
+			if len(input.Resume) > 0 {
+				return answerInterrupts(ctx, thread, input)
+			}
+			return answerA2UIAction(ctx, thread, action.UserAction)
+		})
 	}
 
-	convo, m, err := a.threadConversation(r, target, input.ThreadID, settings)
+	toSend, err := tx.DoTx(ctx, a.db, readOnly, func(ctx context.Context) (*aguiMessageToSend, error) {
+		return a.checkMessage(r.WithContext(ctx), target, input, &props, settings, requestTags)
+	})
 	if err != nil {
 		return nil, err
 	}
+	return tx.DoTx(ctx, a.db, nil, func(ctx context.Context) (*aguiRun, error) {
+		return a.sendMessage(ctx, toSend)
+	})
+}
 
-	// A new message means the user moved on, so the thread's active request
-	// is cancelled, together with any task it waits on.
-	surfaceEvents, err := cancelActiveRequests(ctx, convo)
+// aguiMessageToSend is what a run that sends a message reads and checks
+// before it writes.
+type aguiMessageToSend struct {
+	// convo is the thread's conversation, or nil when the run creates it with
+	// meshID, meshVersionID and convoOptions.
+	convo         *runtime.Conversation
+	meshID        mesh.ID
+	meshVersionID mesh.VersionID
+	convoOptions  []runtime.ConversationOption
+	// boundaryTarget and boundaryConversation are what the request is
+	// checked against.
+	boundaryTarget       boundaryTarget
+	boundaryConversation boundary.Conversation
+
+	mesh        *mesh.Mesh
+	intentName  string
+	message     serializable.VMap
+	requestTags []*conversation.Tag
+}
+
+// checkMessage reads the thread's conversation and mesh, and checks the
+// conversation, when the run creates it, and the request against the
+// boundaries.
+func (a *AGUIAPI) checkMessage(r *http.Request, target pathTarget, input *aguiRunInput, props *aguiForwardedProps, settings *newConversationSettings, requestTags []*conversation.Tag) (*aguiMessageToSend, error) {
+	ctx := r.Context()
+	toSend, err := a.checkThread(r, target, input.ThreadID, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -296,14 +333,15 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 		}
 		intentName = urlIntent
 	}
-	intent, err := aguiIntent(m.Intents(), intentName)
+	intent, err := aguiIntent(toSend.mesh.Intents(), intentName)
 	if err != nil {
 		return nil, err
 	}
+	toSend.intentName = intent.Name
 	caller := boundary.CallerFromContext(r.Context())
-	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), conversationTarget(convo), caller,
+	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), toSend.boundaryTarget, caller,
 		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-			return boundary.CheckRequestCreate(ctx, boundaries, caller, mesh, route, convo.BoundaryConversation(), intent.Name, boundary.NewRequest(requestTags))
+			return boundary.CheckRequestCreate(ctx, boundaries, caller, mesh, route, toSend.boundaryConversation, intent.Name, boundary.NewRequest(requestTags))
 		})
 	if err != nil {
 		return nil, err
@@ -311,14 +349,38 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 	if decision.Refused() {
 		return nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
 	}
-	requestTags = decidedRequestTags(decision, requestTags)
-	message, err := aguiInputMessage(intent, props.Input, input.Messages)
+	toSend.requestTags = decidedRequestTags(decision, requestTags)
+	toSend.message, err = aguiInputMessage(intent, props.Input, input.Messages)
 	if err != nil {
 		return nil, err
 	}
+	return toSend, nil
+}
+
+// sendMessage adds the request of a run that checkMessage checked, creating
+// the thread's conversation first if it has none.
+func (a *AGUIAPI) sendMessage(ctx context.Context, toSend *aguiMessageToSend) (*aguiRun, error) {
+	convo := toSend.convo
+	if convo == nil {
+		var err error
+		convo, err = a.convoStore.NewConversation(ctx, toSend.meshID, toSend.meshVersionID, toSend.convoOptions...)
+		if err != nil {
+			return nil, err
+		}
+		trace.Start(trace.ForConversation(ctx, convo), convo.ID(), string(toSend.meshVersionID))
+	}
+
+	// A new message means the user moved on, so the thread's active request
+	// is cancelled, together with any task it waits on.
+	surfaceEvents, err := cancelActiveRequests(ctx, convo)
+	if err != nil {
+		return nil, err
+	}
+
 	// The intent's type says where a reference can be, so the message is
 	// checked before its references are.
-	message, err = m.CheckInput(intent.Name, message)
+	m := toSend.mesh
+	message, err := m.CheckInput(toSend.intentName, toSend.message)
 	if err != nil {
 		return nil, aguiRequestError(err)
 	}
@@ -330,7 +392,7 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 		return nil, &aguiRunError{"invalid_input", "input message contains invalid references"}
 	}
 
-	requestID, err := m.Request(ctx, convo, intent.Name, message, conversation.WithRequestTags(requestTags))
+	requestID, err := m.Request(ctx, convo, toSend.intentName, message, conversation.WithRequestTags(toSend.requestTags))
 	if err != nil {
 		return nil, aguiRequestError(err)
 	}
@@ -352,13 +414,10 @@ func aguiRequestError(err error) error {
 
 // answerInterrupts completes or cancels the tasks a run's resume entries
 // answer. The run continues the request of the last one.
-func (a *AGUIAPI) answerInterrupts(ctx context.Context, target pathTarget, input *aguiRunInput) (*aguiRun, error) {
-	convo, m, err := a.existingThreadConversation(ctx, target, input.ThreadID)
-	if err != nil {
-		return nil, err
-	}
+func answerInterrupts(ctx context.Context, thread *aguiThread, input *aguiRunInput) (*aguiRun, error) {
 	var run *aguiRun
 	var surfaceEvents []aguiEvent
+	var err error
 	for _, entry := range input.Resume {
 		switch entry.Status {
 		case "resolved":
@@ -366,12 +425,12 @@ func (a *AGUIAPI) answerInterrupts(ctx context.Context, target pathTarget, input
 			if err != nil {
 				return nil, err
 			}
-			run, err = answerTask(ctx, m, convo, entry.InterruptID, output)
+			run, err = answerTask(ctx, thread.mesh, thread.convo, entry.InterruptID, output)
 			if err != nil {
 				return nil, err
 			}
 		case "cancelled":
-			run, err = answerTask(ctx, m, convo, entry.InterruptID, nil)
+			run, err = answerTask(ctx, thread.mesh, thread.convo, entry.InterruptID, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -388,11 +447,7 @@ func (a *AGUIAPI) answerInterrupts(ctx context.Context, target pathTarget, input
 
 // answerA2UIAction completes the task whose A2UI surface the user acted on.
 // Every action completes the task, with its context as the output.
-func (a *AGUIAPI) answerA2UIAction(ctx context.Context, target pathTarget, threadID string, action *aguiA2UIUserAction) (*aguiRun, error) {
-	convo, m, err := a.existingThreadConversation(ctx, target, threadID)
-	if err != nil {
-		return nil, err
-	}
+func answerA2UIAction(ctx context.Context, thread *aguiThread, action *aguiA2UIUserAction) (*aguiRun, error) {
 	output, err := aguiTaskOutput(action.Context)
 	if err != nil {
 		return nil, err
@@ -400,7 +455,7 @@ func (a *AGUIAPI) answerA2UIAction(ctx context.Context, target pathTarget, threa
 	if output == nil {
 		output = serializable.NewMap()
 	}
-	return answerTask(ctx, m, convo, action.SurfaceID, output)
+	return answerTask(ctx, thread.mesh, thread.convo, action.SurfaceID, output)
 }
 
 // answerTask completes an open task of a conversation with an output, or
@@ -530,95 +585,102 @@ func shownOpenTask(ctx context.Context, convo *runtime.Conversation, requestID c
 	return conversation.RequestOutput{}, false, nil
 }
 
-// existingThreadConversation returns the conversation of a thread that has
-// one on the target's mesh, and its mesh version. A run that answers a task
-// needs one.
-func (a *AGUIAPI) existingThreadConversation(ctx context.Context, target pathTarget, threadID string) (*runtime.Conversation, *mesh.Mesh, error) {
+// aguiThread is a thread's conversation and its mesh version.
+type aguiThread struct {
+	convo *runtime.Conversation
+	mesh  *mesh.Mesh
+}
+
+// existingThreadConversation reads the conversation of a thread that has one
+// on the target's mesh, and its mesh version. A run that answers a task needs
+// one.
+func (a *AGUIAPI) existingThreadConversation(ctx context.Context, target pathTarget, threadID string) (*aguiThread, error) {
 	noTask := &aguiRunError{"task_not_open", "this thread has no open task"}
 	convo, err := a.convoStore.GetByExternalID(ctx, threadID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, noTask
+		return nil, noTask
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	meshID, err := a.targetMeshID(ctx, target)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if convo.MeshID != meshID {
-		return nil, nil, noTask
+		return nil, noTask
 	}
 	m, err := a.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return convo, m, nil
+	return &aguiThread{convo: convo, mesh: m}, nil
 }
 
-// threadConversation returns the conversation whose external ID is the thread
-// ID, and its mesh version. The first run of a thread creates it on the
-// target, with the conversation options. Later runs keep the thread's mesh
-// version and ignore the options, as the REST API does, but must name a target
-// on the same mesh.
-func (a *AGUIAPI) threadConversation(r *http.Request, target pathTarget, threadID string, settings *newConversationSettings) (*runtime.Conversation, *mesh.Mesh, error) {
+// checkThread reads the conversation whose external ID is the thread ID, and
+// its mesh version. For the first run of a thread, it reads the target's mesh
+// and checks creating the conversation, with the conversation options,
+// against the boundaries. Later runs keep the thread's mesh version and ignore
+// the options, as the REST API does, but must name a target on the same mesh.
+func (a *AGUIAPI) checkThread(r *http.Request, target pathTarget, threadID string, settings *newConversationSettings) (*aguiMessageToSend, error) {
 	ctx := r.Context()
 	found, err := a.convoStore.GetByExternalID(ctx, threadID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, err
+		return nil, err
 	}
 	if err == nil {
 		meshID, err := a.targetMeshID(ctx, target)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if found.MeshID != meshID {
-			return nil, nil, &aguiRunError{"thread_conflict", "this thread belongs to a different mesh"}
+			return nil, &aguiRunError{"thread_conflict", "this thread belongs to a different mesh"}
 		}
 		m, err := a.meshProvider.GetMeshVersion(ctx, found.MeshVersionID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return found, m, nil
+		return &aguiMessageToSend{convo: found, mesh: m, boundaryTarget: conversationTarget(found), boundaryConversation: found.BoundaryConversation()}, nil
 	}
 
 	resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, &aguiRunError{"mesh_not_found", "mesh version or route not found"}
+		return nil, &aguiRunError{"mesh_not_found", "mesh version or route not found"}
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	convoOpts, resp := settings.options(ctx, a.channelQueries, headerNotificationChannel)
+	convoOptions, resp := settings.options(ctx, a.channelQueries, headerNotificationChannel)
 	if resp != nil {
-		return nil, nil, &aguiResponseError{resp}
+		return nil, &aguiResponseError{resp}
 	}
-	convoOpts = append(convoOpts, runtime.WithExternalID(threadID))
+	convoOptions = append(convoOptions, runtime.WithExternalID(threadID))
 	caller := boundary.CallerFromContext(r.Context())
 	boundaryTarget := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
 	if target.routeID.HasValue() {
 		boundaryTarget.routeID = string(target.routeID.Value())
-		convoOpts = append(convoOpts, runtime.WithRoute(boundaryTarget.routeID))
+		convoOptions = append(convoOptions, runtime.WithRoute(boundaryTarget.routeID))
 	}
-	attributes := newConversationAttributes(settings)
-	attributes.ExternalID = threadID
+	newConversation := newConversationAttributes(settings)
+	newConversation.ExternalID = threadID
 	decision, err := a.boundaries.decide(ctx, decisionRecorderFromContext(r.Context()), boundaryTarget, caller,
 		func(mesh boundary.Mesh, route *boundary.Route, caller boundary.CallerAttributes, boundaries []*boundary.Boundary) *boundary.Decision {
-			return boundary.CheckConversationCreate(ctx, boundaries, caller, mesh, route, attributes)
+			return boundary.CheckConversationCreate(ctx, boundaries, caller, mesh, route, newConversation)
 		})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if decision.Refused() {
-		return nil, nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
+		return nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
 	}
-	convoOpts = append(convoOpts, decidedConversationOptions(decision, settings.Tags)...)
-	convo, err := a.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID, convoOpts...)
-	if err != nil {
-		return nil, nil, err
-	}
-	trace.Start(trace.ForConversation(ctx, convo), convo.ID(), string(meshVersionID))
-	return convo, m, nil
+	return &aguiMessageToSend{
+		meshID:               resolvedMeshID,
+		meshVersionID:        meshVersionID,
+		convoOptions:         append(convoOptions, decidedConversationOptions(decision, settings.Tags)...),
+		boundaryTarget:       boundaryTarget,
+		boundaryConversation: applyBoundary(newConversation, decision),
+		mesh:                 m,
+	}, nil
 }
 
 // targetMeshID returns the mesh of a run's target, looking up a route's.

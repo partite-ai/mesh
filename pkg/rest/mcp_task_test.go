@@ -61,6 +61,9 @@ func postMCP(t *testing.T, api *MCPAPI, meshID, method string, params map[string
 	r.Header.Set("Accept", "application/json, text/event-stream")
 	r.Header.Set("Mcp-Protocol-Version", "2026-07-28")
 	r.Header.Set("Mcp-Method", method)
+	if name, ok := params["name"].(string); ok {
+		r.Header.Set("Mcp-Name", name)
+	}
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, r)
 

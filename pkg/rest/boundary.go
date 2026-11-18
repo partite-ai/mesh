@@ -223,6 +223,18 @@ func conversationTarget(convo *runtime.Conversation) boundaryTarget {
 	return boundaryTarget{meshVersionID: string(convo.MeshVersionID), routeID: convo.RouteID.Value(), accessPointID: convo.AccessPointID}
 }
 
+// applyBoundary returns conversation with the tags and tracing that the
+// boundaries set when they allowed creating it.
+func applyBoundary(conversation boundary.Conversation, decision *boundary.Decision) boundary.Conversation {
+	if decision.Tags != nil {
+		conversation.Tags = decision.Tags
+	}
+	if decision.Tracing != nil {
+		conversation.Tracing = *decision.Tracing
+	}
+	return conversation
+}
+
 // newConversationAttributes is a conversation about to be created with
 // settings, as rules see it.
 func newConversationAttributes(settings *newConversationSettings) boundary.Conversation {
