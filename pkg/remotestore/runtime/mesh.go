@@ -12,7 +12,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
-	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
@@ -43,7 +42,6 @@ func NewMeshProvider(
 	apiToken string,
 	cache *ConfigCache,
 	mcpGateway *mcp.Gateway,
-	db *tx.DB,
 	credentials credential.Service,
 	checkpointer mesh.Checkpointer,
 	dispatcher mesh.Dispatcher,
@@ -51,7 +49,7 @@ func NewMeshProvider(
 	maxIterations int,
 	maxToolFailures int,
 	maxToolFailuresPerTool int,
-	particleService *particle.Service,
+	particleTools *particle.ToolExecutor,
 	particleManifests particle.ManifestReader,
 	memoryService *memory.Service,
 	boundarySource *BoundarySource,
@@ -70,10 +68,9 @@ func NewMeshProvider(
 	return &MeshProvider{
 		rsc: rsc,
 		meshBuilder: meshgraph.NewBuilder(
-			db,
 			credentials,
 			mcpGateway,
-			particleService,
+			particleTools,
 			particleManifests,
 			memoryProvider,
 			remoteSkillFileReader{rsc},

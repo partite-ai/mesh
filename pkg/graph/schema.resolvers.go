@@ -2874,7 +2874,7 @@ func (r *mutationResolver) InvokeInstalledParticleTool(ctx context.Context, inst
 	var output []byte
 	var toolErr error
 	if err == nil {
-		output, toolErr, err = call.Run(ctx, r.db)
+		output, toolErr, err = r.particleRunner.RunNow(ctx, call)
 	}
 	if err != nil {
 		if errors.Is(err, particle.ErrInstallNotFound) {
@@ -5568,7 +5568,7 @@ func (r *queryResolver) PingInstalledParticle(ctx context.Context, installedPart
 	var pr *prt.PingResult
 	var he *prt.HealthError
 	if err == nil {
-		pr, he, err = ping.Run(ctx)
+		pr, he, err = r.particleRunner.Ping(ctx, ping)
 	}
 	if err != nil {
 		log.Error(ctx, "failed to ping installed particle", "installedParticleID", installedParticleID, "error", err)

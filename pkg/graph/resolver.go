@@ -92,7 +92,10 @@ type Resolver struct {
 	workspaceQueries                configuration.WorkspaceQueries
 	installedParticleMountQueries   configuration.InstalledParticleMountQueries
 	particleService                 *particle.Service
-	webhookRuntime                  *webhook.Runtime
+	// particleRunner runs the particle calls and health checks an operator
+	// asks for.
+	particleRunner particle.Runner
+	webhookRuntime *webhook.Runtime
 	// blobs keeps the content of particle artifacts, webhook handler code
 	// and skill files.
 	blobs                               *blob.Store[configuration.BlobID]
@@ -128,6 +131,7 @@ func NewResolver(
 	gateway *mcp.Gateway,
 	mcpRoundTripper http.RoundTripper,
 	particleService *particle.Service,
+	particleRunner particle.Runner,
 	webhookRuntime *webhook.Runtime,
 	workspaceRegistry *workspace.Registry,
 	workspaceFileTransfers *filetransfer.Issuer,
@@ -244,6 +248,7 @@ func NewResolver(
 		workspaceQueries:                                workspaceQueries,
 		installedParticleMountQueries:                   installedParticleMountQueries,
 		particleService:                                 particleService,
+		particleRunner:                                  particleRunner,
 		webhookRuntime:                                  webhookRuntime,
 		blobs:                                           blobs,
 		oauthExchangeStore:                              oauthExchangeStore,

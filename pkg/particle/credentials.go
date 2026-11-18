@@ -194,17 +194,31 @@ type refreshHandle struct {
 }
 
 // credentialRefresher renews a particle's OAuth token when the particle asks,
-// usually because a server refused the one it had.
+// usually because a server refused the one it had. It renews the tokens of
+// installedID only, unless anyInstall is set: the runtime of this process
+// hands it only refresh tokens credentialStore gave out.
 type credentialRefresher struct {
-	service credential.Service
+	service     credential.Service
+	installedID ID
+	anyInstall  bool
 }
 
 var _ creds.OAuthRefresher = (*credentialRefresher)(nil)
+
+// NewInstallCredentialRefresher renews the OAuth tokens of the credentials of
+// the installed particle installedID, kept by service. It refuses a refresh
+// token of another install's.
+func NewInstallCredentialRefresher(service credential.Service, installedID ID) creds.OAuthRefresher {
+	return &credentialRefresher{service: service, installedID: installedID}
+}
 
 func (r *credentialRefresher) Refresh(ctx context.Context, req creds.RefreshRequest) (creds.RefreshResponse, error) {
 	var handle refreshHandle
 	if err := json.Unmarshal(req.RefreshToken, &handle); err != nil {
 		return creds.RefreshResponse{}, fmt.Errorf("read the refresh handle: %w", err)
+	}
+	if !r.anyInstall && handle.InstalledParticleID != string(r.installedID) {
+		return creds.RefreshResponse{}, fmt.Errorf("the refresh token is installed particle %s's, not %s's", handle.InstalledParticleID, r.installedID)
 	}
 	key := credential.Key{
 		Owner: credential.Owner{Kind: CredentialOwnerKind, ID: handle.InstalledParticleID},
@@ -245,11 +259,7 @@ type metadataEnvelope struct {
 
 // toCredential converts what the library stores into a credential.
 func toCredential(method string, meta creds.Metadata, secrets []creds.Secret) (*credential.Credential, error) {
-	body, err := json.Marshal(meta)
-	if err != nil {
-		return nil, err
-	}
-	envelope, err := json.Marshal(metadataEnvelope{Kind: meta.Kind(), Body: body})
+	envelope, err := EncodeCredentialMetadata(meta)
 	if err != nil {
 		return nil, err
 	}
@@ -311,6 +321,16 @@ func toDescriptor(described *credential.Description) (creds.Descriptor, error) {
 		Method: described.Method,
 		Meta:   meta,
 	}, nil
+}
+
+// EncodeCredentialMetadata writes a particle credential's metadata as it is
+// stored, which DecodeCredentialMetadata reads.
+func EncodeCredentialMetadata(meta creds.Metadata) ([]byte, error) {
+	body, err := json.Marshal(meta)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(metadataEnvelope{Kind: meta.Kind(), Body: body})
 }
 
 // DecodeCredentialMetadata reads a particle credential's stored metadata.

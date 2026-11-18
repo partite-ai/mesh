@@ -53,6 +53,10 @@ type Loaded struct {
 	// artifact. The caller closes what it returns once the particle is done
 	// with the files.
 	OpenFiles func(ctx context.Context) (fs.FS, io.Closer, error)
+	// ArtifactID names the artifact the files are from. An artifact never
+	// changes, so the ID names the same files for as long as it exists. The
+	// runtime treats it as opaque.
+	ArtifactID string
 }
 
 // Association is one installed-particle slot on an agent: which install

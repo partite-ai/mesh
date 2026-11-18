@@ -9,7 +9,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/mcp"
 	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/particle"
@@ -48,13 +47,11 @@ type AgentMemoryProvider interface {
 // same checkpointer, dispatcher, hooks and limits; each gets its own model set
 // and tool executors.
 type Builder struct {
-	// db is where particles keep their KV.
-	db          *tx.DB
 	credentials credential.Service
 	mcpGateway  *mcp.Gateway
 
-	// particleService and particleManifests are nil where particles do not run.
-	particleService   *particle.Service
+	// particleTools and particleManifests are nil where particles do not run.
+	particleTools     *particle.ToolExecutor
 	particleManifests particle.ManifestReader
 	// memoryProvider is nil where agents have no memory.
 	memoryProvider AgentMemoryProvider
@@ -75,10 +72,9 @@ type Builder struct {
 // NewBuilder returns a builder of meshes. wrapToolExecutor is nil when each
 // mesh calls its tools directly.
 func NewBuilder(
-	db *tx.DB,
 	credentials credential.Service,
 	mcpGateway *mcp.Gateway,
-	particleService *particle.Service,
+	particleTools *particle.ToolExecutor,
 	particleManifests particle.ManifestReader,
 	memoryProvider AgentMemoryProvider,
 	skillFiles skill.FileReader,
@@ -91,10 +87,9 @@ func NewBuilder(
 	wrapToolExecutor func(externaltool.ToolExecutor) externaltool.ToolExecutor,
 ) *Builder {
 	return &Builder{
-		db:                     db,
 		credentials:            credentials,
 		mcpGateway:             mcpGateway,
-		particleService:        particleService,
+		particleTools:          particleTools,
 		particleManifests:      particleManifests,
 		memoryProvider:         memoryProvider,
 		skillFiles:             skillFiles,
@@ -240,8 +235,8 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 		"task":                  task.NewToolHandler(taskDefs),
 		skill.URLScheme:         skill.NewToolHandler(skillsByAgent, b.skillFiles),
 	}
-	if b.particleService != nil {
-		toolExecutors["particle"] = particle.NewToolExecutor(b.particleService, b.db)
+	if b.particleTools != nil {
+		toolExecutors["particle"] = b.particleTools
 	}
 	if b.memoryProvider != nil {
 		maps.Copy(toolExecutors, b.memoryProvider.ToolExecutors())

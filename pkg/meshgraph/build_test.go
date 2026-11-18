@@ -24,7 +24,7 @@ func response(name string) *mesh.ResponseDescription {
 }
 
 func newTestBuilder() *Builder {
-	return NewBuilder(nil, credential.NewStoreService(credential.NewMemoryStore(), nil), mcp.NewGateway(nil, nil, nil),
+	return NewBuilder(credential.NewStoreService(credential.NewMemoryStore(), nil), mcp.NewGateway(nil, nil, nil),
 		nil, nil, nil, nil, nil, nil, nil, 10, 10, 5, nil)
 }
 

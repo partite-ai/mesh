@@ -43,7 +43,7 @@ import (
 func configTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	t.Helper()
 	base, txDB := subscriptionResolver(t)
-	r := NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, convruntime.NewConversationStore(txDB, nil, nil), &authz.AllowAllScopeChecker{}, base.blobs)
+	r := NewResolver(txDB, base.credentials, nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, convruntime.NewConversationStore(txDB, nil, nil), &authz.AllowAllScopeChecker{}, base.blobs)
 	testTransfers.Store(r, transfersOf(t, base))
 	return r, txDB
 }

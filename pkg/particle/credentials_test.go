@@ -145,7 +145,7 @@ func TestTheRuntimeRefreshGoesThroughTheService(t *testing.T) {
 	if string(handle) == "refresh" {
 		t.Fatal("the runtime was handed the real refresh token")
 	}
-	refreshed, err := (&credentialRefresher{service: service}).Refresh(context.Background(), creds.RefreshRequest{RefreshToken: handle})
+	refreshed, err := (&credentialRefresher{service: service, anyInstall: true}).Refresh(context.Background(), creds.RefreshRequest{RefreshToken: handle})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +157,29 @@ func TestTheRuntimeRefreshGoesThroughTheService(t *testing.T) {
 	}
 	if token := readAccessToken(t, store, put.ID); token.Token != "renewed" {
 		t.Errorf("access token = %q, want the renewed one", token.Token)
+	}
+}
+
+// An install's refresher renews that install's tokens and refuses another's,
+// and so does one made with no install.
+func TestAnInstallsRefresherRefusesAnotherInstallsToken(t *testing.T) {
+	endpoint := newTokenEndpoint(t)
+	service := credential.NewStoreService(credential.NewMemoryStore(), endpoint.Client())
+	store := NewCredentialStore(service, "inst_1")
+	put := putOAuth(t, store, oauthMeta(endpoint.URL, "authorization-code"), time.Now().Add(time.Hour))
+	handle, err := store.ReadSecret(context.Background(), put.ID, creds.SecretRoleRefreshToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, other := range []ID{"inst_2", ""} {
+		if _, err := NewInstallCredentialRefresher(service, other).Refresh(context.Background(), creds.RefreshRequest{RefreshToken: handle}); err == nil {
+			t.Errorf("install %q's refresher renewed inst_1's token", other)
+		}
+	}
+	refreshed, err := NewInstallCredentialRefresher(service, "inst_1").Refresh(context.Background(), creds.RefreshRequest{RefreshToken: handle})
+	if err != nil || string(refreshed.AccessToken) != "renewed" {
+		t.Errorf("refreshed = %q, %v; want renewed", refreshed.AccessToken, err)
 	}
 }
 

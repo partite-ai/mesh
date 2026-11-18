@@ -259,8 +259,8 @@ func (h *Handle) DownloadURL(ctx context.Context) (string, error) {
 	if h.pendingKey.HasValue() {
 		return "", errors.New("a pending blob has no download URL")
 	}
-	if linker, ok := h.backend.(Linker); ok && h.key.HasValue() {
-		return linker.BlobDownloadURL(ctx, h.key.Value(), LinkTTL)
+	if url, ok, err := h.DirectDownloadURL(ctx); ok || err != nil {
+		return url, err
 	}
 	payload, err := json.Marshal(downloadGrant[any]{BlobID: h.blobID})
 	if err != nil {
@@ -268,6 +268,19 @@ func (h *Handle) DownloadURL(ctx context.Context) (string, error) {
 	}
 	url, _, err := h.transfers.GenerateURL(ctx, transfer.Grant{Store: h.contentStoreName, Direction: transfer.DirectionDownload, Payload: payload}, LinkTTL)
 	return url, err
+}
+
+// DirectDownloadURL returns a URL that a GET reads a blob's content from
+// straight out of the Backend, for LinkTTL. It reports false for content only
+// the server can serve: a blob kept in its record, a pending blob, or one in a
+// Backend that can't make URLs.
+func (h *Handle) DirectDownloadURL(ctx context.Context) (string, bool, error) {
+	linker, ok := h.backend.(Linker)
+	if !ok || !h.key.HasValue() {
+		return "", false, nil
+	}
+	url, err := linker.BlobDownloadURL(ctx, h.key.Value(), LinkTTL)
+	return url, err == nil, err
 }
 
 // inlineContent is the content of a blob kept in its record.

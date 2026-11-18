@@ -115,7 +115,7 @@ func TestATrialCallsConversationKVIsNotStored(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, _, conversationScoped, global := trialSetup(t)
 			s := &Service{installedParticleMounts: fixedMounts{&InstalledParticleMounts{KVWorkspace: tc.scope(conversationScoped, global)}}}
-			store, _, err := s.resolveWorkspace(ctx, "ip-1", manifest, workspace.AccessContext{}, true)
+			store, _, _, err := s.resolveWorkspace(ctx, "ip-1", manifest, workspace.AccessContext{}, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,8 +139,8 @@ func TestATrialCallsConversationFilesAreRemoved(t *testing.T) {
 	tempDir := t.TempDir()
 	t.Setenv("TMPDIR", tempDir)
 	call := &PreparedCall{
-		trial:  true,
-		mounts: map[string]*workspace.Workspace{"drafts": conversationScoped, "notes": global},
+		Trial:  true,
+		Mounts: map[string]*workspace.Workspace{"drafts": conversationScoped, "notes": global},
 	}
 	mounts, closeMounts, err := call.openMounts(ctx)
 	if err != nil {
@@ -205,21 +205,21 @@ func TestATrialCallsTemporaryWorkspacesAreCapped(t *testing.T) {
 	manifest := &prt.Manifest{Capabilities: prt.Capabilities{KV: &prt.KVCapability{Enabled: true}}}
 	s := &Service{installedParticleMounts: fixedMounts{&InstalledParticleMounts{KVWorkspace: conversationScoped}}}
 
-	store, _, err := s.resolveWorkspace(ctx, "ip-1", manifest, workspace.AccessContext{}, true)
+	store, _, _, err := s.resolveWorkspace(ctx, "ip-1", manifest, workspace.AccessContext{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Set(ctx, "k", strings.Repeat("x", trialKVMaxBytes+1)); err == nil {
+	if err := store.Set(ctx, "k", strings.Repeat("x", TrialKVMaxBytes+1)); err == nil {
 		t.Error("a trial stored more KV than its cap")
 	}
 
-	call := &PreparedCall{trial: true, mounts: map[string]*workspace.Workspace{"drafts": conversationScoped}}
+	call := &PreparedCall{Trial: true, Mounts: map[string]*workspace.Workspace{"drafts": conversationScoped}}
 	mounts, closeMounts, err := call.openMounts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeMounts()
-	if err := writeFileOf(mounts["drafts"], "big", trialFilesMaxBytes+1); err == nil {
+	if err := writeFileOf(mounts["drafts"], "big", TrialFilesMaxBytes+1); err == nil {
 		t.Error("a trial wrote more files than its cap")
 	}
 }

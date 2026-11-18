@@ -1,14 +1,11 @@
 package particle
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
-
-	"github.com/partite-ai/mesh/pkg/datastore/tx"
 
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -22,23 +19,20 @@ import (
 //	particle://{installed_particle_id}/{tool_name}
 const URLScheme = "particle"
 
-// ToolExecutor handles tool requests on the particle:// scheme. It
-// resolves the active version for the installed particle, looks up the
-// install's workspace bindings, constructs a fresh *runtime.Particle,
-// and invokes the tool. A tool runs with no transaction open, and each
-// operation on the particle's KV runs in its own transaction on db. The
-// credential service opens its own.
+// ToolExecutor handles tool requests on the particle:// scheme. It prepares
+// each call, loading the installed particle's active artifact and resolving its
+// workspaces, and runner makes it.
 type ToolExecutor struct {
-	svc *Service
-	db  *tx.DB
+	svc    *Service
+	runner Runner
 }
 
-func NewToolExecutor(svc *Service, db *tx.DB) *ToolExecutor {
-	return &ToolExecutor{svc: svc, db: db}
+func NewToolExecutor(svc *Service, runner Runner) *ToolExecutor {
+	return &ToolExecutor{svc: svc, runner: runner}
 }
 
-func (e *ToolExecutor) ResumeToolRequest(context.Context, *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
-	return nil, externaltool.ErrNeverSuspends
+func (e *ToolExecutor) ResumeToolRequest(ctx context.Context, req *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	return e.runner.Resume(ctx, req)
 }
 
 func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool.CallRequest) (externaltool.ToolRequest, error) {
@@ -72,33 +66,7 @@ func (e *ToolExecutor) PrepareToolRequest(ctx context.Context, req *externaltool
 		}
 		return nil, err
 	}
-	return externaltool.NoCommitToolRequest(func(ctx context.Context) (*externaltool.CallResponse, error) {
-		out, failure, err := call.Run(ctx, e.db)
-		if err != nil {
-			return nil, err
-		}
-		if failure != nil {
-			return &externaltool.CallResponse{
-				Output:  []any{serializable.VString(failure.Error())},
-				IsError: true,
-			}, nil
-		}
-
-		var output []any
-		if len(out) > 0 {
-			v, err := serializable.ReadRawJSON(bytes.NewReader(out))
-			if err != nil {
-				return &externaltool.CallResponse{
-					Output:  []any{serializable.VString(fmt.Sprintf("particle tool returned invalid JSON: %v", err))},
-					IsError: true,
-				}, nil
-			}
-			if v != nil {
-				output = []any{v}
-			}
-		}
-		return &externaltool.CallResponse{Output: output}, nil
-	}), nil
+	return e.runner.Run(ctx, call)
 }
 
 func replyError(msg string) externaltool.ToolRequest {

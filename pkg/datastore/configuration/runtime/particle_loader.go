@@ -103,7 +103,11 @@ func (l *LocalParticleLoader) Load(ctx context.Context, id particle.ID) (*partic
 		}
 		return fsys, file, nil
 	}
-	return &particle.Loaded{Manifest: manifest, OpenFiles: openFiles}, nil
+	return &particle.Loaded{
+		Manifest:   manifest,
+		OpenFiles:  openFiles,
+		ArtifactID: artifact.ID.ExternalRepresentation(),
+	}, nil
 }
 
 // activeArtifact parses the opaque ID, fetches the install, and then its

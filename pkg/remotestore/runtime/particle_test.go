@@ -72,6 +72,9 @@ func TestAParticleArtifactIsDownloadedOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if loaded.ArtifactID != "cpa_1" {
+			t.Errorf("the artifact ID is %q, want cpa_1", loaded.ArtifactID)
+		}
 		fsys, closeFiles, err := loaded.OpenFiles(t.Context())
 		if err != nil {
 			t.Fatal(err)

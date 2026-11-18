@@ -88,10 +88,13 @@ type localConfigProvider struct {
 	closeCredentials   func()
 	oauthExchangeStore *oauth.MemExchangeStore
 	particleService    *particle.Service
-	webhookRuntime     *webhook.Runtime
-	webhookLimiter     webhook.Limiter
-	workspaceRegistry  *workspace.Registry
-	downloadLinkTTL    time.Duration
+	// particleRunner runs particles in this process, for agents' calls and
+	// the ones an operator asks for.
+	particleRunner    *particle.InProcessRunner
+	webhookRuntime    *webhook.Runtime
+	webhookLimiter    webhook.Limiter
+	workspaceRegistry *workspace.Registry
+	downloadLinkTTL   time.Duration
 	// transfers serves the upload and download URLs of workspace files and
 	// blobs.
 	transfers     *transfer.Service
@@ -181,6 +184,7 @@ func newLocalConfigProvider(
 		credentials:       credentials,
 		closeCredentials:  closeCredentials,
 		particleService:   particleService,
+		particleRunner:    particle.NewInProcessRunner(db),
 		webhookRuntime:    webhookRuntime,
 		webhookLimiter:    webhookLimiter,
 		workspaceRegistry: workspaceRegistry,
@@ -317,7 +321,7 @@ func (p *localConfigProvider) MeshProvider(ctx context.Context, mcpGateway *mcp.
 		maxIterations,
 		maxToolFailures,
 		maxToolFailuresPerTool,
-		p.particleService,
+		particle.NewToolExecutor(p.particleService, p.particleRunner),
 		p.memoryService,
 		decisions,
 		p.blobs,
@@ -384,6 +388,7 @@ func (p *localConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeChecke
 		mcpGateway,
 		nil,
 		p.particleService,
+		p.particleRunner,
 		p.webhookRuntime,
 		p.workspaceRegistry,
 		filetransfer.NewIssuer(p.transfers, p.downloadLinkTTL),

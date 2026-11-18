@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/url"
 	"os"
@@ -50,94 +51,12 @@ import (
 // tests covering OAuth / API-key would build new fixtures.
 func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 	ctx := context.Background()
-
-	artifactBytes := loadFixture(t)
-
-	txDB := setupInMemoryDB(t)
-
-	artifactQueries := configuration.NewParticleArtifactQueries(txDB)
-	installQueries := configuration.NewInstalledParticleQueries(txDB)
-	dsQueries := configuration.NewWorkspaceQueries(txDB)
-	mountQueries := configuration.NewInstalledParticleMountQueries(txDB)
-	kvQueries := conversation.NewWorkspaceKVQueries(txDB)
-
-	blobBackend, err := file.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blobBackend.Close()
-	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10, transfer.NewService(transfer.NewMemGrantStore()), configuration.BlobContentStoreName)
-	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs, nil)
-	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
-	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
-	engine := wacogo.NewEngine(ctx)
-	defer engine.Close(ctx)
-
-	svc, err := particle.NewService(ctx, particle.ServiceConfig{
-		Engine:                          engine,
-		Credentials:                     credential.NewStoreService(credential.NewMemoryStore(), nil),
-		InstalledParticleMountsResolver: mountsResolver,
-		Loader:                          loader,
-	})
-	if err != nil {
-		t.Fatalf("NewService: %v", err)
-	}
-	defer svc.Close(ctx)
-
-	fsys, err := particle.UnpackParticle(bytes.NewReader(artifactBytes), int64(len(artifactBytes)))
-	if err != nil {
-		if strings.Contains(err.Error(), "not a valid zip file") {
-			t.Skipf("hello.particle is not a zip archive; rebuild per testdata/README.md")
-		}
-		t.Fatalf("UnpackParticle: %v", err)
-	}
-	manifestBytes, err := fs.ReadFile(fsys, "manifest.json")
-	if err != nil {
-		t.Fatalf("read manifest.json: %v", err)
-	}
-	manifest, err := prt.ParseManifest(bytes.NewReader(manifestBytes))
-	if err != nil {
-		t.Fatalf("ParseManifest: %v", err)
-	}
-
-	var installID configuration.InstalledParticleID
-
-	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		tarball, err := blobs.PutBytes(ctx, artifactBytes)
-		if err != nil {
-			return struct{}{}, err
-		}
-		artifact, err := artifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
-			Name:         manifest.Name,
-			Version:      manifest.Version,
-			ManifestJSON: manifestBytes,
-			BlobID:       tarball,
-		})
-		if err != nil {
-			return struct{}{}, err
-		}
-		install, err := installQueries.CreateInstalledParticle(ctx, &configuration.InstalledParticleCreateParams{
-			Name:                     "test-hello",
-			ActiveArtifactID:         artifact.ID,
-			AcceptedCapabilitiesJSON: []byte(`{}`),
-		})
-		if err != nil {
-			return struct{}{}, err
-		}
-		installID = install.ID
-
-		// The hello fixture's manifest doesn't declare the KV capability
-		// (no `kv` block), so no KV workspace binding is written — the
-		// executor wires an ephemeral in-memory KV based on the manifest.
-		// It also declares no mounts.
-		return struct{}{}, nil
-	}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	hello := newHelloInstall(t)
+	svc, txDB, installID := hello.service, hello.db, hello.installID
 
 	// Build a tool URL and dispatch through the executor. The URL only
 	// needs the installed_particle_id; bindings live on the install.
-	executor := particle.NewToolExecutor(svc, txDB)
+	executor := particle.NewToolExecutor(svc, particle.NewInProcessRunner(txDB))
 	req := &externaltool.CallRequest{
 		ToolURL: &url.URL{
 			Scheme: particle.URLScheme,
@@ -173,7 +92,156 @@ func TestEndToEnd_UploadCreateInvoke(t *testing.T) {
 	}
 }
 
+// recordingRunner keeps what the executor hands it.
+type recordingRunner struct {
+	call   *particle.PreparedCall
+	resume *externaltool.ResumeRequest
+}
+
+func (r *recordingRunner) Run(_ context.Context, call *particle.PreparedCall) (externaltool.ToolRequest, error) {
+	r.call = call
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{}), nil
+}
+
+func (r *recordingRunner) Resume(_ context.Context, req *externaltool.ResumeRequest) (externaltool.ToolRequest, error) {
+	r.resume = req
+	return externaltool.FixedResponseToolRequest(&externaltool.CallResponse{}), nil
+}
+
+func (r *recordingRunner) RunNow(context.Context, *particle.PreparedCall) ([]byte, error, error) {
+	return nil, nil, errors.New("the executor doesn't wait for calls")
+}
+
+func (r *recordingRunner) Ping(context.Context, *particle.PreparedPing) (*prt.PingResult, *prt.HealthError, error) {
+	return nil, nil, errors.New("the executor doesn't ping")
+}
+
+// TestTheExecutorHandsCallsToItsRunner checks that the executor prepares a
+// call and hands it to its runner, and hands a resume on unchanged.
+func TestTheExecutorHandsCallsToItsRunner(t *testing.T) {
+	ctx := context.Background()
+	hello := newHelloInstall(t)
+	runner := &recordingRunner{}
+	executor := particle.NewToolExecutor(hello.service, runner)
+
+	_, err := tx.DoTx(ctx, hello.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (externaltool.ToolRequest, error) {
+		return executor.PrepareToolRequest(ctx, &externaltool.CallRequest{
+			ToolURL: &url.URL{Scheme: particle.URLScheme, Host: hello.installID.ExternalRepresentation(), Path: "/greet"},
+			Input:   serializable.AsVMap(map[string]serializable.Value{"who": serializable.VString("world")}),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := runner.call
+	switch {
+	case call == nil:
+		t.Fatal("the runner was handed no call")
+	case call.InstalledID != particle.ID(hello.installID.ExternalRepresentation()) || call.ToolName != "greet" || string(call.Arguments) != `{"who":"world"}`:
+		t.Errorf("the runner was handed %s %s %s", call.InstalledID, call.ToolName, call.Arguments)
+	case call.Loaded == nil || call.Loaded.ArtifactID != hello.artifactID.ExternalRepresentation():
+		t.Errorf("the call's artifact is %+v, want %s", call.Loaded, hello.artifactID.ExternalRepresentation())
+	}
+
+	resume := &externaltool.ResumeRequest{WaitName: "particle.result"}
+	if _, err := executor.ResumeToolRequest(ctx, resume); err != nil || runner.resume != resume {
+		t.Errorf("resume: %v; the runner was handed %+v", err, runner.resume)
+	}
+}
+
 // --- helpers ---------------------------------------------------------------
+
+// A helloInstall is the hello fixture installed, with a service to run it.
+type helloInstall struct {
+	service    *particle.Service
+	db         *tx.DB
+	installID  configuration.InstalledParticleID
+	artifactID configuration.ParticleArtifactID
+}
+
+// newHelloInstall installs the hello fixture in a service.
+func newHelloInstall(t *testing.T) *helloInstall {
+	t.Helper()
+	ctx := context.Background()
+	artifactBytes := loadFixture(t)
+	txDB := setupInMemoryDB(t)
+
+	artifactQueries := configuration.NewParticleArtifactQueries(txDB)
+	installQueries := configuration.NewInstalledParticleQueries(txDB)
+	dsQueries := configuration.NewWorkspaceQueries(txDB)
+	mountQueries := configuration.NewInstalledParticleMountQueries(txDB)
+	kvQueries := conversation.NewWorkspaceKVQueries(txDB)
+
+	blobBackend, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { blobBackend.Close() })
+	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10, transfer.NewService(transfer.NewMemGrantStore()), configuration.BlobContentStoreName)
+	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs, nil)
+	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
+	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
+	engine := wacogo.NewEngine(ctx)
+	t.Cleanup(func() { engine.Close(ctx) })
+
+	svc, err := particle.NewService(ctx, particle.ServiceConfig{
+		Engine:                          engine,
+		Credentials:                     credential.NewStoreService(credential.NewMemoryStore(), nil),
+		InstalledParticleMountsResolver: mountsResolver,
+		Loader:                          loader,
+	})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	t.Cleanup(func() { svc.Close(ctx) })
+
+	fsys, err := particle.UnpackParticle(bytes.NewReader(artifactBytes), int64(len(artifactBytes)))
+	if err != nil {
+		if strings.Contains(err.Error(), "not a valid zip file") {
+			t.Skipf("hello.particle is not a zip archive; rebuild per testdata/README.md")
+		}
+		t.Fatalf("UnpackParticle: %v", err)
+	}
+	manifestBytes, err := fs.ReadFile(fsys, "manifest.json")
+	if err != nil {
+		t.Fatalf("read manifest.json: %v", err)
+	}
+	manifest, err := prt.ParseManifest(bytes.NewReader(manifestBytes))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+
+	hello := &helloInstall{service: svc, db: txDB}
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		tarball, err := blobs.PutBytes(ctx, artifactBytes)
+		if err != nil {
+			return struct{}{}, err
+		}
+		artifact, err := artifactQueries.CreateParticleArtifact(ctx, &configuration.ParticleArtifactCreateParams{
+			Name:         manifest.Name,
+			Version:      manifest.Version,
+			ManifestJSON: manifestBytes,
+			BlobID:       tarball,
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		hello.artifactID = artifact.ID
+		install, err := installQueries.CreateInstalledParticle(ctx, &configuration.InstalledParticleCreateParams{
+			Name:                     "test-hello",
+			ActiveArtifactID:         artifact.ID,
+			AcceptedCapabilitiesJSON: []byte(`{}`),
+		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		hello.installID = install.ID
+		return struct{}{}, nil
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	return hello
+}
 
 func loadFixture(t *testing.T) []byte {
 	t.Helper()

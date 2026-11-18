@@ -2,6 +2,7 @@ package blob_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/baseurl"
+	"github.com/partite-ai/mesh/pkg/blob"
+	"github.com/partite-ai/mesh/pkg/blob/file"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/transfer"
@@ -121,4 +124,54 @@ type grantRecorder struct {
 func (g *grantRecorder) Issue(ctx context.Context, grant transfer.Grant, ttl time.Duration) (string, time.Time, error) {
 	g.last = grant
 	return g.MemGrantStore.Issue(ctx, grant, ttl)
+}
+
+// linkingBackend is a file backend that makes URLs, as S3 does.
+type linkingBackend struct {
+	*file.Store
+}
+
+func (linkingBackend) PendingBlobUploadURL(context.Context, string, int64, optional.Optional[string], time.Duration) (blob.UploadURL, error) {
+	return blob.UploadURL{}, errors.New("not used")
+}
+
+func (linkingBackend) BlobDownloadURL(_ context.Context, key string, _ time.Duration) (string, error) {
+	return "https://bucket.example/" + key, nil
+}
+
+// A blob in a backend that makes URLs has a direct download URL, which
+// DownloadURL gives too. A blob kept in its record has none: only the server
+// can serve it.
+func TestABlobInTheBackendHasADirectDownloadURL(t *testing.T) {
+	_, db, backend, transfers := newStore(t, transfer.NewMemGrantStore())
+	store := blob.NewStore(db, convdb.NewBlobQueries(db), linkingBackend{backend}, 4, transfers, convdb.BlobContentStoreName)
+	for _, content := range []string{"hi", "hello there"} {
+		_, err := tx.DoTx(t.Context(), db, nil, func(ctx context.Context) (struct{}, error) {
+			id, err := store.PutBytes(ctx, []byte(content))
+			if err != nil {
+				return struct{}{}, err
+			}
+			h, err := store.OpenHandle(ctx, id)
+			if err != nil {
+				return struct{}{}, err
+			}
+			direct, ok, err := h.DirectDownloadURL(ctx)
+			if err != nil {
+				return struct{}{}, err
+			}
+			inBackend := len(content) > 4
+			if ok != inBackend || ok && !strings.HasPrefix(direct, "https://bucket.example/") {
+				t.Errorf("%q: direct download URL %q, %v; want one only in the backend", content, direct, ok)
+			}
+			if inBackend {
+				if link, err := h.DownloadURL(ctx); err != nil || link != direct {
+					t.Errorf("%q: download URL %q, %v; want the direct one", content, link, err)
+				}
+			}
+			return struct{}{}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }

@@ -15,11 +15,11 @@ import (
 	"github.com/partite-ai/wacogo"
 )
 
-// forwardParticleLog routes a wasi:logging/log call from a running particle
+// ForwardParticleLog routes a wasi:logging/log call from a running particle
 // into mesh's slog-backed logger. The level enum maps onto slog severities
 // (trace → Debug-4, critical → Error+4 so they survive level filters).
 // The guest-supplied `scope` is attached as a structured attribute.
-func forwardParticleLog(ctx context.Context, level prt.LogLevel, scope, message string) {
+func ForwardParticleLog(ctx context.Context, level prt.LogLevel, scope, message string) {
 	log.Log(ctx, particleLogLevel(level), message,
 		slog.String("source", "particle"),
 		slog.String("scope", scope),
@@ -118,7 +118,7 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 
 	credMgr, err := creds.NewManager(ctx, creds.ManagerConfig{
 		Engine:    cfg.Engine,
-		Refresher: &credentialRefresher{service: cfg.Credentials},
+		Refresher: &credentialRefresher{service: cfg.Credentials, anyInstall: true},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("particle: credentials manager: %w", err)

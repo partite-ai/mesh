@@ -92,12 +92,25 @@ func (d *Workspace) FS(ctx context.Context, access AccessContext) (filestore.FS,
 	if d.fsBackend == nil {
 		return nil, perrors.WithMessage(ErrNoFileStore, "This server has no file storage, so workspace files are not available.")
 	}
-	// Files are kept by id, not name, so a rename never has to move them.
-	ns := GlobalFilesNamespace(d.storageKey)
-	if d.Scope == configuration.WorkspaceScopeConversation {
-		ns = append(ConversationFilesNamespace(access.ConversationID), d.storageKey)
+	ns, err := d.FilesNamespace(access)
+	if err != nil {
+		return nil, err
 	}
 	return d.fsBackend.Open(ctx, ns)
+}
+
+// FilesNamespace is the file store namespace of this workspace's files for
+// the access context, for something that opens them on a file store of its
+// own, such as a particle running in another process.
+func (d *Workspace) FilesNamespace(access AccessContext) (filestore.Namespace, error) {
+	if err := d.validateAccess(access); err != nil {
+		return nil, err
+	}
+	// Files are kept by id, not name, so a rename never has to move them.
+	if d.Scope == configuration.WorkspaceScopeConversation {
+		return append(ConversationFilesNamespace(access.ConversationID), d.storageKey), nil
+	}
+	return GlobalFilesNamespace(d.storageKey), nil
 }
 
 // GlobalFilesNamespace is the file store namespace of a globally scoped

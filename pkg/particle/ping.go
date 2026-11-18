@@ -14,9 +14,10 @@ import (
 // A PreparedPing is a health check of an installed particle with its active
 // artifact loaded, ready to run.
 type PreparedPing struct {
-	service     *Service
-	installedID ID
-	loaded      *Loaded
+	InstalledID ID
+	Loaded      *Loaded
+
+	service *Service
 }
 
 // PreparePing loads the installed particle's active artifact. It reads
@@ -29,11 +30,11 @@ func (s *Service) PreparePing(ctx context.Context, installedID ID) (*PreparedPin
 	if loaded == nil {
 		return nil, fmt.Errorf("particle ping: installed particle not found")
 	}
-	return &PreparedPing{service: s, installedID: installedID, loaded: loaded}, nil
+	return &PreparedPing{InstalledID: installedID, Loaded: loaded, service: s}, nil
 }
 
-// Run invokes the particle's health-check handler. It runs with no transaction
-// open. The return values discriminate three outcomes:
+// Run invokes the particle's health-check handler in this process. It runs
+// with no transaction open. The return values discriminate three outcomes:
 //
 //   - (*PingResult, nil, nil): the particle declared a ping handler and it
 //     returned the carried status / message / details.
@@ -48,8 +49,8 @@ func (s *Service) PreparePing(ctx context.Context, installedID ID) (*PreparedPin
 // user-state code; per-install workspace bindings are out of scope for the
 // lifecycle check.
 func (pp *PreparedPing) Run(ctx context.Context) (*prt.PingResult, *prt.HealthError, error) {
-	s, loaded := pp.service, pp.loaded
-	credStore := NewCredentialStore(s.credentials, pp.installedID)
+	s, loaded := pp.service, pp.Loaded
+	credStore := NewCredentialStore(s.credentials, pp.InstalledID)
 	kvStore := kvmem.New().Scoped("ping")
 
 	var mounts map[string]fs.FS
@@ -70,7 +71,7 @@ func (pp *PreparedPing) Run(ctx context.Context) (*prt.PingResult, *prt.HealthEr
 	}
 	defer closeFiles.Close()
 
-	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
+	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(ForwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle ping: NewParticle: %w", err)
 	}

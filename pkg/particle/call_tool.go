@@ -24,22 +24,27 @@ import (
 var ErrInstallNotFound = errors.New("installed particle not found")
 
 // A PreparedCall is a call to a particle's tool with its artifact loaded and
-// its workspaces resolved, ready to run.
+// its workspaces resolved, ready for a Runner to make.
 type PreparedCall struct {
-	service     *Service
-	installedID ID
-	loaded      *Loaded
-	kvStore     kvpkg.Store
-	// mounts are the workspaces the particle's files are in, by mount name.
-	// Run opens them for the call and closes them after it.
-	mounts map[string]*workspace.Workspace
-	access workspace.AccessContext
-	// trial is set for a call with no conversation behind it. Its
-	// conversation-scoped workspaces are temporary: they start empty and are
+	InstalledID ID
+	Loaded      *Loaded
+	ToolName    string
+	// Arguments are the tool's arguments, in JSON.
+	Arguments []byte
+	Access    workspace.AccessContext
+	// Mounts are the workspaces the particle's files are in, by mount name.
+	Mounts map[string]*workspace.Workspace
+	// KVWorkspace is the workspace the particle's KV is in, or nil when its
+	// manifest doesn't grant KV.
+	KVWorkspace *workspace.Workspace
+	// Trial is set for a call with no conversation behind it. Its
+	// conversation-scoped workspaces are temporary: they start empty, hold
+	// at most TrialKVMaxBytes of KV and TrialFilesMaxBytes of files, and are
 	// gone when the call ends.
-	trial    bool
-	toolName string
-	argsJSON []byte
+	Trial bool
+
+	service *Service
+	kvStore kvpkg.Store
 }
 
 // PrepareCall loads what a call to a particle's tool needs: the particle's
@@ -87,25 +92,26 @@ func (s *Service) prepareCall(
 		return nil, fmt.Errorf("particle call tool: loader returned nil manifest for %s", installedID)
 	}
 
-	kvStore, mounts, err := s.resolveWorkspace(ctx, installedID, loaded.Manifest, access, trial)
+	kvStore, kvWorkspace, mounts, err := s.resolveWorkspace(ctx, installedID, loaded.Manifest, access, trial)
 	if err != nil {
 		return nil, fmt.Errorf("particle call tool: %w", err)
 	}
 	return &PreparedCall{
+		InstalledID: installedID,
+		Loaded:      loaded,
+		ToolName:    toolName,
+		Arguments:   argsJSON,
+		Access:      access,
+		Mounts:      mounts,
+		KVWorkspace: kvWorkspace,
+		Trial:       trial,
 		service:     s,
-		installedID: installedID,
-		loaded:      loaded,
 		kvStore:     kvStore,
-		mounts:      mounts,
-		access:      access,
-		trial:       trial,
-		toolName:    toolName,
-		argsJSON:    argsJSON,
 	}, nil
 }
 
-// Run runs the tool. It runs with no transaction open: each operation on the
-// particle's KV runs in a transaction of its own on db.
+// Run runs the tool in this process. It runs with no transaction open: each
+// operation on the particle's KV runs in a transaction of its own on db.
 //
 // The return values discriminate three outcomes:
 //
@@ -116,7 +122,7 @@ func (s *Service) prepareCall(
 //   - (nil, nil, err): a mesh-side failure. Nothing was run.
 func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure error, err error) {
 	s := c.service
-	credStore := NewCredentialStore(s.credentials, c.installedID)
+	credStore := NewCredentialStore(s.credentials, c.InstalledID)
 	kvStore := &kvInOwnTransactions{db: db, store: c.kvStore}
 
 	mounts, closeMounts, err := c.openMounts(ctx)
@@ -125,13 +131,13 @@ func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure 
 	}
 	defer closeMounts()
 
-	files, closeFiles, err := c.loaded.OpenFiles(ctx)
+	files, closeFiles, err := c.Loaded.OpenFiles(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle call tool: open the particle's files: %w", err)
 	}
 	defer closeFiles.Close()
 
-	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(forwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
+	p, err := s.rt.NewParticle(ctx, files, credStore, kvStore, mounts, prt.WithLog(ForwardParticleLog), prt.WithHTTPClient(s.particleHTTPClient))
 	if err != nil {
 		return nil, nil, fmt.Errorf("particle call tool: NewParticle: %w", err)
 	}
@@ -146,7 +152,7 @@ func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure 
 		callOpts = append(callOpts, prt.WithCPUBudget(s.toolCallTimeout))
 	}
 
-	out, err = p.CallTool(ctx, c.toolName, c.argsJSON, callOpts...)
+	out, err = p.CallTool(ctx, c.ToolName, c.Arguments, callOpts...)
 	if err != nil {
 		var toolErr *prt.ToolError
 		if errors.As(err, &toolErr) {
@@ -161,10 +167,10 @@ func (c *PreparedCall) Run(ctx context.Context, db *tx.DB) (out []byte, failure 
 }
 
 // A trial's conversation-scoped workspaces hold at most these, so a trial
-// cannot fill the server's memory or disk.
+// cannot fill the memory or disk of whatever runs it.
 const (
-	trialKVMaxBytes    = 1 << 20
-	trialFilesMaxBytes = 16 << 20
+	TrialKVMaxBytes    = 1 << 20
+	TrialFilesMaxBytes = 16 << 20
 )
 
 // openMounts opens the files of the call's workspaces, by mount name, and
@@ -177,12 +183,12 @@ func (c *PreparedCall) openMounts(ctx context.Context) (map[string]fs.FS, func()
 			_ = closers[i]()
 		}
 	}
-	mounts := make(map[string]fs.FS, len(c.mounts))
+	mounts := make(map[string]fs.FS, len(c.Mounts))
 	var trialFiles *filestoredisk.Backend
-	for name, wsp := range c.mounts {
+	for name, wsp := range c.Mounts {
 		var fsys filestore.FS
 		var err error
-		if c.trial && wsp.Scope == configuration.WorkspaceScopeConversation {
+		if c.Trial && wsp.Scope == configuration.WorkspaceScopeConversation {
 			if trialFiles == nil {
 				dir, err := os.MkdirTemp("", "particle-trial-")
 				if err != nil {
@@ -198,9 +204,9 @@ func (c *PreparedCall) openMounts(ctx context.Context) (map[string]fs.FS, func()
 			}
 			if fsys, err = trialFiles.Open(ctx, filestore.Namespace{name}); err == nil {
 				closers = append(closers, fsys.Close)
-				mounts[name], err = quotafs.New(fsys, trialFilesMaxBytes)
+				mounts[name], err = quotafs.New(fsys, TrialFilesMaxBytes)
 			}
-		} else if fsys, err = wsp.FS(ctx, c.access); err == nil {
+		} else if fsys, err = wsp.FS(ctx, c.Access); err == nil {
 			closers = append(closers, fsys.Close)
 			mounts[name] = fsys
 		}
@@ -213,36 +219,40 @@ func (c *PreparedCall) openMounts(ctx context.Context) (map[string]fs.FS, func()
 }
 
 // resolveWorkspace looks up the install's mount wiring and returns the
-// kv.Store for runtime.NewParticle and the workspaces to mount. The KV side is
+// kv.Store for runtime.NewParticle, the workspace it is in, and the
+// workspaces to mount. The KV side is
 // gated on the manifest: when KV is granted, the install must have a
 // binding and the executor errors if it doesn't; when KV is not granted,
 // the install must NOT have a binding (validation rejects that earlier)
 // and the executor passes an ephemeral in-memory KV that the runtime
 // expects but the wasm guest can't reach (the runtime wires the denied
 // trap based on the manifest).
-func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest *prt.Manifest, access workspace.AccessContext, trial bool) (kvStore kvpkg.Store, mounts map[string]*workspace.Workspace, err error) {
+func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest *prt.Manifest, access workspace.AccessContext, trial bool) (kvStore kvpkg.Store, kvWorkspace *workspace.Workspace, mounts map[string]*workspace.Workspace, err error) {
 	ipm, err := s.installedParticleMounts.Resolve(ctx, installedID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("installed particle mounts %v: %w", installedID, err)
+		return nil, nil, nil, fmt.Errorf("installed particle mounts %v: %w", installedID, err)
 	}
 	if ipm == nil {
-		return nil, nil, fmt.Errorf("install %v has no mounts", installedID)
+		return nil, nil, nil, fmt.Errorf("install %v has no mounts", installedID)
 	}
 
 	wantKV := manifest != nil && manifest.Capabilities.KVGranted()
 	if wantKV && ipm.KVWorkspace == nil {
-		return nil, nil, fmt.Errorf("install %v: manifest grants KV but the install has no kv workspace binding", installedID)
+		return nil, nil, nil, fmt.Errorf("install %v: manifest grants KV but the install has no kv workspace binding", installedID)
+	}
+	if wantKV {
+		kvWorkspace = ipm.KVWorkspace
 	}
 
 	switch {
 	case wantKV && trial && ipm.KVWorkspace.Scope == configuration.WorkspaceScopeConversation:
 		trialKV := kvmem.New()
-		trialKV.QuotaBytes = trialKVMaxBytes
+		trialKV.QuotaBytes = TrialKVMaxBytes
 		kvStore = trialKV.Scoped("trial")
 	case wantKV:
 		kvStore, err = ipm.KVWorkspace.KV(access)
 		if err != nil {
-			return nil, nil, fmt.Errorf("kv workspace %q: %w", ipm.KVWorkspace.Name, err)
+			return nil, nil, nil, fmt.Errorf("kv workspace %q: %w", ipm.KVWorkspace.Name, err)
 		}
 	default:
 		// Manifest doesn't grant KV; the upstream runtime wires the
@@ -254,11 +264,11 @@ func (s *Service) resolveWorkspace(ctx context.Context, installedID ID, manifest
 	}
 
 	if len(ipm.Mounts) == 0 {
-		return kvStore, nil, nil
+		return kvStore, kvWorkspace, nil, nil
 	}
 	mounts = make(map[string]*workspace.Workspace, len(ipm.Mounts))
 	for _, m := range ipm.Mounts {
 		mounts[m.MountName] = m.Workspace
 	}
-	return kvStore, mounts, nil
+	return kvStore, kvWorkspace, mounts, nil
 }
