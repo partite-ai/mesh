@@ -3,11 +3,16 @@
 -- An asset belongs to the one resource that names it, and is stored in the
 -- transaction that adds that resource, so no asset waits to be named and none
 -- is listed as unlinked. An asset no resource names is deleted here, with its
--- blob. A second resource naming an asset fails the unique index, which stops
--- this migration on a database where that happened.
+-- blob. Where several resources name one asset, all but the first are deleted.
 DROP TRIGGER IF EXISTS conversation_resource_links_asset;
 DROP TRIGGER IF EXISTS conversation_resource_releases_asset;
 DROP TABLE conversation_asset_unlinked;
+
+DELETE FROM conversation_resource
+WHERE EXISTS (
+    SELECT 1 FROM conversation_resource earlier
+    WHERE earlier.asset_id = conversation_resource.asset_id AND earlier.id < conversation_resource.id
+);
 
 DELETE FROM conversation_asset
 WHERE NOT EXISTS (SELECT 1 FROM conversation_resource WHERE conversation_resource.asset_id = conversation_asset.id);
