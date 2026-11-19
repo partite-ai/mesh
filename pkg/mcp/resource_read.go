@@ -11,7 +11,6 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/runtime/agentcontext"
@@ -168,13 +167,11 @@ func (r *openedReadRequest) Commit(ctx context.Context, _ conversation.Request, 
 		return nil, err
 	}
 
+	// The read is a resource of its own, and an asset belongs to one
+	// resource, so even a read of the whole resource is stored again.
 	mediaType := r.opener.Summary().MediaType
-	// The whole of a resource is the same bytes, so the read is held in the
-	// asset that already holds them.
-	var stored asset.Asset
-	if assetOpener, ok := r.opener.(interface{ Asset() asset.Asset }); ok && r.read.wholeOf(mediaType, data) {
-		stored = assetOpener.Asset()
-	} else if stored, err = r.gateway.storeAsset(ctx, r.read.partOf(mediaType, data), mediaType); err != nil {
+	stored, err := r.gateway.storeAsset(ctx, r.read.partOf(mediaType, data), mediaType)
+	if err != nil {
 		return nil, err
 	}
 	return externaltool.ToolCallResultOf(&externaltool.CallResponse{
@@ -269,11 +266,6 @@ func (q *queuedRead) partOf(mediaType string, data []byte) []byte {
 		return data
 	}
 	return []byte(textPart(string(data), q.Offset, q.Limit))
-}
-
-// wholeOf reports whether the part the read asked for is all of content.
-func (q *queuedRead) wholeOf(mediaType string, data []byte) bool {
-	return len(q.partOf(mediaType, data)) == len(data)
 }
 
 // readOutput is a server's read as the tool result holds it. The contents

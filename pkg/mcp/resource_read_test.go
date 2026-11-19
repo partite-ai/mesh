@@ -18,9 +18,10 @@ import (
 	"github.com/partite-ai/optional"
 )
 
-// Reading a resource whose content mesh has adds a read result. A read of all
-// of it is held in the asset that already holds it; a part of its text is
-// stored as an asset of its own.
+// Reading a resource whose content mesh has adds a read result, stored as an
+// asset of its own, since an asset belongs to one resource: a read of all of
+// it holds all of the content, and a read of a part of its text holds that
+// part.
 func TestReadOfContentMeshHas(t *testing.T) {
 	ctx := context.Background()
 	store := memstore.New()
@@ -47,8 +48,8 @@ func TestReadOfContentMeshHas(t *testing.T) {
 	}
 
 	whole := read(0, 0)
-	if whole.Asset() != note || store.Len() != 0 {
-		t.Errorf("a whole read is held in %v and stored %d assets, want the file's asset and none", whole.Asset(), store.Len())
+	if data, err := asset.ReadAll(ctx, whole.Asset()); whole.Asset() == note || err != nil || string(data) != "hello world" {
+		t.Errorf("a whole read is held in %v with %q, %v; want an asset of its own with all of the content", whole.Asset(), data, err)
 	}
 	part := read(6, 5)
 	if data, err := asset.ReadAll(ctx, part.Asset()); err != nil || string(data) != "world" {
