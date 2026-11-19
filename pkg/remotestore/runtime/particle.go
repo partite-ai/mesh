@@ -87,7 +87,7 @@ func (l *RemoteParticleLoader) Load(ctx context.Context, id particle.ID) (*parti
 		}
 		return fsys, file, nil
 	}
-	return &particle.Loaded{Manifest: manifest, OpenFiles: openFiles, ArtifactID: artifactID}, nil
+	return &particle.Loaded{Manifest: manifest, OpenFiles: openFiles, ArtifactID: artifactID, ArtifactSHA256: info.BytesSHA256}, nil
 }
 
 // activeArtifactID resolves an install ID to its active artifact's opaque

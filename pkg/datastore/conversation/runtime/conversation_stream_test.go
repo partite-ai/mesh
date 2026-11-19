@@ -12,6 +12,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/blob"
 	"github.com/partite-ai/mesh/pkg/blob/file"
+	"github.com/partite-ai/mesh/pkg/datastore/changenotifier"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
@@ -37,6 +38,13 @@ func setupStore(t *testing.T, opts ...runtime.ConversationStoreOption) (*runtime
 // setupStoreWithAssets returns a conversation store and the asset store it
 // opens assets with, which keeps their bytes in a temporary folder.
 func setupStoreWithAssets(t *testing.T, opts ...runtime.ConversationStoreOption) (*runtime.ConversationStore, *tx.DB, *runtime.AssetStore) {
+	t.Helper()
+	return setupStoreWithNotifier(t, nil, opts...)
+}
+
+// setupStoreWithNotifier is setupStoreWithAssets with the store's change
+// notifier wrapped by wrapNotifier, when it is set.
+func setupStoreWithNotifier(t *testing.T, wrapNotifier func(changenotifier.ChangeNotifier) changenotifier.ChangeNotifier, opts ...runtime.ConversationStoreOption) (*runtime.ConversationStore, *tx.DB, *runtime.AssetStore) {
 	t.Helper()
 	registerStdlibOnce.Do(pkgsqlite.RegisterStdlibFunctions)
 
@@ -70,7 +78,11 @@ func setupStoreWithAssets(t *testing.T, opts ...runtime.ConversationStoreOption)
 	}
 	t.Cleanup(func() { blobs.Close() })
 	assets := runtime.NewAssetStore(txDB, blob.NewStore(txDB, convdb.NewBlobQueries(txDB), blobs, 0, transfer.NewService(transfer.NewMemGrantStore()), convdb.BlobContentStoreName))
-	return runtime.NewConversationStore(txDB, txp.ChangeNotifier(), assets, opts...), txDB, assets
+	var notifier changenotifier.ChangeNotifier = txp.ChangeNotifier()
+	if wrapNotifier != nil {
+		notifier = wrapNotifier(notifier)
+	}
+	return runtime.NewConversationStore(txDB, notifier, assets, opts...), txDB, assets
 }
 
 func jsonValue(t *testing.T, s string) serializable.Value {
@@ -251,6 +263,87 @@ func TestAStreamEndsWhenItsConversationIsDeleted(t *testing.T) {
 	}
 	if _, more := <-results; more {
 		t.Fatal("the stream continued after its conversation was deleted")
+	}
+}
+
+// wakeAllNotifier is a change notifier whose watchers can all be woken at
+// once, as the Postgres notifier wakes them when it reconnects.
+type wakeAllNotifier struct {
+	changenotifier.ChangeNotifier
+	mu       sync.Mutex
+	watchers []*wakeableWatcher
+}
+
+func (n *wakeAllNotifier) Watch(eventType changenotifier.EventType, table string, filters ...changenotifier.Filter) changenotifier.Watcher {
+	w := &wakeableWatcher{Watcher: n.ChangeNotifier.Watch(eventType, table, filters...), woken: make(chan struct{}, 1)}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.watchers = append(n.watchers, w)
+	return w
+}
+
+func (n *wakeAllNotifier) wakeAll() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, w := range n.watchers {
+		select {
+		case w.woken <- struct{}{}:
+		default:
+		}
+	}
+}
+
+type wakeableWatcher struct {
+	changenotifier.Watcher
+	woken chan struct{}
+}
+
+func (w *wakeableWatcher) Wait(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	waited := make(chan error, 1)
+	go func() { waited <- w.Watcher.Wait(ctx) }()
+	select {
+	case <-w.woken:
+		return nil
+	case err := <-waited:
+		return err
+	}
+}
+
+// A change notifier wakes every watcher when it reconnects. A stream woken
+// that way keeps waiting for its request's outputs, and still ends when the
+// conversation is deleted.
+func TestAStreamOutlivesAWakeOfEveryWatcher(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	notifier := &wakeAllNotifier{}
+	cs, txDB, _ := setupStoreWithNotifier(t, func(n changenotifier.ChangeNotifier) changenotifier.ChangeNotifier {
+		notifier.ChangeNotifier = n
+		return notifier
+	})
+	conv, req := setupRequest(t, ctx, cs, txDB)
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"first"`)
+
+	results := streamOutputs(ctx, cs, conv, req, runtime.LoadInNewTx(txDB))
+	if first := <-results; first.err != nil {
+		t.Fatalf("first output: %v", first.err)
+	}
+
+	notifier.wakeAll()
+	addOutput(t, ctx, cs, txDB, conv, req, conversation.RequestOutputTypeMessage, `"second"`)
+	if second := <-results; second.err != nil {
+		t.Fatalf("after every watcher woke, the stream ended with %v, want the second output", second.err)
+	}
+
+	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+		_, err := cs.Delete(ctx, []convdb.ConversationID{conv.InternalID})
+		return struct{}{}, err
+	}); err != nil {
+		t.Fatalf("delete conversation: %v", err)
+	}
+	if end := <-results; !errors.Is(end.err, sql.ErrNoRows) {
+		t.Fatalf("the stream ended with %v, want a request that was not found", end.err)
 	}
 }
 

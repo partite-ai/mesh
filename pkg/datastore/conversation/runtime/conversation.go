@@ -696,13 +696,36 @@ func LoadInNewTx(db *tx.DB) conversation.GetRequestOutputsOption {
 	})
 }
 
-// GetRequestOutputs streams outputs for a request. It reads in the caller's transaction unless
-// GetRequestOutputsOptionWrapLoad says otherwise. If you're making a blocking call with a sqlite db, you most likely
-// want to use LoadInNewTx.
 // errRequestDeleted ends the stream of a request that was deleted, such as by
 // deleting its conversation. A caller reads it as a request that was not
 // found.
 var errRequestDeleted = fmt.Errorf("the request was deleted: %w", sql.ErrNoRows)
+
+// GetRequestOutputs streams outputs for a request. It reads in the caller's transaction unless
+// GetRequestOutputsOptionWrapLoad says otherwise. If you're making a blocking call with a sqlite db, you most likely
+// want to use LoadInNewTx.
+
+// waitForOutputOrDelete waits until outputs wakes, deleted wakes, or ctx
+// ends. It reports whether deleted woke.
+func waitForOutputOrDelete(ctx context.Context, outputs, deleted changenotifier.Watcher) (bool, error) {
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	deleteWoke := false
+	waitedForDelete := make(chan struct{})
+	go func() {
+		defer close(waitedForDelete)
+		if deleted.Wait(waitCtx) == nil {
+			deleteWoke = true
+			stopWaiting()
+		}
+	}()
+	err := outputs.Wait(waitCtx)
+	stopWaiting()
+	<-waitedForDelete
+	if deleteWoke || ctx.Err() == nil {
+		return deleteWoke, nil
+	}
+	return false, err
+}
 
 func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversationID convdb.ConversationID, requestID convdb.ConversationRequestID, opts ...conversation.GetRequestOutputsOption) iter.Seq2[conversation.RequestOutput, error] {
 	return func(yield func(conversation.RequestOutput, error) bool) {
@@ -725,25 +748,15 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 
 		// The watchers are made before the request is read, so an output or a
 		// delete that comes between the two still wakes the stream.
-		var w changenotifier.Watcher
-		waitCtx := ctx
+		// Deleting the conversation deletes the request and its outputs, and
+		// nothing adds an output after that, so the stream also ends when the
+		// request is deleted.
+		var w, deleted changenotifier.Watcher
 		if !nonblocking {
 			w = cs.changeNotifier.Watch(changenotifier.EventTypeInsert, "conversation_request_output", changenotifier.RelatedIdEq("request_id", requestID))
 			defer w.Close()
-
-			// Deleting the conversation deletes the request and its outputs,
-			// and nothing adds an output after that, so the wait ends when
-			// the request is deleted.
-			deleted := cs.changeNotifier.Watch(changenotifier.EventTypeDelete, "conversation_request", changenotifier.IdEq(requestID))
+			deleted = cs.changeNotifier.Watch(changenotifier.EventTypeDelete, "conversation_request", changenotifier.IdEq(requestID))
 			defer deleted.Close()
-			var stopWaiting context.CancelCauseFunc
-			waitCtx, stopWaiting = context.WithCancelCause(ctx)
-			defer stopWaiting(nil)
-			go func() {
-				if deleted.Wait(waitCtx) == nil {
-					stopWaiting(errRequestDeleted)
-				}
-			}()
 		}
 
 		var req *convdb.ConversationRequest
@@ -810,16 +823,30 @@ func (cs *ConversationStore) GetRequestOutputs(ctx context.Context, conversation
 		}
 
 		for {
-			if err := w.Wait(waitCtx); err != nil {
-				if cause := context.Cause(waitCtx); cause != nil {
-					err = cause
-				}
+			deleteWoke, err := waitForOutputOrDelete(ctx, w, deleted)
+			if err != nil {
 				yield(conversation.RequestOutput{}, err)
 				return
 			}
+			// A change notifier also wakes every watcher when it reconnects,
+			// so a wake of the delete watcher ends the stream only once the
+			// request is gone.
+			if deleteWoke {
+				err := wrapLoad(ctx, func(ctx context.Context) error {
+					_, err := cs.conversationRequestQueries.GetConversationRequest(ctx, conversationID, requestID, convdb.LockModeNone)
+					return err
+				})
+				if errors.Is(err, sql.ErrNoRows) {
+					err = errRequestDeleted
+				}
+				if err != nil {
+					yield(conversation.RequestOutput{}, err)
+					return
+				}
+			}
 
 			var outputs []*convdb.ConversationRequestOutput
-			err := wrapLoad(ctx, func(ctx context.Context) error {
+			err = wrapLoad(ctx, func(ctx context.Context) error {
 				var err error
 				outputs, err = cs.conversationRequestOutputQueries.FindConversationRequestOutputsForRequestID(ctx, conversationID, req.ID, convdb.ConversationRequestOutputID(lastDeliveredSequence))
 				return err

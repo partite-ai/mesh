@@ -57,6 +57,8 @@ type Loaded struct {
 	// changes, so the ID names the same files for as long as it exists. The
 	// runtime treats it as opaque.
 	ArtifactID string
+	// ArtifactSHA256 is the SHA-256 of the artifact, as lower case hex.
+	ArtifactSHA256 string
 }
 
 // Association is one installed-particle slot on an agent: which install

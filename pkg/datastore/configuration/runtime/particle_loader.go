@@ -104,9 +104,10 @@ func (l *LocalParticleLoader) Load(ctx context.Context, id particle.ID) (*partic
 		return fsys, file, nil
 	}
 	return &particle.Loaded{
-		Manifest:   manifest,
-		OpenFiles:  openFiles,
-		ArtifactID: artifact.ID.ExternalRepresentation(),
+		Manifest:       manifest,
+		OpenFiles:      openFiles,
+		ArtifactID:     artifact.ID.ExternalRepresentation(),
+		ArtifactSHA256: artifact.ArtifactSHA256,
 	}, nil
 }
 
