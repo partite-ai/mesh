@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -23,6 +24,8 @@ var readTransaction = &tx.Opts{ReadOnly: true}
 //
 //   - A field marked @noTransaction gets none. Its resolver opens what it
 //     needs.
+//   - An introspection field, such as __schema, gets none: it reads the
+//     schema, not the database, so a caller with no organization can make it.
 //   - A field marked @preparedOperation runs its prepare method first, with no
 //     transaction open. The field's directive then opens the field's
 //     transaction, unless the field is also marked @noTransaction, and the
@@ -35,6 +38,8 @@ func RootFieldTransactions(db *tx.DB) graphql.RootFieldMiddleware {
 		}
 
 		switch {
+		case strings.HasPrefix(graphql.GetRootFieldContext(ctx).Field.Name, "__"):
+			return next(ctx)
 		case directives.ForName("preparedOperation") != nil:
 			opened := &preparedOperationTransaction{}
 			result := next(context.WithValue(ctx, preparedOperationTransactionKey{}, opened))
