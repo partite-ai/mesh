@@ -397,11 +397,7 @@ func (s *Store[ID]) Claim(ctx context.Context, pendingKey string, maxSize int64)
 		deleteContent()
 		return none, "", err
 	}
-	if err := s.db.CallAfterCommit(ctx, func() {
-		if err := s.backend.DeletePendingBlob(context.WithoutCancel(ctx), pendingKey); err != nil {
-			log.Error(ctx, "failed to delete a claimed pending blob; it expires on its own", "error", err)
-		}
-	}); err != nil {
+	if err := s.ReleasePending(ctx, pendingKey); err != nil {
 		return none, "", err
 	}
 	return id, digest, nil
@@ -429,8 +425,7 @@ func (s *Store[ID]) ReadLimited(ctx context.Context, id ID, max int64) ([]byte, 
 }
 
 // ReadPendingLimited returns the content of the pending blob uploadID, or
-// ErrTooLarge when it holds more than max bytes, without reading it. The
-// pending blob is left to expire.
+// ErrTooLarge when it holds more than max bytes, without reading it.
 func (s *Store[ID]) ReadPendingLimited(ctx context.Context, uploadID string, max int64) ([]byte, error) {
 	content, size, err := s.PendingBlob(uploadID).Open(ctx)
 	if err != nil {
@@ -441,4 +436,14 @@ func (s *Store[ID]) ReadPendingLimited(ctx context.Context, uploadID string, max
 		return nil, fmt.Errorf("%w: %d bytes, more than %d", ErrTooLarge, size, max)
 	}
 	return io.ReadAll(io.LimitReader(content, max+1))
+}
+
+// ReleasePending deletes the pending blob uploadID once the transaction of ctx
+// commits. If the transaction rolls back, the pending blob stays.
+func (s *Store[ID]) ReleasePending(ctx context.Context, uploadID string) error {
+	return s.db.CallAfterCommit(ctx, func() {
+		if err := s.backend.DeletePendingBlob(context.WithoutCancel(ctx), uploadID); err != nil {
+			log.Error(ctx, "failed to delete a released pending blob; it expires on its own", "error", err)
+		}
+	})
 }

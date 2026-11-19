@@ -95,7 +95,7 @@ func (r *Resolver) readSkillSourceFile(ctx context.Context, f *model.SkillSource
 }
 
 // readSkillContentUpload reads the upload an id names, of at most maxSize
-// bytes. The upload is left to expire.
+// bytes, and releases it.
 func (r *Resolver) readSkillContentUpload(ctx context.Context, uploadID string, maxSize int64) ([]byte, error) {
 	data, err := r.blobs.ReadPendingLimited(ctx, uploadID, maxSize)
 	if errors.Is(err, blob.ErrTooLarge) {
@@ -104,7 +104,13 @@ func (r *Resolver) readSkillContentUpload(ctx context.Context, uploadID string, 
 	if errors.Is(err, blob.ErrNotFound) {
 		return nil, fmt.Errorf("there is no upload %q, or it has expired", uploadID)
 	}
-	return data, err
+	if err != nil {
+		return nil, err
+	}
+	if err := r.blobs.ReleasePending(ctx, uploadID); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // readSkillUpload reads one upload of a skill, up to the most a skill may hold.

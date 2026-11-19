@@ -163,6 +163,39 @@ func TestAClaimThatRollsBackKeepsThePendingBlob(t *testing.T) {
 	}
 }
 
+// A released pending blob is deleted once the release commits, and kept when
+// it rolls back.
+func TestAReleasedPendingBlobIsDeletedOnCommit(t *testing.T) {
+	ctx := t.Context()
+	store, db, backend, _ := newStore(t, transfer.NewMemGrantStore())
+	if err := backend.PutPendingBlob(ctx, "up1", strings.NewReader("hello there"), 11, optional.Uninitialized[string]()); err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("refused")
+	if _, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) (struct{}, error) {
+		if err := store.ReleasePending(ctx, "up1"); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, refused
+	}); !errors.Is(err, refused) {
+		t.Fatal(err)
+	}
+	pending, _, err := backend.OpenPendingBlob(ctx, "up1")
+	if err != nil {
+		t.Fatalf("the pending blob is gone after the release rolled back: %v", err)
+	}
+	pending.Close()
+
+	if _, err := tx.DoTx(ctx, db, nil, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, store.ReleasePending(ctx, "up1")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := backend.OpenPendingBlob(ctx, "up1"); !errors.Is(err, blob.ErrNotFound) {
+		t.Errorf("the released pending blob opens with %v, want ErrNotFound", err)
+	}
+}
+
 // A claim, or a limited read, of more than the limit is refused.
 func TestContentOverTheLimitIsRefused(t *testing.T) {
 	ctx := t.Context()
