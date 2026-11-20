@@ -6663,8 +6663,11 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		return nil, fmt.Errorf("failed to deserialize message parts: %w", err)
 	}
 
-	parts := value.(map[string]any)
 	rv := &model.TraceMessageParts{}
+	parts, ok := value.(map[string]any)
+	if !ok {
+		return rv, nil
+	}
 
 	if v, ok := parts["conversation_request"]; ok {
 		rv.ConversationRequest = v
@@ -6694,18 +6697,14 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		if ins, ok := v.([]any); ok {
 			instructions := make([]*model.TraceUserSystemInstructions, 0, len(ins))
 			for _, v := range ins {
-				itemMap := v.(map[string]any)
-
-				instruction := &model.TraceUserSystemInstructions{}
-				if name, ok := itemMap["section_name"]; ok {
-					name := name.(string)
-					instruction.SectionName = &name
+				itemMap, ok := v.(map[string]any)
+				if !ok {
+					continue
 				}
-				if content, ok := itemMap["text"]; ok {
-					content := content.(string)
-					instruction.Text = &content
-				}
-				instructions = append(instructions, instruction)
+				instructions = append(instructions, &model.TraceUserSystemInstructions{
+					SectionName: traceOptionalString(itemMap["section_name"]),
+					Text:        traceOptionalString(itemMap["text"]),
+				})
 			}
 			rv.UserSystemInstructions = instructions
 		}
@@ -6736,19 +6735,15 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		if arr, ok := v.([]any); ok {
 			toolDefinitions := make([]*model.ToolDefinitionPart, 0, len(arr))
 			for _, v := range arr {
-				v := v.(map[string]any)
-
-				toolDefinition := &model.ToolDefinitionPart{}
-				if name, ok := v["name"]; ok {
-					toolDefinition.Name = name.(string)
+				v, ok := v.(map[string]any)
+				if !ok {
+					continue
 				}
-				if description, ok := v["description"]; ok {
-					toolDefinition.Description = description.(string)
-				}
-				if schema, ok := v["schema"]; ok {
-					toolDefinition.Schema = schema
-				}
-				toolDefinitions = append(toolDefinitions, toolDefinition)
+				toolDefinitions = append(toolDefinitions, &model.ToolDefinitionPart{
+					Name:        traceString(v["name"]),
+					Description: traceString(v["description"]),
+					Schema:      v["schema"],
+				})
 			}
 			rv.UserToolDefinitions = toolDefinitions
 		}
@@ -6758,20 +6753,13 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		if arr, ok := v.([]any); ok {
 			toolOutputs := make([]*model.ToolOutputPart, 0, len(arr))
 			for _, v := range arr {
-				v := v.(map[string]any)
-
-				toolOutput := &model.ToolOutputPart{}
-				if name, ok := v["call_id"]; ok {
-					toolOutput.CallID = name.(string)
+				v, ok := v.(map[string]any)
+				if !ok {
+					continue
 				}
-				if output, ok := v["output"]; ok {
-					if outputList, ok := output.([]any); ok {
-						toolOutput.Output = outputList
-					}
-				}
-				if isError, ok := v["is_error"]; ok {
-					toolOutput.IsError = isError.(bool)
-				}
+				toolOutput := &model.ToolOutputPart{CallID: traceString(v["call_id"])}
+				toolOutput.Output, _ = v["output"].([]any)
+				toolOutput.IsError, _ = v["is_error"].(bool)
 				toolOutputs = append(toolOutputs, toolOutput)
 			}
 			rv.UserToolOutputs = toolOutputs
@@ -6812,7 +6800,9 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		if v, ok := v.([]any); ok {
 			thinks := make([]string, 0, len(v))
 			for _, r := range v {
-				thinks = append(thinks, r.(string))
+				if r, ok := r.(string); ok {
+					thinks = append(thinks, r)
+				}
 			}
 
 			rv.AgentThinking = thinks
@@ -6823,7 +6813,9 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		if v, ok := v.([]any); ok {
 			responses := make([]string, 0, len(v))
 			for _, r := range v {
-				responses = append(responses, r.(string))
+				if r, ok := r.(string); ok {
+					responses = append(responses, r)
+				}
 			}
 
 			rv.AgentText = responses
@@ -6834,19 +6826,15 @@ func (r *traceMessageResolver) MessageParts(ctx context.Context, obj *model.Trac
 		if arr, ok := v.([]any); ok {
 			toolUses := make([]*model.ToolUsePart, 0, len(arr))
 			for _, v := range arr {
-				v := v.(map[string]any)
-
-				toolUse := &model.ToolUsePart{}
-				if name, ok := v["call_id"]; ok {
-					toolUse.CallID = name.(string)
+				v, ok := v.(map[string]any)
+				if !ok {
+					continue
 				}
-				if toolName, ok := v["name"]; ok {
-					toolUse.Name = toolName.(string)
-				}
-				if input, ok := v["input"]; ok {
-					toolUse.Input = input
-				}
-				toolUses = append(toolUses, toolUse)
+				toolUses = append(toolUses, &model.ToolUsePart{
+					CallID: traceString(v["call_id"]),
+					Name:   traceString(v["name"]),
+					Input:  v["input"],
+				})
 			}
 
 			rv.AgentToolUses = toolUses

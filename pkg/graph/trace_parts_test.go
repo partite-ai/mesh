@@ -1,8 +1,13 @@
 package graph
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/partite-ai/mesh/pkg/datastore/trace"
+	"github.com/partite-ai/mesh/pkg/graph/model"
+	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
 // The reader takes what the trace wrote for one block of memory and gives it
@@ -97,5 +102,45 @@ func TestABlockWithoutRecordsReadsEmpty(t *testing.T) {
 	}
 	if got := traceConversationHistoryPart(map[string]any{}); len(got.Turns) != 0 {
 		t.Errorf("the block holds %d turns, want none", len(got.Turns))
+	}
+}
+
+// readMessageParts reads message parts stored as the JSON parts.
+func readMessageParts(t *testing.T, parts string) *model.TraceMessageParts {
+	t.Helper()
+	var decoded any
+	if err := json.Unmarshal([]byte(parts), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	value, err := serializable.ReadRawDeserializedJSON(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := (&traceMessageResolver{}).MessageParts(t.Context(), &model.TraceMessage{TraceMessage: &trace.TraceMessage{MessageParts: value}})
+	if err != nil {
+		t.Fatalf("message parts %s: %v", parts, err)
+	}
+	return got
+}
+
+// A mesh with cloud config uploads message parts that the cloud stores as they
+// came, so they may have any shape. What has the wrong shape is left out, and
+// the rest is read.
+func TestMessagePartsOfAnyShapeAreRead(t *testing.T) {
+	for _, parts := range []string{
+		`[]`,
+		`null`,
+		`{"tool_definitions":[{"name":1}]}`,
+		`{"system_instructions":[true,{"text":2}],"tool_definitions":["add"],"tool_outputs":[null,{"is_error":"yes"}],"tool_uses":[3,{"call_id":[]}],"thinking":[1],"model_response_text":[{}]}`,
+	} {
+		readMessageParts(t, parts)
+	}
+
+	got := readMessageParts(t, `{"tool_definitions":[1,{"name":"add","description":"Adds two numbers."}],"thinking":["first",2,"second"]}`)
+	if len(got.UserToolDefinitions) != 1 || got.UserToolDefinitions[0].Name != "add" || got.UserToolDefinitions[0].Description != "Adds two numbers." {
+		t.Errorf("tool definitions = %+v, want add alone", got.UserToolDefinitions)
+	}
+	if len(got.AgentThinking) != 2 || got.AgentThinking[0] != "first" || got.AgentThinking[1] != "second" {
+		t.Errorf("thinking = %v, want the two texts", got.AgentThinking)
 	}
 }
