@@ -41,7 +41,11 @@ type ConnectionPool struct {
 
 type pooledTransport struct {
 	transport ConnectionTransport
-	lastUsed  time.Time
+	// users is how many callers hold the transport and haven't released it.
+	// The reaper leaves a transport open while anyone holds it, however long
+	// a call on it runs.
+	users    int
+	lastUsed time.Time
 }
 
 func NewConnectionPool(idleTimeout time.Duration) *ConnectionPool {
@@ -98,8 +102,8 @@ func (p *ConnectionPool) transport(ctx context.Context, connection Connection, r
 		}, nil
 	}
 
-	if transport := p.take(key); transport != nil {
-		return transport, func() {}, nil
+	if transport, release := p.take(key); transport != nil {
+		return transport, release, nil
 	}
 
 	transport, err := openTransport(ctx, connection, req)
@@ -110,26 +114,27 @@ func (p *ConnectionPool) transport(ctx context.Context, connection Connection, r
 	return transport, release, nil
 }
 
-// take returns the open transport for a key, if there is a usable one.
+// take returns the open transport for a key, if there is a usable one, and the
+// function that finishes with it.
 //
 // One whose peer dropped it is discarded rather than handed out: nothing revives it,
 // and the caller opens a replacement.
-func (p *ConnectionPool) take(key string) ConnectionTransport {
+func (p *ConnectionPool) take(key string) (ConnectionTransport, func()) {
 	p.mu.Lock()
 	entry, ok := p.open[key]
 	if !ok || p.closed {
 		p.mu.Unlock()
-		return nil
+		return nil, nil
 	}
 	if !entry.transport.alive() {
 		delete(p.open, key)
 		p.mu.Unlock()
 		_ = entry.transport.close(context.Background())
-		return nil
+		return nil, nil
 	}
-	entry.lastUsed = time.Now()
+	transport, release := p.lend(entry)
 	p.mu.Unlock()
-	return entry.transport
+	return transport, release
 }
 
 // keep pools a transport just opened for key, and returns the transport the
@@ -146,17 +151,32 @@ func (p *ConnectionPool) keep(key string, transport ConnectionTransport) (Connec
 	}
 	existing, ok := p.open[key]
 	if ok && existing.transport.alive() {
-		existing.lastUsed = time.Now()
+		kept, release := p.lend(existing)
 		p.mu.Unlock()
 		_ = transport.close(context.Background())
-		return existing.transport, func() {}
+		return kept, release
 	}
-	p.open[key] = &pooledTransport{transport: transport, lastUsed: time.Now()}
+	entry := &pooledTransport{transport: transport}
+	p.open[key] = entry
+	_, release := p.lend(entry)
 	p.mu.Unlock()
 	if ok {
 		_ = existing.transport.close(context.Background())
 	}
-	return transport, func() {}
+	return transport, release
+}
+
+// lend hands an entry's transport to one more caller, and returns the function
+// with which the caller gives it back. It runs with p.mu held.
+func (p *ConnectionPool) lend(entry *pooledTransport) (ConnectionTransport, func()) {
+	entry.users++
+	entry.lastUsed = time.Now()
+	return entry.transport, func() {
+		p.mu.Lock()
+		entry.users--
+		entry.lastUsed = time.Now()
+		p.mu.Unlock()
+	}
 }
 
 func (p *ConnectionPool) reapIdle() {
@@ -176,7 +196,8 @@ func (p *ConnectionPool) reapIdle() {
 			p.mu.Lock()
 			var stale []ConnectionTransport
 			for key, entry := range p.open {
-				if entry.lastUsed.Before(cutoff) || !entry.transport.alive() {
+				idle := entry.users == 0 && entry.lastUsed.Before(cutoff)
+				if idle || !entry.transport.alive() {
 					delete(p.open, key)
 					stale = append(stale, entry.transport)
 				}

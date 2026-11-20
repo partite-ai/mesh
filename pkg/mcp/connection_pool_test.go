@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -267,4 +268,33 @@ func TestPoolThatClosedHandsOutTransportsOpenUntilReleased(t *testing.T) {
 	if transport.alive() {
 		t.Error("the transport is open after it was released")
 	}
+}
+
+// A transport a call still holds stays open however long the call runs, and
+// is closed once it has been released and left idle for the timeout.
+func TestPoolKeepsATransportOpenWhileACallHoldsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool := NewConnectionPool(time.Minute)
+		defer pool.Close()
+		connection := &stubConnection{key: "conn-1"}
+
+		_, release, err := pool.transport(t.Context(), connection, &transportRequest{conversationID: "convo-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := connection.sessions[0]
+
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if session.destroyed.Load() {
+			t.Fatal("the reaper closed a transport that a call still holds")
+		}
+
+		release()
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if !session.destroyed.Load() {
+			t.Error("the reaper left a released transport open past the idle timeout")
+		}
+	})
 }
