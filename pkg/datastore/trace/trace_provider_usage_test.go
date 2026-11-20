@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
@@ -11,19 +12,21 @@ import (
 	tracesvc "github.com/partite-ai/mesh/pkg/trace"
 )
 
-func TestLocalAndRemoteTraceUsagePersistenceParity(t *testing.T) {
+// A model trace stores the usage it was given when it was set.
+func TestTraceUsagePersists(t *testing.T) {
 	db := setup(t)
 	ids := createTraces(t, db, 1, 1, 1)
 	_, err := tx.DoTx(t.Context(), db, nil, func(ctx context.Context) (struct{}, error) {
-		request, err := trace.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: ids[0], ConversationRequestID: "usage-provider"})
+		request, err := trace.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: ids[0], ConversationRequestID: "usage-provider", CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		hop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "link", ActionID: "action"})
+		hop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "link", ActionID: "action", CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		for _, provider := range []tracesvc.Provider{tracesvc.NewDBProvider(db, tracesvc.NewMeshSnapshotLoader(db)), tracesvc.NewRemoteProvider(tracesvc.NewDBTraceRemote(db, tracesvc.NewMeshSnapshotLoader(db)))} {
+		{
+			provider := tracesvc.NewDBProvider(db, false)
 			agentCtx := tracesvc.AgentStart(tracesvc.WithHopID(tracesvc.WithProvider(ctx, provider), tracesvc.EncodedTraceHopID(hop.ID.ExternalRepresentation())))
 			tracesvc.SetModelConfig(agentCtx, model.ProviderTypeFireworks, map[string]any{"model": "m"})
 			input, output, total, uncached, read, write, reasoning := int64(160), int64(30), int64(190), int64(100), int64(40), int64(20), int64(10)
@@ -37,10 +40,9 @@ func TestLocalAndRemoteTraceUsagePersistenceParity(t *testing.T) {
 		if err != nil {
 			return struct{}{}, err
 		}
-		if len(messages) != 2 {
-			t.Fatalf("messages=%d, want 2", len(messages))
+		if len(messages) != 1 {
+			t.Fatalf("messages=%d, want 1", len(messages))
 		}
-		var stored []*trace.TraceModel
 		for _, message := range messages {
 			got, err := trace.NewTraceModelQueries(db).FindByTraceMessageID(ctx, message.ID)
 			if err != nil {
@@ -49,10 +51,6 @@ func TestLocalAndRemoteTraceUsagePersistenceParity(t *testing.T) {
 			if got.ProviderType != model.ProviderTypeFireworks || got.TokensIn.Value() != 160 || got.TokensOut.Value() != 30 || got.TokensTotal.Value() != 190 || got.TokensUncachedIn.Value() != 100 || got.TokensCacheRead.Value() != 40 || got.TokensCacheWrite.Value() != 20 || got.TokensReasoning.Value() != 10 || got.CostTotal.Value() != .1 || string(got.Usage.Value()) != `{ "original": true }` {
 				t.Fatalf("persisted usage differs: %#v", got)
 			}
-			stored = append(stored, got)
-		}
-		if string(stored[0].Metadata.Value()) != string(stored[1].Metadata.Value()) || string(stored[0].CostBreakdown.Value()) != string(stored[1].CostBreakdown.Value()) {
-			t.Fatal("local/remote snapshots differ")
 		}
 		return struct{}{}, nil
 	})

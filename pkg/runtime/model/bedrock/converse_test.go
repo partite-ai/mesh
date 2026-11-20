@@ -131,7 +131,7 @@ func TestConverseUsageIncludesCacheTokensInTheInputAndIsPricedByTheBaseModel(t *
 				t.Fatal(err)
 			}
 			trace.AgentError(ctx, nil, nil)
-			r := recorder.Record
+			r := recorder.LastModelTrace()
 			if r == nil {
 				t.Fatal("no usage record")
 			}

@@ -174,19 +174,19 @@ func (r *mutationResolver) editMeshDraft(ctx context.Context, meshID configurati
 }
 
 // inputDraftResponses are an input's responses as the draft editor takes them.
-func inputDraftResponses(responses []*model.NewInputResponse) []meshgraph.Response {
-	drafts := make([]meshgraph.Response, 0, len(responses))
+func inputDraftResponses(responses []*model.NewInputResponse) []meshgraph.DraftResponse {
+	drafts := make([]meshgraph.DraftResponse, 0, len(responses))
 	for _, response := range responses {
-		drafts = append(drafts, meshgraph.Response{Name: response.Name, Description: response.Description, MessageType: response.MessageType})
+		drafts = append(drafts, meshgraph.DraftResponse{Name: response.Name, Description: response.Description, MessageType: response.MessageType})
 	}
 	return drafts
 }
 
 // linkDraftResponses are a link's responses as the draft editor takes them.
-func linkDraftResponses(responses []*model.NewLinkResponse) []meshgraph.Response {
-	drafts := make([]meshgraph.Response, 0, len(responses))
+func linkDraftResponses(responses []*model.NewLinkResponse) []meshgraph.DraftResponse {
+	drafts := make([]meshgraph.DraftResponse, 0, len(responses))
 	for _, response := range responses {
-		drafts = append(drafts, meshgraph.Response{Name: response.Name, Description: response.Description, MessageType: response.MessageType})
+		drafts = append(drafts, meshgraph.DraftResponse{Name: response.Name, Description: response.Description, MessageType: response.MessageType})
 	}
 	return drafts
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -299,12 +300,11 @@ func (a *AGUIAPI) startRun(r *http.Request, target pathTarget, input *aguiRunInp
 // aguiMessageToSend is what a run that sends a message reads and checks
 // before it writes.
 type aguiMessageToSend struct {
-	// convo is the thread's conversation, or nil when the run creates it with
-	// meshID, meshVersionID and convoOptions.
-	convo         *runtime.Conversation
-	meshID        mesh.ID
-	meshVersionID mesh.VersionID
-	convoOptions  []runtime.ConversationOption
+	// convo is the thread's conversation, or nil when the run creates it on
+	// the mesh version of graph, with convoOptions.
+	convo        *runtime.Conversation
+	graph        *meshgraph.Graph
+	convoOptions []runtime.ConversationOption
 	// boundaryTarget and boundaryConversation are what the request is
 	// checked against.
 	boundaryTarget       boundaryTarget
@@ -363,11 +363,11 @@ func (a *AGUIAPI) sendMessage(ctx context.Context, toSend *aguiMessageToSend) (*
 	convo := toSend.convo
 	if convo == nil {
 		var err error
-		convo, err = a.convoStore.NewConversation(ctx, toSend.meshID, toSend.meshVersionID, toSend.convoOptions...)
+		convo, err = a.convoStore.NewConversation(ctx, toSend.graph.MeshID, toSend.graph.VersionID, toSend.convoOptions...)
 		if err != nil {
 			return nil, err
 		}
-		trace.Start(trace.ForConversation(ctx, convo), convo.ID(), string(toSend.meshVersionID))
+		trace.Start(trace.ForConversation(ctx, convo), convo.ID(), toSend.graph.BuildSnapshot())
 	}
 
 	// A new message means the user moved on, so the thread's active request
@@ -610,7 +610,7 @@ func (a *AGUIAPI) existingThreadConversation(ctx context.Context, target pathTar
 	if convo.MeshID != meshID {
 		return nil, noTask
 	}
-	m, err := a.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
+	m, err := buildMeshVersion(ctx, a.meshProvider, convo.MeshVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -636,17 +636,21 @@ func (a *AGUIAPI) checkThread(r *http.Request, target pathTarget, threadID strin
 		if found.MeshID != meshID {
 			return nil, &aguiRunError{"thread_conflict", "this thread belongs to a different mesh"}
 		}
-		m, err := a.meshProvider.GetMeshVersion(ctx, found.MeshVersionID)
+		m, err := buildMeshVersion(ctx, a.meshProvider, found.MeshVersionID)
 		if err != nil {
 			return nil, err
 		}
 		return &aguiMessageToSend{convo: found, mesh: m, boundaryTarget: conversationTarget(found), boundaryConversation: found.BoundaryConversation()}, nil
 	}
 
-	resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
+	graph, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &aguiRunError{"mesh_not_found", "mesh version or route not found"}
 	}
+	if err != nil {
+		return nil, err
+	}
+	m, err := a.meshProvider.BuildMesh(graph)
 	if err != nil {
 		return nil, err
 	}
@@ -656,7 +660,7 @@ func (a *AGUIAPI) checkThread(r *http.Request, target pathTarget, threadID strin
 	}
 	convoOptions = append(convoOptions, runtime.WithExternalID(threadID))
 	caller := boundary.CallerFromContext(r.Context())
-	boundaryTarget := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
+	boundaryTarget := boundaryTarget{meshVersionID: string(graph.VersionID), accessPointID: caller.AccessPointID}
 	if target.routeID.HasValue() {
 		boundaryTarget.routeID = string(target.routeID.Value())
 		convoOptions = append(convoOptions, runtime.WithRoute(boundaryTarget.routeID))
@@ -674,11 +678,10 @@ func (a *AGUIAPI) checkThread(r *http.Request, target pathTarget, threadID strin
 		return nil, &aguiRunError{"boundary_denied", refusalText(decision, caller)}
 	}
 	return &aguiMessageToSend{
-		meshID:               resolvedMeshID,
-		meshVersionID:        meshVersionID,
 		convoOptions:         append(convoOptions, decidedConversationOptions(decision, settings.Tags)...),
 		boundaryTarget:       boundaryTarget,
 		boundaryConversation: applyBoundary(newConversation, decision),
+		graph:                graph,
 		mesh:                 m,
 	}, nil
 }
@@ -688,7 +691,7 @@ func (a *AGUIAPI) targetMeshID(ctx context.Context, target pathTarget) (mesh.ID,
 	if target.meshID.HasValue() {
 		return target.meshID.Value(), nil
 	}
-	meshID, _, _, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
+	meshID, _, err := a.meshProvider.ResolveMeshVersion(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", &aguiRunError{"mesh_not_found", "route not found"}
 	}

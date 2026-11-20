@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation"
 	"github.com/partite-ai/mesh/pkg/datastore/trace"
@@ -26,17 +25,16 @@ import (
 // are unexported on purpose: it is the *internal* contract of pkg/trace,
 // and only types defined here can satisfy it.
 //
-// Two implementations live here. dbTraceProvider writes directly to a
-// local trace database. remoteTraceProvider forwards each call to a
-// TraceRemote — an exported transport-shaped interface (see remote.go) —
-// keeping pkg/trace ignorant of HTTP or any other wire protocol.
+// dbTraceProvider writes to a trace database. MemoryProvider records in
+// memory, for tests to read back.
 type Provider interface {
-	// startTrace ensures a trace row exists for the given conversation. It
-	// is idempotent: a second call against the same conversation leaves the
-	// existing trace in place rather than creating a duplicate. Called from
-	// the trace.Start free function at conversation-creation time so the
-	// rest of the codebase can assume the trace is already there.
-	startTrace(ctx context.Context, conversationID string, meshVersionID string) error
+	// startTrace ensures a trace row exists for the given conversation, on
+	// the mesh version snapshot records. It is idempotent: a second call
+	// against the same conversation leaves the existing trace in place rather
+	// than creating a duplicate. Called from the trace.Start free function at
+	// conversation-creation time so the rest of the codebase can assume the
+	// trace is already there.
+	startTrace(ctx context.Context, conversationID string, snapshot *MeshSnapshot) error
 	createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error)
 
 	// setRequestStatus records how the request ended on its trace request.
@@ -77,11 +75,10 @@ type ModelTraceRecord struct {
 // EncodedTraceRequestID, EncodedTraceHopID and EncodedTraceMessageID are the
 // encoded forms of stored trace IDs. The runtime only passes them back to the
 // provider that made them, and only the provider that owns the database
-// decodes them. A remote trace store encrypts its IDs with its own key, so the
-// mesh cannot decode them.
-type EncodedTraceRequestID string
-type EncodedTraceHopID string
-type EncodedTraceMessageID string
+// decodes them.
+type EncodedTraceRequestID = trace.EncodedTraceRequestID
+type EncodedTraceHopID = trace.EncodedTraceHopID
+type EncodedTraceMessageID = trace.EncodedTraceMessageID
 
 // dbTraceProvider is the SQL-backed Provider implementation. It owns one
 // query handle per relevant table and (re-)reads everything from the
@@ -90,8 +87,11 @@ type EncodedTraceMessageID string
 type dbTraceProvider struct {
 	db *tx.DB
 
-	convoQueries   conversation.ConversationQueries
-	snapshotLoader MeshSnapshotLoader
+	convoQueries conversation.ConversationQueries
+
+	// queueUploads is whether each row written is also queued to be sent to
+	// the cloud.
+	queueUploads bool
 
 	traceQueries         trace.TraceQueries
 	requestQueries       trace.TraceRequestQueries
@@ -100,20 +100,19 @@ type dbTraceProvider struct {
 	hopQueries           trace.TraceHopQueries
 	snapshotQueries      trace.TraceSnapshotQueries
 	hopCheckpointQueries trace.TraceHopCheckpointQueries
+	uploadQueries        trace.TraceUploadEntryQueries
 }
 
-// NewDBProvider returns the SQL-backed trace Provider, which reads the mesh
-// version a trace starts on with snapshotLoader. Local mode uses this
-// directly; cloud mode constructs one inside the cloud server to service
-// incoming remote-trace HTTP requests.
-func NewDBProvider(db *tx.DB, snapshotLoader MeshSnapshotLoader) Provider {
-	return newDBProvider(db, snapshotLoader)
+// NewDBProvider returns the SQL-backed trace Provider. With queueUploads, it
+// also queues each row it writes to be sent to the cloud, which only a mesh
+// with cloud config that uploads automatically does.
+func NewDBProvider(db *tx.DB, queueUploads bool) Provider {
+	return newDBProvider(db, queueUploads)
 }
 
-// newDBProvider returns the concrete struct, used by tests and by the
-// cloud-side HTTP handlers that want to call internal helpers like
-// startTrace directly.
-func newDBProvider(db *tx.DB, snapshotLoader MeshSnapshotLoader) *dbTraceProvider {
+// newDBProvider returns the concrete struct, used by tests and by
+// ApplyUpload, which call internal helpers like storeSnapshot directly.
+func newDBProvider(db *tx.DB, queueUploads bool) *dbTraceProvider {
 	convoQueries := conversation.NewConversationQueries(db)
 
 	snapshotQueries := trace.NewTraceSnapshotQueries(db)
@@ -123,10 +122,11 @@ func newDBProvider(db *tx.DB, snapshotLoader MeshSnapshotLoader) *dbTraceProvide
 	hopQueries := trace.NewTraceHopQueries(db)
 	hopCheckpointQueries := trace.NewTraceHopCheckpointQueries(db)
 	modelTraceQueries := trace.NewTraceModelQueries(db)
+	uploadQueries := trace.NewTraceUploadEntryQueries(db)
 
 	return &dbTraceProvider{
 		db:                   db,
-		snapshotLoader:       snapshotLoader,
+		queueUploads:         queueUploads,
 		snapshotQueries:      snapshotQueries,
 		convoQueries:         convoQueries,
 		traceQueries:         traceQueries,
@@ -135,13 +135,14 @@ func newDBProvider(db *tx.DB, snapshotLoader MeshSnapshotLoader) *dbTraceProvide
 		hopCheckpointQueries: hopCheckpointQueries,
 		hopQueries:           hopQueries,
 		modelTraceQueries:    modelTraceQueries,
+		uploadQueries:        uploadQueries,
 	}
 }
 
 var _ Provider = (*dbTraceProvider)(nil)
 
 func (p *dbTraceProvider) createTraceHopCheckpoint(ctx context.Context, encodedHopID EncodedTraceHopID, checkpointID checkpoint.ID) error {
-	hopID, err := common.ParseID[trace.TraceHop](string(encodedHopID))
+	hopID, err := encodedHopID.Decode()
 	if err != nil {
 		return err
 	}
@@ -154,15 +155,26 @@ func (p *dbTraceProvider) findHopByCheckpoint(ctx context.Context, checkpoint ch
 	if err != nil {
 		return "", err
 	}
-	return EncodedTraceHopID(hopCheckpoint.HopID.ExternalRepresentation()), nil
+	return hopCheckpoint.HopID.Encode(), nil
 }
 
 func (p *dbTraceProvider) createModelTrace(ctx context.Context, record *ModelTraceRecord) error {
-	traceMessageID, err := common.ParseID[trace.TraceMessage](string(record.TraceMessageID))
+	traceMessageID, err := record.TraceMessageID.Decode()
 	if err != nil {
 		return err
 	}
-	params := &trace.TraceModelCreateParams{
+	model, err := p.modelTraceQueries.CreateTraceModel(ctx, modelTraceParams(traceMessageID, record, time.Now()))
+	if err != nil {
+		return err
+	}
+	if p.queueUploads {
+		return p.uploadQueries.QueueModel(ctx, model.ID)
+	}
+	return nil
+}
+
+func modelTraceParams(traceMessageID trace.TraceMessageID, record *ModelTraceRecord, createdAt time.Time) *trace.TraceModelCreateParams {
+	return &trace.TraceModelCreateParams{
 		ProviderType: record.ProviderType, TraceMessageID: traceMessageID,
 		TimeStart: record.TimeStart, TimeEnd: record.TimeEnd,
 		TokensIn: record.TokensIn, TokensOut: record.TokensOut, ModelName: record.ModelName,
@@ -171,13 +183,12 @@ func (p *dbTraceProvider) createModelTrace(ctx context.Context, record *ModelTra
 		TokensCacheRead: record.TokensCacheRead, TokensCacheWrite: record.TokensCacheWrite,
 		TokensReasoning: record.TokensReasoning, CostTotal: record.CostTotal,
 		Metadata: record.Metadata, CostBreakdown: record.CostBreakdown,
+		CreatedAt: createdAt,
 	}
-	_, err = p.modelTraceQueries.CreateTraceModel(ctx, params)
-	return err
 }
 
 func (p *dbTraceProvider) createRootHop(ctx context.Context, encodedRequestID EncodedTraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error) {
-	requestID, err := common.ParseID[trace.TraceRequest](string(encodedRequestID))
+	requestID, err := encodedRequestID.Decode()
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +196,7 @@ func (p *dbTraceProvider) createRootHop(ctx context.Context, encodedRequestID En
 }
 
 func (p *dbTraceProvider) createTraceHop(ctx context.Context, encodedParentHopID EncodedTraceHopID, conversationRequestID convoruntime.RequestID, linkID string, actionID string) (EncodedTraceHopID, error) {
-	parentHopID, err := common.ParseID[trace.TraceHop](string(encodedParentHopID))
+	parentHopID, err := encodedParentHopID.Decode()
 	if err != nil {
 		return "", err
 	}
@@ -198,19 +209,22 @@ func (p *dbTraceProvider) createTraceHop(ctx context.Context, encodedParentHopID
 }
 
 func (p *dbTraceProvider) saveTraceHop(ctx context.Context, parentHopID optional.Optional[trace.TraceHopID], requestID trace.TraceRequestID, linkID string, actionID string) (EncodedTraceHopID, error) {
-
-	params := &trace.TraceHopCreateParams{
+	hop, err := p.hopQueries.CreateTraceHop(ctx, &trace.TraceHopCreateParams{
 		LinkID:         linkID,
 		TraceRequestID: requestID,
 		ParentID:       parentHopID,
 		ActionID:       actionID,
-	}
-
-	hop, err := p.hopQueries.CreateTraceHop(ctx, params)
+		CreatedAt:      time.Now(),
+	})
 	if err != nil {
 		return "", err
 	}
-	return EncodedTraceHopID(hop.ID.ExternalRepresentation()), nil
+	if p.queueUploads {
+		if err := p.uploadQueries.QueueHop(ctx, hop.ID); err != nil {
+			return "", err
+		}
+	}
+	return hop.ID.Encode(), nil
 }
 
 func (p *dbTraceProvider) createTraceRequest(ctx context.Context, conversationID string, conversationRequestID convoruntime.RequestID) (EncodedTraceRequestID, error) {
@@ -223,20 +237,30 @@ func (p *dbTraceProvider) createTraceRequest(ctx context.Context, conversationID
 		return "", fmt.Errorf("no trace found for conversation %s", conversationID)
 	}
 
-	params := &trace.TraceRequestCreateParams{
+	request, err := p.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
 		TraceID:               trce.ID,
 		ConversationRequestID: conversationRequestID,
-	}
-
-	request, err := p.requestQueries.CreateTraceRequest(ctx, params)
+		CreatedAt:             time.Now(),
+	})
 	if err != nil {
 		return "", err
 	}
-	return EncodedTraceRequestID(request.ID.ExternalRepresentation()), nil
+	if p.queueUploads {
+		if err := p.uploadQueries.QueueRequest(ctx, request.ID); err != nil {
+			return "", err
+		}
+	}
+	return request.ID.Encode(), nil
 }
 
 func (p *dbTraceProvider) setRequestStatus(ctx context.Context, conversationRequestID convoruntime.RequestID, status trace.TraceRequestStatus, statusData serializable.Value) error {
-	return p.requestQueries.SetTraceRequestStatus(ctx, conversationRequestID, optional.Of(status), statusData)
+	if err := p.requestQueries.SetTraceRequestStatus(ctx, conversationRequestID, optional.Of(status), statusData); err != nil {
+		return err
+	}
+	if p.queueUploads {
+		return p.uploadQueries.QueueRequestStatus(ctx, conversationRequestID)
+	}
+	return nil
 }
 
 func (p *dbTraceProvider) getTrace(ctx context.Context, conversationID string) (*trace.Trace, error) {
@@ -244,85 +268,77 @@ func (p *dbTraceProvider) getTrace(ctx context.Context, conversationID string) (
 }
 
 // startTrace is idempotent: it does nothing if the conversation already
-// has a trace, otherwise it snapshots the mesh version and creates the
-// trace row. trace.Start (the package-level free
-// function) calls this once at conversation-creation time, so getTrace
-// can later assume a row exists.
-//
-// meshVersionID rides as a plain string rather than runtime/mesh.VersionID
-// because pkg/runtime/mesh imports pkg/runtime/agent which imports
-// pkg/trace; the import cycle prevents trace from referencing the typed
-// alias. The caller (trace.Start) converts at the boundary.
-func (p *dbTraceProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) error {
+// has a trace, otherwise it stores the snapshot and creates the trace row.
+// trace.Start (the package-level free function) calls this once at
+// conversation-creation time, so getTrace can later assume a row exists.
+func (p *dbTraceProvider) startTrace(ctx context.Context, conversationID string, snapshot *MeshSnapshot) error {
 	if _, err := p.traceQueries.FindTraceByConversationID(ctx, conversationID); err == nil {
 		return nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 
-	snap, err := p.takeMeshSnapshot(ctx, meshVersionID)
+	config, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	snapshotID, err := p.storeSnapshot(ctx, snapshot, config)
 	if err != nil {
 		return err
 	}
 
-	params := &trace.TraceCreateParams{
+	created, err := p.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{
 		ConversationID: conversationID,
-		SnapshotID:     *snap,
+		SnapshotID:     snapshotID,
+		CreatedAt:      time.Now(),
+	})
+	if err != nil {
+		return err
 	}
-
-	_, err = p.traceQueries.CreateTrace(ctx, params)
-	return err
+	if p.queueUploads {
+		return p.uploadQueries.QueueTrace(ctx, created.ID)
+	}
+	return nil
 }
 
 func (p *dbTraceProvider) createTraceMessage(ctx context.Context, encodedHopID EncodedTraceHopID, role trace.TraceRole, parts serializable.Value, isError bool, errorMessage optional.Optional[string]) (EncodedTraceMessageID, error) {
 	log.Debug(ctx, "Creating trace message", "hopID", encodedHopID, "role", role)
 
-	hopID, err := common.ParseID[trace.TraceHop](string(encodedHopID))
+	hopID, err := encodedHopID.Decode()
 	if err != nil {
 		return "", err
 	}
 
-	params := &trace.TraceMessageCreateParams{
+	message, err := p.messageQueries.CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{
 		HopID:        hopID,
 		MessageRole:  role,
 		MessageParts: parts,
 		IsError:      isError,
 		ErrorMessage: errorMessage,
-	}
-
-	message, err := p.messageQueries.CreateTraceMessage(ctx, params)
+		CreatedAt:    time.Now(),
+	})
 	if err != nil {
 		return "", err
 	}
-	return EncodedTraceMessageID(message.ID.ExternalRepresentation()), nil
+	if p.queueUploads {
+		if err := p.uploadQueries.QueueMessage(ctx, message.ID); err != nil {
+			return "", err
+		}
+	}
+	return message.ID.Encode(), nil
 }
 
-// takeMeshSnapshot stores the snapshot of a mesh version, or returns the ID
-// of the stored snapshot that is the same.
-func (p *dbTraceProvider) takeMeshSnapshot(ctx context.Context, meshVersionIDStr string) (*trace.TraceSnapshotID, error) {
-	meshVersionID, err := common.ParseID[configuration.MeshVersion](meshVersionIDStr)
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := p.snapshotLoader.LoadMeshSnapshot(ctx, meshVersionID)
-	if err != nil {
-		return nil, err
-	}
-
-	jsonBytes, err := json.Marshal(snapshot)
-	if err != nil {
-		return nil, err
-	}
-
-	hashBytes := sha256.Sum256(jsonBytes)
-	hash := fmt.Sprintf("%x", hashBytes)
+// storeSnapshot stores snapshot, whose JSON is config, or returns the ID of
+// the stored snapshot with the same JSON.
+func (p *dbTraceProvider) storeSnapshot(ctx context.Context, snapshot *MeshSnapshot, config json.RawMessage) (trace.TraceSnapshotID, error) {
+	hash := fmt.Sprintf("%x", sha256.Sum256(config))
 
 	snapshotID, err := p.snapshotQueries.GetSnapshotIDByHash(ctx, hash)
 	if err == nil {
-		return snapshotID, nil
+		return *snapshotID, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		return 0, err
 	}
 
 	created, err := p.snapshotQueries.CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
@@ -330,16 +346,20 @@ func (p *dbTraceProvider) takeMeshSnapshot(ctx context.Context, meshVersionIDStr
 		MeshID:             snapshot.ID,
 		MeshVersionID:      snapshot.VersionID,
 		MeshVersionOrdinal: snapshot.VersionOrdinal,
-		MeshConfig:         jsonBytes,
+		MeshConfig:         config,
 		Name:               snapshot.Name,
 		Description:        snapshot.Description,
 	})
 	if err == nil {
-		return &created.ID, nil
+		return created.ID, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		return 0, err
 	}
 	// Another conversation on the same mesh version wrote the snapshot first.
-	return p.snapshotQueries.GetSnapshotIDByHash(ctx, hash)
+	snapshotID, err = p.snapshotQueries.GetSnapshotIDByHash(ctx, hash)
+	if err != nil {
+		return 0, err
+	}
+	return *snapshotID, nil
 }

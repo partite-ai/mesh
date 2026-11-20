@@ -6351,8 +6351,8 @@ func (ec *executionContext) _AgentSnapshot_id(ctx context.Context, field graphql
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Agent]) graphql.Marshaler {
-			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Agent]) graphql.Marshaler {
+			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -6420,8 +6420,8 @@ func (ec *executionContext) _AgentSnapshot_versionID(ctx context.Context, field 
 			return obj.VersionID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.AgentVersion]) graphql.Marshaler {
-			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.AgentVersion]) graphql.Marshaler {
+			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -11144,8 +11144,8 @@ func (ec *executionContext) _InputResponseSnapshot_id(ctx context.Context, field
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.InputResponse]) graphql.Marshaler {
-			return ec.marshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.InputResponse]) graphql.Marshaler {
+			return ec.marshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -11236,8 +11236,8 @@ func (ec *executionContext) _InputSnapshot_id(ctx context.Context, field graphql
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Input]) graphql.Marshaler {
-			return ec.marshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Input]) graphql.Marshaler {
+			return ec.marshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -11282,8 +11282,8 @@ func (ec *executionContext) _InputSnapshot_agentID(ctx context.Context, field gr
 			return obj.AgentID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Agent]) graphql.Marshaler {
-			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Agent]) graphql.Marshaler {
+			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -11305,8 +11305,8 @@ func (ec *executionContext) _InputSnapshot_agentVersionID(ctx context.Context, f
 			return obj.AgentVersionID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.AgentVersion]) graphql.Marshaler {
-			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.AgentVersion]) graphql.Marshaler {
+			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -12482,8 +12482,8 @@ func (ec *executionContext) _LinkResponseSnapshot_id(ctx context.Context, field 
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.LinkResponse]) graphql.Marshaler {
-			return ec.marshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.LinkResponse]) graphql.Marshaler {
+			return ec.marshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -12574,8 +12574,8 @@ func (ec *executionContext) _LinkSnapshot_id(ctx context.Context, field graphql.
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Link]) graphql.Marshaler {
-			return ec.marshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Link]) graphql.Marshaler {
+			return ec.marshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -12666,8 +12666,8 @@ func (ec *executionContext) _LinkSnapshot_fromAgentID(ctx context.Context, field
 			return obj.FromAgentID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Agent]) graphql.Marshaler {
-			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Agent]) graphql.Marshaler {
+			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -12689,8 +12689,8 @@ func (ec *executionContext) _LinkSnapshot_fromAgentVersionID(ctx context.Context
 			return obj.FromAgentVersionID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.AgentVersion]) graphql.Marshaler {
-			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.AgentVersion]) graphql.Marshaler {
+			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -12712,8 +12712,8 @@ func (ec *executionContext) _LinkSnapshot_toAgentID(ctx context.Context, field g
 			return obj.ToAgentID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Agent]) graphql.Marshaler {
-			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Agent]) graphql.Marshaler {
+			return ec.marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -12735,8 +12735,8 @@ func (ec *executionContext) _LinkSnapshot_toAgentVersionID(ctx context.Context, 
 			return obj.ToAgentVersionID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.AgentVersion]) graphql.Marshaler {
-			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.AgentVersion]) graphql.Marshaler {
+			return ec.marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -19838,8 +19838,8 @@ func (ec *executionContext) _MeshSnapshot_id(ctx context.Context, field graphql.
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Mesh]) graphql.Marshaler {
-			return ec.marshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.Mesh]) graphql.Marshaler {
+			return ec.marshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -19930,8 +19930,8 @@ func (ec *executionContext) _MeshSnapshot_versionID(ctx context.Context, field g
 			return obj.VersionID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.MeshVersion]) graphql.Marshaler {
-			return ec.marshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.MeshVersion]) graphql.Marshaler {
+			return ec.marshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -19976,8 +19976,8 @@ func (ec *executionContext) _MeshSnapshot_modelSetID(ctx context.Context, field 
 			return obj.ModelSetID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.ModelSet]) graphql.Marshaler {
-			return ec.marshalNModelSetID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v common.EncodedID[configuration.ModelSet]) graphql.Marshaler {
+			return ec.marshalNModelSetID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx, selections, v)
 		},
 		true,
 		true,
@@ -64051,6 +64051,16 @@ func (ec *executionContext) marshalNAgentEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋm
 	return ec._AgentEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.Agent], error) {
+	var res common.EncodedID[configuration.Agent]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.Agent]) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.Agent], error) {
 	var res common.EntityID[configuration.Agent]
 	err := res.UnmarshalGQL(v)
@@ -64159,6 +64169,16 @@ func (ec *executionContext) marshalNAgentVersionEdge2ᚖgithubᚗcomᚋpartite�
 		return graphql.Null
 	}
 	return ec._AgentVersionEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.AgentVersion], error) {
+	var res common.EncodedID[configuration.AgentVersion]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.AgentVersion]) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
@@ -65291,6 +65311,16 @@ func (ec *executionContext) marshalNInputEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋm
 	return ec._InputEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.Input], error) {
+	var res common.EncodedID[configuration.Input]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.Input]) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.Input], error) {
 	var res common.EntityID[configuration.Input]
 	err := res.UnmarshalGQL(v)
@@ -65325,6 +65355,16 @@ func (ec *executionContext) marshalNInputResponse2ᚖgithubᚗcomᚋpartiteᚑai
 		return graphql.Null
 	}
 	return ec._InputResponse(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.InputResponse], error) {
+	var res common.EncodedID[configuration.InputResponse]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.InputResponse]) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.InputResponse], error) {
@@ -65641,6 +65681,16 @@ func (ec *executionContext) marshalNLinkEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋme
 	return ec._LinkEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.Link], error) {
+	var res common.EncodedID[configuration.Link]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.Link]) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.Link], error) {
 	var res common.EntityID[configuration.Link]
 	err := res.UnmarshalGQL(v)
@@ -65675,6 +65725,16 @@ func (ec *executionContext) marshalNLinkResponse2ᚖgithubᚗcomᚋpartiteᚑai�
 		return graphql.Null
 	}
 	return ec._LinkResponse(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.LinkResponse], error) {
+	var res common.EncodedID[configuration.LinkResponse]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.LinkResponse]) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.LinkResponse], error) {
@@ -67231,6 +67291,16 @@ func (ec *executionContext) marshalNMeshEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋme
 	return ec._MeshEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.Mesh], error) {
+	var res common.EncodedID[configuration.Mesh]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.Mesh]) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
 	var res common.EntityID[configuration.Mesh]
 	err := res.UnmarshalGQL(v)
@@ -67338,6 +67408,16 @@ func (ec *executionContext) marshalNMeshVersionEdge2ᚖgithubᚗcomᚋpartiteᚑ
 		return graphql.Null
 	}
 	return ec._MeshVersionEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.MeshVersion], error) {
+	var res common.EncodedID[configuration.MeshVersion]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.MeshVersion]) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.MeshVersion], error) {
@@ -67779,6 +67859,16 @@ func (ec *executionContext) marshalNModelSetEdge2ᚖgithubᚗcomᚋpartiteᚑai�
 		return graphql.Null
 	}
 	return ec._ModelSetEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNModelSetID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, v any) (common.EncodedID[configuration.ModelSet], error) {
+	var res common.EncodedID[configuration.ModelSet]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNModelSetID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.ModelSet]) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNModelSetID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.ModelSet], error) {

@@ -43,15 +43,15 @@ func TestATraceIsReadWhole(t *testing.T) {
 		if err != nil {
 			return struct{}{}, err
 		}
-		tr, err := r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{ConversationID: "cnv_fromanothermesh", SnapshotID: snap.ID})
+		tr, err := r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{ConversationID: "cnv_fromanothermesh", SnapshotID: snap.ID, CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		first, err := r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: tr.ID, ConversationRequestID: convoruntime.RequestID("crq_first")})
+		first, err := r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: tr.ID, ConversationRequestID: convoruntime.RequestID("crq_first"), CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		second, err := r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: tr.ID, ConversationRequestID: convoruntime.RequestID("crq_second")})
+		second, err := r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: tr.ID, ConversationRequestID: convoruntime.RequestID("crq_second"), CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -59,25 +59,26 @@ func TestATraceIsReadWhole(t *testing.T) {
 			optional.Of(trace.TraceRequestStatusCancelled), serializable.VString("stopped")); err != nil {
 			return struct{}{}, err
 		}
-		firstHop, err := r.hopQueries.CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: first.ID, LinkID: "start", ActionID: "request"})
+		firstHop, err := r.hopQueries.CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: first.ID, LinkID: "start", ActionID: "request", CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		emptyHop, err := r.hopQueries.CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: first.ID, LinkID: "link", ActionID: "action", ParentID: optional.Of(firstHop.ID)})
+		emptyHop, err := r.hopQueries.CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: first.ID, LinkID: "link", ActionID: "action", ParentID: optional.Of(firstHop.ID), CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
 		parts := serializable.NewMap()
-		user, err := r.messageQueries.CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: firstHop.ID, MessageRole: trace.UserRole, MessageParts: parts})
+		user, err := r.messageQueries.CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: firstHop.ID, MessageRole: trace.UserRole, MessageParts: parts, CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		agent, err := r.messageQueries.CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: firstHop.ID, MessageRole: trace.AgentRole, MessageParts: parts})
+		agent, err := r.messageQueries.CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: firstHop.ID, MessageRole: trace.AgentRole, MessageParts: parts, CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
 		modelTrace, err := r.modelTraceQueries.CreateTraceModel(ctx, &trace.TraceModelCreateParams{
 			TraceMessageID: agent.ID, ProviderType: 1, TimeStart: time.Now(), TimeEnd: time.Now(), ModelName: optional.Of("model"),
+			CreatedAt: time.Now(),
 		})
 		if err != nil {
 			return struct{}{}, err

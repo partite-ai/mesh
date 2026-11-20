@@ -25,11 +25,19 @@ const anyMapSchema = `{"type":"object","properties":{}}`
 // which can ask billing, with what each agent is given.
 func supportMeshInfo() *remotestore.MeshVersionInfo {
 	return &remotestore.MeshVersionInfo{
-		MeshID:        "mesh_1",
-		MeshVersionID: "mver_1",
+		MeshID:          "mesh_1",
+		MeshName:        "support",
+		MeshDescription: optional.Of("Answers customers."),
+		MeshVersionID:   "mver_1",
+		VersionOrdinal:  3,
+		ModelSetID:      "mset_1",
 		Agents: []*remotestore.AgentVersionInfo{
 			{
 				AgentVersionID:     "triage",
+				AgentID:            "agent_triage",
+				Name:               "triage",
+				Ordinal:            2,
+				Label:              optional.Of("stable"),
 				Identity:           "Triage",
 				TaskInstructions:   "Route the customer.",
 				Tags:               map[string]string{"team": "support"},
@@ -60,7 +68,7 @@ func supportMeshInfo() *remotestore.MeshVersionInfo {
 		},
 		Inputs: []*remotestore.InputInfo{{
 			InputID: "in_1", Name: "support", TargetAgent: "triage",
-			Responses: []*remotestore.ResponseMessageType{{Name: "answer", MessageType: json.RawMessage(anyMapSchema)}},
+			Responses: []*remotestore.ResponseMessageType{{ID: "ires_1", Name: "answer", MessageType: json.RawMessage(anyMapSchema)}},
 		}},
 		Links: []*remotestore.LinkInfo{{
 			LinkID: "link_1", Name: "ask_billing", Description: "Ask billing.", SourceAgent: "triage", TargetAgent: "billing",
@@ -74,10 +82,12 @@ func TestTheMeshVersionTheCloudSentBecomesItsGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.MeshID != "mesh_1" || len(graph.Inputs) != 1 || len(graph.Links) != 1 || len(graph.AgentVersions) != 2 {
+	if graph.MeshID != "mesh_1" || graph.MeshName != "support" || graph.MeshDescription.Value() != "Answers customers." ||
+		graph.VersionID != "mver_1" || graph.VersionOrdinal != 3 || graph.ModelSetID != "mset_1" ||
+		len(graph.Inputs) != 1 || len(graph.Links) != 1 || len(graph.AgentVersions) != 2 {
 		t.Fatalf("graph is %+v", graph)
 	}
-	if input := graph.Inputs[0]; input.AgentVersionID != "triage" || len(input.Responses) != 1 || input.Responses[0].MessageType == nil {
+	if input := graph.Inputs[0]; input.AgentVersionID != "triage" || len(input.Responses) != 1 || input.Responses[0].ID != "ires_1" || input.Responses[0].MessageType == nil {
 		t.Errorf("input is %+v", input)
 	}
 	if link := graph.Links[0]; link.FromAgentVersionID != "triage" || link.ToAgentVersionID != "billing" || link.Description != "Ask billing." || len(link.Responses) != 1 {
@@ -85,7 +95,8 @@ func TestTheMeshVersionTheCloudSentBecomesItsGraph(t *testing.T) {
 	}
 
 	triage := graph.AgentVersions["triage"]
-	if triage.Identity != "Triage" || triage.Tags["team"] != "support" || triage.ModelComplexity != model.ComplexityLow ||
+	if triage.AgentID != "agent_triage" || triage.AgentName != "triage" || triage.Ordinal != 2 || triage.Label.Value() != "stable" ||
+		triage.Identity != "Triage" || triage.Tags["team"] != "support" || triage.ModelComplexity != model.ComplexityLow ||
 		!triage.SendThinkingToUser || triage.SendMessagesToUser || triage.InputMessageType == nil {
 		t.Errorf("triage is %+v", triage)
 	}

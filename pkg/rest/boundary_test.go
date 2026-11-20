@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/optional"
 )
@@ -21,15 +22,19 @@ import (
 // oneMeshVersion is a MeshProvider with one mesh version and no intents.
 type oneMeshVersion struct{}
 
-func (oneMeshVersion) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
-	return "m1", nil, "v1", nil
+func (oneMeshVersion) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
+	return &meshgraph.Graph{MeshID: "m1", VersionID: "v1"}, nil
 }
 
 func (oneMeshVersion) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
 	return "m1", "v1", nil
 }
 
-func (oneMeshVersion) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+func (oneMeshVersion) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
+	return &meshgraph.Graph{MeshID: "m1", VersionID: meshVersionID}, nil
+}
+
+func (oneMeshVersion) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 	return nil, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
@@ -38,7 +39,7 @@ func TestEndingARequestRecordsItsStatusOnTheTrace(t *testing.T) {
 			conversationRequestID := conversation.RequestID(req.ID.ExternalRepresentation())
 			traceRequest(t, ctx, txDB, conv, conversationRequestID)
 
-			ctx = trace.WithProvider(ctx, trace.NewDBProvider(txDB, trace.NewMeshSnapshotLoader(txDB)))
+			ctx = trace.WithProvider(ctx, trace.NewDBProvider(txDB, false))
 			addOutput(t, ctx, cs, txDB, conv, req, ending.outputType, `"the end"`)
 
 			got, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*tracedb.TraceRequest, error) {
@@ -73,6 +74,7 @@ func traceRequest(t *testing.T, ctx context.Context, txDB *tx.DB, conv *runtime.
 		tr, err := tracedb.NewTraceQueries(txDB).CreateTrace(ctx, &tracedb.TraceCreateParams{
 			ConversationID: conv.ID(),
 			SnapshotID:     snap.ID,
+			CreatedAt:      time.Now(),
 		})
 		if err != nil {
 			return struct{}{}, err
@@ -80,6 +82,7 @@ func traceRequest(t *testing.T, ctx context.Context, txDB *tx.DB, conv *runtime.
 		_, err = tracedb.NewTraceRequestQueries(txDB).CreateTraceRequest(ctx, &tracedb.TraceRequestCreateParams{
 			TraceID:               tr.ID,
 			ConversationRequestID: conversationRequestID,
+			CreatedAt:             time.Now(),
 		})
 		return struct{}{}, err
 	})

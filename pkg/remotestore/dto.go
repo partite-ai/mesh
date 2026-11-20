@@ -109,16 +109,25 @@ const (
 )
 
 type MeshVersionInfo struct {
-	MeshID              string                `json:"mesh_id"`
-	MeshVersionID       string                `json:"mesh_version_id"`
-	Agents              []*AgentVersionInfo   `json:"agents"`
-	Inputs              []*InputInfo          `json:"inputs"`
-	Links               []*LinkInfo           `json:"links"`
-	ModelSelectionRules []*ModelSelectionRule `json:"model_selection_rules"`
+	MeshID              string                    `json:"mesh_id"`
+	MeshName            string                    `json:"mesh_name"`
+	MeshDescription     optional.Optional[string] `json:"mesh_description"`
+	MeshVersionID       string                    `json:"mesh_version_id"`
+	VersionOrdinal      int                       `json:"version_ordinal"`
+	ModelSetID          string                    `json:"model_set_id"`
+	Agents              []*AgentVersionInfo       `json:"agents"`
+	Inputs              []*InputInfo              `json:"inputs"`
+	Links               []*LinkInfo               `json:"links"`
+	ModelSelectionRules []*ModelSelectionRule     `json:"model_selection_rules"`
 }
 
 type AgentVersionInfo struct {
 	AgentVersionID     string                          `json:"agent_version_id"`
+	AgentID            string                          `json:"agent_id"`
+	Name               string                          `json:"name"`
+	Description        optional.Optional[string]       `json:"description"`
+	Ordinal            int                             `json:"ordinal"`
+	Label              optional.Optional[string]       `json:"label"`
 	Identity           string                          `json:"identity"`
 	TaskInstructions   string                          `json:"task_instructions"`
 	Tags               map[string]string               `json:"tags"`
@@ -328,6 +337,8 @@ type InputInfo struct {
 	Name        string                 `json:"name"`
 	Responses   []*ResponseMessageType `json:"responses"`
 	TargetAgent string                 `json:"target_agent"`
+	// TargetAgentID is the agent whose version TargetAgent is.
+	TargetAgentID string `json:"target_agent_id"`
 }
 
 type LinkInfo struct {
@@ -338,9 +349,14 @@ type LinkInfo struct {
 	TargetAgent      string                 `json:"target_agent"`
 	TransfersControl bool                   `json:"transfers_control"`
 	Responses        []*ResponseMessageType `json:"responses"`
+	// SourceAgentID and TargetAgentID are the agents whose versions
+	// SourceAgent and TargetAgent are.
+	SourceAgentID string `json:"source_agent_id"`
+	TargetAgentID string `json:"target_agent_id"`
 }
 
 type ResponseMessageType struct {
+	ID          string          `json:"id"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	MessageType json.RawMessage `json:"message_type"`
@@ -395,103 +411,6 @@ type WebhookInfo struct {
 
 type ErrorInfo struct {
 	Message string `json:"message"`
-}
-
-// The trace responses carry only the IDs the mesh passes back. Each ID is
-// the cloud's encoded form, and the mesh never decodes it: the cloud encrypts
-// IDs with its own key.
-
-// TraceRequestInfo is the response to POST /trace/requests.
-type TraceRequestInfo struct {
-	ID string `json:"id"`
-}
-
-// TraceHopInfo is the response to POST /trace/hops and /trace/hops/root.
-type TraceHopInfo struct {
-	ID string `json:"id"`
-}
-
-// TraceHopCheckpointInfo is the response to GET /trace/hop_checkpoints.
-type TraceHopCheckpointInfo struct {
-	HopID string `json:"hop_id"`
-}
-
-// TraceMessageInfo is the response to POST /trace/messages.
-type TraceMessageInfo struct {
-	ID string `json:"id"`
-}
-
-// Request bodies for each POST endpoint.
-
-// StartTraceRequest is the body for POST /trace/start.
-type StartTraceRequest struct {
-	ConversationID string `json:"conversation_id"`
-	MeshVersionID  string `json:"mesh_version_id"`
-}
-
-// CreateTraceRequestRequest is the body for POST /trace/requests.
-type CreateTraceRequestRequest struct {
-	ConversationID        string `json:"conversation_id"`
-	ConversationRequestID string `json:"conversation_request_id"`
-}
-
-// SetTraceRequestStatusRequest is the body for POST /trace/requests/status.
-// StatusData is the final output of a cancelled or failed request, as JSON.
-type SetTraceRequestStatusRequest struct {
-	ConversationRequestID string          `json:"conversation_request_id"`
-	Status                string          `json:"status"`
-	StatusData            json.RawMessage `json:"status_data,omitempty"`
-}
-
-// CreateRootHopRequest is the body for POST /trace/hops/root.
-type CreateRootHopRequest struct {
-	TraceRequestID string `json:"trace_request_id"`
-	LinkID         string `json:"link_id"`
-	ActionID       string `json:"action_id"`
-}
-
-// CreateTraceHopRequest is the body for POST /trace/hops.
-type CreateTraceHopRequest struct {
-	ParentHopID           string `json:"parent_hop_id"`
-	ConversationRequestID string `json:"conversation_request_id"`
-	LinkID                string `json:"link_id"`
-	ActionID              string `json:"action_id"`
-}
-
-// CreateTraceHopCheckpointRequest is the body for POST /trace/hop_checkpoints.
-type CreateTraceHopCheckpointRequest struct {
-	HopID        string `json:"hop_id"`
-	CheckpointID string `json:"checkpoint_id"`
-}
-
-// CreateTraceMessageRequest is the body for POST /trace/messages.
-type CreateTraceMessageRequest struct {
-	HopID        string                    `json:"hop_id"`
-	MessageRole  string                    `json:"message_role"`
-	MessageParts json.RawMessage           `json:"message_parts"`
-	IsError      bool                      `json:"is_error"`
-	ErrorMessage optional.Optional[string] `json:"error_message"`
-}
-
-// CreateModelTraceRequest is the body for POST /trace/models.
-type CreateModelTraceRequest struct {
-	TraceMessageID   string                    `json:"trace_message_id"`
-	ProviderType     string                    `json:"provider_type"`
-	TimeStart        time.Time                 `json:"time_start"`
-	TimeEnd          time.Time                 `json:"time_end"`
-	TokensIn         optional.Optional[int]    `json:"tokens_in"`
-	TokensOut        optional.Optional[int]    `json:"tokens_out"`
-	ModelName        optional.Optional[string] `json:"model_name"`
-	Config           json.RawMessage           `json:"config,omitempty"`
-	Usage            json.RawMessage           `json:"usage,omitempty"`
-	TokensTotal      *int                      `json:"tokens_total,omitempty"`
-	TokensUncachedIn *int                      `json:"tokens_uncached_in,omitempty"`
-	TokensCacheRead  *int                      `json:"tokens_cache_read,omitempty"`
-	TokensCacheWrite *int                      `json:"tokens_cache_write,omitempty"`
-	TokensReasoning  *int                      `json:"tokens_reasoning,omitempty"`
-	CostTotal        *float64                  `json:"cost_total,omitempty"`
-	Metadata         json.RawMessage           `json:"metadata,omitempty"`
-	CostBreakdown    json.RawMessage           `json:"cost_breakdown,omitempty"`
 }
 
 // MemoryStoreInfo is one memory store of a mesh, as the cloud returns it. The

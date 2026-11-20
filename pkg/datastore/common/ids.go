@@ -16,7 +16,11 @@ import (
 
 type EntityID[T any] int64
 
-func (id EntityID[T]) ExternalRepresentation() string {
+// An EncodedID is an EntityID[T] as it is shown outside the database: the
+// prefix registered for T, then the ID, encrypted.
+type EncodedID[T any] string
+
+func (id EntityID[T]) Encode() EncodedID[T] {
 	var block [16]byte
 	binary.BigEndian.PutUint64(block[:], uint64(id))
 
@@ -28,7 +32,11 @@ func (id EntityID[T]) ExternalRepresentation() string {
 	if !ok {
 		panic(fmt.Sprintf("type %s is not registered", reflect.TypeFor[T]().String()))
 	}
-	return prefix.(string) + "_" + encoded
+	return EncodedID[T](prefix.(string) + "_" + encoded)
+}
+
+func (id EntityID[T]) ExternalRepresentation() string {
+	return string(id.Encode())
 }
 
 func (id *EntityID[T]) UnmarshalGQL(v interface{}) error {
@@ -49,32 +57,42 @@ func (id EntityID[T]) MarshalGQL(w io.Writer) {
 	fmt.Fprintf(w, "%q", id.ExternalRepresentation())
 }
 
+func (id EncodedID[T]) Decode() (EntityID[T], error) {
+	return ParseID[T](string(id))
+}
+
+func (id *EncodedID[T]) UnmarshalGQL(v interface{}) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("entity id must be a string")
+	}
+
+	encoded, err := ParseEncodedID[T](s)
+	if err != nil {
+		return err
+	}
+	*id = encoded
+	return nil
+}
+
+func (id EncodedID[T]) MarshalGQL(w io.Writer) {
+	fmt.Fprintf(w, "%q", string(id))
+}
+
+// ParseEncodedID checks that encoded has the prefix registered for T and the
+// length of an encoded ID. It doesn't decode the ID, so it accepts an ID
+// encoded with another key.
+func ParseEncodedID[T any](encoded string) (EncodedID[T], error) {
+	if _, err := encryptedIDOf[T](encoded); err != nil {
+		return "", err
+	}
+	return EncodedID[T](encoded), nil
+}
+
 func ParseID[T any](externalRepr string) (EntityID[T], error) {
-	expectedPrefix, ok := idPrefixesByType.Load(reflect.TypeFor[T]())
-	if !ok {
-		return 0, errors.Enhanced(
-			fmt.Errorf("type %s is not registered", reflect.TypeFor[T]().String()),
-		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
-	}
-
-	prefix, encoded, ok := strings.Cut(externalRepr, "_")
-	if !ok {
-		return 0, errors.Enhanced(
-			fmt.Errorf("invalid id: missing prefix"),
-		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
-	}
-
-	if prefix != expectedPrefix {
-		return 0, errors.Enhanced(
-			fmt.Errorf("expected an id with prefix %v, but got an id with prefix %s", expectedPrefix, prefix),
-		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
-	}
-
-	encrypted := base58.Decode(encoded)
-	if len(encrypted) != 18 {
-		return 0, errors.Enhanced(
-			fmt.Errorf("invalid id: incorrect length"),
-		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	encrypted, err := encryptedIDOf[T](externalRepr)
+	if err != nil {
+		return 0, err
 	}
 
 	// Flags are currently not used and reserved for future use
@@ -84,9 +102,8 @@ func ParseID[T any](externalRepr string) (EntityID[T], error) {
 	var block [16]byte
 	idCipher.Decrypt(block[:], encrypted[2:])
 
-	// ExternalRepresentation leaves the last 8 bytes of the block zero. Any
-	// other value means the id was encrypted with a different key, or was
-	// changed.
+	// Encode leaves the last 8 bytes of the block zero. Any other value means
+	// the id was encrypted with a different key, or was changed.
 	if binary.BigEndian.Uint64(block[8:]) != 0 {
 		return 0, errors.Enhanced(
 			fmt.Errorf("invalid id: wrong key or corrupted"),
@@ -94,6 +111,38 @@ func ParseID[T any](externalRepr string) (EntityID[T], error) {
 	}
 
 	return (EntityID[T])(binary.BigEndian.Uint64(block[:])), nil
+}
+
+// encryptedIDOf returns the encrypted bytes of an encoded ID of a T, after
+// checking its prefix and length.
+func encryptedIDOf[T any](encoded string) ([]byte, error) {
+	expectedPrefix, ok := idPrefixesByType.Load(reflect.TypeFor[T]())
+	if !ok {
+		return nil, errors.Enhanced(
+			fmt.Errorf("type %s is not registered", reflect.TypeFor[T]().String()),
+		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	}
+
+	prefix, rest, ok := strings.Cut(encoded, "_")
+	if !ok {
+		return nil, errors.Enhanced(
+			fmt.Errorf("invalid id: missing prefix"),
+		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	}
+
+	if prefix != expectedPrefix {
+		return nil, errors.Enhanced(
+			fmt.Errorf("expected an id with prefix %v, but got an id with prefix %s", expectedPrefix, prefix),
+		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	}
+
+	encrypted := base58.Decode(rest)
+	if len(encrypted) != 18 {
+		return nil, errors.Enhanced(
+			fmt.Errorf("invalid id: incorrect length"),
+		).WithCategory(errors.ErrorCategoryValidation).WithUserMessage("invalid id")
+	}
+	return encrypted, nil
 }
 
 var defaultIdKey [16]byte = [16]byte{

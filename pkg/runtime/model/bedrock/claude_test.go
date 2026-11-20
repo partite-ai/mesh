@@ -149,14 +149,15 @@ func TestAClaudeApplicationProfileIsSentByEscapedARNAndPricedByTheBaseModel(t *t
 		t.Fatal(err)
 	}
 	trace.AgentError(ctx, nil, nil)
+	record := recorder.LastModelTrace()
 	if want := url.QueryEscape(claudeProfileARN); !strings.Contains(seen.escapedPath, want) {
 		t.Errorf("path = %q, want it to contain %q", seen.escapedPath, want)
 	}
-	if recorder.Record == nil {
+	if record == nil {
 		t.Fatal("no usage record")
 	}
 	var metadata model.ResponseMetadata
-	if err := json.Unmarshal(recorder.Record.Metadata.Value(), &metadata); err != nil {
+	if err := json.Unmarshal(record.Metadata.Value(), &metadata); err != nil {
 		t.Fatal(err)
 	}
 	if metadata.RequestedModel != claudeProfileARN {

@@ -14,6 +14,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh/inmemory"
@@ -28,16 +29,19 @@ type meshBuildCounter struct {
 	builds atomic.Int32
 }
 
-func (c *meshBuildCounter) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
-	c.builds.Add(1)
-	return meshID.Value(), nil, "v1", nil
+func (c *meshBuildCounter) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
+	return &meshgraph.Graph{MeshID: meshID.Value(), VersionID: "v1"}, nil
 }
 
 func (c *meshBuildCounter) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
 	return meshID.Value(), "v1", nil
 }
 
-func (c *meshBuildCounter) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+func (c *meshBuildCounter) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
+	return &meshgraph.Graph{VersionID: meshVersionID}, nil
+}
+
+func (c *meshBuildCounter) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 	c.builds.Add(1)
 	return nil, nil
 }

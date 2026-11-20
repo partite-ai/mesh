@@ -96,7 +96,7 @@ func (api *WebhooksAPI) handleWebhookDestinationByID(w http.ResponseWriter, r *h
 		var convo conversation.Conversation
 
 		requestID, err := executor(ctx, func(ctx context.Context, meshID optional.Optional[mesh.ID], meshVersionLabel optional.Optional[string], inputName string, routeID optional.Optional[mesh.RouteID]) (conversation.RequestID, error) {
-			resolvedMeshID, mesh, meshVersionID, err := api.meshProvider.GetMesh(ctx, meshID, optional.Optional[int]{}, meshVersionLabel, routeID)
+			graph, err := api.meshProvider.GetMesh(ctx, meshID, optional.Optional[int]{}, meshVersionLabel, routeID)
 			if errors.Is(err, sql.ErrNoRows) {
 				return "", errors.Enhanced(err).WithCategory(errors.ErrorCategoryNotFound)
 			}
@@ -105,14 +105,20 @@ func (api *WebhooksAPI) handleWebhookDestinationByID(w http.ResponseWriter, r *h
 				return "", err
 			}
 
-			convo, err = api.convoStore.NewConversation(ctx, resolvedMeshID, meshVersionID)
+			m, err := api.meshProvider.BuildMesh(graph)
+			if err != nil {
+				log.Error(ctx, "Failed to build mesh", "error", err)
+				return "", err
+			}
+
+			convo, err = api.convoStore.NewConversation(ctx, graph.MeshID, graph.VersionID)
 			if err != nil {
 				log.LogAttrs(ctx, slog.LevelError, "error creating conversation", slog.Any("error", err))
 				return "", err
 			}
-			trace.Start(ctx, convo.ID(), string(meshVersionID))
+			trace.Start(ctx, convo.ID(), graph.BuildSnapshot())
 
-			requestID, err := mesh.Request(ctx, convo, inputName, bodyM)
+			requestID, err := m.Request(ctx, convo, inputName, bodyM)
 			if err != nil {
 				log.LogAttrs(ctx, slog.LevelError, "error sending request to mesh", slog.Any("error", err))
 				return "", err

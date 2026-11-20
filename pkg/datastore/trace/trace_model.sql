@@ -37,8 +37,11 @@ VALUES (
     :cost_total,
     :metadata,
     :cost_breakdown,
-    NOW()
+    :created_at
 ) RETURNING *;
+
+-- name: FindByID
+SELECT * FROM trace_model WHERE id = :id;
 
 -- name: FindByTraceMessageID
 SELECT 

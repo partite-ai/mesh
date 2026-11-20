@@ -43,6 +43,8 @@ type requestInfo struct {
 	Query  url.Values
 	Header http.Header
 	Target any
+	// Timeout bounds a Post in place of requestTimeout, when it is set.
+	Timeout time.Duration
 }
 
 func (ri requestInfo) toURL(base *url.URL) string {
@@ -144,7 +146,11 @@ func (b downloadBody) Close() error {
 }
 
 func (c *remoteStoreClient) Post(ctx context.Context, r requestInfo, body any) error {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	timeout := requestTimeout
+	if r.Timeout > 0 {
+		timeout = r.Timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var bodyContent io.Reader
 	if body != nil {

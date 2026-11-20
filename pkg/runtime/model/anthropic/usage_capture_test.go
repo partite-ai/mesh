@@ -37,17 +37,18 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 				t.Fatal("expected refusal/stream error")
 			}
 			trace.AgentError(ctx, parts, err)
-			if recorder.Record == nil || recorder.Record.TokensIn.Value() != 160 || recorder.PricingCalls != 1 {
-				t.Fatalf("usage lost on refused/interrupted stream: %#v", recorder.Record)
+			record := recorder.LastModelTrace()
+			if record == nil || record.TokensIn.Value() != 160 || recorder.PricingCalls != 1 {
+				t.Fatalf("usage lost on refused/interrupted stream: %#v", record)
 			}
 			var metadata model.ResponseMetadata
-			if err := json.Unmarshal(recorder.Record.Metadata.Value(), &metadata); err != nil {
+			if err := json.Unmarshal(record.Metadata.Value(), &metadata); err != nil {
 				t.Fatal(err)
 			}
 			if metadata.RequestedModel != "m" {
 				t.Fatalf("RequestedModel = %q, want m", metadata.RequestedModel)
 			}
-			if metadata.UsageComplete == partial || (partial && recorder.Record.TokensOut.HasValue()) || (!partial && recorder.Record.TokensOut.Value() != 30) {
+			if metadata.UsageComplete == partial || (partial && record.TokensOut.HasValue()) || (!partial && record.TokensOut.Value() != 30) {
 				t.Fatal("stream finality lost")
 			}
 		})

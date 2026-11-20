@@ -67,10 +67,10 @@ func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, para
 	}))
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(params.MeshID))
+	sqlText__ += vars__.CreatePlaceholder("mesh_id", params.MeshID)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.EntityIDValuer(params.MeshVersionID))
+	sqlText__ += vars__.CreatePlaceholder("mesh_version_id", params.MeshVersionID)
 	sqlText__ += " "
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("mesh_version_ordinal", params.MeshVersionOrdinal)
@@ -100,14 +100,6 @@ func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, para
 	})
 
 	cvt__2 := converters.OptionalScanner(&result__.Description, func(dst__ *string) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
-	cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
-	cvt__4 := converters.EntityIDScanner(&result__.MeshVersionID, func(dst__ *int64) sql.Scanner {
 		return basicScanner{dest: dst__}
 	})
 
@@ -141,10 +133,10 @@ func (q *generatedTraceSnapshotQueries) CreateSnapshot(ctx context.Context, para
 					targets__[i__] = cvt__2
 
 				case "mesh_id":
-					targets__[i__] = cvt__3
+					targets__[i__] = &result__.MeshID
 
 				case "mesh_version_id":
-					targets__[i__] = cvt__4
+					targets__[i__] = &result__.MeshVersionID
 
 				case "mesh_version_ordinal":
 					targets__[i__] = &result__.MeshVersionOrdinal
@@ -216,14 +208,6 @@ func (q *generatedTraceSnapshotQueries) GetByID(ctx context.Context, id TraceSna
 		return basicScanner{dest: dst__}
 	})
 
-	cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
-	cvt__4 := converters.EntityIDScanner(&result__.MeshVersionID, func(dst__ *int64) sql.Scanner {
-		return basicScanner{dest: dst__}
-	})
-
 	cvt__6 := converters.JSONScanner(&result__.MeshConfig)
 
 	var targets__ []any
@@ -254,10 +238,10 @@ func (q *generatedTraceSnapshotQueries) GetByID(ctx context.Context, id TraceSna
 					targets__[i__] = cvt__2
 
 				case "mesh_id":
-					targets__[i__] = cvt__3
+					targets__[i__] = &result__.MeshID
 
 				case "mesh_version_id":
-					targets__[i__] = cvt__4
+					targets__[i__] = &result__.MeshVersionID
 
 				case "mesh_version_ordinal":
 					targets__[i__] = &result__.MeshVersionOrdinal

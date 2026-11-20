@@ -64,7 +64,13 @@ func (q *generatedTraceQueries) CreateTrace(ctx context.Context, params *TraceCr
 	sqlText__ += ", "
 	sqlText__ += vars__.CreatePlaceholder("snapshot_id", converters.EntityIDValuer(params.SnapshotID))
 	sqlText__ += " "
-	sqlText__ += ", NOW(), NOW()) RETURNING *; "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("created_at", params.CreatedAt)
+	sqlText__ += " "
+	sqlText__ += ", "
+	sqlText__ += vars__.CreatePlaceholder("created_at", params.CreatedAt)
+	sqlText__ += " "
+	sqlText__ += ") RETURNING *; "
 
 	var result__ Trace
 
@@ -197,7 +203,7 @@ func (q *generatedTraceQueries) DeleteTrace(ctx context.Context, traceID TraceID
 
 }
 
-func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (common.PagedRowSet[Trace, string], error) {
+func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.EncodedMeshID], meshVersionID optional.Optional[configuration.EncodedMeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (common.PagedRowSet[Trace, string], error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -267,8 +273,8 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 			needPrefix__ = true
 			sqlText__ += "trace.snapshot_id IN ( "
 			sqlText__ += "SELECT id FROM trace_snapshot WHERE mesh_id = "
-			sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.OptionalValuer(meshID, func(src__ configuration.MeshID) driver.Valuer {
-				return converters.EntityIDValuer(src__)
+			sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.OptionalValuer(meshID, func(src__ configuration.EncodedMeshID) driver.Valuer {
+				return basicValuer{src: src__}
 			}))
 			sqlText__ += " "
 			sqlText__ += ") "
@@ -281,8 +287,8 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 			needPrefix__ = true
 			sqlText__ += "trace.snapshot_id IN ( "
 			sqlText__ += "SELECT id FROM trace_snapshot WHERE mesh_version_id = "
-			sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.OptionalValuer(meshVersionID, func(src__ configuration.MeshVersionID) driver.Valuer {
-				return converters.EntityIDValuer(src__)
+			sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.OptionalValuer(meshVersionID, func(src__ configuration.EncodedMeshVersionID) driver.Valuer {
+				return basicValuer{src: src__}
 			}))
 			sqlText__ += " "
 			sqlText__ += ") "
@@ -424,7 +430,7 @@ func (q *generatedTraceQueries) FindAllTraces(ctx context.Context, page *common.
 
 }
 
-func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (int, error) {
+func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.EncodedMeshID], meshVersionID optional.Optional[configuration.EncodedMeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (int, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -466,8 +472,8 @@ func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query op
 			needPrefix__ = true
 			sqlText__ += "trace.snapshot_id IN ( "
 			sqlText__ += "SELECT id FROM trace_snapshot WHERE mesh_id = "
-			sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.OptionalValuer(meshID, func(src__ configuration.MeshID) driver.Valuer {
-				return converters.EntityIDValuer(src__)
+			sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.OptionalValuer(meshID, func(src__ configuration.EncodedMeshID) driver.Valuer {
+				return basicValuer{src: src__}
 			}))
 			sqlText__ += " "
 			sqlText__ += ") "
@@ -480,8 +486,8 @@ func (q *generatedTraceQueries) FindAllTracesCount(ctx context.Context, query op
 			needPrefix__ = true
 			sqlText__ += "trace.snapshot_id IN ( "
 			sqlText__ += "SELECT id FROM trace_snapshot WHERE mesh_version_id = "
-			sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.OptionalValuer(meshVersionID, func(src__ configuration.MeshVersionID) driver.Valuer {
-				return converters.EntityIDValuer(src__)
+			sqlText__ += vars__.CreatePlaceholder("mesh_version_id", converters.OptionalValuer(meshVersionID, func(src__ configuration.EncodedMeshVersionID) driver.Valuer {
+				return basicValuer{src: src__}
 			}))
 			sqlText__ += " "
 			sqlText__ += ") "

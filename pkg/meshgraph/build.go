@@ -129,8 +129,8 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 		}
 	}
 
-	agentNodeBuilders := make(map[string]*mesh.AgentNodeBuilder)
-	addAgentVersion := func(agentVersionID string) (*mesh.AgentNodeBuilder, error) {
+	agentNodeBuilders := make(map[configuration.EncodedAgentVersionID]*mesh.AgentNodeBuilder)
+	addAgentVersion := func(agentVersionID configuration.EncodedAgentVersionID) (*mesh.AgentNodeBuilder, error) {
 		if nb, ok := agentNodeBuilders[agentVersionID]; ok {
 			return nb, nil
 		}
@@ -142,7 +142,7 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 		selectors := make([]mcp.ConnectionToolSelector, 0, len(av.McpConnections))
 		for _, connection := range av.McpConnections {
 			selectors = append(selectors, &mcpConnectionToolSelector{connection: connection})
-			connectionNames[connection.ID] = connection.Name
+			connectionNames[string(connection.ID)] = connection.Name
 		}
 		sources := []boundary.ContextSource{
 			mcp.NewAgentToolsProvider(b.mcpGateway, selectors, connectionNames),
@@ -164,7 +164,7 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 			for _, profile := range av.MemoryProfiles {
 				profileNames[string(profile.ID)] = profile.Name
 			}
-			sources = append(sources, b.memoryProvider.AgentContextProvider(graph.MeshID, av.MemoryProfiles))
+			sources = append(sources, b.memoryProvider.AgentContextProvider(string(graph.MeshID), av.MemoryProfiles))
 		}
 
 		if len(av.Tasks) > 0 {
@@ -178,8 +178,8 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 			return nil, fmt.Errorf("agent version %s has two skills named %q", av.ID, name)
 		}
 		if len(av.Skills) > 0 {
-			skillsByAgent[av.ID] = av.Skills
-			sources = append(sources, skill.NewContextProvider(av.ID, av.Skills))
+			skillsByAgent[string(av.ID)] = av.Skills
+			sources = append(sources, skill.NewContextProvider(string(av.ID), av.Skills))
 		}
 
 		nb := builder.AddAgentNode(fmt.Sprintf("agent_version:%s", av.ID), av.InputMessageType, av.Identity, av.TaskInstructions, av.Tags, av.ModelComplexity, scope.ContextProvider(toolDescribers, append(sources, b.mcpGateway.ResourceReadTool())...))
@@ -197,8 +197,9 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 		if len(input.Responses) == 0 {
 			return nil, fmt.Errorf("mesh input %q has no responses", input.Name)
 		}
-		ib := builder.AddInput(fmt.Sprintf("input:%s", input.ID), input.Name, nb, input.Responses[0])
-		for _, response := range input.Responses[1:] {
+		responses := responseDescriptionsOf(input.Responses)
+		ib := builder.AddInput(fmt.Sprintf("input:%s", input.ID), input.Name, nb, responses[0])
+		for _, response := range responses[1:] {
 			ib.AddResponse(response.Name, response)
 		}
 	}
@@ -219,8 +220,9 @@ func (b *Builder) Build(graph *Graph, scope *boundary.ConversationScope) (*mesh.
 		if len(link.Responses) == 0 {
 			return nil, fmt.Errorf("link %s does not have any responses", link.ID)
 		}
-		rlb := from.AddResponseLink(fmt.Sprintf("link:%s", link.ID), link.Name, link.Description, to, link.Responses[0])
-		for _, response := range link.Responses[1:] {
+		responses := responseDescriptionsOf(link.Responses)
+		rlb := from.AddResponseLink(fmt.Sprintf("link:%s", link.ID), link.Name, link.Description, to, responses[0])
+		for _, response := range responses[1:] {
 			rlb.AddResponse(response.Name, response)
 		}
 	}
@@ -258,7 +260,7 @@ type mcpConnectionToolSelector struct {
 }
 
 func (s *mcpConnectionToolSelector) ConnectionID() string {
-	return s.connection.ID
+	return string(s.connection.ID)
 }
 
 func (s *mcpConnectionToolSelector) SelectTools(tools []*mcp.ToolDefinition) []*mcp.ToolDefinition {
@@ -292,4 +294,12 @@ func (s *mcpConnectionToolSelector) SelectTools(tools []*mcp.ToolDefinition) []*
 	default:
 		return nil
 	}
+}
+
+func responseDescriptionsOf[T any](responses []*Response[T]) []*mesh.ResponseDescription {
+	descriptions := make([]*mesh.ResponseDescription, 0, len(responses))
+	for _, response := range responses {
+		descriptions = append(descriptions, &mesh.ResponseDescription{Name: response.Name, Description: response.Description, MessageType: response.MessageType})
+	}
+	return descriptions
 }

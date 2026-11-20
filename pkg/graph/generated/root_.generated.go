@@ -11257,37 +11257,58 @@ scalar ApiKeyID
   @jsonSchema(schema: { type: "string" })
 scalar AgentID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedAgentID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar AgentVersionID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentVersionID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.AgentVersionID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedAgentVersionID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar MeshID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedMeshID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar MeshVersionID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshVersionID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshVersionID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedMeshVersionID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar InputID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.InputID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedInputID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar InputResponseID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputResponseID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.InputResponseID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedInputResponseID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar LinkID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedLinkID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar LinkStableID
@@ -11297,7 +11318,10 @@ scalar LinkStableID
   @jsonSchema(schema: { type: "string" })
 scalar LinkResponseID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponseID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponseID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedLinkResponseID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar McpConnectionID
@@ -11332,7 +11356,10 @@ scalar ModelProfileID
   @jsonSchema(schema: { type: "string" })
 scalar ModelSetID
   @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelSetID"
+    models: [
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.ModelSetID"
+      "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedModelSetID"
+    ]
   )
   @jsonSchema(schema: { type: "string" })
 scalar TraceID

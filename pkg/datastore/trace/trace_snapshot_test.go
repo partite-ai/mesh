@@ -21,8 +21,8 @@ func TestASnapshotIsWrittenOncePerHash(t *testing.T) {
 		return tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (*trace.TraceSnapshot, error) {
 			return queries.CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
 				Name:               "mesh",
-				MeshID:             1,
-				MeshVersionID:      1,
+				MeshID:             "mesh_1",
+				MeshVersionID:      "mshv_1",
 				MeshVersionOrdinal: 1,
 				MeshConfig:         json.RawMessage(`{}`),
 				Hash:               "same",

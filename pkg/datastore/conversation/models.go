@@ -29,22 +29,42 @@ type ConversationTaskID = common.EntityID[ConversationTask]
 type AssetID = common.EntityID[Asset]
 type BlobID = common.EntityID[Blob]
 
+type EncodedConversationID = common.EncodedID[Conversation]
+type EncodedConversationRequestID = common.EncodedID[ConversationRequest]
+type EncodedConversationRequestOutputID = common.EncodedID[ConversationRequestOutput]
+type EncodedConversationAttachmentID = common.EncodedID[ConversationAttachment]
+type EncodedConversationResourceID = common.EncodedID[ConversationResource]
+type EncodedCheckpointID = common.EncodedID[Checkpoint]
+type EncodedCheckpointActionID = common.EncodedID[CheckpointAction]
+type EncodedWorkItemID = common.EncodedID[WorkItem]
+type EncodedConversationTaskID = common.EncodedID[ConversationTask]
+type EncodedAssetID = common.EncodedID[Asset]
+type EncodedBlobID = common.EncodedID[Blob]
+
 // ConversationPendingDeleteID is internal only.
 type ConversationPendingDeleteID = common.EntityID[ConversationPendingDelete]
+
+type EncodedConversationPendingDeleteID = common.EncodedID[ConversationPendingDelete]
 
 // BoundaryDecisionID is internal only: a decision is looked up by its
 // DecisionID.
 type BoundaryDecisionID = common.EntityID[BoundaryDecision]
+
+type EncodedBoundaryDecisionID = common.EncodedID[BoundaryDecision]
 
 // NotificationChannelID is internal only. The type is never registered with
 // RegisterIDType, so ExternalRepresentation panics — a deliberate tripwire
 // against serializing it.
 type NotificationChannelID = common.EntityID[NotificationChannel]
 
+type EncodedNotificationChannelID = common.EncodedID[NotificationChannel]
+
 // NotificationChannelOutputID is the external id of an output on a
 // notification channel. The encoded value is the channel offset: ordered
 // and unique per channel, not a row id.
 type NotificationChannelOutputID = common.EntityID[NotificationChannelOutput]
+
+type EncodedNotificationChannelOutputID = common.EncodedID[NotificationChannelOutput]
 
 func init() {
 	common.RegisterIDType[Conversation]("rcnv")

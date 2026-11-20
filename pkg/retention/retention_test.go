@@ -446,6 +446,7 @@ func TestAddingToAnIdleConversationOrTraceKeepsIt(t *testing.T) {
 		_, err = tracedb.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &tracedb.TraceRequestCreateParams{
 			TraceID:               traced.ID,
 			ConversationRequestID: conversation.RequestID("again"),
+			CreatedAt:             time.Now(),
 		})
 		return err
 	})
@@ -627,8 +628,8 @@ func createTrace(t *testing.T, db *tx.DB, c *convdb.Conversation, snapshotHash s
 	inTx(t, db, func(ctx context.Context) error {
 		snapshot, err := tracedb.NewTraceSnapshotQueries(db).CreateSnapshot(ctx, &tracedb.TraceSnapshotCreateParams{
 			Name:          "mesh",
-			MeshID:        configuration.MeshID(1),
-			MeshVersionID: configuration.MeshVersionID(1),
+			MeshID:        configuration.MeshID(1).Encode(),
+			MeshVersionID: configuration.MeshVersionID(1).Encode(),
 			MeshConfig:    []byte("{}"),
 			Hash:          snapshotHash,
 		})
@@ -638,6 +639,7 @@ func createTrace(t *testing.T, db *tx.DB, c *convdb.Conversation, snapshotHash s
 		created, err = tracedb.NewTraceQueries(db).CreateTrace(ctx, &tracedb.TraceCreateParams{
 			ConversationID: c.ID.ExternalRepresentation(),
 			SnapshotID:     snapshot.ID,
+			CreatedAt:      time.Now(),
 		})
 		if err != nil {
 			return err
@@ -645,6 +647,7 @@ func createTrace(t *testing.T, db *tx.DB, c *convdb.Conversation, snapshotHash s
 		request, err := tracedb.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &tracedb.TraceRequestCreateParams{
 			TraceID:               created.ID,
 			ConversationRequestID: conversation.RequestID("request"),
+			CreatedAt:             time.Now(),
 		})
 		if err != nil {
 			return err

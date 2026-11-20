@@ -14,7 +14,7 @@ type countingProvider struct {
 	startedTraces int
 }
 
-func (p *countingProvider) startTrace(ctx context.Context, conversationID string, meshVersionID string) error {
+func (p *countingProvider) startTrace(ctx context.Context, conversationID string, snapshot *MeshSnapshot) error {
 	p.startedTraces++
 	return nil
 }
@@ -32,7 +32,7 @@ func TestForConversationKeepsTheProviderOnlyForATracedConversation(t *testing.T)
 		ctx := WithProvider(t.Context(), provider)
 
 		ctx = ForConversation(ctx, fakeConversation{tracingEnabled: tracingEnabled})
-		Start(ctx, "conv", "version")
+		Start(ctx, "conv", &MeshSnapshot{})
 
 		want := 0
 		if tracingEnabled {

@@ -33,8 +33,9 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 		t.Fatal("expected truncated-answer error")
 	}
 	trace.AgentError(ctx, parts, err)
-	if recorder.Record == nil || recorder.Record.TokensIn.Value() != 160 || recorder.Record.TokensOut.Value() != 30 || recorder.Record.TokensTotal.Value() != 190 || recorder.PricingCalls != 1 {
-		t.Fatalf("Gemini usage lost before candidate parsing: %#v", recorder.Record)
+	record := recorder.LastModelTrace()
+	if record == nil || record.TokensIn.Value() != 160 || record.TokensOut.Value() != 30 || record.TokensTotal.Value() != 190 || recorder.PricingCalls != 1 {
+		t.Fatalf("Gemini usage lost before candidate parsing: %#v", record)
 	}
 }
 

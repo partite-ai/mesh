@@ -292,11 +292,10 @@ func (c *liveCall) send(request *model.Request) ([]model.ModelResponsePart, mode
 }
 
 // try makes one request, logs the response, and returns the parts and the
-// usage of the response, or the error of the request. It clears the recorder
-// first, so the usage is the usage of this request only.
+// usage of the response, or the error of the request. The request is traced
+// on a new trace, so the usage is the usage of this request only.
 func (c *liveCall) try(request *model.Request) ([]model.ModelResponsePart, model.Usage, error) {
 	c.t.Helper()
-	c.recorder.Record = nil
 	ctx := c.recorder.Context(context.Background())
 	parts, err := c.model.HandleRequest(ctx, request)
 	if err != nil {
@@ -305,9 +304,9 @@ func (c *liveCall) try(request *model.Request) ([]model.ModelResponsePart, model
 	}
 	trace.AgentEnd(ctx, parts)
 	var usage model.Usage
-	if c.recorder.Record != nil && c.recorder.Record.Metadata.HasValue() {
+	if record := c.recorder.LastModelTrace(); record != nil && record.Metadata.HasValue() {
 		var metadata model.ResponseMetadata
-		if err := json.Unmarshal(c.recorder.Record.Metadata.Value(), &metadata); err != nil {
+		if err := json.Unmarshal(record.Metadata.Value(), &metadata); err != nil {
 			c.t.Fatalf("read response metadata: %v", err)
 		}
 		usage = metadata.Usage

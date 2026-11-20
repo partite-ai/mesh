@@ -24,8 +24,9 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 		t.Fatal("expected tool parse error")
 	}
 	trace.AgentError(ctx, parts, err)
-	if recorder.Record == nil || recorder.Record.TokensIn.Value() != 160 || recorder.Record.TokensTotal.Value() != 190 || recorder.PricingCalls != 1 {
-		t.Fatalf("usage lost before malformed tool: %#v calls=%d", recorder.Record, recorder.PricingCalls)
+	record := recorder.LastModelTrace()
+	if record == nil || record.TokensIn.Value() != 160 || record.TokensTotal.Value() != 190 || recorder.PricingCalls != 1 {
+		t.Fatalf("usage lost before malformed tool: %#v calls=%d", record, recorder.PricingCalls)
 	}
 }
 

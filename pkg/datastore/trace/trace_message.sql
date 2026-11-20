@@ -12,9 +12,12 @@ VALUES (
     :message_role,
     :message_parts,
     :is_error,
-    :error_message, 
-    NOW()
+    :error_message,
+    :created_at
 ) RETURNING *;
+
+-- name: FindByID
+SELECT * FROM trace_message WHERE id = :id;
 
 -- name: FindByHopID
 SELECT 

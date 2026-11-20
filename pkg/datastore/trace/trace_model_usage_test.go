@@ -20,20 +20,20 @@ func TestTraceModelUsageRoundTrip(t *testing.T) {
 	db := setup(t)
 	ids := createTraces(t, db, 1, 1, 1)
 	_, err := tx.DoTx(t.Context(), db, nil, func(ctx context.Context) (struct{}, error) {
-		request, err := trace.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: ids[0], ConversationRequestID: "usage"})
+		request, err := trace.NewTraceRequestQueries(db).CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{TraceID: ids[0], ConversationRequestID: "usage", CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		hop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "link", ActionID: "action"})
+		hop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "link", ActionID: "action", CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		message, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: hop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap()})
+		message, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: hop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap(), CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
 		raw := json.RawMessage(`{ "version": 1, "extra": true }`)
-		params := &trace.TraceModelCreateParams{TraceMessageID: message.ID, ProviderType: configuration.ModelProviderType(1), TimeStart: time.Now(), TimeEnd: time.Now(), TokensIn: optional.Of(160), TokensOut: optional.Of(30), TokensTotal: optional.Of(190), TokensUncachedIn: optional.Of(100), TokensCacheRead: optional.Of(40), TokensCacheWrite: optional.Of(20), TokensReasoning: optional.Of(10), CostTotal: optional.Of(0.0), Metadata: optional.Of(raw), CostBreakdown: optional.Of(json.RawMessage(`null`))}
+		params := &trace.TraceModelCreateParams{TraceMessageID: message.ID, ProviderType: configuration.ModelProviderType(1), TimeStart: time.Now(), TimeEnd: time.Now(), TokensIn: optional.Of(160), TokensOut: optional.Of(30), TokensTotal: optional.Of(190), TokensUncachedIn: optional.Of(100), TokensCacheRead: optional.Of(40), TokensCacheWrite: optional.Of(20), TokensReasoning: optional.Of(10), CostTotal: optional.Of(0.0), Metadata: optional.Of(raw), CostBreakdown: optional.Of(json.RawMessage(`null`)), CreatedAt: time.Now()}
 		q := trace.NewTraceModelQueries(db)
 		if _, err := q.CreateTraceModel(ctx, params); err != nil {
 			return struct{}{}, err
@@ -45,11 +45,11 @@ func TestTraceModelUsageRoundTrip(t *testing.T) {
 		if !got.TokensTotal.HasValue() || got.TokensTotal.Value() != 190 || got.TokensUncachedIn.Value() != 100 || got.TokensCacheRead.Value() != 40 || got.TokensCacheWrite.Value() != 20 || got.TokensReasoning.Value() != 10 || !got.CostTotal.HasValue() || got.CostTotal.Value() != 0 || string(got.Metadata.Value()) != string(raw) || !got.CostBreakdown.HasValue() || string(got.CostBreakdown.Value()) != "null" {
 			t.Fatalf("nullable fields failed round-trip: %#v", got)
 		}
-		oldMessage, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: hop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap()})
+		oldMessage, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: hop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap(), CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		if _, err := q.CreateTraceModel(ctx, &trace.TraceModelCreateParams{TraceMessageID: oldMessage.ID, TimeStart: time.Now(), TimeEnd: time.Now()}); err != nil {
+		if _, err := q.CreateTraceModel(ctx, &trace.TraceModelCreateParams{TraceMessageID: oldMessage.ID, TimeStart: time.Now(), TimeEnd: time.Now(), CreatedAt: time.Now()}); err != nil {
 			return struct{}{}, err
 		}
 		old, err := q.FindByTraceMessageID(ctx, oldMessage.ID)
@@ -59,15 +59,15 @@ func TestTraceModelUsageRoundTrip(t *testing.T) {
 		if old.TokensTotal.HasValue() || old.CostTotal.HasValue() || old.Metadata.HasValue() || old.CostBreakdown.HasValue() {
 			t.Fatal("omitted fields did not persist as SQL NULL")
 		}
-		otherHop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "other", ActionID: "action"})
+		otherHop, err := trace.NewTraceHopQueries(db).CreateTraceHop(ctx, &trace.TraceHopCreateParams{TraceRequestID: request.ID, LinkID: "other", ActionID: "action", CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		otherMessage, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: otherHop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap()})
+		otherMessage, err := trace.NewTraceMessageQueries(db).CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: otherHop.ID, MessageRole: trace.AgentRole, MessageParts: serializable.NewMap(), CreatedAt: time.Now()})
 		if err != nil {
 			return struct{}{}, err
 		}
-		if _, err := q.CreateTraceModel(ctx, &trace.TraceModelCreateParams{TraceMessageID: otherMessage.ID, TimeStart: time.Now(), TimeEnd: time.Now()}); err != nil {
+		if _, err := q.CreateTraceModel(ctx, &trace.TraceModelCreateParams{TraceMessageID: otherMessage.ID, TimeStart: time.Now(), TimeEnd: time.Now(), CreatedAt: time.Now()}); err != nil {
 			return struct{}{}, err
 		}
 		models, err := q.FindByHopID(ctx, hop.ID)

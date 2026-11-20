@@ -15,7 +15,6 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/meshgraph"
-	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
@@ -194,8 +193,9 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 // the mesh version StoreSupportMesh stored.
 func CheckSupportMeshSnapshot(t *testing.T, meshVersion *configuration.MeshVersion, snapshot *trace.MeshSnapshot) {
 	t.Helper()
-	if snapshot.ID != meshVersion.MeshID || snapshot.Name != "support" || snapshot.Description.Value() != "Answers customers." ||
-		snapshot.VersionID != meshVersion.ID || snapshot.VersionOrdinal != meshVersion.Ordinal || snapshot.ModelSetID != meshVersion.ModelSetID {
+	if snapshot.ID != meshVersion.MeshID.Encode() || snapshot.Name != "support" || snapshot.Description.Value() != "Answers customers." ||
+		snapshot.VersionID != meshVersion.ID.Encode() || snapshot.VersionOrdinal != meshVersion.Ordinal ||
+		snapshot.ModelSetID != meshVersion.ModelSetID.Encode() {
 		t.Errorf("the snapshot's mesh is %+v, want the support mesh at version %d", snapshot, meshVersion.ID)
 	}
 	if len(snapshot.Agents) != 2 || len(snapshot.Inputs) != 1 || len(snapshot.Links) != 2 {
@@ -215,9 +215,13 @@ func CheckSupportMeshSnapshot(t *testing.T, meshVersion *configuration.MeshVersi
 	}
 
 	input := snapshot.Inputs[0]
+	inputResponses := map[string]trace.InputResponseSnapshot{}
+	for _, response := range input.Responses {
+		inputResponses[response.Name] = response
+	}
+	answer, escalate := inputResponses["answer"], inputResponses["escalate"]
 	if input.Name != "support" || input.AgentID != triage.ID || input.AgentVersionID != triage.VersionID || len(input.Responses) != 2 ||
-		input.Responses[0].Name != "answer" || input.Responses[0].Description.Value() != "The answer." || input.Responses[0].MessageType.TMap == nil ||
-		input.Responses[1].Name != "escalate" {
+		answer.ID == "" || answer.Description.Value() != "The answer." || answer.MessageType.TMap == nil || escalate.ID == "" {
 		t.Errorf("the input is %+v", input)
 	}
 	links := map[string]trace.LinkSnapshot{}
@@ -227,7 +231,8 @@ func CheckSupportMeshSnapshot(t *testing.T, meshVersion *configuration.MeshVersi
 	askBilling, handBack := links["ask_billing"], links["hand_back"]
 	if askBilling.FromAgentID != triage.ID || askBilling.ToAgentID != billing.ID || askBilling.FromAgentVersionID != triage.VersionID ||
 		askBilling.ToAgentVersionID != billing.VersionID || askBilling.Description.Value() != "Ask billing." || askBilling.TransfersControl ||
-		len(askBilling.Responses) != 1 || askBilling.Responses[0].Name != "billing_answer" || askBilling.Responses[0].Description.Value() != "What billing said." {
+		len(askBilling.Responses) != 1 || askBilling.Responses[0].Name != "billing_answer" || askBilling.Responses[0].ID == "" ||
+		askBilling.Responses[0].Description.Value() != "What billing said." {
 		t.Errorf("ask_billing is %+v", askBilling)
 	}
 	if handBack.FromAgentID != billing.ID || handBack.ToAgentID != triage.ID || !handBack.TransfersControl || handBack.Description.HasValue() || len(handBack.Responses) != 0 {
@@ -342,7 +347,7 @@ func profileModel(t *testing.T, profileConfig json.RawMessage) string {
 	return config.Model
 }
 
-func responseNames(responses []*mesh.ResponseDescription) []string {
+func responseNames[T any](responses []*meshgraph.Response[T]) []string {
 	var names []string
 	for _, r := range responses {
 		names = append(names, r.Name)

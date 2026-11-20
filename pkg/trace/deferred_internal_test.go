@@ -74,7 +74,7 @@ func (p *recordingProvider) createModelTrace(_ context.Context, record *ModelTra
 	return nil
 }
 
-func (p *recordingProvider) startTrace(context.Context, string, string) error { return nil }
+func (p *recordingProvider) startTrace(context.Context, string, *MeshSnapshot) error { return nil }
 
 func (p *recordingProvider) createTraceRequest(context.Context, string, convoruntime.RequestID) (EncodedTraceRequestID, error) {
 	return "", nil

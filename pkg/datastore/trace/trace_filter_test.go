@@ -62,8 +62,8 @@ func createTraces(t *testing.T, txDB *tx.DB, meshID configuration.MeshID, versio
 	_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
 		snapshot, err := trace.NewTraceSnapshotQueries(txDB).CreateSnapshot(ctx, &trace.TraceSnapshotCreateParams{
 			Name:               fmt.Sprintf("mesh-%d", meshID),
-			MeshID:             meshID,
-			MeshVersionID:      versionID,
+			MeshID:             meshID.Encode(),
+			MeshVersionID:      versionID.Encode(),
 			MeshVersionOrdinal: 1,
 			MeshConfig:         json.RawMessage(`{}`),
 			Hash:               fmt.Sprintf("hash-%d-%d", meshID, versionID),
@@ -75,6 +75,7 @@ func createTraces(t *testing.T, txDB *tx.DB, meshID configuration.MeshID, versio
 			created, err := trace.NewTraceQueries(txDB).CreateTrace(ctx, &trace.TraceCreateParams{
 				ConversationID: fmt.Sprintf("conv-%d-%d-%d", meshID, versionID, i),
 				SnapshotID:     snapshot.ID,
+				CreatedAt:      time.Now(),
 			})
 			if err != nil {
 				return struct{}{}, err
@@ -98,6 +99,7 @@ func createRequests(t *testing.T, txDB *tx.DB, traceID trace.TraceID, requestIDs
 			if _, err := trace.NewTraceRequestQueries(txDB).CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
 				TraceID:               traceID,
 				ConversationRequestID: conversation.RequestID(id),
+				CreatedAt:             time.Now(),
 			}); err != nil {
 				return struct{}{}, err
 			}
@@ -122,8 +124,8 @@ func setRequestStatus(t *testing.T, txDB *tx.DB, requestID string, status option
 }
 
 type traceFilter struct {
-	meshID        optional.Optional[configuration.MeshID]
-	meshVersionID optional.Optional[configuration.MeshVersionID]
+	meshID        optional.Optional[configuration.EncodedMeshID]
+	meshVersionID optional.Optional[configuration.EncodedMeshVersionID]
 	createdAfter  optional.Optional[time.Time]
 	createdBefore optional.Optional[time.Time]
 	requestStatus optional.Optional[trace.TraceRequestStatus]
@@ -185,17 +187,17 @@ func TestFindAllTracesFilters(t *testing.T) {
 		want   int
 	}{
 		{"no filter", traceFilter{}, 9},
-		{"mesh", traceFilter{meshID: optional.Of[configuration.MeshID](1)}, 5},
-		{"mesh version", traceFilter{meshVersionID: optional.Of[configuration.MeshVersionID](11)}, 3},
+		{"mesh", traceFilter{meshID: optional.Of(configuration.MeshID(1).Encode())}, 5},
+		{"mesh version", traceFilter{meshVersionID: optional.Of(configuration.MeshVersionID(11).Encode())}, 3},
 		{"mesh and a version of another mesh", traceFilter{
-			meshID:        optional.Of[configuration.MeshID](2),
-			meshVersionID: optional.Of[configuration.MeshVersionID](11),
+			meshID:        optional.Of(configuration.MeshID(2).Encode()),
+			meshVersionID: optional.Of(configuration.MeshVersionID(11).Encode()),
 		}, 0},
 		{"created after an hour ago", traceFilter{createdAfter: optional.Of(hourAgo)}, 9},
 		{"created after an hour from now", traceFilter{createdAfter: optional.Of(inAnHour)}, 0},
 		{"created before an hour ago", traceFilter{createdBefore: optional.Of(hourAgo)}, 0},
 		{"mesh in a window", traceFilter{
-			meshID:        optional.Of[configuration.MeshID](2),
+			meshID:        optional.Of(configuration.MeshID(2).Encode()),
 			createdAfter:  optional.Of(hourAgo),
 			createdBefore: optional.Of(inAnHour),
 		}, 4},
@@ -204,19 +206,19 @@ func TestFindAllTracesFilters(t *testing.T) {
 		{"active requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusActive)}, 1},
 		{"failed requests", traceFilter{requestStatus: optional.Of(trace.TraceRequestStatusFailed)}, 1},
 		{"failed requests on the mesh of the cancelled request", traceFilter{
-			meshID:        optional.Of[configuration.MeshID](1),
+			meshID:        optional.Of(configuration.MeshID(1).Encode()),
 			requestStatus: optional.Of(trace.TraceRequestStatusFailed),
 		}, 0},
 		{"cancelled requests on the mesh of the failed request", traceFilter{
-			meshID:        optional.Of[configuration.MeshID](2),
+			meshID:        optional.Of(configuration.MeshID(2).Encode()),
 			requestStatus: optional.Of(trace.TraceRequestStatusCancelled),
 		}, 0},
 		{"complete requests on a mesh", traceFilter{
-			meshID:        optional.Of[configuration.MeshID](2),
+			meshID:        optional.Of(configuration.MeshID(2).Encode()),
 			requestStatus: optional.Of(trace.TraceRequestStatusComplete),
 		}, 0},
 		{"cancelled requests on a mesh", traceFilter{
-			meshID:        optional.Of[configuration.MeshID](1),
+			meshID:        optional.Of(configuration.MeshID(1).Encode()),
 			requestStatus: optional.Of(trace.TraceRequestStatusCancelled),
 		}, 1},
 	}

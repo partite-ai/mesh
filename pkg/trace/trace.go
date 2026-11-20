@@ -84,18 +84,18 @@ func WithHopID(ctx context.Context, hopID EncodedTraceHopID) context.Context {
 	return context.WithValue(ctx, hopIDKey, hopID)
 }
 
-// Start records that a conversation has begun and that a trace should
-// exist for it. Idempotent — calling it twice for the same conversation
-// is harmless. Intended to be called from the conversation store right
-// after a new conversation row is created so downstream trace operations
-// can assume the trace row is present.
-func Start(ctx context.Context, conversationID string, meshVersionID string) {
+// Start records that a conversation has begun on the mesh version snapshot
+// records, and that a trace should exist for it. Idempotent — calling it
+// twice for the same conversation is harmless. Intended to be called right
+// after a new conversation row is created so downstream trace operations can
+// assume the trace row is present.
+func Start(ctx context.Context, conversationID string, snapshot *MeshSnapshot) {
 	provider, ok := providerFromContext(ctx)
 	if !ok {
 		return
 	}
 
-	if err := provider.startTrace(ctx, conversationID, meshVersionID); err != nil {
+	if err := provider.startTrace(ctx, conversationID, snapshot); err != nil {
 		log.Error(ctx, "failed to start trace", "error", err)
 		return
 	}

@@ -42,7 +42,7 @@ func answerStatus(code int) http.HandlerFunc {
 // local configuration, so callers answer "not found".
 func TestGetMeshNotFoundIsNoRows(t *testing.T) {
 	m := &MeshProvider{rsc: clientAgainst(t, answerStatus(http.StatusNotFound))}
-	_, _, _, err := m.GetMesh(context.Background(), optional.Of(mesh.ID("cmsh_gone")), optional.Optional[int]{}, optional.Optional[string]{}, optional.Nil[mesh.RouteID]())
+	_, err := m.GetMesh(context.Background(), optional.Of(mesh.ID("cmsh_gone")), optional.Optional[int]{}, optional.Optional[string]{}, optional.Nil[mesh.RouteID]())
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("GetMesh error = %v, want sql.ErrNoRows", err)
 	}
@@ -52,7 +52,7 @@ func TestGetMeshNotFoundIsNoRows(t *testing.T) {
 // answer 400.
 func TestGetMeshBadRequestIsValidation(t *testing.T) {
 	m := &MeshProvider{rsc: clientAgainst(t, answerStatus(http.StatusBadRequest))}
-	_, _, _, err := m.GetMesh(context.Background(), optional.Of(mesh.ID("not-a-mesh")), optional.Optional[int]{}, optional.Optional[string]{}, optional.Nil[mesh.RouteID]())
+	_, err := m.GetMesh(context.Background(), optional.Of(mesh.ID("not-a-mesh")), optional.Optional[int]{}, optional.Optional[string]{}, optional.Nil[mesh.RouteID]())
 	categorized, ok := merrors.AsT[merrors.CategorizedError](err)
 	if !ok || categorized.ErrorCategory() != merrors.ErrorCategoryValidation {
 		t.Fatalf("GetMesh error = %v, want a validation error", err)
@@ -67,7 +67,7 @@ func TestGetMeshByARouteNotFoundIsNoRows(t *testing.T) {
 		path = r.URL.Path
 		http.Error(w, "nope", http.StatusNotFound)
 	})}
-	_, _, _, err := m.GetMesh(context.Background(), optional.Nil[mesh.ID](), optional.Optional[int]{}, optional.Optional[string]{}, optional.Of(mesh.RouteID("crte_1")))
+	_, err := m.GetMesh(context.Background(), optional.Nil[mesh.ID](), optional.Optional[int]{}, optional.Optional[string]{}, optional.Of(mesh.RouteID("crte_1")))
 	if path != "/remotestore/configuration/routes/crte_1" {
 		t.Fatalf("fetched %s, want the route", path)
 	}

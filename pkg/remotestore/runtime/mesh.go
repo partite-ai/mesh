@@ -10,6 +10,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/errors"
@@ -87,16 +88,16 @@ func NewMeshProvider(
 	}
 }
 
-func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+func (m *MeshProvider) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
 	meshVersionInfo, err := m.referencedVersion(ctx, meshID, meshOrdinal, meshVersionLabel, routeID)
 	if err != nil {
-		return "", nil, "", err
+		return nil, err
 	}
-	m2, err := m.createMeshFromVersion(ctx, meshVersionInfo, nil)
+	graph, err := graphOf(meshVersionInfo)
 	if err != nil {
-		return "", nil, "", fmt.Errorf("error creating mesh from version: %w", err)
+		return nil, fmt.Errorf("error reading mesh version: %w", err)
 	}
-	return mesh.ID(meshVersionInfo.MeshID), m2, mesh.VersionID(meshVersionInfo.MeshVersionID), nil
+	return graph, nil
 }
 
 func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
@@ -180,22 +181,23 @@ func referenceFetchError(what string, err error) error {
 	return fmt.Errorf("error fetching %s: %w", what, err)
 }
 
-// GetMeshVersion builds a mesh version for queueing requests. Its agents run
-// no steps and make no tool calls: those run on the mesh GetConversationMesh
-// builds, with the conversation's boundaries.
-func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
-	info, err := m.meshVersionInfo(ctx, meshVersionID)
+func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
+	info, err := fetchMeshVersionInfo(ctx, m.rsc, meshVersionID)
 	if err != nil {
 		return nil, err
 	}
-	return m.createMeshFromVersion(ctx, info, nil)
+	return graphOf(info)
+}
+
+func (m *MeshProvider) BuildMesh(graph *meshgraph.Graph) (*mesh.Mesh, error) {
+	return m.meshBuilder.Build(graph, nil)
 }
 
 // GetConversationMesh builds the mesh convo runs on, with the boundaries of
 // its mesh and of the access point it was created through applied to what
 // its agents are given and the tools they call.
 func (m *MeshProvider) GetConversationMesh(ctx context.Context, convo *convruntime.Conversation) (*mesh.Mesh, error) {
-	info, err := m.meshVersionInfo(ctx, convo.MeshVersionID)
+	info, err := fetchMeshVersionInfo(ctx, m.rsc, convo.MeshVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -206,15 +208,19 @@ func (m *MeshProvider) GetConversationMesh(ctx context.Context, convo *convrunti
 		return nil, err
 	}
 	scope := boundary.NewConversationScope(boundaries, boundaryMesh, convo.BoundaryConversation(), m.decisions)
-	return m.createMeshFromVersion(ctx, info, scope)
+	graph, err := graphOf(info)
+	if err != nil {
+		return nil, err
+	}
+	return m.meshBuilder.Build(graph, scope)
 }
 
-// meshVersionInfo fetches a mesh version, or mesh.ErrVersionNotFound.
-func (m *MeshProvider) meshVersionInfo(ctx context.Context, meshVersionID mesh.VersionID) (*remotestore.MeshVersionInfo, error) {
+// fetchMeshVersionInfo fetches a mesh version, or mesh.ErrVersionNotFound.
+func fetchMeshVersionInfo(ctx context.Context, rsc *remoteStoreClient, meshVersionID mesh.VersionID) (*remotestore.MeshVersionInfo, error) {
 	var meshVersionInfo remotestore.MeshVersionInfo
 	query := make(url.Values)
 	query.Set("mesh_version_id", string(meshVersionID))
-	err := m.rsc.Get(ctx, requestInfo{
+	err := rsc.Get(ctx, requestInfo{
 		Path:   "/meshversion",
 		Query:  query,
 		Target: &meshVersionInfo,
@@ -231,23 +237,18 @@ func (m *MeshProvider) meshVersionInfo(ctx context.Context, meshVersionID mesh.V
 	return &meshVersionInfo, nil
 }
 
-// createMeshFromVersion builds a mesh version with scope applied to its
-// agents and tool calls. A nil scope runs no step or call.
-func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersionInfo *remotestore.MeshVersionInfo, scope *boundary.ConversationScope) (*mesh.Mesh, error) {
-	graph, err := graphOf(meshVersionInfo)
-	if err != nil {
-		return nil, err
-	}
-	return m.meshBuilder.Build(graph, scope)
-}
-
 // graphOf turns the mesh version the cloud sent into the graph a mesh is built
 // from.
 func graphOf(info *remotestore.MeshVersionInfo) (*meshgraph.Graph, error) {
 	graph := &meshgraph.Graph{
-		MeshID:        info.MeshID,
-		AgentVersions: make(map[string]*meshgraph.AgentVersion, len(info.Agents)),
-		ModelSetRules: rulesOf(info.ModelSelectionRules),
+		MeshID:          mesh.ID(info.MeshID),
+		MeshName:        info.MeshName,
+		MeshDescription: info.MeshDescription,
+		VersionID:       mesh.VersionID(info.MeshVersionID),
+		VersionOrdinal:  info.VersionOrdinal,
+		ModelSetID:      configuration.EncodedModelSetID(info.ModelSetID),
+		AgentVersions:   make(map[configuration.EncodedAgentVersionID]*meshgraph.AgentVersion, len(info.Agents)),
+		ModelSetRules:   rulesOf(info.ModelSelectionRules),
 	}
 	for _, agentVersionInfo := range info.Agents {
 		av, err := agentVersionOf(agentVersionInfo)
@@ -257,28 +258,28 @@ func graphOf(info *remotestore.MeshVersionInfo) (*meshgraph.Graph, error) {
 		graph.AgentVersions[av.ID] = av
 	}
 	for _, input := range info.Inputs {
-		responses, err := responsesOf(input.Responses)
+		responses, err := responsesOf[configuration.InputResponse](input.Responses)
 		if err != nil {
 			return nil, fmt.Errorf("input %q: %w", input.Name, err)
 		}
 		graph.Inputs = append(graph.Inputs, &meshgraph.Input{
-			ID:             input.InputID,
+			ID:             configuration.EncodedInputID(input.InputID),
 			Name:           input.Name,
-			AgentVersionID: input.TargetAgent,
+			AgentVersionID: configuration.EncodedAgentVersionID(input.TargetAgent),
 			Responses:      responses,
 		})
 	}
 	for _, link := range info.Links {
-		responses, err := responsesOf(link.Responses)
+		responses, err := responsesOf[configuration.LinkResponse](link.Responses)
 		if err != nil {
 			return nil, fmt.Errorf("link %q: %w", link.Name, err)
 		}
 		graph.Links = append(graph.Links, &meshgraph.Link{
-			ID:                 link.LinkID,
+			ID:                 configuration.EncodedLinkID(link.LinkID),
 			Name:               link.Name,
 			Description:        link.Description,
-			FromAgentVersionID: link.SourceAgent,
-			ToAgentVersionID:   link.TargetAgent,
+			FromAgentVersionID: configuration.EncodedAgentVersionID(link.SourceAgent),
+			ToAgentVersionID:   configuration.EncodedAgentVersionID(link.TargetAgent),
 			TransfersControl:   link.TransfersControl,
 			Responses:          responses,
 		})
@@ -292,7 +293,12 @@ func agentVersionOf(info *remotestore.AgentVersionInfo) (*meshgraph.AgentVersion
 		return nil, fmt.Errorf("agent version %s input message type: %w", info.AgentVersionID, err)
 	}
 	av := &meshgraph.AgentVersion{
-		ID:                 info.AgentVersionID,
+		ID:                 configuration.EncodedAgentVersionID(info.AgentVersionID),
+		AgentID:            configuration.EncodedAgentID(info.AgentID),
+		AgentName:          info.Name,
+		AgentDescription:   info.Description,
+		Ordinal:            info.Ordinal,
+		Label:              info.Label,
 		InputMessageType:   inputMessageType,
 		Identity:           info.Identity,
 		TaskInstructions:   info.TaskInstructions,
@@ -304,7 +310,7 @@ func agentVersionOf(info *remotestore.AgentVersionInfo) (*meshgraph.AgentVersion
 	}
 	for _, conn := range info.McpConnections {
 		av.McpConnections = append(av.McpConnections, &meshgraph.McpConnection{
-			ID:   conn.McpConnectionID,
+			ID:   configuration.EncodedMcpConnectionID(conn.McpConnectionID),
 			Name: conn.McpConnectionName,
 			ToolFilter: &configuration.McpConnectionToolFilterSpec{
 				FilterType:  conn.FilterType,
@@ -335,14 +341,17 @@ func agentVersionOf(info *remotestore.AgentVersionInfo) (*meshgraph.AgentVersion
 	return av, nil
 }
 
-func responsesOf(infos []*remotestore.ResponseMessageType) ([]*mesh.ResponseDescription, error) {
-	out := make([]*mesh.ResponseDescription, 0, len(infos))
+// responsesOf reads the responses of an input or a link, whose IDs are IDs of
+// a T: an input response or a link response.
+func responsesOf[T any](infos []*remotestore.ResponseMessageType) ([]*meshgraph.Response[T], error) {
+	out := make([]*meshgraph.Response[T], 0, len(infos))
 	for _, info := range infos {
 		messageType, err := mapTypeOf(info.MessageType)
 		if err != nil {
 			return nil, fmt.Errorf("response %q message type: %w", info.Name, err)
 		}
-		out = append(out, &mesh.ResponseDescription{
+		out = append(out, &meshgraph.Response[T]{
+			ID:          common.EncodedID[T](info.ID),
 			Name:        info.Name,
 			Description: info.Description,
 			MessageType: messageType,

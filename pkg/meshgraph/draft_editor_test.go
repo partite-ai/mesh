@@ -168,7 +168,7 @@ func TestRemovingAnInputDropsWhatOnlyItReached(t *testing.T) {
 
 func TestLinksTheDraftAlreadyLeftUnreachedAreDroppedByTheNextEdit(t *testing.T) {
 	editor := (&storedDraft{}).input(1, "ask", "a").link(1, "a", "b").link(2, "x", "y").editor()
-	mustEdit(t, editor.AddInputResponse("ask", Response{Name: "escalate", MessageType: anyMap()}))
+	mustEdit(t, editor.AddInputResponse("ask", DraftResponse{Name: "escalate", MessageType: anyMap()}))
 
 	plan := mustPlan(t, editor)
 	if !slices.Equal(plan.RemovedLinks, linkIDs(2)) || len(plan.ChangedInputs) != 1 {
@@ -181,7 +181,7 @@ func TestACycleIsKeptOnlyWhenAnInputReachesIt(t *testing.T) {
 		link(1, "a", "b").link(2, "b", "a").
 		link(3, "c", "d").link(4, "d", "c").
 		editor()
-	mustEdit(t, editor.AddInputResponse("ask", Response{Name: "escalate", MessageType: anyMap()}))
+	mustEdit(t, editor.AddInputResponse("ask", DraftResponse{Name: "escalate", MessageType: anyMap()}))
 
 	plan := mustPlan(t, editor)
 	if !slices.Equal(plan.RemovedLinks, linkIDs(3, 4)) {
@@ -225,7 +225,7 @@ func TestALinkThatKeepsControlNeedsAResponse(t *testing.T) {
 		draft := (&storedDraft{}).input(1, "ask", "a").link(1, "a", "b")
 		draft.links[0].TransfersControl = false
 		editor := draft.editor()
-		mustEdit(t, editor.AddInputResponse("ask", Response{Name: "escalate", MessageType: anyMap()}))
+		mustEdit(t, editor.AddInputResponse("ask", DraftResponse{Name: "escalate", MessageType: anyMap()}))
 		mustPlan(t, editor)
 	})
 }
@@ -276,7 +276,7 @@ func TestResponsesAreChangedInPlaceOrReplaced(t *testing.T) {
 	})
 	t.Run("all replaced", func(t *testing.T) {
 		editor := (&storedDraft{}).input(1, "ask", "a").editor()
-		mustEdit(t, editor.UpdateInput("ask", InputChanges{Responses: optional.Of([]Response{{Name: "answer", MessageType: anyMap()}})}))
+		mustEdit(t, editor.UpdateInput("ask", InputChanges{Responses: optional.Of([]DraftResponse{{Name: "answer", MessageType: anyMap()}})}))
 		plan := mustPlan(t, editor)
 		change := plan.ChangedInputs[0]
 		if !slices.Equal(change.RemovedResponses, []configuration.InputResponseID{1}) || len(change.NewResponses) != 1 {
@@ -290,7 +290,7 @@ func TestEditsThatNameTwoOfOneThingAreRefused(t *testing.T) {
 	checkCategory(t, draft.editor().AddInput(DraftInput{Name: "ask", AgentVersionID: agentVersion("a")}), errors.ErrorCategoryConflict, "already has an input")
 	checkCategory(t, draft.editor().UpdateInput("other", InputChanges{Name: optional.Of("ask")}), errors.ErrorCategoryConflict, "already has an input")
 	checkCategory(t, draft.editor().AddLink(transferLink("a", "b")), errors.ErrorCategoryConflict, "already has a link")
-	checkCategory(t, draft.editor().AddInputResponse("ask", Response{Name: "answer"}), errors.ErrorCategoryConflict, "already has a response")
+	checkCategory(t, draft.editor().AddInputResponse("ask", DraftResponse{Name: "answer"}), errors.ErrorCategoryConflict, "already has a response")
 	checkCategory(t, draft.editor().RemoveInputResponse("ask", "missing"), errors.ErrorCategoryNotFound, "has no response")
 	checkCategory(t, draft.editor().UpdateLink(agentVersion("b"), agentVersion("a"), LinkChanges{}), errors.ErrorCategoryNotFound, "has no link")
 }

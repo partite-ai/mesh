@@ -138,7 +138,8 @@ func (q *generatedTraceModelQueries) CreateTraceModel(ctx context.Context, param
 	sqlText__ += vars__.CreatePlaceholder("cost_breakdown", converters.JSONValuer(params.CostBreakdown))
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += "NOW() "
+	sqlText__ += vars__.CreatePlaceholder("created_at", params.CreatedAt)
+	sqlText__ += " "
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceModel
@@ -479,6 +480,183 @@ func (q *generatedTraceModelQueries) FindByHopID(ctx context.Context, hopID Trac
 	}
 
 	return allRows__, nil
+
+}
+
+func (q *generatedTraceModelQueries) FindByID(ctx context.Context, id TraceModelID) (*TraceModel, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM trace_model WHERE id = "
+	sqlText__ += vars__.CreatePlaceholder("id", converters.EntityIDValuer(id))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ TraceModel
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.TraceMessageID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.OptionalScanner(&result__.TokensIn, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__6 := converters.OptionalScanner(&result__.TokensOut, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__7 := converters.OptionalScanner(&result__.ModelName, func(dst__ *string) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__8 := converters.JSONScanner(&result__.Config)
+
+	cvt__9 := converters.JSONScanner(&result__.Usage)
+
+	cvt__10 := converters.OptionalScanner(&result__.TokensTotal, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__11 := converters.OptionalScanner(&result__.TokensUncachedIn, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__12 := converters.OptionalScanner(&result__.TokensCacheRead, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__13 := converters.OptionalScanner(&result__.TokensCacheWrite, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__14 := converters.OptionalScanner(&result__.TokensReasoning, func(dst__ *int) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__15 := converters.OptionalScanner(&result__.CostTotal, func(dst__ *float64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__16 := converters.JSONScanner(&result__.Metadata)
+
+	cvt__17 := converters.JSONScanner(&result__.CostBreakdown)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "trace_message_id":
+					targets__[i__] = cvt__1
+
+				case "time_start":
+					targets__[i__] = &result__.TimeStart
+
+				case "time_end":
+					targets__[i__] = &result__.TimeEnd
+
+				case "provider_type":
+					targets__[i__] = &result__.ProviderType
+
+				case "tokens_in":
+					targets__[i__] = cvt__5
+
+				case "tokens_out":
+					targets__[i__] = cvt__6
+
+				case "model_name":
+					targets__[i__] = cvt__7
+
+				case "config":
+					targets__[i__] = cvt__8
+
+				case "usage":
+					targets__[i__] = cvt__9
+
+				case "tokens_total":
+					targets__[i__] = cvt__10
+
+				case "tokens_uncached_in":
+					targets__[i__] = cvt__11
+
+				case "tokens_cache_read":
+					targets__[i__] = cvt__12
+
+				case "tokens_cache_write":
+					targets__[i__] = cvt__13
+
+				case "tokens_reasoning":
+					targets__[i__] = cvt__14
+
+				case "cost_total":
+					targets__[i__] = cvt__15
+
+				case "metadata":
+					targets__[i__] = cvt__16
+
+				case "cost_breakdown":
+					targets__[i__] = cvt__17
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
 
 }
 

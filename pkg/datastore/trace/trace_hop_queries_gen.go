@@ -70,7 +70,8 @@ func (q *generatedTraceHopQueries) CreateTraceHop(ctx context.Context, params *T
 	sqlText__ += vars__.CreatePlaceholder("action_id", params.ActionID)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += "NOW() "
+	sqlText__ += vars__.CreatePlaceholder("created_at", params.CreatedAt)
+	sqlText__ += " "
 	sqlText__ += ") RETURNING *; "
 
 	var result__ TraceHop

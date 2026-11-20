@@ -126,7 +126,7 @@ func (p *deferringProvider) createModelTrace(_ context.Context, record *ModelTra
 	return nil
 }
 
-func (p *deferringProvider) startTrace(context.Context, string, string) error {
+func (p *deferringProvider) startTrace(context.Context, string, *MeshSnapshot) error {
 	return errDeferredRead
 }
 

@@ -608,8 +608,8 @@ type tracePaginatedQueryAdapter struct {
 	orderBy       model.TraceOrderBy
 	order         model.Order
 	query         optional.Optional[string]
-	meshID        optional.Optional[configuration.MeshID]
-	meshVersionID optional.Optional[configuration.MeshVersionID]
+	meshID        optional.Optional[configuration.EncodedMeshID]
+	meshVersionID optional.Optional[configuration.EncodedMeshVersionID]
 	createdAfter  optional.Optional[time.Time]
 	createdBefore optional.Optional[time.Time]
 	requestStatus optional.Optional[trace.TraceRequestStatus]

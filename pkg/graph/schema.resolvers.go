@@ -983,7 +983,11 @@ func (r *meshResolver) Boundaries(ctx context.Context, obj *configuration.Mesh) 
 
 // MeshID is the resolver for the meshID field.
 func (r *meshSnapshotResolver) MeshID(ctx context.Context, obj *trace1.MeshSnapshot) (*common.EntityID[configuration.Mesh], error) {
-	mesh, err := r.meshQueries.FindMeshForVersion(ctx, obj.VersionID)
+	meshVersionID, err := obj.VersionID.Decode()
+	if err != nil {
+		return nil, err
+	}
+	mesh, err := r.meshQueries.FindMeshForVersion(ctx, meshVersionID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -996,7 +1000,11 @@ func (r *meshSnapshotResolver) MeshID(ctx context.Context, obj *trace1.MeshSnaps
 
 // ModelSetName is the resolver for the modelSetName field.
 func (r *meshSnapshotResolver) ModelSetName(ctx context.Context, obj *trace1.MeshSnapshot) (*string, error) {
-	modelSet, err := r.modelSetQueries.GetModelSet(ctx, obj.ModelSetID)
+	modelSetID, err := obj.ModelSetID.Decode()
+	if err != nil {
+		return nil, err
+	}
+	modelSet, err := r.modelSetQueries.GetModelSet(ctx, modelSetID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -2523,7 +2531,7 @@ func (r *mutationResolver) UpdateLinkByStableID(ctx context.Context, stableID co
 // AddInputResponse is the resolver for the addInputResponse field.
 func (r *mutationResolver) AddInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) (*configuration.MeshVersion, error) {
 	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.AddInputResponse(inputName, meshgraph.Response{
+		return editor.AddInputResponse(inputName, meshgraph.DraftResponse{
 			Name:        inputResponse.Name,
 			Description: inputResponse.Description,
 			MessageType: inputResponse.MessageType,
@@ -2564,7 +2572,7 @@ func (r *mutationResolver) UpdateInputResponse(ctx context.Context, meshID commo
 // AddLinkResponse is the resolver for the addLinkResponse field.
 func (r *mutationResolver) AddLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) (*configuration.MeshVersion, error) {
 	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.AddLinkResponse(fromAgentVersionID, toAgentVersionID, meshgraph.Response{
+		return editor.AddLinkResponse(fromAgentVersionID, toAgentVersionID, meshgraph.DraftResponse{
 			Name:        linkResponse.Name,
 			Description: linkResponse.Description,
 			MessageType: linkResponse.MessageType,
@@ -5476,8 +5484,13 @@ func (r *queryResolver) Traces(ctx context.Context, first int, after *string, or
 		query:   queryOpt,
 	}
 	if filter != nil {
-		adapter.meshID = OptValueOfOmittable(filter.MeshID)
-		adapter.meshVersionID = OptValueOfOmittable(filter.MeshVersionID)
+		// Snapshots keep the IDs of the mesh and the version in their encoded form.
+		if meshID := OptValueOfOmittable(filter.MeshID); meshID.HasValue() {
+			adapter.meshID = optional.Of(meshID.Value().Encode())
+		}
+		if meshVersionID := OptValueOfOmittable(filter.MeshVersionID); meshVersionID.HasValue() {
+			adapter.meshVersionID = optional.Of(meshVersionID.Value().Encode())
+		}
 		// SQLite stores created_at as text in the server's zone, so the bounds
 		// must be in that zone too for the comparison to hold.
 		if v := filter.CreatedAfter.Value(); v != nil {

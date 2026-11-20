@@ -35,8 +35,9 @@ func TestModelUsageCaptureBeforeParsing(t *testing.T) {
 				t.Fatal("expected parse/incomplete error")
 			}
 			trace.AgentError(ctx, parts, err)
-			if recorder.Record == nil || recorder.Record.TokensIn.Value() != 160 || recorder.Record.TokensOut.Value() != 30 || recorder.PricingCalls != 1 {
-				t.Fatalf("usage lost before parse failure: %#v calls=%d", recorder.Record, recorder.PricingCalls)
+			record := recorder.LastModelTrace()
+			if record == nil || record.TokensIn.Value() != 160 || record.TokensOut.Value() != 30 || recorder.PricingCalls != 1 {
+				t.Fatalf("usage lost before parse failure: %#v calls=%d", record, recorder.PricingCalls)
 			}
 		})
 	}

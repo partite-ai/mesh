@@ -29,6 +29,7 @@ import (
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
+	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
@@ -56,16 +57,16 @@ import (
 )
 
 type config struct {
-	ServerPort          string `env:"SERVER_PORT" default:"8080"`
-	CloudBaseUrl        string `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
-	CloudApiToken       string `env:"CLOUD_API_TOKEN" default:""`
-	PublicBaseURL       string `env:"PUBLIC_BASE_URL" default:""`
-	CloudApiKeyId       string `env:"CLOUD_API_KEY_ID" default:""`     // Deprecated: use CLOUD_API_TOKEN.
-	CloudApiSecret      string `env:"CLOUD_API_KEY_SECRET" default:""` // Deprecated: use CLOUD_API_TOKEN.
-	ConfigurationMode   string `env:"CONFIGURATION_MODE" default:"cloud"`
-	CloudTracingEnabled bool   `env:"CLOUD_TRACING_ENABLED" default:"false"`
-	DBUrl               string `env:"DB_URL" default:""`
-	DBPoolSize          int    `env:"DB_POOL_SIZE" default:"10"`
+	ServerPort        string `env:"SERVER_PORT" default:"8080"`
+	CloudBaseUrl      string `env:"CLOUD_BASE_URL" default:"https://api.partite.ai"`
+	CloudApiToken     string `env:"CLOUD_API_TOKEN" default:""`
+	PublicBaseURL     string `env:"PUBLIC_BASE_URL" default:""`
+	CloudApiKeyId     string `env:"CLOUD_API_KEY_ID" default:""`     // Deprecated: use CLOUD_API_TOKEN.
+	CloudApiSecret    string `env:"CLOUD_API_KEY_SECRET" default:""` // Deprecated: use CLOUD_API_TOKEN.
+	ConfigurationMode string `env:"CONFIGURATION_MODE" default:"cloud"`
+	CloudTraceUpload  string `env:"CLOUD_TRACE_UPLOAD" default:"disabled"`
+	DBUrl             string `env:"DB_URL" default:""`
+	DBPoolSize        int    `env:"DB_POOL_SIZE" default:"10"`
 	// BlobDir is the blob store: where content too large for the database is
 	// kept, such as large assets, particle artifacts, webhook handler code and
 	// skill files. It is the assets folder of the default data directory when
@@ -177,9 +178,16 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("CLOUD_API_TOKEN environment variable must be set when using cloud configuration mode")
 		}
 	case "local":
-		// OK
+		if conf.CloudTraceUpload != "disabled" {
+			return fmt.Errorf("CLOUD_TRACE_UPLOAD must be disabled when using local configuration mode")
+		}
 	default:
 		return fmt.Errorf("invalid CONFIGURATION_MODE: %s, must be one of: cloud, local", conf.ConfigurationMode)
+	}
+	switch conf.CloudTraceUpload {
+	case "automatic", "manual", "disabled":
+	default:
+		return fmt.Errorf("invalid CLOUD_TRACE_UPLOAD: %s, must be one of: automatic, manual, disabled", conf.CloudTraceUpload)
 	}
 
 	if conf.DBUrl == "" {
@@ -476,28 +484,30 @@ func run(ctx context.Context) error {
 		relaySessionStore,
 	))
 
-	// Tracing wiring:
-	//   - local mode always traces against the local trace store.
-	//   - cloud mode opts in via CLOUD_TRACING_ENABLED; when on, trace
-	//     operations forward over HTTP to the cloud where a dbTraceProvider
-	//     writes into the org-scoped Postgres trace tables.
-	//   - cloud mode with tracing disabled leaves no provider in ctx, so
-	//     trace.* free functions are no-ops.
-	var traceProvider trace.Provider
-	switch {
-	case conf.ConfigurationMode == "local":
-		traceProvider = trace.NewDBProvider(txDB, trace.NewMeshSnapshotLoader(txDB))
-	case conf.ConfigurationMode == "cloud" && conf.CloudTracingEnabled:
+	// Every mesh records its traces here. One with cloud config also queues
+	// them to be sent to the cloud: each row as it is written when it uploads
+	// automatically, or when asked to when it uploads manually.
+	uploadTraces := conf.ConfigurationMode == "cloud" && conf.CloudTraceUpload != "disabled"
+	traceProvider := trace.NewDBProvider(txDB, uploadTraces && conf.CloudTraceUpload == "automatic")
+	ctx = trace.WithProvider(ctx, traceProvider)
+	if uploadTraces {
+		if conf.CloudTraceUpload == "automatic" {
+			// Rows recorded before the mesh uploaded automatically are queued
+			// before any request runs, so a row queued from now on never
+			// refers to one that isn't.
+			_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) ([]tracedb.TraceUploadCount, error) {
+				return trace.QueueUploads(ctx, txDB, nil)
+			})
+			if err != nil {
+				return fmt.Errorf("failed to queue the traces recorded before: %w", err)
+			}
+		}
 		traceBaseURL, err := url.Parse(conf.CloudBaseUrl)
 		if err != nil {
 			return fmt.Errorf("failed to parse CLOUD_BASE_URL for trace: %w", err)
 		}
-		traceBaseURL = traceBaseURL.JoinPath("/remotestore/trace/")
-		traceRemote := remoteruntime.NewTraceRemoteClient(traceBaseURL, conf.CloudApiToken)
-		traceProvider = trace.NewRemoteProvider(traceRemote)
-	}
-	if traceProvider != nil {
-		ctx = trace.WithProvider(ctx, traceProvider)
+		uploadClient := remoteruntime.NewTraceUploadClient(traceBaseURL.JoinPath("/remotestore/trace/"), conf.CloudApiToken)
+		go trace.NewUploader(txDB, txp.ChangeNotifier(), uploadClient).Run(ctx)
 	}
 
 	mcpGateway := mcp.NewGateway(
@@ -590,6 +600,11 @@ func run(ctx context.Context) error {
 		scopeChecker,
 		notificationChannelAPI,
 	)))
+	mux.Handle("/traces/upload", authz.APIKeysMiddleware(apiKeyResolver, authz.RequireScopeMiddleware(
+		authz.ScopeMeshTrace,
+		scopeChecker,
+		rest.NewTraceUploadAPI(txDB, uploadTraces),
+	)))
 
 	// Callers through an access point sign in with a token the access point
 	// checks itself, so the APIs they reach need no scope or API key. The API
@@ -631,9 +646,7 @@ func run(ctx context.Context) error {
 	rootHandler = middleware.Logger(logger)(rootHandler)
 	rootHandler = baseurl.BaseURLMiddleware(publicBaseURL, rootHandler)
 
-	if traceProvider != nil {
-		rootHandler = middleware.TraceProvider(traceProvider)(rootHandler)
-	}
+	rootHandler = middleware.TraceProvider(traceProvider)(rootHandler)
 
 	if err := serve(ctx, conf.ServerPort, rootHandler); err != nil {
 		return fmt.Errorf("failed to serve: %w", err)

@@ -2,14 +2,10 @@ package mesh_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
-	"sync"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/boundary"
-	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
@@ -45,70 +41,9 @@ func (r *taskTraceRequest) AddTask(ctx context.Context, data, token serializable
 	return r.Request.AddTask(ctx, data, token)
 }
 
-type taskTraceMessage struct {
-	hop   trace.EncodedTraceHopID
-	role  tracedb.TraceRole
-	parts serializable.Value
-}
-type taskTraceRemote struct {
-	mu          sync.Mutex
-	next        int
-	checkpoints map[checkpoint.ID]trace.EncodedTraceHopID
-	messages    []taskTraceMessage
-}
-
-var _ trace.TraceRemote = (*taskTraceRemote)(nil)
-
-func (*taskTraceRemote) StartTrace(context.Context, string, string) error { return nil }
-func (*taskTraceRemote) SetRequestStatus(context.Context, conversation.RequestID, tracedb.TraceRequestStatus, serializable.Value) error {
-	return nil
-}
-func (*taskTraceRemote) CreateModelTrace(context.Context, *trace.ModelTraceRecord) error { return nil }
-func (r *taskTraceRemote) CreateTraceRequest(context.Context, string, conversation.RequestID) (trace.EncodedTraceRequestID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.next++
-	return trace.EncodedTraceRequestID(fmt.Sprintf("request-%d", r.next)), nil
-}
-func (r *taskTraceRemote) CreateRootHop(context.Context, trace.EncodedTraceRequestID, string, string) (trace.EncodedTraceHopID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.next++
-	return trace.EncodedTraceHopID(fmt.Sprintf("hop-%d", r.next)), nil
-}
-func (r *taskTraceRemote) CreateTraceHop(ctx context.Context, _ trace.EncodedTraceHopID, _ conversation.RequestID, link, action string) (trace.EncodedTraceHopID, error) {
-	return r.CreateRootHop(ctx, "", link, action)
-}
-func (r *taskTraceRemote) CreateTraceHopCheckpoint(_ context.Context, hop trace.EncodedTraceHopID, cp checkpoint.ID) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.checkpoints[cp] = hop
-	return nil
-}
-func (r *taskTraceRemote) FindHopByCheckpoint(_ context.Context, cp checkpoint.ID) (trace.EncodedTraceHopID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	hop, ok := r.checkpoints[cp]
-	if !ok {
-		return "", sql.ErrNoRows
-	}
-	return hop, nil
-}
-func (r *taskTraceRemote) CreateTraceMessage(_ context.Context, hop trace.EncodedTraceHopID, role tracedb.TraceRole, parts serializable.Value, _ bool, _ optional.Optional[string]) (trace.EncodedTraceMessageID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.messages = append(r.messages, taskTraceMessage{hop, role, parts})
-	return trace.EncodedTraceMessageID(fmt.Sprintf("message-%d", len(r.messages))), nil
-}
-func (r *taskTraceRemote) snapshot() []taskTraceMessage {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]taskTraceMessage(nil), r.messages...)
-}
-
 func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
-	remote := &taskTraceRemote{checkpoints: make(map[checkpoint.ID]trace.EncodedTraceHopID)}
-	ctx := trace.WithProvider(context.Background(), trace.NewRemoteProvider(remote))
+	traces := trace.NewMemoryProvider()
+	ctx := trace.WithProvider(context.Background(), traces)
 	convo := &taskTraceConversation{testConversation: newTestConversation()}
 	defs := []task.TaskDefinition{{Name: "collect_trip_preferences", Description: "Collect trip preferences",
 		InputMessageType: messagetype.MessageTypeFromSerializableType(&serializable.TMap{AdditionalProperties: optional.Of(true)}),
@@ -151,8 +86,8 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 	}
 	var callHop, resultHop trace.EncodedTraceHopID
 	foundDefinition := false
-	for _, message := range remote.snapshot() {
-		value, err := serializable.ToRawDeserializedJSON(message.parts)
+	for _, message := range traces.Messages() {
+		value, err := serializable.ToRawDeserializedJSON(message.Parts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,7 +107,7 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 			for _, item := range calls {
 				use := item.(map[string]any)
 				if use["call_id"] == "preferences-1" {
-					callHop = message.hop
+					callHop = message.HopID
 					if use["input"].(map[string]any)["question"] != "What is your budget?" {
 						t.Fatalf("call = %#v", use)
 					}
@@ -183,7 +118,7 @@ func TestUserTaskTraceKeepsQuestionAndResumedAnswerOnSameHop(t *testing.T) {
 			for _, item := range outputs {
 				output := item.(map[string]any)
 				if output["call_id"] == "preferences-1" {
-					resultHop = message.hop
+					resultHop = message.HopID
 					raw, err := serializable.ReadRawDeserializedJSON(output["output"])
 					if err != nil {
 						t.Fatal(err)

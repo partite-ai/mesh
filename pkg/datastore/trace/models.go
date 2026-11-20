@@ -25,6 +25,14 @@ type TraceMessageID = common.EntityID[TraceMessage]
 type TraceModelID = common.EntityID[TraceModel]
 type TraceHopCheckpointID = common.EntityID[TraceHopCheckpoint]
 
+type EncodedTraceID = common.EncodedID[Trace]
+type EncodedTraceSnapshotID = common.EncodedID[TraceSnapshot]
+type EncodedTraceRequestID = common.EncodedID[TraceRequest]
+type EncodedTraceHopID = common.EncodedID[TraceHop]
+type EncodedTraceMessageID = common.EncodedID[TraceMessage]
+type EncodedTraceModelID = common.EncodedID[TraceModel]
+type EncodedTraceHopCheckpointID = common.EncodedID[TraceHopCheckpoint]
+
 func init() {
 	common.RegisterIDType[Trace]("ttrc")
 	common.RegisterIDType[TraceSnapshot]("tsnp")
@@ -50,13 +58,14 @@ type Trace struct {
 type TraceCreateParams struct {
 	ConversationID string
 	SnapshotID     TraceSnapshotID
+	CreatedAt      time.Time
 }
 
 type traceQueries interface {
 	CreateTrace(ctx context.Context, params *TraceCreateParams) (*Trace, error)
 	// With requestStatus set, a trace matches when one of its requests has that status.
-	FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (common.PagedRowSet[Trace, string], error)
-	FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.MeshID], meshVersionID optional.Optional[configuration.MeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (int, error)
+	FindAllTraces(ctx context.Context, page *common.OrderByPageSearchParameters[string, SortColumn], meshID optional.Optional[configuration.EncodedMeshID], meshVersionID optional.Optional[configuration.EncodedMeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (common.PagedRowSet[Trace, string], error)
+	FindAllTracesCount(ctx context.Context, query optional.Optional[string], meshID optional.Optional[configuration.EncodedMeshID], meshVersionID optional.Optional[configuration.EncodedMeshVersionID], createdAfter optional.Optional[time.Time], createdBefore optional.Optional[time.Time], requestStatus optional.Optional[TraceRequestStatus]) (int, error)
 	DeleteTrace(ctx context.Context, traceID TraceID) error
 	FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error)
 	FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error)
@@ -93,6 +102,7 @@ const (
 type TraceRequestCreateParams struct {
 	TraceID               TraceID
 	ConversationRequestID conversation.RequestID
+	CreatedAt             time.Time
 }
 
 type TraceRequestLookupParams struct{ RequestIDs modelg.InValues }
@@ -102,8 +112,8 @@ type TraceRequestSnapshotRow struct {
 	ConversationRequestID string
 	ConversationID        string
 	TraceRequestID        TraceRequestID
-	MeshID                configuration.MeshID
-	MeshVersionID         configuration.MeshVersionID
+	MeshID                string
+	MeshVersionID         string
 	MeshVersionOrdinal    int
 }
 
@@ -133,6 +143,7 @@ type TraceHopCreateParams struct {
 	LinkID         string
 	ActionID       string
 	TraceRequestID TraceRequestID
+	CreatedAt      time.Time
 }
 
 type traceHopQueries interface {
@@ -165,10 +176,12 @@ type TraceMessageCreateParams struct {
 	MessageRole  TraceRole
 	IsError      bool
 	ErrorMessage optional.Optional[string]
+	CreatedAt    time.Time
 }
 
 type traceMessageQueries interface {
 	CreateTraceMessage(ctx context.Context, params *TraceMessageCreateParams) (*TraceMessage, error)
+	FindByID(ctx context.Context, id TraceMessageID) (*TraceMessage, error)
 	FindByHopID(ctx context.Context, hopID TraceHopID) ([]*TraceMessage, error)
 	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceMessage, error)
 }
@@ -213,10 +226,12 @@ type TraceModelCreateParams struct {
 	CostTotal        optional.Optional[float64]
 	Metadata         optional.Optional[json.RawMessage] `modelg:"converter:json"`
 	CostBreakdown    optional.Optional[json.RawMessage] `modelg:"converter:json"`
+	CreatedAt        time.Time
 }
 
 type traceModelQueries interface {
 	CreateTraceModel(ctx context.Context, params *TraceModelCreateParams) (*TraceModel, error)
+	FindByID(ctx context.Context, id TraceModelID) (*TraceModel, error)
 	FindByTraceMessageID(ctx context.Context, traceMessageID TraceMessageID) (*TraceModel, error)
 	FindByHopID(ctx context.Context, hopID TraceHopID) ([]*TraceModel, error)
 	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceModel, error)
@@ -241,23 +256,23 @@ type traceHopCheckpointQueries interface {
 
 // TraceSnapshot represents a snapshot of a mesh configuration
 type TraceSnapshot struct {
-	ID                 TraceSnapshotID             `modelg:"pk,computed"`
-	Name               string                      `modelg:"immutable"`
-	Description        optional.Optional[string]   `modelg:"immutable"`
-	MeshID             configuration.MeshID        `modelg:"immutable"`
-	MeshVersionID      configuration.MeshVersionID `modelg:"immutable"`
-	MeshVersionOrdinal int                         `modelg:"immutable"`
-	MeshConfig         json.RawMessage             `modelg:"immutable,converter:json"`
-	Hash               string                      `modelg:"immutable"`
-	CreatedAt          time.Time                   `modelg:"computed"`
+	ID                 TraceSnapshotID                    `modelg:"pk,computed"`
+	Name               string                             `modelg:"immutable"`
+	Description        optional.Optional[string]          `modelg:"immutable"`
+	MeshID             configuration.EncodedMeshID        `modelg:"immutable"`
+	MeshVersionID      configuration.EncodedMeshVersionID `modelg:"immutable"`
+	MeshVersionOrdinal int                                `modelg:"immutable"`
+	MeshConfig         json.RawMessage                    `modelg:"immutable,converter:json"`
+	Hash               string                             `modelg:"immutable"`
+	CreatedAt          time.Time                          `modelg:"computed"`
 }
 
 // TraceSnapshotCreateParams defines parameters for creating a new mesh snapshot
 type TraceSnapshotCreateParams struct {
 	Name               string
 	Description        optional.Optional[string]
-	MeshID             configuration.MeshID
-	MeshVersionID      configuration.MeshVersionID
+	MeshID             configuration.EncodedMeshID
+	MeshVersionID      configuration.EncodedMeshVersionID
 	MeshVersionOrdinal int
 	MeshConfig         json.RawMessage `modelg:"converter:json"`
 	Hash               string
@@ -268,6 +283,69 @@ type traceSnapshotQueries interface {
 	getSnapshotIDByHash(ctx context.Context, hash string, lock LockMode) (*TraceSnapshotID, error)
 	GetByID(ctx context.Context, id TraceSnapshotID) (*TraceSnapshot, error)
 	deleteUnusedSnapshots(ctx context.Context, lock LockMode) error
+}
+
+// TraceUploadKind is the kind of trace row a TraceUploadEntry is for.
+type TraceUploadKind string
+
+const (
+	TraceUploadKindTrace         TraceUploadKind = "trace"
+	TraceUploadKindRequest       TraceUploadKind = "request"
+	TraceUploadKindRequestStatus TraceUploadKind = "request_status"
+	TraceUploadKindHop           TraceUploadKind = "hop"
+	TraceUploadKindMessage       TraceUploadKind = "message"
+	TraceUploadKindModel         TraceUploadKind = "model"
+)
+
+// A TraceUploadEntry is a trace row that a mesh with cloud config is to send
+// to the cloud, or has sent. RowID is the ID of the row, and for a request
+// status, of the request. An entry is in an upload while UploadKey is set and
+// SentAt is not. CloudID is the ID the cloud gave a sent request, hop or
+// message. Only the SQLite schema has these entries.
+type TraceUploadEntry struct {
+	Seq       int64                        `modelg:"pk,computed"`
+	TraceID   TraceID                      `modelg:"immutable"`
+	Kind      TraceUploadKind              `modelg:"immutable"`
+	RowID     int64                        `modelg:"immutable"`
+	UploadKey optional.Optional[string]    `modelg:"computed"`
+	SentAt    optional.Optional[time.Time] `modelg:"computed"`
+	CloudID   optional.Optional[string]    `modelg:"computed"`
+}
+
+// TraceUploadCount is how many entries were queued for a conversation's trace.
+type TraceUploadCount struct {
+	ConversationID string
+	Rows           int
+}
+
+type traceUploadEntryQueries interface {
+	QueueTrace(ctx context.Context, traceID TraceID) error
+	QueueRequest(ctx context.Context, requestID TraceRequestID) error
+	QueueRequestStatus(ctx context.Context, conversationRequestID conversation.RequestID) error
+	QueueHop(ctx context.Context, hopID TraceHopID) error
+	QueueMessage(ctx context.Context, messageID TraceMessageID) error
+	QueueModel(ctx context.Context, modelID TraceModelID) error
+
+	// The QueueUnqueued queries add an entry for each row of a kind that has
+	// none, of the trace given or of every trace.
+	QueueUnqueuedTraces(ctx context.Context, traceID optional.Optional[TraceID]) error
+	QueueUnqueuedRequests(ctx context.Context, traceID optional.Optional[TraceID]) error
+	QueueUnqueuedHops(ctx context.Context, traceID optional.Optional[TraceID]) error
+	QueueUnqueuedMessages(ctx context.Context, traceID optional.Optional[TraceID]) error
+	QueueUnqueuedModels(ctx context.Context, traceID optional.Optional[TraceID]) error
+	QueueUnqueuedRequestStatuses(ctx context.Context, traceID optional.Optional[TraceID]) error
+
+	FindLastSeq(ctx context.Context) (int64, error)
+	CountQueuedAfter(ctx context.Context, seq int64) ([]TraceUploadCount, error)
+
+	// FindTracesToUpload returns the traces with entries not yet sent, the one
+	// with the oldest such entry first.
+	FindTracesToUpload(ctx context.Context) ([]TraceID, error)
+	FindUnsentEntries(ctx context.Context, traceID TraceID, limit int) ([]*TraceUploadEntry, error)
+	FindEntry(ctx context.Context, kind TraceUploadKind, rowID int64) (*TraceUploadEntry, error)
+	SetUploadKey(ctx context.Context, traceID TraceID, uploadKey string, lastSeq int64) error
+	SetCloudID(ctx context.Context, seq int64, cloudID string) error
+	MarkUploadSent(ctx context.Context, traceID TraceID, uploadKey string, sentAt time.Time) error
 }
 
 // LockMode is the row lock a query takes on Postgres. SQLite has a single

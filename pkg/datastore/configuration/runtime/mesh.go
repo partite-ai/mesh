@@ -112,16 +112,12 @@ func NewMeshProvider(
 	}
 }
 
-func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+func (m *MeshProvider) GetMesh(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
 	resolvedVersion, err := m.referencedVersion(ctx, meshIDStr, meshOrdinal, meshVersionLabel, routeIDStr)
 	if err != nil {
-		return "", nil, "", err
+		return nil, err
 	}
-	m2, err := m.createMeshFromVersion(ctx, resolvedVersion, nil)
-	if err != nil {
-		return "", nil, "", err
-	}
-	return mesh.ID(resolvedVersion.MeshID.ExternalRepresentation()), m2, mesh.VersionID(resolvedVersion.ID.ExternalRepresentation()), nil
+	return m.graphLoader.LoadMeshVersionGraph(ctx, resolvedVersion)
 }
 
 func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
@@ -181,15 +177,16 @@ func (m *MeshProvider) referencedVersion(ctx context.Context, meshIDStr optional
 	return resolvedVersion, nil
 }
 
-// GetMeshVersion builds a mesh version for queueing requests. Its agents run
-// no steps and make no tool calls: those run on the mesh GetConversationMesh
-// builds, with the conversation's boundaries.
-func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+func (m *MeshProvider) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
 	mv, err := m.meshVersion(ctx, meshVersionID)
 	if err != nil {
 		return nil, err
 	}
-	return m.createMeshFromVersion(ctx, mv, nil)
+	return m.graphLoader.LoadMeshVersionGraph(ctx, mv)
+}
+
+func (m *MeshProvider) BuildMesh(graph *meshgraph.Graph) (*mesh.Mesh, error) {
+	return m.meshBuilder.Build(graph, nil)
 }
 
 // GetConversationMesh builds the mesh convo runs on, with the boundaries of
@@ -207,7 +204,11 @@ func (m *MeshProvider) GetConversationMesh(ctx context.Context, convo *convrunti
 		return nil, err
 	}
 	scope := boundary.NewConversationScope(boundaries, boundaryMesh, convo.BoundaryConversation(), m.decisions)
-	return m.createMeshFromVersion(ctx, mv, scope)
+	graph, err := m.graphLoader.LoadMeshVersionGraph(ctx, mv)
+	if err != nil {
+		return nil, err
+	}
+	return m.meshBuilder.Build(graph, scope)
 }
 
 // meshVersion reads a mesh version, or mesh.ErrVersionNotFound.
@@ -221,14 +222,4 @@ func (m *MeshProvider) meshVersion(ctx context.Context, meshVersionIDStr mesh.Ve
 		return nil, fmt.Errorf("%w: %s", mesh.ErrVersionNotFound, meshVersionIDStr)
 	}
 	return mv, err
-}
-
-// createMeshFromVersion builds meshVersion with scope applied to its agents
-// and tool calls. A nil scope runs no step or call.
-func (m *MeshProvider) createMeshFromVersion(ctx context.Context, meshVersion *configuration.MeshVersion, scope *boundary.ConversationScope) (*mesh.Mesh, error) {
-	graph, err := m.graphLoader.LoadMeshVersionGraph(ctx, meshVersion)
-	if err != nil {
-		return nil, err
-	}
-	return m.meshBuilder.Build(graph, scope)
 }

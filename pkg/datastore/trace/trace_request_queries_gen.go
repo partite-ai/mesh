@@ -64,7 +64,9 @@ func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, p
 	sqlText__ += vars__.CreatePlaceholder("conversation_request_id", params.ConversationRequestID)
 	sqlText__ += " "
 	sqlText__ += ", "
-	sqlText__ += "NOW(), "
+	sqlText__ += vars__.CreatePlaceholder("created_at", params.CreatedAt)
+	sqlText__ += " "
+	sqlText__ += ", "
 	sqlText__ += "'active' "
 	sqlText__ += ") RETURNING *; "
 
@@ -537,14 +539,6 @@ func (q *generatedTraceRequestQueries) FindTraceRequestsByConversationRequestIDs
 			return basicScanner{dest: dst__}
 		})
 
-		cvt__3 := converters.EntityIDScanner(&result__.MeshID, func(dst__ *int64) sql.Scanner {
-			return basicScanner{dest: dst__}
-		})
-
-		cvt__4 := converters.EntityIDScanner(&result__.MeshVersionID, func(dst__ *int64) sql.Scanner {
-			return basicScanner{dest: dst__}
-		})
-
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -558,10 +552,10 @@ func (q *generatedTraceRequestQueries) FindTraceRequestsByConversationRequestIDs
 				targets__[i__] = cvt__2
 
 			case "mesh_id":
-				targets__[i__] = cvt__3
+				targets__[i__] = &result__.MeshID
 
 			case "mesh_version_id":
-				targets__[i__] = cvt__4
+				targets__[i__] = &result__.MeshVersionID
 
 			case "mesh_version_ordinal":
 				targets__[i__] = &result__.MeshVersionOrdinal

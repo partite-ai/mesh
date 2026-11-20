@@ -6,33 +6,37 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	store "github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
-	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/mesh/pkg/trace"
-	"github.com/partite-ai/optional"
 )
 
-// UsageRecorder captures the actual trace submission made by provider fixtures.
+// UsageRecorder records the model traces of provider fixtures in memory, and
+// counts the calls they make for prices.
 type UsageRecorder struct {
-	trace.TraceRemote
-	Record       *trace.ModelTraceRecord
+	traces       *trace.MemoryProvider
 	PricingCalls int
 }
 
-func (r *UsageRecorder) CreateTraceMessage(context.Context, trace.EncodedTraceHopID, store.TraceRole, serializable.Value, bool, optional.Optional[string]) (trace.EncodedTraceMessageID, error) {
-	return "message", nil
-}
-func (r *UsageRecorder) CreateModelTrace(_ context.Context, record *trace.ModelTraceRecord) error {
-	r.Record = record
-	return nil
-}
 func (r *UsageRecorder) CalculateCost(context.Context, model.CostInput) (*model.CostBreakdown, error) {
 	r.PricingCalls++
 	return &model.CostBreakdown{Version: 1, Currency: "USD", Status: model.CostUnavailable, Limitations: []string{"catalog_price_missing"}}, nil
 }
+
+// Context returns ctx with an agent step started on a new trace in memory,
+// which LastModelTrace reads.
 func (r *UsageRecorder) Context(ctx context.Context) context.Context {
-	return trace.AgentStart(trace.WithHopID(trace.WithProvider(ctx, trace.NewRemoteProvider(r)), "hop"))
+	r.traces = trace.NewMemoryProvider()
+	return trace.AgentStart(trace.WithHopID(trace.WithProvider(ctx, r.traces), "hop"))
+}
+
+// LastModelTrace returns the model trace recorded last on the trace Context
+// started, or nil if none was.
+func (r *UsageRecorder) LastModelTrace() *trace.ModelTraceRecord {
+	modelTraces := r.traces.ModelTraces()
+	if len(modelTraces) == 0 {
+		return nil
+	}
+	return modelTraces[len(modelTraces)-1]
 }
 
 // CheckUnavailableBeforeResponse verifies that a failed HTTP request does not
@@ -53,7 +57,8 @@ func CheckUnavailableBeforeResponse(t *testing.T, factory func(string, *UsageRec
 		t.Fatal("expected request error")
 	}
 	trace.AgentError(ctx, parts, err)
-	if recorder.Record == nil || recorder.PricingCalls != 0 || recorder.Record.TokensIn.HasValue() || recorder.Record.TokensOut.HasValue() || recorder.Record.TokensTotal.HasValue() || recorder.Record.CostTotal.HasValue() || recorder.Record.Metadata.HasValue() {
-		t.Fatalf("failed request invented usage: %#v, pricing calls=%d", recorder.Record, recorder.PricingCalls)
+	record := recorder.LastModelTrace()
+	if record == nil || recorder.PricingCalls != 0 || record.TokensIn.HasValue() || record.TokensOut.HasValue() || record.TokensTotal.HasValue() || record.CostTotal.HasValue() || record.Metadata.HasValue() {
+		t.Fatalf("failed request invented usage: %#v, pricing calls=%d", record, recorder.PricingCalls)
 	}
 }

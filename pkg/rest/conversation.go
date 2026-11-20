@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
@@ -33,12 +34,25 @@ import (
 )
 
 type MeshProvider interface {
-	GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error)
-	// ResolveMeshVersion is GetMesh without building the mesh.
+	GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error)
+	// ResolveMeshVersion is GetMesh without reading the graph.
 	ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error)
 	// GetMeshVersion reports an error wrapping mesh.ErrVersionNotFound for a
 	// version that does not exist.
-	GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error)
+	GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error)
+	// BuildMesh builds graph for queueing requests. Its agents run no steps
+	// and make no tool calls: those run on a mesh built with the
+	// conversation's boundaries.
+	BuildMesh(graph *meshgraph.Graph) (*mesh.Mesh, error)
+}
+
+// buildMeshVersion builds mesh version meshVersionID for queueing requests.
+func buildMeshVersion(ctx context.Context, meshes MeshProvider, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+	graph, err := meshes.GetMeshVersion(ctx, meshVersionID)
+	if err != nil {
+		return nil, err
+	}
+	return meshes.BuildMesh(graph)
 }
 
 // extIDPrefix starts a conversation path segment that names a conversation by
@@ -226,10 +240,9 @@ func handleCreated[T any](a *ConversationAPI, w http.ResponseWriter, r *http.Req
 // conversationToCreate is what POST /conversations reads and checks before it
 // writes.
 type conversationToCreate struct {
-	meshID        mesh.ID
-	meshVersionID mesh.VersionID
-	mesh          *mesh.Mesh
-	options       []runtime.ConversationOption
+	graph   *meshgraph.Graph
+	mesh    *mesh.Mesh
+	options []runtime.ConversationOption
 	// input is nil when the POST starts no request.
 	input       serializable.VMap
 	intentName  string
@@ -262,7 +275,7 @@ func (a *ConversationAPI) checkConversation(r *http.Request) (*conversationToCre
 		return nil, parameterErrorResponse{"input", "input is required with intent or attachments"}
 	}
 
-	resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
+	graph, err := a.meshProvider.GetMesh(r.Context(), meshID, meshOrdinal, meshLabel, routeID)
 	if err != nil {
 		// An ID that does not parse names no mesh or route either.
 		ce, invalid := errors.AsT[errors.CategorizedError](err)
@@ -273,7 +286,12 @@ func (a *ConversationAPI) checkConversation(r *http.Request) (*conversationToCre
 		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
 		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
 	}
-	toCreate := &conversationToCreate{meshID: resolvedMeshID, meshVersionID: meshVersionID, mesh: m, input: input, attachments: attachments}
+	m, err := a.meshProvider.BuildMesh(graph)
+	if err != nil {
+		log.LogAttrs(r.Context(), slog.LevelError, "error building mesh", slog.Any("error", err))
+		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
+	}
+	toCreate := &conversationToCreate{graph: graph, mesh: m, input: input, attachments: attachments}
 	if input != nil {
 		if toCreate.intentName, resp = pickIntent(m, body.Intent); resp != nil {
 			return nil, resp
@@ -285,7 +303,7 @@ func (a *ConversationAPI) checkConversation(r *http.Request) (*conversationToCre
 		return nil, resp
 	}
 	caller := boundary.CallerFromContext(r.Context())
-	target := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
+	target := boundaryTarget{meshVersionID: string(graph.VersionID), accessPointID: caller.AccessPointID}
 	if routeID.HasValue() {
 		target.routeID = string(routeID.Value())
 		toCreate.options = append(toCreate.options, runtime.WithRoute(target.routeID))
@@ -312,12 +330,12 @@ func (a *ConversationAPI) checkConversation(r *http.Request) (*conversationToCre
 // createConversation creates the conversation POST /conversations checked,
 // and starts its request if it has one.
 func (a *ConversationAPI) createConversation(r *http.Request, toCreate *conversationToCreate) (*created, response) {
-	convo, err := a.convoStore.NewConversation(r.Context(), toCreate.meshID, toCreate.meshVersionID, toCreate.options...)
+	convo, err := a.convoStore.NewConversation(r.Context(), toCreate.graph.MeshID, toCreate.graph.VersionID, toCreate.options...)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error creating conversation", slog.Any("error", err))
 		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error creating conversation")}
 	}
-	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), string(toCreate.meshVersionID))
+	trace.Start(trace.ForConversation(r.Context(), convo), convo.ID(), toCreate.graph.BuildSnapshot())
 
 	// Locations are relative, so they hold under any prefix the API is served
 	// at, such as an access point's.
@@ -383,7 +401,7 @@ func (a *ConversationAPI) checkRequestToCreate(r *http.Request) (*requestToCreat
 		return nil, parameterErrorResponse{"tags", "tags " + err.Error()}
 	}
 
-	m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+	m, err := buildMeshVersion(r.Context(), a.meshProvider, convo.MeshVersionID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
 		return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
@@ -541,7 +559,7 @@ func (a *ConversationAPI) handleGetIntents(r *http.Request) response {
 	if resp != nil {
 		return resp
 	}
-	m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+	m, err := buildMeshVersion(r.Context(), a.meshProvider, convo.MeshVersionID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}
@@ -751,7 +769,7 @@ func (a *ConversationAPI) answerTask(r *http.Request, answer func(m *mesh.Mesh, 
 		log.LogAttrs(r.Context(), slog.LevelInfo, "task is not open", slog.String("task_id", r.PathValue("task_id")), slog.Any("error", err))
 		return errorResponse{err}
 	}
-	m, err := a.meshProvider.GetMeshVersion(r.Context(), convo.MeshVersionID)
+	m, err := buildMeshVersion(r.Context(), a.meshProvider, convo.MeshVersionID)
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error getting mesh", slog.Any("error", err))
 		return errorResponse{errors.Enhanced(err).WithUserMessage("error getting mesh")}

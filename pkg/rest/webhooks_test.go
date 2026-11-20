@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/webhook"
@@ -19,11 +20,15 @@ import (
 // noMeshVersions is a MeshProvider that finds no mesh version.
 type noMeshVersions struct{}
 
-func (noMeshVersions) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
-	return "", nil, "", sql.ErrNoRows
+func (noMeshVersions) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
+	return nil, sql.ErrNoRows
 }
 
-func (noMeshVersions) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+func (noMeshVersions) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
+	return &meshgraph.Graph{}, nil
+}
+
+func (noMeshVersions) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 	return nil, nil
 }
 

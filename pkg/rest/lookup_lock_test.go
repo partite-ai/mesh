@@ -12,6 +12,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/externaltool"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh/inmemory"
@@ -41,7 +42,7 @@ func (g *gatedLookups) wait(lookup string) {
 	<-g.proceed
 }
 
-func (g *gatedLookups) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
+func (g *gatedLookups) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
 	g.wait("GetMesh")
 	return g.meshes.GetMesh(ctx, meshID, meshOrdinal, meshLabel, routeID)
 }
@@ -51,9 +52,13 @@ func (g *gatedLookups) ResolveMeshVersion(ctx context.Context, meshID optional.O
 	return g.meshes.ResolveMeshVersion(ctx, meshID, meshOrdinal, meshLabel, routeID)
 }
 
-func (g *gatedLookups) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+func (g *gatedLookups) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
 	g.wait("GetMeshVersion")
 	return g.meshes.GetMeshVersion(ctx, meshVersionID)
+}
+
+func (g *gatedLookups) BuildMesh(graph *meshgraph.Graph) (*mesh.Mesh, error) {
+	return g.meshes.BuildMesh(graph)
 }
 
 func (g *gatedLookups) ResolveBoundaryTarget(ctx context.Context, meshVersionID, routeID, accessPointID string, caller boundary.Caller) (boundary.Mesh, *boundary.Route, boundary.CallerAttributes, []*boundary.Boundary, error) {
@@ -190,6 +195,31 @@ func TestLookupsLeaveWritesFree(t *testing.T) {
 			t.Fatal(err)
 		}
 		if want := []string{"GetMesh", "ResolveBoundaryTarget", "ResolveBoundaryTarget"}; !reflect.DeepEqual(passed, want) {
+			t.Errorf("lookups %v, want %v", passed, want)
+		}
+	})
+
+	t.Run("an AG-UI run on a route, of a thread with a conversation", func(t *testing.T) {
+		store, db := setupConversationStore(t)
+		g := newGatedLookups(oneBuiltMesh{askMesh(t)})
+		api := NewAGUIAPI(db, g, store, g, runtime.NewBoundaryDecisionStore(db))
+		if _, err := tx.DoTx(t.Context(), db, nil, func(ctx context.Context) (*runtime.Conversation, error) {
+			return store.NewConversation(ctx, "m1", "v1", runtime.WithExternalID("thread-1"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		var err error
+		go func() {
+			defer close(done)
+			_, err = api.startRun(httptest.NewRequest(http.MethodPost, "/agui/routes/r1", nil), pathTarget{routeID: optional.Of(mesh.RouteID("r1"))},
+				&aguiRunInput{ThreadID: "thread-1", RunID: "run", ForwardedProps: json.RawMessage(`{"input":{"question":"hi"}}`)}, &newConversationSettings{}, nil)
+		}()
+		passed := passLookups(t, g, db, store, done)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"ResolveMeshVersion", "GetMeshVersion", "ResolveBoundaryTarget"}; !reflect.DeepEqual(passed, want) {
 			t.Errorf("lookups %v, want %v", passed, want)
 		}
 	})

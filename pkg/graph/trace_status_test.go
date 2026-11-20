@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/99designs/gqlgen/client"
 
@@ -70,6 +71,7 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 				tr, err = r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{
 					ConversationID: ids.conversationID,
 					SnapshotID:     snap.ID,
+					CreatedAt:      time.Now(),
 				})
 				if err != nil {
 					return struct{}{}, err
@@ -77,6 +79,7 @@ func TestTraceOfAConversationThatIsNotHere(t *testing.T) {
 				req, err = r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
 					TraceID:               tr.ID,
 					ConversationRequestID: convoruntime.RequestID(ids.conversationRequestID),
+					CreatedAt:             time.Now(),
 				})
 				return struct{}{}, err
 			})
@@ -181,6 +184,7 @@ func TestTraceOfAFailedRequestOfAConversationThatIsHere(t *testing.T) {
 		tr, err = r.traceQueries.CreateTrace(ctx, &trace.TraceCreateParams{
 			ConversationID: conv.ID.ExternalRepresentation(),
 			SnapshotID:     snap.ID,
+			CreatedAt:      time.Now(),
 		})
 		if err != nil {
 			return struct{}{}, err
@@ -188,6 +192,7 @@ func TestTraceOfAFailedRequestOfAConversationThatIsHere(t *testing.T) {
 		_, err = r.requestQueries.CreateTraceRequest(ctx, &trace.TraceRequestCreateParams{
 			TraceID:               tr.ID,
 			ConversationRequestID: convoruntime.RequestID(convReq.ID.ExternalRepresentation()),
+			CreatedAt:             time.Now(),
 		})
 		return struct{}{}, err
 	})

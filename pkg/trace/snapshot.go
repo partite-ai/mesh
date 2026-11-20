@@ -10,23 +10,25 @@ import (
 	"github.com/partite-ai/optional"
 )
 
+// A MeshSnapshot is what a trace records of the mesh version it ran on. Its
+// IDs are external IDs.
 type MeshSnapshot struct {
-	ID             configuration.MeshID
+	ID             configuration.EncodedMeshID
 	Name           string
 	Description    optional.Optional[string]
-	VersionID      configuration.MeshVersionID
+	VersionID      configuration.EncodedMeshVersionID
 	VersionOrdinal int
-	ModelSetID     configuration.ModelSetID
+	ModelSetID     configuration.EncodedModelSetID
 	Agents         []AgentSnapshot
 	Inputs         []InputSnapshot
 	Links          []LinkSnapshot
 }
 
 type AgentSnapshot struct {
-	ID               configuration.AgentID
+	ID               configuration.EncodedAgentID
 	Name             string
 	Description      optional.Optional[string]
-	VersionID        configuration.AgentVersionID
+	VersionID        configuration.EncodedAgentVersionID
 	Ordinal          int
 	Label            optional.Optional[string]
 	Identity         optional.Optional[string]
@@ -35,32 +37,32 @@ type AgentSnapshot struct {
 }
 
 type InputResponseSnapshot struct {
-	ID          configuration.InputResponseID
+	ID          configuration.EncodedInputResponseID
 	Name        string
 	Description optional.Optional[string]
 	MessageType MessageType
 }
 
 type InputSnapshot struct {
-	ID             configuration.InputID
-	AgentID        configuration.AgentID
-	AgentVersionID configuration.AgentVersionID
+	ID             configuration.EncodedInputID
+	AgentID        configuration.EncodedAgentID
+	AgentVersionID configuration.EncodedAgentVersionID
 	Name           string
 	Responses      []InputResponseSnapshot
 }
 
 type LinkResponseSnapshot struct {
-	ID          configuration.LinkResponseID
+	ID          configuration.EncodedLinkResponseID
 	Name        string
 	Description optional.Optional[string]
 	MessageType MessageType
 }
 type LinkSnapshot struct {
-	ID                 configuration.LinkID
-	FromAgentID        configuration.AgentID
-	FromAgentVersionID configuration.AgentVersionID
-	ToAgentID          configuration.AgentID
-	ToAgentVersionID   configuration.AgentVersionID
+	ID                 configuration.EncodedLinkID
+	FromAgentID        configuration.EncodedAgentID
+	FromAgentVersionID configuration.EncodedAgentVersionID
+	ToAgentID          configuration.EncodedAgentID
+	ToAgentVersionID   configuration.EncodedAgentVersionID
 	Name               string
 	Description        optional.Optional[string]
 	TransfersControl   bool

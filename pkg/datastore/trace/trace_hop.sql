@@ -11,7 +11,7 @@ VALUES (
     :trace_request_id,
     :parent_id,
     :action_id,
-    NOW()
+    :created_at
 ) RETURNING *;
 
 -- name: FindByTraceRequestID

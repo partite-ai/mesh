@@ -13,6 +13,7 @@ import (
 
 	"github.com/partite-ai/mesh/pkg/datastore/common"
 	convdb "github.com/partite-ai/mesh/pkg/datastore/conversation"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/optional"
 )
@@ -21,9 +22,11 @@ import (
 // as the real ones do first.
 type meshesFromIDs struct{}
 
-func (meshesFromIDs) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, *mesh.Mesh, mesh.VersionID, error) {
-	_, err := common.ParseID[convdb.Conversation](string(meshID.Value()))
-	return "", nil, "", err
+func (meshesFromIDs) GetMesh(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*meshgraph.Graph, error) {
+	if _, err := common.ParseID[convdb.Conversation](string(meshID.Value())); err != nil {
+		return nil, err
+	}
+	return &meshgraph.Graph{}, nil
 }
 
 func (meshesFromIDs) ResolveMeshVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (mesh.ID, mesh.VersionID, error) {
@@ -31,7 +34,11 @@ func (meshesFromIDs) ResolveMeshVersion(ctx context.Context, meshID optional.Opt
 	return "", "", err
 }
 
-func (meshesFromIDs) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*mesh.Mesh, error) {
+func (meshesFromIDs) GetMeshVersion(ctx context.Context, meshVersionID mesh.VersionID) (*meshgraph.Graph, error) {
+	return &meshgraph.Graph{VersionID: meshVersionID}, nil
+}
+
+func (meshesFromIDs) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 	return nil, nil
 }
 

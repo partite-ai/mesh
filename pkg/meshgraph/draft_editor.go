@@ -27,8 +27,8 @@ type DraftEditor struct {
 	links        []*draftLink
 }
 
-// A Response is what an agent can send back over an input or a link.
-type Response struct {
+// A DraftResponse is a response of an input or a link, as a draft edit gives it.
+type DraftResponse struct {
 	Name        string
 	Description string
 	MessageType *serializable.TMap
@@ -46,7 +46,7 @@ type ResponseChanges struct {
 type DraftInput struct {
 	Name           string
 	AgentVersionID configuration.AgentVersionID
-	Responses      []Response
+	Responses      []DraftResponse
 }
 
 // InputChanges are the changes to one input. A field left unset is kept, and
@@ -54,7 +54,7 @@ type DraftInput struct {
 type InputChanges struct {
 	Name           optional.Optional[string]
 	AgentVersionID optional.Optional[configuration.AgentVersionID]
-	Responses      optional.Optional[[]Response]
+	Responses      optional.Optional[[]DraftResponse]
 }
 
 // A DraftLink is a link of a mesh draft. A link that keeps control needs at
@@ -65,7 +65,7 @@ type DraftLink struct {
 	Name               string
 	Description        optional.Optional[string]
 	TransfersControl   bool
-	Responses          []Response
+	Responses          []DraftResponse
 }
 
 // LinkChanges are the changes to one link. A field left unset is kept, a
@@ -77,7 +77,7 @@ type LinkChanges struct {
 	Name               optional.Optional[string]
 	Description        optional.Optional[string]
 	TransfersControl   optional.Optional[bool]
-	Responses          optional.Optional[[]Response]
+	Responses          optional.Optional[[]DraftResponse]
 }
 
 // A DraftEditPlan is what to write for a series of edits. Writing the removals,
@@ -117,7 +117,7 @@ type DraftLinkChange struct {
 // added it.
 type draftResponse[ID comparable] struct {
 	id ID
-	Response
+	DraftResponse
 }
 
 type draftInput struct {
@@ -162,8 +162,8 @@ func NewDraftEditor(
 	for _, response := range inputResponses {
 		if input, ok := e.storedInputs[response.InputID]; ok {
 			input.responses = append(input.responses, draftResponse[configuration.InputResponseID]{
-				id:       response.ID,
-				Response: Response{Name: response.Name, Description: response.Description, MessageType: response.MessageType},
+				id:            response.ID,
+				DraftResponse: DraftResponse{Name: response.Name, Description: response.Description, MessageType: response.MessageType},
 			})
 		}
 	}
@@ -182,8 +182,8 @@ func NewDraftEditor(
 	for _, response := range linkResponses {
 		if link, ok := e.storedLinks[response.LinkID]; ok {
 			link.responses = append(link.responses, draftResponse[configuration.LinkResponseID]{
-				id:       response.ID,
-				Response: Response{Name: response.Name, Description: response.Description, MessageType: response.MessageType},
+				id:            response.ID,
+				DraftResponse: DraftResponse{Name: response.Name, Description: response.Description, MessageType: response.MessageType},
 			})
 		}
 	}
@@ -304,7 +304,7 @@ func (e *DraftEditor) RemoveInput(name string) (configuration.InputID, error) {
 }
 
 // AddInputResponse adds a response to the input with this name.
-func (e *DraftEditor) AddInputResponse(inputName string, response Response) error {
+func (e *DraftEditor) AddInputResponse(inputName string, response DraftResponse) error {
 	input := e.findInput(inputName)
 	if input == nil {
 		return missingInputError(inputName)
@@ -429,7 +429,7 @@ func (e *DraftEditor) RemoveLink(from, to configuration.AgentVersionID) (configu
 }
 
 // AddLinkResponse adds a response to the link between these agent versions.
-func (e *DraftEditor) AddLinkResponse(from, to configuration.AgentVersionID, response Response) error {
+func (e *DraftEditor) AddLinkResponse(from, to configuration.AgentVersionID, response DraftResponse) error {
 	link := e.findLink(from, to)
 	if link == nil {
 		return missingLinkError(from, to)
@@ -714,12 +714,12 @@ type responseUpdateParams struct {
 
 // diffResponses compares the responses as stored with the responses as
 // edited.
-func diffResponses[ID comparable](stored, edited []draftResponse[ID]) (removed []ID, updated map[ID]*responseUpdateParams, added []Response) {
+func diffResponses[ID comparable](stored, edited []draftResponse[ID]) (removed []ID, updated map[ID]*responseUpdateParams, added []DraftResponse) {
 	editedByID := make(map[ID]draftResponse[ID], len(edited))
 	var zero ID
 	for _, response := range edited {
 		if response.id == zero {
-			added = append(added, response.Response)
+			added = append(added, response.DraftResponse)
 			continue
 		}
 		editedByID[response.id] = response
@@ -755,7 +755,7 @@ func diffResponses[ID comparable](stored, edited []draftResponse[ID]) (removed [
 }
 
 // newDraftResponses are the responses an edit gives, none of them stored yet.
-func newDraftResponses[ID comparable](responses []Response, owner string) ([]draftResponse[ID], error) {
+func newDraftResponses[ID comparable](responses []DraftResponse, owner string) ([]draftResponse[ID], error) {
 	drafts := make([]draftResponse[ID], 0, len(responses))
 	for _, response := range responses {
 		var err error
@@ -767,11 +767,11 @@ func newDraftResponses[ID comparable](responses []Response, owner string) ([]dra
 	return drafts, nil
 }
 
-func addDraftResponse[ID comparable](responses []draftResponse[ID], response Response, owner string) ([]draftResponse[ID], error) {
+func addDraftResponse[ID comparable](responses []draftResponse[ID], response DraftResponse, owner string) ([]draftResponse[ID], error) {
 	if slices.ContainsFunc(responses, func(r draftResponse[ID]) bool { return r.Name == response.Name }) {
 		return nil, conflictError("%s already has a response named %q", owner, response.Name)
 	}
-	return append(slices.Clone(responses), draftResponse[ID]{Response: response}), nil
+	return append(slices.Clone(responses), draftResponse[ID]{DraftResponse: response}), nil
 }
 
 func updateDraftResponse[ID comparable](responses []draftResponse[ID], name string, changes ResponseChanges, owner string) error {
@@ -817,15 +817,15 @@ func removeDraftResponse[ID comparable](responses []draftResponse[ID], name stri
 func newCopyOfResponses[ID comparable](responses []draftResponse[ID]) []draftResponse[ID] {
 	copies := make([]draftResponse[ID], 0, len(responses))
 	for _, response := range responses {
-		copies = append(copies, draftResponse[ID]{Response: response.Response})
+		copies = append(copies, draftResponse[ID]{DraftResponse: response.DraftResponse})
 	}
 	return copies
 }
 
-func responsesOf[ID comparable](drafts []draftResponse[ID]) []Response {
-	responses := make([]Response, 0, len(drafts))
+func responsesOf[ID comparable](drafts []draftResponse[ID]) []DraftResponse {
+	responses := make([]DraftResponse, 0, len(drafts))
 	for _, draft := range drafts {
-		responses = append(responses, draft.Response)
+		responses = append(responses, draft.DraftResponse)
 	}
 	return responses
 }

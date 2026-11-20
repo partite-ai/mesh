@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/meshgraph/meshgraphtest"
-	"github.com/partite-ai/mesh/pkg/trace"
 )
 
 func TestTheGraphOfAMeshVersionHasEverythingItsAgentsAreGiven(t *testing.T) {
@@ -33,9 +32,9 @@ func TestTheSnapshotOfAMeshVersionIsWhatATraceRecords(t *testing.T) {
 	defer done()
 
 	meshVersion := meshgraphtest.StoreSupportMesh(t, ctx, db)
-	snapshot, err := trace.NewMeshSnapshotLoader(db).LoadMeshSnapshot(ctx, meshVersion.ID)
+	graph, err := NewMeshGraphLoader(db).LoadMeshVersionGraph(ctx, meshVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
-	meshgraphtest.CheckSupportMeshSnapshot(t, meshVersion, snapshot)
+	meshgraphtest.CheckSupportMeshSnapshot(t, meshVersion, graph.BuildSnapshot())
 }

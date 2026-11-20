@@ -8,7 +8,7 @@ INSERT INTO trace_request (
 VALUES (
     :trace_id,
     :conversation_request_id,
-    NOW(),
+    :created_at,
     'active'
 ) RETURNING *;
 

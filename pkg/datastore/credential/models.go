@@ -12,6 +12,8 @@ import (
 
 type CredentialID = common.EntityID[Credential]
 
+type EncodedCredentialID = common.EncodedID[Credential]
+
 func init() {
 	common.RegisterIDType[Credential]("cred")
 }

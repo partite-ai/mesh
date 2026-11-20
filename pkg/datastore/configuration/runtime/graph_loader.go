@@ -21,6 +21,8 @@ type MeshVersionGraphLoader interface {
 }
 
 type meshGraphLoader struct {
+	meshQueries                                     configuration.MeshQueries
+	agentQueries                                    configuration.AgentQueries
 	inputQueries                                    configuration.InputQueries
 	inputResponseQueries                            configuration.InputResponseQueries
 	linkQueries                                     configuration.LinkQueries
@@ -42,15 +44,17 @@ type meshGraphLoader struct {
 // from the configuration tables.
 func NewMeshGraphLoader(db *tx.DB) MeshVersionGraphLoader {
 	return &meshGraphLoader{
-		inputQueries:                                    configuration.NewInputQueries(db),
-		inputResponseQueries:                            configuration.NewInputResponseQueries(db),
-		linkQueries:                                     configuration.NewLinkQueries(db),
-		linkResponseQueries:                             configuration.NewLinkResponseQueries(db),
-		agentVersionQueries:                             configuration.NewAgentVersionQueries(db),
-		mcpConnectionQueries:                            configuration.NewMcpConnectionQueries(db),
-		mcpConnectionAgentAssociationQueries:            configuration.NewMcpConnectionAgentAssociationQueries(db),
-		particleAgentAssociationQueries:                 configuration.NewParticleAgentAssociationQueries(db),
-		installedParticleQueries:                        configuration.NewInstalledParticleQueries(db),
+		meshQueries:                          configuration.NewMeshQueries(db),
+		agentQueries:                         configuration.NewAgentQueries(db),
+		inputQueries:                         configuration.NewInputQueries(db),
+		inputResponseQueries:                 configuration.NewInputResponseQueries(db),
+		linkQueries:                          configuration.NewLinkQueries(db),
+		linkResponseQueries:                  configuration.NewLinkResponseQueries(db),
+		agentVersionQueries:                  configuration.NewAgentVersionQueries(db),
+		mcpConnectionQueries:                 configuration.NewMcpConnectionQueries(db),
+		mcpConnectionAgentAssociationQueries: configuration.NewMcpConnectionAgentAssociationQueries(db),
+		particleAgentAssociationQueries:      configuration.NewParticleAgentAssociationQueries(db),
+		installedParticleQueries:             configuration.NewInstalledParticleQueries(db),
 		memoryInteractionProfileAgentAssociationQueries: configuration.NewMemoryInteractionProfileAgentAssociationQueries(db),
 		taskDefinitionQueries:                           configuration.NewTaskDefinitionQueries(db),
 		taskDefinitionUIFormQueries:                     configuration.NewTaskDefinitionUIFormQueries(db),
@@ -61,14 +65,23 @@ func NewMeshGraphLoader(db *tx.DB) MeshVersionGraphLoader {
 }
 
 func (l *meshGraphLoader) LoadMeshVersionGraph(ctx context.Context, meshVersion *configuration.MeshVersion) (*meshgraph.Graph, error) {
+	meshRow, err := l.meshQueries.GetMesh(ctx, meshVersion.MeshID)
+	if err != nil {
+		return nil, err
+	}
 	graph := &meshgraph.Graph{
-		MeshID:        meshVersion.MeshID.ExternalRepresentation(),
-		AgentVersions: map[string]*meshgraph.AgentVersion{},
+		MeshID:          mesh.ID(meshVersion.MeshID.ExternalRepresentation()),
+		MeshName:        meshRow.Name,
+		MeshDescription: meshRow.Description,
+		VersionID:       mesh.VersionID(meshVersion.ID.ExternalRepresentation()),
+		VersionOrdinal:  meshVersion.Ordinal,
+		ModelSetID:      meshVersion.ModelSetID.Encode(),
+		AgentVersions:   map[configuration.EncodedAgentVersionID]*meshgraph.AgentVersion{},
 	}
 	connectionNames := map[configuration.McpConnectionID]string{}
 	particleNames := map[configuration.InstalledParticleID]string{}
 	addAgentVersion := func(id configuration.AgentVersionID) error {
-		if _, ok := graph.AgentVersions[id.ExternalRepresentation()]; ok {
+		if _, ok := graph.AgentVersions[id.Encode()]; ok {
 			return nil
 		}
 		av, err := l.agentVersion(ctx, id, connectionNames, particleNames)
@@ -91,14 +104,19 @@ func (l *meshGraphLoader) LoadMeshVersionGraph(ctx context.Context, meshVersion 
 		if err != nil {
 			return nil, err
 		}
-		responses := make([]*mesh.ResponseDescription, 0, len(rows))
+		responses := make([]*meshgraph.Response[configuration.InputResponse], 0, len(rows))
 		for _, row := range rows {
-			responses = append(responses, &mesh.ResponseDescription{Name: row.Name, Description: row.Description, MessageType: row.MessageType})
+			responses = append(responses, &meshgraph.Response[configuration.InputResponse]{
+				ID:          row.ID.Encode(),
+				Name:        row.Name,
+				Description: row.Description,
+				MessageType: row.MessageType,
+			})
 		}
 		graph.Inputs = append(graph.Inputs, &meshgraph.Input{
-			ID:             input.ID.ExternalRepresentation(),
+			ID:             input.ID.Encode(),
 			Name:           input.Name,
-			AgentVersionID: input.AgentVersionID.ExternalRepresentation(),
+			AgentVersionID: input.AgentVersionID.Encode(),
 			Responses:      responses,
 		})
 	}
@@ -114,22 +132,25 @@ func (l *meshGraphLoader) LoadMeshVersionGraph(ctx context.Context, meshVersion 
 		if err := addAgentVersion(link.ToAgentVersionID); err != nil {
 			return nil, err
 		}
-		var responses []*mesh.ResponseDescription
-		if !link.TransfersControl {
-			rows, err := l.linkResponseQueries.FindResponsesForLink(ctx, link.ID)
-			if err != nil {
-				return nil, err
-			}
-			for _, row := range rows {
-				responses = append(responses, &mesh.ResponseDescription{Name: row.Name, Description: row.Description, MessageType: row.MessageType})
-			}
+		rows, err := l.linkResponseQueries.FindResponsesForLink(ctx, link.ID)
+		if err != nil {
+			return nil, err
+		}
+		responses := make([]*meshgraph.Response[configuration.LinkResponse], 0, len(rows))
+		for _, row := range rows {
+			responses = append(responses, &meshgraph.Response[configuration.LinkResponse]{
+				ID:          row.ID.Encode(),
+				Name:        row.Name,
+				Description: row.Description,
+				MessageType: row.MessageType,
+			})
 		}
 		graph.Links = append(graph.Links, &meshgraph.Link{
-			ID:                 link.ID.ExternalRepresentation(),
+			ID:                 link.ID.Encode(),
 			Name:               link.Name,
 			Description:        link.Description.Value(),
-			FromAgentVersionID: link.FromAgentVersionID.ExternalRepresentation(),
-			ToAgentVersionID:   link.ToAgentVersionID.ExternalRepresentation(),
+			FromAgentVersionID: link.FromAgentVersionID.Encode(),
+			ToAgentVersionID:   link.ToAgentVersionID.Encode(),
 			TransfersControl:   link.TransfersControl,
 			Responses:          responses,
 		})
@@ -151,12 +172,21 @@ func (l *meshGraphLoader) agentVersion(ctx context.Context, id configuration.Age
 	if err != nil {
 		return nil, err
 	}
+	agent, err := l.agentQueries.GetAgent(ctx, row.AgentID)
+	if err != nil {
+		return nil, err
+	}
 	tags := make(map[string]string, len(row.Tags))
 	for _, tag := range row.Tags {
 		tags[tag.Name] = tag.Value
 	}
 	av := &meshgraph.AgentVersion{
-		ID:                 id.ExternalRepresentation(),
+		ID:                 id.Encode(),
+		AgentID:            agent.ID.Encode(),
+		AgentName:          agent.Name,
+		AgentDescription:   agent.Description,
+		Ordinal:            row.Ordinal,
+		Label:              row.Label,
 		InputMessageType:   row.InputMessageType,
 		Identity:           row.Identity.Value(),
 		TaskInstructions:   row.TaskInstructions,
@@ -181,7 +211,7 @@ func (l *meshGraphLoader) agentVersion(ctx context.Context, id configuration.Age
 			connectionNames[assoc.McpConnectionID] = name
 		}
 		av.McpConnections = append(av.McpConnections, &meshgraph.McpConnection{
-			ID:         assoc.McpConnectionID.ExternalRepresentation(),
+			ID:         assoc.McpConnectionID.Encode(),
 			Name:       name,
 			ToolFilter: assoc.ToolFilter,
 		})

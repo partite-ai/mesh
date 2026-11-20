@@ -134,6 +134,8 @@ type AttachmentUpdater func(ctx context.Context, data serializable.Value) (seria
 
 type RequestOutputID = common.EntityID[RequestOutput]
 
+type EncodedRequestOutputID = common.EncodedID[RequestOutput]
+
 func init() {
 	common.RegisterIDType[RequestOutput]("rout")
 }

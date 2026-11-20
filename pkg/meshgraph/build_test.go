@@ -8,9 +8,9 @@ import (
 	"github.com/partite-ai/optional"
 
 	"github.com/partite-ai/mesh/pkg/credential"
+	"github.com/partite-ai/mesh/pkg/datastore/common"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 	"github.com/partite-ai/mesh/pkg/mcp"
-	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/runtime/skill"
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
@@ -19,8 +19,8 @@ func anyMap() *serializable.TMap {
 	return &serializable.TMap{AdditionalProperties: optional.Of(true)}
 }
 
-func response(name string) *mesh.ResponseDescription {
-	return &mesh.ResponseDescription{Name: name, MessageType: anyMap()}
+func response[T any](name string) *Response[T] {
+	return &Response[T]{ID: common.EncodedID[T](name), Name: name, MessageType: anyMap()}
 }
 
 func newTestBuilder() *Builder {
@@ -33,14 +33,14 @@ func newTestBuilder() *Builder {
 func twoAgentGraph() *Graph {
 	return &Graph{
 		MeshID: "mesh_1",
-		AgentVersions: map[string]*AgentVersion{
+		AgentVersions: map[configuration.EncodedAgentVersionID]*AgentVersion{
 			"triage":  {ID: "triage", InputMessageType: anyMap()},
 			"billing": {ID: "billing", InputMessageType: anyMap()},
 		},
-		Inputs: []*Input{{ID: "in_1", Name: "support", AgentVersionID: "triage", Responses: []*mesh.ResponseDescription{response("answer"), response("escalate")}}},
+		Inputs: []*Input{{ID: "in_1", Name: "support", AgentVersionID: "triage", Responses: []*Response[configuration.InputResponse]{response[configuration.InputResponse]("answer"), response[configuration.InputResponse]("escalate")}}},
 		Links: []*Link{{
 			ID: "link_1", Name: "ask_billing", FromAgentVersionID: "triage", ToAgentVersionID: "billing",
-			Responses: []*mesh.ResponseDescription{response("billing_answer")},
+			Responses: []*Response[configuration.LinkResponse]{response[configuration.LinkResponse]("billing_answer")},
 		}},
 	}
 }

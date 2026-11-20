@@ -20,6 +20,9 @@ models:
   - name: TraceSnapshot
     skip_create_parameters: true
     skip_update_parameters: true
+  - name: TraceUploadEntry
+    skip_create_parameters: true
+    skip_update_parameters: true
 converters:
   - name: json
     scanner: github.com/partite-ai/mesh/pkg/datastore/converters.JSONScanner

@@ -17,6 +17,8 @@ import (
 
 type McpQueueRequestID = common.EntityID[McpQueueRequest]
 
+type EncodedMcpQueueRequestID = common.EncodedID[McpQueueRequest]
+
 func init() {
 	common.RegisterIDType[McpQueueRequest]("qreq")
 }

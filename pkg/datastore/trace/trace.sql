@@ -5,7 +5,7 @@ INSERT INTO trace (
     created_at,
     last_activity_at
 )
-VALUES (:conversation_id, :snapshot_id, NOW(), NOW()) RETURNING *;
+VALUES (:conversation_id, :snapshot_id, :created_at, :created_at) RETURNING *;
 
 -- name: FindAllTracesCount
 SELECT COUNT(*) FROM trace

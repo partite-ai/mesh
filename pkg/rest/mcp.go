@@ -23,6 +23,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/log"
+	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -104,13 +105,14 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if !mcpMethodNeedsTools(r) {
 			return a.resolveWithoutTools(ctx, target, settings)
 		}
-		resolvedMeshID, m, meshVersionID, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
+		graph, err := a.meshProvider.GetMesh(ctx, target.meshID, target.ordinal, target.label, target.routeID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return mcpResolved{resp: notFoundResponse{"mesh version or route not found"}}, nil
 		}
 		if err != nil {
 			return mcpResolved{}, err
 		}
+		resolvedMeshID, meshVersionID := graph.MeshID, graph.VersionID
 		caller := boundary.CallerFromContext(r.Context())
 		boundaryTarget := boundaryTarget{meshVersionID: string(meshVersionID), accessPointID: caller.AccessPointID}
 		if target.routeID.HasValue() {
@@ -130,7 +132,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 				if convo.MeshID != resolvedMeshID {
 					return mcpResolved{resp: errorResponse{errMCPConversationOfOtherMesh}}, nil
 				}
-				m, err = a.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
+				graph, err = a.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID)
 				if err != nil {
 					return mcpResolved{}, err
 				}
@@ -163,6 +165,10 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 			// boundaries set, so tools are listed and calls checked with them.
 			boundaryConversation = applyBoundary(boundaryConversation, decision)
 		}
+		m, err := a.meshProvider.BuildMesh(graph)
+		if err != nil {
+			return mcpResolved{}, err
+		}
 		names := make([]string, 0)
 		for _, intent := range m.Intents() {
 			names = append(names, intent.Name)
@@ -177,6 +183,7 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 			api:                  a,
 			meshID:               resolvedMeshID,
 			mesh:                 m,
+			graph:                graph,
 			meshVersionID:        meshVersionID,
 			listed:               listed,
 			externalID:           settings.ExternalID,
@@ -290,6 +297,8 @@ type mcpMeshServer struct {
 	// mesh is nil when the request's method needs no tools.
 	mesh          *mesh.Mesh
 	meshVersionID mesh.VersionID
+	// graph is what mesh was built from. It is nil when mesh is.
+	graph *meshgraph.Graph
 	// listed are the intents the caller's boundaries may allow, which are
 	// the tools the server lists.
 	listed     []string
@@ -539,7 +548,7 @@ func (s *mcpMeshServer) checkToolCall(ctx context.Context, toolName string, mess
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "this conversation belongs to a different mesh"}
 			}
 			if convo.MeshVersionID != s.meshVersionID {
-				if toStart.mesh, err = s.api.meshProvider.GetMeshVersion(ctx, convo.MeshVersionID); err != nil {
+				if toStart.mesh, err = buildMeshVersion(ctx, s.api.meshProvider, convo.MeshVersionID); err != nil {
 					return nil, err
 				}
 			}
@@ -574,7 +583,7 @@ func (s *mcpMeshServer) startToolCall(ctx context.Context, toStart *mcpToolCallT
 		if err != nil {
 			return mcpToolRequest{}, err
 		}
-		trace.Start(trace.ForConversation(ctx, convo), convo.ID(), string(s.meshVersionID))
+		trace.Start(trace.ForConversation(ctx, convo), convo.ID(), s.graph.BuildSnapshot())
 	}
 
 	// The tool's type says where a reference can be, so the arguments are
@@ -647,7 +656,7 @@ func (s *mcpMeshServer) continueToolCall(ctx context.Context, req *sdk.CallToolR
 		if !ok {
 			return continued{toolRequest: toolRequest, ask: optional.Of(meshTask)}, nil
 		}
-		m, err := s.api.meshProvider.GetMeshVersion(ctx, toolRequest.convo.MeshVersionID)
+		m, err := buildMeshVersion(ctx, s.api.meshProvider, toolRequest.convo.MeshVersionID)
 		if err != nil {
 			return continued{}, err
 		}
@@ -904,7 +913,7 @@ func (s *mcpMeshServer) handleUpdateTask(ctx context.Context, ss *sdk.ServerSess
 		if err != nil {
 			return struct{}{}, err
 		}
-		m, err := s.api.meshProvider.GetMeshVersion(ctx, toolRequest.convo.MeshVersionID)
+		m, err := buildMeshVersion(ctx, s.api.meshProvider, toolRequest.convo.MeshVersionID)
 		if err != nil {
 			return struct{}{}, err
 		}
