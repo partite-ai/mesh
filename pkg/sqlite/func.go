@@ -17,8 +17,8 @@ import (
 
 var registerStdlibOnce sync.Once
 
-// nowFormat is how NOW() writes the time, which is how modelg writes a
-// time.Time, so the two compare as text.
+// nowFormat is how NOW() writes the time, in UTC, which is how modelg writes a
+// time.Time, so the two compare as text whatever zone the host is in.
 const nowFormat = "2006-01-02 15:04:05.999999999-07:00"
 
 // RegisterStdlibFunctions registers mesh's functions with the database/sql
@@ -29,7 +29,7 @@ func RegisterStdlibFunctions() {
 			&sqlite3.FunctionImpl{
 				NArgs: 0,
 				Scalar: func(ctx *sqlite3.FunctionContext, args []driver.Value) (driver.Value, error) {
-					return time.Now().Format(nowFormat), nil
+					return time.Now().UTC().Format(nowFormat), nil
 				},
 			})
 		sqlite3.MustRegisterFunction("partite_gen_random_id",
@@ -70,7 +70,7 @@ func RegisterCustomFunctions(conn *sqlite.Conn) error {
 		&sqlite.FunctionImpl{
 			NArgs: 0,
 			Scalar: func(ctx sqlite.Context, args []sqlite.Value) (sqlite.Value, error) {
-				return sqlite.TextValue(time.Now().Format(nowFormat)), nil
+				return sqlite.TextValue(time.Now().UTC().Format(nowFormat)), nil
 			},
 			AllowIndirect: true,
 		},

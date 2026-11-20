@@ -457,13 +457,13 @@ func splitProviderSecrets(config []byte, secretFields []string) ([]byte, map[str
 	return public, secrets, nil
 }
 
-// timeValue is how a time is written: as the text mesh's driver writes. A
-// zero time is NULL.
+// timeValue is how a time is written: as the text mesh's driver writes, in
+// UTC. A zero time is NULL.
 func timeValue(t time.Time) any {
 	if t.IsZero() {
 		return nil
 	}
-	return t.Format("2006-01-02 15:04:05.999999999-07:00")
+	return t.UTC().Format("2006-01-02 15:04:05.999999999-07:00")
 }
 
 func nullString(s string) any {

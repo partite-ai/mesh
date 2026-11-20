@@ -5493,13 +5493,11 @@ func (r *queryResolver) Traces(ctx context.Context, first int, after *string, or
 		if meshVersionID := OptValueOfOmittable(filter.MeshVersionID); meshVersionID.HasValue() {
 			adapter.meshVersionID = optional.Of(meshVersionID.Value().Encode())
 		}
-		// SQLite stores created_at as text in the server's zone, so the bounds
-		// must be in that zone too for the comparison to hold.
 		if v := filter.CreatedAfter.Value(); v != nil {
-			adapter.createdAfter = optional.Of(v.Local())
+			adapter.createdAfter = optional.Of(*v)
 		}
 		if v := filter.CreatedBefore.Value(); v != nil {
-			adapter.createdBefore = optional.Of(v.Local())
+			adapter.createdBefore = optional.Of(*v)
 		}
 		if status := filter.Status.Value(); status != nil {
 			requestStatus, err := traceRequestStatusOf(*status)
