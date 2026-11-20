@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -54,9 +55,14 @@ func recordDecisions(store DecisionRecorder, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pending := &pendingDecisions{}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), decisionRecorderKey{}, DecisionRecorder(pending))))
+		// By now the client may have gone, which cancels the request's
+		// context, and the decisions are kept all the same. Writing them is
+		// best effort, so it gets a second.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Second)
+		defer cancel()
 		for _, decision := range pending.decisions {
-			if err := store.RecordDecision(r.Context(), decision); err != nil {
-				log.LogAttrs(r.Context(), slog.LevelError, "error recording boundary decision", slog.String("decision_id", decision.ID), slog.Any("error", err))
+			if err := store.RecordDecision(ctx, decision); err != nil {
+				log.LogAttrs(ctx, slog.LevelError, "error recording boundary decision", slog.String("decision_id", decision.ID), slog.Any("error", err))
 			}
 		}
 	})

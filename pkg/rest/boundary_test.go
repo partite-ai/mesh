@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/partite-ai/mesh/pkg/boundary"
 	"github.com/partite-ai/mesh/pkg/datastore/common"
@@ -154,6 +156,72 @@ func TestBoundaryRefusals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// leavingClient is a client that goes away as soon as the response starts,
+// which cancels the request's context.
+type leavingClient struct {
+	*httptest.ResponseRecorder
+	leave context.CancelFunc
+}
+
+func (c leavingClient) WriteHeader(status int) {
+	c.ResponseRecorder.WriteHeader(status)
+	c.leave()
+}
+
+// A refusal is kept for an admin to look up by the decision ID the client was
+// given, even when the client has gone by the time the request is served.
+func TestARefusalIsKeptWhenTheClientLeaves(t *testing.T) {
+	refuseAll := compiledBoundary(t, &boundary.Definition{
+		Name:  "nothing",
+		Rules: []boundary.RuleDefinition{{Name: "everything", Action: boundary.ConversationCreate, Effect: boundary.Deny}},
+	})
+	store, db := setupConversationStore(t)
+	decisions := runtime.NewBoundaryDecisionStore(db)
+	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{mesh: []*boundary.Boundary{refuseAll}}, decisions)
+
+	ctx, leave := context.WithCancel(t.Context())
+	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","draft":true}}`)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	w := leavingClient{ResponseRecorder: httptest.NewRecorder(), leave: leave}
+	api.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status %d: %s; want 403", w.Code, w.Body)
+	}
+	var problem struct {
+		DecisionID string `json:"decision_id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &problem); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decisions.GetDecision(t.Context(), problem.DecisionID); err != nil {
+		t.Errorf("decision %q, which the client was told of: %v", problem.DecisionID, err)
+	}
+}
+
+// unansweringStore is a decision store that answers only once its context
+// ends.
+type unansweringStore struct{}
+
+func (unansweringStore) RecordDecision(ctx context.Context, decision *boundary.Decision) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A store that doesn't answer holds a served request for a second at most.
+func TestRecordingDecisionsGivesUpAfterASecond(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		handler := recordDecisions(unansweringStore{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = decisionRecorderFromContext(r.Context()).RecordDecision(r.Context(), &boundary.Decision{ID: "d1"})
+			_ = decisionRecorderFromContext(r.Context()).RecordDecision(r.Context(), &boundary.Decision{ID: "d2"})
+		}))
+		start := time.Now()
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/conversations", nil))
+		if waited := time.Since(start); waited != time.Second {
+			t.Errorf("recording two decisions waited %s, want 1s", waited)
+		}
+	})
 }
 
 // A conversation is created with the tags and tracing the boundaries'
