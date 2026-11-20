@@ -28,7 +28,7 @@ require (
 	github.com/partite-ai/jsonschema-go v0.0.0-20261113040213-a6d02b70ee40
 	github.com/partite-ai/mcp-lite v0.0.0-20261113040355-9c3e8e5a34b6
 	github.com/partite-ai/mnemonic v0.0.0-20261112071743-5bdd4ba16460
-	github.com/partite-ai/modelg v0.0.0-20261013182815-06f018a7ac0d
+	github.com/partite-ai/modelg v0.0.0-20261120213244-2410eeb2a52e
 	github.com/partite-ai/optional v0.0.0-20250718071013-64c3049d1d85
 	github.com/partite-ai/particles v1.0.0-rc.1.0.20261118191922-fc9d80ca918e
 	github.com/partite-ai/wacogo v0.0.0-20261105003651-4e0b89b31748
