@@ -67,20 +67,21 @@ func postTraceUpload(api *TraceUploadAPI, body string) *httptest.ResponseRecorde
 }
 
 // POST /traces/upload queues the traces of the conversations it names, and
-// answers how many rows it queued for each.
+// answers how many rows it queued.
 func TestTraceUploadQueuesTheNamedConversations(t *testing.T) {
 	api := NewTraceUploadAPI(setupTraceDB(t), true)
 
 	w := postTraceUpload(api, `{"conversation_ids":["conversation_1"]}`)
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"conversations":[{"conversation_id":"conversation_1","rows":1}]}` {
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"queued_rows":1}` {
 		t.Errorf("POST /traces/upload = %d %s", w.Code, w.Body)
 	}
 	w = postTraceUpload(api, `{"conversation_ids":["conversation_1"]}`)
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"conversations":[{"conversation_id":"conversation_1","rows":0}]}` {
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"queued_rows":0}` {
 		t.Errorf("POST /traces/upload again = %d %s, want nothing more queued", w.Code, w.Body)
 	}
-	if w := postTraceUpload(api, `{"conversation_ids":["conversation_2"]}`); w.Code != http.StatusNotFound {
-		t.Errorf("POST /traces/upload of a conversation with no trace = %d %s, want 404", w.Code, w.Body)
+	w = postTraceUpload(api, `{"conversation_ids":["conversation_2","conversation_1"]}`)
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"queued_rows":0,"untraced_conversations":["conversation_2"]}` {
+		t.Errorf("POST /traces/upload of a conversation with no trace = %d %s, want it named as having no trace", w.Code, w.Body)
 	}
 }
 
@@ -88,7 +89,7 @@ func TestTraceUploadQueuesTheNamedConversations(t *testing.T) {
 func TestTraceUploadQueuesEveryTrace(t *testing.T) {
 	api := NewTraceUploadAPI(setupTraceDB(t), true)
 	w := postTraceUpload(api, ``)
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"conversations":[{"conversation_id":"conversation_1","rows":1}]}` {
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"queued_rows":1}` {
 		t.Errorf("POST /traces/upload = %d %s", w.Code, w.Body)
 	}
 }

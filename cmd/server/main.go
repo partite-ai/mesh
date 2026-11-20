@@ -29,7 +29,6 @@ import (
 	convmigrations "github.com/partite-ai/mesh/pkg/datastore/conversation/migrations"
 	convruntime "github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	mcpqmigrations "github.com/partite-ai/mesh/pkg/datastore/mcpqueue/migrations"
-	tracedb "github.com/partite-ai/mesh/pkg/datastore/trace"
 	tracemigrations "github.com/partite-ai/mesh/pkg/datastore/trace/migrations"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/errors"
@@ -188,6 +187,9 @@ func run(ctx context.Context) error {
 	case "automatic", "manual", "disabled":
 	default:
 		return fmt.Errorf("invalid CLOUD_TRACE_UPLOAD: %s, must be one of: automatic, manual, disabled", conf.CloudTraceUpload)
+	}
+	if _, set := os.LookupEnv("CLOUD_TRACING_ENABLED"); set {
+		return fmt.Errorf("CLOUD_TRACING_ENABLED was replaced by CLOUD_TRACE_UPLOAD (automatic, manual or disabled); unset it and set CLOUD_TRACE_UPLOAD")
 	}
 
 	if conf.DBUrl == "" {
@@ -495,8 +497,9 @@ func run(ctx context.Context) error {
 			// Rows recorded before the mesh uploaded automatically are queued
 			// before any request runs, so a row queued from now on never
 			// refers to one that isn't.
-			_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) ([]tracedb.TraceUploadCount, error) {
-				return trace.QueueUploads(ctx, txDB, nil)
+			_, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+				_, _, err := trace.QueueUploads(ctx, txDB, nil)
+				return struct{}{}, err
 			})
 			if err != nil {
 				return fmt.Errorf("failed to queue the traces recorded before: %w", err)

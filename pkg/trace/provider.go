@@ -110,8 +110,8 @@ func NewDBProvider(db *tx.DB, queueUploads bool) Provider {
 	return newDBProvider(db, queueUploads)
 }
 
-// newDBProvider returns the concrete struct, used by tests and by
-// ApplyUpload, which call internal helpers like storeSnapshot directly.
+// newDBProvider returns the concrete struct, used by tests, which call
+// internal helpers directly.
 func newDBProvider(db *tx.DB, queueUploads bool) *dbTraceProvider {
 	convoQueries := conversation.NewConversationQueries(db)
 

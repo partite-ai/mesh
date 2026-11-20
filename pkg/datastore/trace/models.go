@@ -312,12 +312,6 @@ type TraceUploadEntry struct {
 	CloudID   optional.Optional[string]    `modelg:"computed"`
 }
 
-// TraceUploadCount is how many entries were queued for a conversation's trace.
-type TraceUploadCount struct {
-	ConversationID string
-	Rows           int
-}
-
 type traceUploadEntryQueries interface {
 	QueueTrace(ctx context.Context, traceID TraceID) error
 	QueueRequest(ctx context.Context, requestID TraceRequestID) error
@@ -328,15 +322,12 @@ type traceUploadEntryQueries interface {
 
 	// The QueueUnqueued queries add an entry for each row of a kind that has
 	// none, of the trace given or of every trace.
-	QueueUnqueuedTraces(ctx context.Context, traceID optional.Optional[TraceID]) error
-	QueueUnqueuedRequests(ctx context.Context, traceID optional.Optional[TraceID]) error
-	QueueUnqueuedHops(ctx context.Context, traceID optional.Optional[TraceID]) error
-	QueueUnqueuedMessages(ctx context.Context, traceID optional.Optional[TraceID]) error
-	QueueUnqueuedModels(ctx context.Context, traceID optional.Optional[TraceID]) error
-	QueueUnqueuedRequestStatuses(ctx context.Context, traceID optional.Optional[TraceID]) error
-
-	FindLastSeq(ctx context.Context) (int64, error)
-	CountQueuedAfter(ctx context.Context, seq int64) ([]TraceUploadCount, error)
+	QueueUnqueuedTraces(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error)
+	QueueUnqueuedRequests(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error)
+	QueueUnqueuedHops(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error)
+	QueueUnqueuedMessages(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error)
+	QueueUnqueuedModels(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error)
+	QueueUnqueuedRequestStatuses(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error)
 
 	// FindTracesToUpload returns the traces with entries not yet sent, the one
 	// with the oldest such entry first.
@@ -346,6 +337,11 @@ type traceUploadEntryQueries interface {
 	SetUploadKey(ctx context.Context, traceID TraceID, uploadKey string, lastSeq int64) error
 	SetCloudID(ctx context.Context, seq int64, cloudID string) error
 	MarkUploadSent(ctx context.Context, traceID TraceID, uploadKey string, sentAt time.Time) error
+	// ClearUploadKey and MarkEntryLeftOut take the rows of an upload the cloud
+	// refused back, and leave out the row it refused: it is marked sent, with
+	// no cloud ID.
+	ClearUploadKey(ctx context.Context, traceID TraceID, uploadKey string) error
+	MarkEntryLeftOut(ctx context.Context, seq int64, sentAt time.Time) error
 }
 
 // LockMode is the row lock a query takes on Postgres. SQLite has a single

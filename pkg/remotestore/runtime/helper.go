@@ -18,6 +18,9 @@ import (
 // artifact bytes.
 const requestTimeout = 30 * time.Second
 
+// maxErrorBodyBytes bounds how much of an error answer is read.
+const maxErrorBodyBytes = 64 << 10
+
 // artifactDownloadTimeout bounds one download of artifact bytes, which can be
 // large.
 const artifactDownloadTimeout = 5 * time.Minute
@@ -30,8 +33,11 @@ type remoteStoreClient struct {
 }
 
 // statusError is a response from the remote store that was not 200 OK.
+// A statusError is an answer other than 200. body is the start of the
+// answer to a post.
 type statusError struct {
 	code int
+	body []byte
 }
 
 func (e *statusError) Error() string {
@@ -173,7 +179,8 @@ func (c *remoteStoreClient) Post(ctx context.Context, r requestInfo, body any) e
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return &statusError{code: resp.StatusCode}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		return &statusError{code: resp.StatusCode, body: body}
 	}
 
 	if r.Target != nil {

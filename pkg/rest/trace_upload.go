@@ -2,14 +2,12 @@ package rest
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 
-	"github.com/partite-ai/mesh/pkg/datastore/trace"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
 	"github.com/partite-ai/mesh/pkg/log"
 	tracesvc "github.com/partite-ai/mesh/pkg/trace"
@@ -34,12 +32,9 @@ type traceUploadRequest struct {
 }
 
 type traceUploadResponse struct {
-	Conversations []queuedTraceUpload `json:"conversations"`
-}
-
-type queuedTraceUpload struct {
-	ConversationID string `json:"conversation_id"`
-	Rows           int    `json:"rows"`
+	QueuedRows int64 `json:"queued_rows"`
+	// UntracedConversations are the conversations named that have no trace.
+	UntracedConversations []string `json:"untraced_conversations,omitempty"`
 }
 
 // maxTraceUploadRequestBytes bounds the body of a request, a list of
@@ -48,7 +43,7 @@ const maxTraceUploadRequestBytes = 1 << 20
 
 // ServeHTTP handles POST /traces/upload. The body names the conversations
 // whose traces to send, or is empty to send every trace. The response has the
-// number of rows queued for each conversation.
+// number of rows queued, and the conversations named that have no trace.
 func (a *TraceUploadAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -66,31 +61,14 @@ func (a *TraceUploadAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	counts, err := tx.DoTx(r.Context(), a.db, nil, func(ctx context.Context) ([]trace.TraceUploadCount, error) {
-		return tracesvc.QueueUploads(ctx, a.db, body.ConversationIDs)
+	response, err := tx.DoTx(r.Context(), a.db, nil, func(ctx context.Context) (traceUploadResponse, error) {
+		queued, untraced, err := tracesvc.QueueUploads(ctx, a.db, body.ConversationIDs)
+		return traceUploadResponse{QueuedRows: queued, UntracedConversations: untraced}, err
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, err.Error(), "conversation_ids")
-		return
-	}
 	if err != nil {
 		log.LogAttrs(r.Context(), slog.LevelError, "error queuing traces to upload", slog.Any("error", err))
 		writeProblem(w, http.StatusInternalServerError, "error queuing traces to upload", "")
 		return
-	}
-
-	rows := map[string]int{}
-	for _, count := range counts {
-		rows[count.ConversationID] = count.Rows
-	}
-	response := traceUploadResponse{Conversations: []queuedTraceUpload{}}
-	for _, conversationID := range body.ConversationIDs {
-		response.Conversations = append(response.Conversations, queuedTraceUpload{ConversationID: conversationID, Rows: rows[conversationID]})
-	}
-	if len(body.ConversationIDs) == 0 {
-		for _, count := range counts {
-			response.Conversations = append(response.Conversations, queuedTraceUpload{ConversationID: count.ConversationID, Rows: count.Rows})
-		}
 	}
 	jsonResponse{data: response}.WriteResponse(w)
 }

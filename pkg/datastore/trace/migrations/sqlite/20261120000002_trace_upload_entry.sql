@@ -14,6 +14,8 @@ CREATE TABLE trace_upload_entry (
 );
 
 CREATE INDEX trace_upload_entry_unsent ON trace_upload_entry (trace_id, seq) WHERE sent_at IS NULL;
+-- Deleting a trace deletes its entries, sent or not.
+CREATE INDEX trace_upload_entry_trace ON trace_upload_entry (trace_id);
 
 -- +goose Down
 DROP TABLE trace_upload_entry;

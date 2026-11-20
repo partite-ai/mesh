@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -36,8 +37,18 @@ func (c *TraceUploadClient) SendUpload(ctx context.Context, upload *tracesvc.Upl
 			return nil, tracesvc.ErrTraceGone
 		case http.StatusConflict:
 			return nil, tracesvc.ErrSnapshotMissing
+		case http.StatusRequestEntityTooLarge:
+			return nil, tracesvc.ErrUploadTooLarge
 		case http.StatusBadRequest:
-			return nil, fmt.Errorf("%w: %v", tracesvc.ErrInvalidUpload, err)
+			var refusal tracesvc.UploadRefusal
+			if json.Unmarshal(status.body, &refusal) != nil {
+				refusal.Message = string(status.body)
+			}
+			refused := fmt.Errorf("%w: %s", tracesvc.ErrInvalidUpload, refusal.Message)
+			if refusal.Row != nil {
+				return nil, &tracesvc.UploadRowError{Row: *refusal.Row, Err: refused}
+			}
+			return nil, refused
 		}
 	}
 	if err != nil {

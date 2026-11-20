@@ -19,9 +19,7 @@ import (
 	"github.com/partite-ai/optional"
 )
 
-// An UploadSender sends uploads to the cloud. When the cloud answers that the
-// trace is gone, that it doesn't have the snapshot, or that the upload is
-// invalid, the error is ErrTraceGone, ErrSnapshotMissing or ErrInvalidUpload.
+// An UploadSender sends uploads to the cloud.
 type UploadSender interface {
 	SendUpload(ctx context.Context, upload *Upload) (*UploadResult, error)
 }
@@ -83,9 +81,8 @@ func NewUploader(db *tx.DB, notifier changenotifier.ChangeNotifier, sender Uploa
 // QueueUploads queues, in the transaction of ctx, the rows of the traces of
 // conversationIDs that aren't queued, or of every trace when it is empty. It
 // queues each trace's rows after the rows they refer to. It returns how many
-// rows it queued for each conversation. A conversation without a trace is
-// sql.ErrNoRows.
-func QueueUploads(ctx context.Context, db *tx.DB, conversationIDs []string) ([]trace.TraceUploadCount, error) {
+// rows it queued, and the conversations named that have no trace.
+func QueueUploads(ctx context.Context, db *tx.DB, conversationIDs []string) (int64, []string, error) {
 	traceQueries := trace.NewTraceQueries(db)
 	uploadQueries := trace.NewTraceUploadEntryQueries(db)
 
@@ -93,20 +90,22 @@ func QueueUploads(ctx context.Context, db *tx.DB, conversationIDs []string) ([]t
 	if len(conversationIDs) == 0 {
 		traceIDs = append(traceIDs, optional.Nil[trace.TraceID]())
 	}
+	var untraced []string
 	for _, conversationID := range conversationIDs {
 		traceRow, err := traceQueries.FindTraceByConversationID(ctx, conversationID)
+		if errors.Is(err, sql.ErrNoRows) {
+			untraced = append(untraced, conversationID)
+			continue
+		}
 		if err != nil {
-			return nil, fmt.Errorf("the trace of conversation %s: %w", conversationID, err)
+			return 0, nil, fmt.Errorf("the trace of conversation %s: %w", conversationID, err)
 		}
 		traceIDs = append(traceIDs, optional.Of(traceRow.ID))
 	}
 
-	lastSeq, err := uploadQueries.FindLastSeq(ctx)
-	if err != nil {
-		return nil, err
-	}
+	var queued int64
 	for _, traceID := range traceIDs {
-		for _, queue := range []func(context.Context, optional.Optional[trace.TraceID]) error{
+		for _, queue := range []func(context.Context, optional.Optional[trace.TraceID]) (sql.Result, error){
 			uploadQueries.QueueUnqueuedTraces,
 			uploadQueries.QueueUnqueuedRequests,
 			uploadQueries.QueueUnqueuedHops,
@@ -114,12 +113,18 @@ func QueueUploads(ctx context.Context, db *tx.DB, conversationIDs []string) ([]t
 			uploadQueries.QueueUnqueuedModels,
 			uploadQueries.QueueUnqueuedRequestStatuses,
 		} {
-			if err := queue(ctx, traceID); err != nil {
-				return nil, err
+			result, err := queue(ctx, traceID)
+			if err != nil {
+				return 0, nil, err
 			}
+			rows, err := result.RowsAffected()
+			if err != nil {
+				return 0, nil, err
+			}
+			queued += rows
 		}
 	}
-	return uploadQueries.CountQueuedAfter(ctx, lastSeq)
+	return queued, untraced, nil
 }
 
 // Run sends what is queued until ctx is done. It waits for more to be queued
@@ -195,21 +200,35 @@ func (u *Uploader) uploadReady(ctx context.Context) time.Time {
 
 // A builtUpload is an upload and what the uploader keeps to finish it.
 // entries are the entries of its rows, in the same order. snapshot is the
-// JSON of the trace's snapshot, for an upload that starts the trace.
+// JSON of the trace's snapshot, for an upload that starts the trace. resend is
+// whether the upload was built and keyed before; a new one is given its key
+// up to lastSeq.
 type builtUpload struct {
 	upload   *Upload
 	entries  []*trace.TraceUploadEntry
 	snapshot json.RawMessage
+	resend   bool
+	lastSeq  int64
 }
 
 // uploadTrace sends an upload of the trace's rows. It does nothing if the
 // trace has none to send.
 func (u *Uploader) uploadTrace(ctx context.Context, traceID trace.TraceID) error {
-	built, err := tx.DoTx(ctx, u.db, nil, func(ctx context.Context) (*builtUpload, error) {
+	// The rows are read and encoded without the mesh's write lock, which is
+	// taken only to give them the upload's key.
+	built, err := tx.DoTx(ctx, u.db, &tx.Opts{ReadOnly: true}, func(ctx context.Context) (*builtUpload, error) {
 		return u.buildUpload(ctx, traceID)
 	})
 	if err != nil || built == nil {
 		return err
+	}
+	if !built.resend {
+		_, err := tx.DoTx(ctx, u.db, nil, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, u.uploadQueries.SetUploadKey(ctx, traceID, built.upload.UploadKey, built.lastSeq)
+		})
+		if err != nil {
+			return err
+		}
 	}
 	if len(built.upload.Rows) == 0 && built.upload.Trace == nil {
 		// Every row was left out, so nothing is sent.
@@ -229,6 +248,26 @@ func (u *Uploader) uploadTrace(ctx context.Context, traceID trace.TraceID) error
 		// copy of it: later requests in the conversation aren't traced.
 		_, err := tx.DoTx(ctx, u.db, nil, func(ctx context.Context) (struct{}, error) {
 			return struct{}{}, u.traceQueries.DeleteTrace(ctx, traceID)
+		})
+		return err
+	}
+	var rowErr *UploadRowError
+	var refused *trace.TraceUploadEntry
+	switch {
+	case errors.As(err, &rowErr) && errors.Is(err, ErrInvalidUpload) && rowErr.Row >= 0 && rowErr.Row < len(built.entries):
+		refused = built.entries[rowErr.Row]
+	case errors.Is(err, ErrUploadTooLarge) && len(built.entries) == 1:
+		refused = built.entries[0]
+	}
+	if refused != nil {
+		// The cloud refuses the row every time it is sent, so it is left out
+		// and the rest of the trace is sent without it.
+		log.Warn(ctx, "trace upload: the cloud refused a row, leaving it out", "trace", traceID.ExternalRepresentation(), "kind", refused.Kind, "row", refused.RowID, "error", err)
+		_, err := tx.DoTx(ctx, u.db, nil, func(ctx context.Context) (struct{}, error) {
+			if err := u.uploadQueries.ClearUploadKey(ctx, traceID, built.upload.UploadKey); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, u.uploadQueries.MarkEntryLeftOut(ctx, refused.Seq, time.Now())
 		})
 		return err
 	}
@@ -258,7 +297,8 @@ func (u *Uploader) uploadTrace(ctx context.Context, traceID trace.TraceID) error
 
 // buildUpload builds an upload of the trace's oldest unsent rows. If an
 // upload of them was built before and not sent, it builds that one again, with
-// the same rows and key. Otherwise it gives the rows a new key.
+// the same rows and key. Otherwise it gives the upload a new key, which the
+// rows are given after it is built.
 func (u *Uploader) buildUpload(ctx context.Context, traceID trace.TraceID) (*builtUpload, error) {
 	entries, err := u.uploadQueries.FindUnsentEntries(ctx, traceID, maxUploadRows)
 	if err != nil || len(entries) == 0 {
@@ -269,9 +309,8 @@ func (u *Uploader) buildUpload(ctx context.Context, traceID trace.TraceID) (*bui
 		return nil, err
 	}
 
-	resend := entries[0].UploadKey.HasValue()
-	built := &builtUpload{upload: &Upload{ConversationID: traceRow.ConversationID, Rows: []UploadRow{}}}
-	if resend {
+	built := &builtUpload{upload: &Upload{ConversationID: traceRow.ConversationID, Rows: []UploadRow{}}, resend: entries[0].UploadKey.HasValue()}
+	if built.resend {
 		built.upload.UploadKey = entries[0].UploadKey.Value()
 	} else {
 		key := make([]byte, 16)
@@ -279,11 +318,10 @@ func (u *Uploader) buildUpload(ctx context.Context, traceID trace.TraceID) (*bui
 		built.upload.UploadKey = hex.EncodeToString(key)
 	}
 
-	rowIndexes := map[uploadRowKey]int{}
+	rows := &builtRows{indexes: map[uploadRowKey]int{}, leftOut: map[uploadRowKey]bool{}}
 	size := 0
-	var lastSeq int64
 	for _, entry := range entries {
-		if resend && entry.UploadKey.Value() != built.upload.UploadKey {
+		if built.resend && entry.UploadKey.Value() != built.upload.UploadKey {
 			break
 		}
 		if entry.Kind == trace.TraceUploadKindTrace {
@@ -293,36 +331,36 @@ func (u *Uploader) buildUpload(ctx context.Context, traceID trace.TraceID) (*bui
 			}
 			built.upload.Trace = &UploadTrace{CreatedAt: traceRow.CreatedAt, SnapshotHash: snapshot.Hash}
 			built.snapshot = snapshot.MeshConfig
-			lastSeq = entry.Seq
+			built.lastSeq = entry.Seq
 			continue
 		}
 
-		row, err := u.readUploadRow(ctx, entry, rowIndexes)
+		key := uploadRowKey{entry.Kind, entry.RowID}
+		row, err := u.readUploadRow(ctx, entry, rows)
+		if errors.Is(err, errRowLeftOut) {
+			log.Warn(ctx, "trace upload: leaving out a row that refers to a row that can't be sent", "trace", traceID.ExternalRepresentation(), "kind", entry.Kind, "row", entry.RowID)
+			row, err = nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}
 		if row == nil {
-			lastSeq = entry.Seq
+			rows.leftOut[key] = true
+			built.lastSeq = entry.Seq
 			continue
 		}
 		encoded, err := json.Marshal(row)
 		if err != nil {
 			return nil, err
 		}
-		if !resend && len(built.entries) > 0 && size+len(encoded) > maxUploadBytes {
+		if !built.resend && len(built.entries) > 0 && size+len(encoded) > maxUploadBytes {
 			break
 		}
 		size += len(encoded)
-		rowIndexes[uploadRowKey{entry.Kind, entry.RowID}] = len(built.upload.Rows)
+		rows.indexes[key] = len(built.upload.Rows)
 		built.upload.Rows = append(built.upload.Rows, *row)
 		built.entries = append(built.entries, entry)
-		lastSeq = entry.Seq
-	}
-
-	if !resend {
-		if err := u.uploadQueries.SetUploadKey(ctx, traceID, built.upload.UploadKey, lastSeq); err != nil {
-			return nil, err
-		}
+		built.lastSeq = entry.Seq
 	}
 	return built, nil
 }
@@ -332,27 +370,47 @@ type uploadRowKey struct {
 	rowID int64
 }
 
-// buildRef builds the reference to a row of kind, a T: to it by index if it
-// is in the upload, in rowIndexes, or else by the ID the cloud gave it when
-// it was sent.
-func buildRef[T any](ctx context.Context, u *Uploader, kind trace.TraceUploadKind, rowID int64, rowIndexes map[uploadRowKey]int) (UploadRef[T], error) {
-	if index, ok := rowIndexes[uploadRowKey{kind, rowID}]; ok {
-		return UploadRef[T]{Row: &index}, nil
-	}
-	sent, err := u.uploadQueries.FindEntry(ctx, kind, rowID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !sent.CloudID.HasValue() {
-		return UploadRef[T]{}, fmt.Errorf("%s %d hasn't been sent", kind, rowID)
-	}
-	if err != nil {
-		return UploadRef[T]{}, err
-	}
-	return UploadRef[T]{ID: common.EncodedID[T](sent.CloudID.Value())}, nil
+// builtRows are the rows of an upload being built: the index of each row in
+// the upload, and the rows left out of it.
+type builtRows struct {
+	indexes map[uploadRowKey]int
+	leftOut map[uploadRowKey]bool
 }
 
-// readUploadRow reads the row of entry as an upload row. rowIndexes are the
-// rows already in the upload. It returns no row for a model trace the cloud
+// errRowLeftOut is the error of a row that refers to a row that can't be
+// sent: one left out of its upload, refused by the cloud, or never queued.
+var errRowLeftOut = errors.New("the row it refers to can't be sent")
+
+// buildRef builds the reference to a row of kind, a T: to it by index if it
+// is in the upload, or else by the ID the cloud gave it when it was sent.
+func buildRef[T any](ctx context.Context, u *Uploader, kind trace.TraceUploadKind, rowID int64, rows *builtRows) (UploadRef[T], error) {
+	key := uploadRowKey{kind, rowID}
+	if index, ok := rows.indexes[key]; ok {
+		return UploadRef[T]{Row: &index}, nil
+	}
+	if rows.leftOut[key] {
+		return UploadRef[T]{}, errRowLeftOut
+	}
+	sent, err := u.uploadQueries.FindEntry(ctx, kind, rowID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		// Queuing the row failed when it was recorded.
+		return UploadRef[T]{}, errRowLeftOut
+	case err != nil:
+		return UploadRef[T]{}, err
+	case sent.CloudID.HasValue():
+		return UploadRef[T]{ID: common.EncodedID[T](sent.CloudID.Value())}, nil
+	case sent.SentAt.HasValue():
+		// The row was left out of its upload, or the cloud refused it.
+		return UploadRef[T]{}, errRowLeftOut
+	}
+	return UploadRef[T]{}, fmt.Errorf("%s %d hasn't been sent", kind, rowID)
+}
+
+// readUploadRow reads the row of entry as an upload row. rows are the rows
+// already in the upload, or left out of it. It returns no row for a model trace the cloud
 // would refuse, which is left out so the rest of the trace can be sent.
-func (u *Uploader) readUploadRow(ctx context.Context, entry *trace.TraceUploadEntry, rowIndexes map[uploadRowKey]int) (*UploadRow, error) {
+func (u *Uploader) readUploadRow(ctx context.Context, entry *trace.TraceUploadEntry, rows *builtRows) (*UploadRow, error) {
 	switch entry.Kind {
 	case trace.TraceUploadKindRequest:
 		request, err := u.requestQueries.FindByID(ctx, trace.TraceRequestID(entry.RowID))
@@ -369,7 +427,7 @@ func (u *Uploader) readUploadRow(ctx context.Context, entry *trace.TraceUploadEn
 		if err != nil {
 			return nil, err
 		}
-		requestRef, err := buildRef[trace.TraceRequest](ctx, u, trace.TraceUploadKindRequest, entry.RowID, rowIndexes)
+		requestRef, err := buildRef[trace.TraceRequest](ctx, u, trace.TraceUploadKindRequest, entry.RowID, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -388,13 +446,13 @@ func (u *Uploader) readUploadRow(ctx context.Context, entry *trace.TraceUploadEn
 		if err != nil {
 			return nil, err
 		}
-		requestRef, err := buildRef[trace.TraceRequest](ctx, u, trace.TraceUploadKindRequest, int64(hop.TraceRequestID), rowIndexes)
+		requestRef, err := buildRef[trace.TraceRequest](ctx, u, trace.TraceUploadKindRequest, int64(hop.TraceRequestID), rows)
 		if err != nil {
 			return nil, err
 		}
 		uploaded := &UploadHop{CreatedAt: hop.CreatedAt, Request: requestRef, LinkID: hop.LinkID, ActionID: hop.ActionID}
 		if hop.ParentID.HasValue() {
-			parentRef, err := buildRef[trace.TraceHop](ctx, u, trace.TraceUploadKindHop, int64(hop.ParentID.Value()), rowIndexes)
+			parentRef, err := buildRef[trace.TraceHop](ctx, u, trace.TraceUploadKindHop, int64(hop.ParentID.Value()), rows)
 			if err != nil {
 				return nil, err
 			}
@@ -407,7 +465,7 @@ func (u *Uploader) readUploadRow(ctx context.Context, entry *trace.TraceUploadEn
 		if err != nil {
 			return nil, err
 		}
-		hopRef, err := buildRef[trace.TraceHop](ctx, u, trace.TraceUploadKindHop, int64(message.HopID), rowIndexes)
+		hopRef, err := buildRef[trace.TraceHop](ctx, u, trace.TraceUploadKindHop, int64(message.HopID), rows)
 		if err != nil {
 			return nil, err
 		}
@@ -439,7 +497,7 @@ func (u *Uploader) readUploadRow(ctx context.Context, entry *trace.TraceUploadEn
 			log.Warn(ctx, "trace upload: leaving out a model trace the cloud would refuse", "model_trace", model.ID.ExternalRepresentation(), "error", err)
 			return nil, nil
 		}
-		messageRef, err := buildRef[trace.TraceMessage](ctx, u, trace.TraceUploadKindMessage, int64(model.TraceMessageID), rowIndexes)
+		messageRef, err := buildRef[trace.TraceMessage](ctx, u, trace.TraceUploadKindMessage, int64(model.TraceMessageID), rows)
 		if err != nil {
 			return nil, err
 		}

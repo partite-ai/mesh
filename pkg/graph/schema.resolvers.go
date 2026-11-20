@@ -1000,9 +1000,11 @@ func (r *meshSnapshotResolver) MeshID(ctx context.Context, obj *trace1.MeshSnaps
 
 // ModelSetName is the resolver for the modelSetName field.
 func (r *meshSnapshotResolver) ModelSetName(ctx context.Context, obj *trace1.MeshSnapshot) (*string, error) {
+	// A snapshot sent by a mesh that had no model set ID for its version has
+	// none.
 	modelSetID, err := obj.ModelSetID.Decode()
 	if err != nil {
-		return nil, err
+		return nil, nil
 	}
 	modelSet, err := r.modelSetQueries.GetModelSet(ctx, modelSetID)
 	if err != nil {

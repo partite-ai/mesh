@@ -39,7 +39,7 @@ func (q *generatedTraceUploadEntryQueries) getDb() modelg.DB {
 
 var _ traceUploadEntryQueries = (*generatedTraceUploadEntryQueries)(nil)
 
-func (q *generatedTraceUploadEntryQueries) CountQueuedAfter(ctx context.Context, seq int64) ([]TraceUploadCount, error) {
+func (q *generatedTraceUploadEntryQueries) ClearUploadKey(ctx context.Context, traceID TraceID, uploadKey string) error {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -51,69 +51,21 @@ func (q *generatedTraceUploadEntryQueries) CountQueuedAfter(ctx context.Context,
 	}
 	_ = collectErr__
 
-	sqlText__ += "SELECT t.conversation_id, COUNT(*) AS rows "
-	sqlText__ += "FROM trace_upload_entry e "
-	sqlText__ += "JOIN trace t ON t.id = e.trace_id "
-	sqlText__ += "WHERE e.seq > "
-	sqlText__ += vars__.CreatePlaceholder("seq", seq)
+	sqlText__ += "UPDATE trace_upload_entry "
+	sqlText__ += "SET upload_key = NULL "
+	sqlText__ += "WHERE trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
 	sqlText__ += " "
-	sqlText__ += "GROUP BY t.conversation_id; "
+	sqlText__ += "AND sent_at IS NULL AND upload_key = "
+	sqlText__ += vars__.CreatePlaceholder("upload_key", uploadKey)
+	sqlText__ += " "
+	sqlText__ += "; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return nil, buildErr
+		return buildErr
 	}
-
-	var allRows__ []TraceUploadCount
-
-	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
-
-	var targets__ []any
-	for row__, err__ := range rowItr__ {
-		if err__ != nil {
-			return nil, err__
-		}
-
-		cols__, err__ := row__.Columns()
-		if err__ != nil {
-			return nil, err__
-		}
-		if targets__ == nil {
-			targets__ = make([]any, len(cols__))
-		}
-
-		var result__ TraceUploadCount
-
-		for i__, colName__ := range cols__ {
-			switch colName__ {
-
-			case "conversation_id":
-				targets__[i__] = &result__.ConversationID
-
-			case "rows":
-				targets__[i__] = &result__.Rows
-
-			default:
-				if !strings.HasPrefix(colName__, "$$") {
-					return nil, fmt.Errorf("unexpected column %s", colName__)
-				}
-				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
-				if contextVarTarget__ == nil {
-					var dummy any
-					contextVarTarget__ = &dummy
-				}
-				targets__[i__] = contextVarTarget__
-			}
-		}
-
-		if err := row__.Scan(targets__...); err != nil {
-			return nil, err
-		}
-
-		allRows__ = append(allRows__, result__)
-
-	}
-
-	return allRows__, nil
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
 
 }
 
@@ -222,54 +174,6 @@ func (q *generatedTraceUploadEntryQueries) FindEntry(ctx context.Context, kind T
 	}
 
 	return &result__, sql.ErrNoRows
-
-}
-
-func (q *generatedTraceUploadEntryQueries) FindLastSeq(ctx context.Context) (int64, error) {
-	var sqlText__ string
-	vars__ := q.db.CreateVariablesScope()
-	var queryBuildErrs__ []error
-	collectErr__ := func(s string, err error) string {
-		if err != nil {
-			queryBuildErrs__ = append(queryBuildErrs__, err)
-		}
-		return s
-	}
-	_ = collectErr__
-
-	sqlText__ += "SELECT COALESCE(MAX(seq), 0) FROM trace_upload_entry; "
-
-	var result__ int64
-
-	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return result__, buildErr
-	}
-
-	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
-
-	var targets__ []any
-
-	for row__, err__ := range rowIter__ {
-		if err__ != nil {
-			return result__, err__
-		}
-
-		if targets__ == nil {
-
-			targets__ = []any{
-
-				&result__,
-			}
-
-		}
-
-		if err := row__.Scan(targets__...); err != nil {
-			return result__, err
-		}
-		return result__, nil
-	}
-
-	return result__, sql.ErrNoRows
 
 }
 
@@ -438,6 +342,34 @@ func (q *generatedTraceUploadEntryQueries) FindUnsentEntries(ctx context.Context
 	}
 
 	return allRows__, nil
+
+}
+
+func (q *generatedTraceUploadEntryQueries) MarkEntryLeftOut(ctx context.Context, seq int64, sentAt time.Time) error {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "UPDATE trace_upload_entry SET sent_at = "
+	sqlText__ += vars__.CreatePlaceholder("sent_at", sentAt)
+	sqlText__ += " "
+	sqlText__ += ", upload_key = NULL WHERE seq = "
+	sqlText__ += vars__.CreatePlaceholder("seq", seq)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return buildErr
+	}
+	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return err__
 
 }
 
@@ -647,7 +579,7 @@ func (q *generatedTraceUploadEntryQueries) QueueTrace(ctx context.Context, trace
 
 }
 
-func (q *generatedTraceUploadEntryQueries) QueueUnqueuedHops(ctx context.Context, traceID optional.Optional[TraceID]) error {
+func (q *generatedTraceUploadEntryQueries) QueueUnqueuedHops(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -674,14 +606,14 @@ func (q *generatedTraceUploadEntryQueries) QueueUnqueuedHops(ctx context.Context
 	sqlText__ += "ORDER BY h.id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 
-func (q *generatedTraceUploadEntryQueries) QueueUnqueuedMessages(ctx context.Context, traceID optional.Optional[TraceID]) error {
+func (q *generatedTraceUploadEntryQueries) QueueUnqueuedMessages(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -709,14 +641,14 @@ func (q *generatedTraceUploadEntryQueries) QueueUnqueuedMessages(ctx context.Con
 	sqlText__ += "ORDER BY m.id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 
-func (q *generatedTraceUploadEntryQueries) QueueUnqueuedModels(ctx context.Context, traceID optional.Optional[TraceID]) error {
+func (q *generatedTraceUploadEntryQueries) QueueUnqueuedModels(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -745,14 +677,14 @@ func (q *generatedTraceUploadEntryQueries) QueueUnqueuedModels(ctx context.Conte
 	sqlText__ += "ORDER BY mt.id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 
-func (q *generatedTraceUploadEntryQueries) QueueUnqueuedRequestStatuses(ctx context.Context, traceID optional.Optional[TraceID]) error {
+func (q *generatedTraceUploadEntryQueries) QueueUnqueuedRequestStatuses(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -779,14 +711,14 @@ func (q *generatedTraceUploadEntryQueries) QueueUnqueuedRequestStatuses(ctx cont
 	sqlText__ += "ORDER BY r.id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 
-func (q *generatedTraceUploadEntryQueries) QueueUnqueuedRequests(ctx context.Context, traceID optional.Optional[TraceID]) error {
+func (q *generatedTraceUploadEntryQueries) QueueUnqueuedRequests(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -812,14 +744,14 @@ func (q *generatedTraceUploadEntryQueries) QueueUnqueuedRequests(ctx context.Con
 	sqlText__ += "ORDER BY r.id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 
-func (q *generatedTraceUploadEntryQueries) QueueUnqueuedTraces(ctx context.Context, traceID optional.Optional[TraceID]) error {
+func (q *generatedTraceUploadEntryQueries) QueueUnqueuedTraces(ctx context.Context, traceID optional.Optional[TraceID]) (sql.Result, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -845,10 +777,10 @@ func (q *generatedTraceUploadEntryQueries) QueueUnqueuedTraces(ctx context.Conte
 	sqlText__ += "ORDER BY t.id; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
-		return buildErr
+		return nil, buildErr
 	}
-	_, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
-	return err__
+	result__, err__ := q.db.Exec(ctx, sqlText__, vars__.QueryArguments()...)
+	return result__, err__
 
 }
 
@@ -899,7 +831,7 @@ func (q *generatedTraceUploadEntryQueries) SetUploadKey(ctx context.Context, tra
 	sqlText__ += "WHERE trace_id = "
 	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
 	sqlText__ += " "
-	sqlText__ += "AND sent_at IS NULL AND seq <= "
+	sqlText__ += "AND sent_at IS NULL AND upload_key IS NULL AND seq <= "
 	sqlText__ += vars__.CreatePlaceholder("last_seq", lastSeq)
 	sqlText__ += " "
 	sqlText__ += "; "

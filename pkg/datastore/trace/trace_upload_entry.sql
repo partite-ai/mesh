@@ -110,16 +110,6 @@ AND r.trace_id = :trace_id
 --endwhen
 ORDER BY r.id;
 
--- name: FindLastSeq
-SELECT COALESCE(MAX(seq), 0) FROM trace_upload_entry;
-
--- name: CountQueuedAfter
-SELECT t.conversation_id, COUNT(*) AS rows
-FROM trace_upload_entry e
-JOIN trace t ON t.id = e.trace_id
-WHERE e.seq > :seq
-GROUP BY t.conversation_id;
-
 -- name: FindTracesToUpload
 SELECT trace_id
 FROM trace_upload_entry
@@ -140,7 +130,7 @@ SELECT * FROM trace_upload_entry WHERE kind = :kind AND row_id = :row_id;
 -- name: SetUploadKey
 UPDATE trace_upload_entry
 SET upload_key = :upload_key
-WHERE trace_id = :trace_id AND sent_at IS NULL AND seq <= :last_seq;
+WHERE trace_id = :trace_id AND sent_at IS NULL AND upload_key IS NULL AND seq <= :last_seq;
 
 -- name: SetCloudID
 UPDATE trace_upload_entry SET cloud_id = :cloud_id WHERE seq = :seq;
@@ -149,3 +139,11 @@ UPDATE trace_upload_entry SET cloud_id = :cloud_id WHERE seq = :seq;
 UPDATE trace_upload_entry
 SET sent_at = :sent_at, upload_key = NULL
 WHERE trace_id = :trace_id AND sent_at IS NULL AND upload_key = :upload_key;
+
+-- name: ClearUploadKey
+UPDATE trace_upload_entry
+SET upload_key = NULL
+WHERE trace_id = :trace_id AND sent_at IS NULL AND upload_key = :upload_key;
+
+-- name: MarkEntryLeftOut
+UPDATE trace_upload_entry SET sent_at = :sent_at, upload_key = NULL WHERE seq = :seq;
