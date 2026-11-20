@@ -36,7 +36,7 @@ func (q *generatedWorkspacePendingDeleteQueries) getDb() modelg.DB {
 
 var _ workspacePendingDeleteQueries = (*generatedWorkspacePendingDeleteQueries)(nil)
 
-func (q *generatedWorkspacePendingDeleteQueries) ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, limit int) ([]*WorkspacePendingDelete, error) {
+func (q *generatedWorkspacePendingDeleteQueries) ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, maxAttempts int, limit int) ([]*WorkspacePendingDelete, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()
 	var queryBuildErrs__ []error
@@ -50,8 +50,12 @@ func (q *generatedWorkspacePendingDeleteQueries) ClaimWorkspacePendingDeletes(ct
 
 	sqlText__ += "SELECT id, workspace_id, scope, enqueued_at, last_attempt_at, attempts, last_error "
 	sqlText__ += "FROM workspace_pending_delete "
-	sqlText__ += "WHERE last_attempt_at IS NULL OR last_attempt_at < "
+	sqlText__ += "WHERE (last_attempt_at IS NULL OR last_attempt_at < "
 	sqlText__ += vars__.CreatePlaceholder("retry_after", retryAfter)
+	sqlText__ += " "
+	sqlText__ += ") "
+	sqlText__ += "AND attempts < "
+	sqlText__ += vars__.CreatePlaceholder("max_attempts", maxAttempts)
 	sqlText__ += " "
 	sqlText__ += "ORDER BY id "
 	sqlText__ += "LIMIT "

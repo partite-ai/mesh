@@ -9,7 +9,6 @@ package cleanup
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -77,8 +76,9 @@ func NewWorker(db *tx.DB, pending configuration.WorkspacePendingDeleteQueries, k
 // Run blocks until ctx is cancelled. Each tick claims up to BatchSize
 // pending deletes that either have never been attempted or were last
 // attempted before now-RetryAfter; each is processed in its own short
-// tx. Failures bump attempts and record last_error; rows that exceed
-// MaxAttempts stay in the table (logged loudly) for an operator.
+// tx. Failures bump attempts and record last_error; a row that reaches
+// MaxAttempts is logged once and stays in the table for an operator, and
+// isn't claimed again.
 func (w *Worker) Run(ctx context.Context) {
 	// Stagger the first tick so multiple binaries that share a DB don't
 	// all hit it at once on startup.
@@ -108,7 +108,7 @@ func (w *Worker) Run(ctx context.Context) {
 func (w *Worker) RunOnce(ctx context.Context) {
 	cutoff := time.Now().Add(-w.cfg.RetryAfter)
 	rows, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) ([]*configuration.WorkspacePendingDelete, error) {
-		return w.pending.ClaimWorkspacePendingDeletes(ctx, cutoff, w.cfg.BatchSize)
+		return w.pending.ClaimWorkspacePendingDeletes(ctx, cutoff, w.cfg.MaxAttempts, w.cfg.BatchSize)
 	})
 	if err != nil {
 		log.Error(ctx, "workspace pending delete: claim failed", "error", err)
@@ -134,12 +134,6 @@ func (w *Worker) RunOnce(ctx context.Context) {
 // queue cleanup); FS removal happens after the tx commits, since file
 // IO can't be transactional anyway.
 func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendingDelete) error {
-	if row.Attempts >= w.cfg.MaxAttempts {
-		log.Error(ctx, "workspace pending delete: max attempts reached, row stuck",
-			"id", row.ID, "workspace_id", row.WorkspaceID, "attempts", row.Attempts)
-		return errors.New("max attempts reached")
-	}
-
 	storageKey := workspace.StorageKey(row.WorkspaceID)
 	_, err := tx.DoTx(ctx, w.db, nil, func(ctx context.Context) (struct{}, error) {
 		if err := w.kvq.DeleteGlobalByWorkspaceID(ctx, storageKey); err != nil {
@@ -152,6 +146,10 @@ func (w *Worker) process(ctx context.Context, row *configuration.WorkspacePendin
 	})
 	if err != nil {
 		w.markFailed(ctx, row.ID, err)
+		if row.Attempts+1 >= w.cfg.MaxAttempts {
+			log.Error(ctx, "workspace pending delete: max attempts reached, row stuck; it won't be tried again",
+				"id", row.ID, "workspace_id", row.WorkspaceID, "attempts", row.Attempts+1)
+		}
 		return err
 	}
 

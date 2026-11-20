@@ -225,7 +225,7 @@ func TestWorker_FailureBumpsAttempts(t *testing.T) {
 	worker.RunOnce(ctx)
 
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		rows, err := pendingQueries.ClaimWorkspacePendingDeletes(ctx, time.Now().Add(time.Hour), 10)
+		rows, err := pendingQueries.ClaimWorkspacePendingDeletes(ctx, time.Now().Add(time.Hour), anyAttempts, 10)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -245,7 +245,46 @@ func TestWorker_FailureBumpsAttempts(t *testing.T) {
 	}
 }
 
+// Rows that have reached MaxAttempts are not claimed again, so a full batch of
+// them doesn't keep later deleted workspaces from being cleaned up.
+func TestWorker_StuckRowsDoNotHoldUpLaterOnes(t *testing.T) {
+	ctx := context.Background()
+	txDB, fsBackend, _ := setup(t)
+
+	dsQueries := configuration.NewWorkspaceQueries(txDB)
+	pendingQueries := configuration.NewWorkspacePendingDeleteQueries(txDB)
+	kvq := conversation.NewWorkspaceKVQueries(txDB)
+	deleteWorkspace := func(name string) {
+		t.Helper()
+		if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
+			row, err := dsQueries.CreateWorkspace(ctx, &configuration.WorkspaceCreateParams{Name: name, Scope: configuration.WorkspaceScopeGlobal})
+			if err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, dsQueries.DeleteWorkspace(ctx, row.ID)
+		}); err != nil {
+			t.Fatalf("delete workspace %s: %v", name, err)
+		}
+	}
+	config := cleanup.Config{BatchSize: 2, MaxAttempts: 1, RetryAfter: time.Nanosecond}
+
+	// Two rows, a whole batch, fail their one attempt and are stuck.
+	deleteWorkspace("stuck-1")
+	deleteWorkspace("stuck-2")
+	cleanup.NewWorker(txDB, pendingQueries, failingDrainer{err: errors.New("induced kv drain failure")}, fsBackend, config).RunOnce(ctx)
+
+	deleteWorkspace("later")
+	cleanup.NewWorker(txDB, pendingQueries, kvq, fsBackend, config).RunOnce(ctx)
+
+	if n := countPending(t, ctx, txDB, pendingQueries); n != 2 {
+		t.Errorf("%d pending deletes left, want the 2 stuck ones: the later workspace wasn't cleaned up", n)
+	}
+}
+
 // --- helpers ---------------------------------------------------------------
+
+// anyAttempts claims a pending delete however many times it was attempted.
+const anyAttempts = 1 << 30
 
 func setup(t *testing.T) (*tx.DB, filestore.Backend, string) {
 	t.Helper()
@@ -293,7 +332,7 @@ func countPending(t *testing.T, ctx context.Context, txDB *tx.DB, q configuratio
 	t.Helper()
 	var n int
 	if _, err := tx.DoTx(ctx, txDB, nil, func(ctx context.Context) (struct{}, error) {
-		rows, err := q.ClaimWorkspacePendingDeletes(ctx, time.Now().Add(time.Hour), 100)
+		rows, err := q.ClaimWorkspacePendingDeletes(ctx, time.Now().Add(time.Hour), anyAttempts, 100)
 		if err != nil {
 			return struct{}{}, err
 		}

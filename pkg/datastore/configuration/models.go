@@ -1440,7 +1440,7 @@ type WorkspacePendingDelete struct {
 }
 
 type workspacePendingDeleteQueries interface {
-	ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, limit int) ([]*WorkspacePendingDelete, error)
+	ClaimWorkspacePendingDeletes(ctx context.Context, retryAfter time.Time, maxAttempts int, limit int) ([]*WorkspacePendingDelete, error)
 	MarkWorkspacePendingDeleteFailed(ctx context.Context, id WorkspacePendingDeleteID, lastError string) error
 }
 
