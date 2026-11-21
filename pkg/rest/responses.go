@@ -218,7 +218,10 @@ func (r errorResponse) WriteResponse(w http.ResponseWriter) {
 
 	status := http.StatusInternalServerError
 	message := "Internal Server Error"
-	if ce, ok := errors.AsT[errors.CategorizedError](r.err); ok {
+	if errors.Is(r.err, errors.ErrStorageFull) {
+		status = http.StatusInsufficientStorage
+		message = "no storage left"
+	} else if ce, ok := errors.AsT[errors.CategorizedError](r.err); ok {
 		switch ce.ErrorCategory() {
 		case errors.ErrorCategoryValidation:
 			status = http.StatusBadRequest

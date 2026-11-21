@@ -3,6 +3,7 @@ package rest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"mime/multipart"
 	"net/http"
@@ -14,8 +15,10 @@ import (
 
 	"github.com/partite-ai/optional"
 
+	"github.com/partite-ai/mesh/pkg/asset"
 	"github.com/partite-ai/mesh/pkg/datastore/conversation/runtime"
 	"github.com/partite-ai/mesh/pkg/datastore/tx"
+	"github.com/partite-ai/mesh/pkg/errors"
 	"github.com/partite-ai/mesh/pkg/meshgraph"
 	"github.com/partite-ai/mesh/pkg/runtime/checkpoint"
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
@@ -148,5 +151,62 @@ func TestAnAttachedFileFillsAFieldTypedForAResource(t *testing.T) {
 	}
 	if blobs != 1 {
 		t.Errorf("the blob store holds %d blobs, want only the accepted request's file", blobs)
+	}
+}
+
+// fullAssetStore refuses every file, as the store of an owner with no room
+// left does.
+type fullAssetStore struct{ asset.AssetStore }
+
+func (fullAssetStore) StoreAsset(context.Context, *asset.AssetInfo) (asset.Asset, error) {
+	return nil, errors.WithMessage(errors.ErrStorageFull, "There is no room left. Delete files to make room.")
+}
+
+// A file the asset store has no room for is refused with 507 and the store's
+// message, which says how to make room.
+func TestAFileWithNoRoomIsRefusedWithInsufficientStorage(t *testing.T) {
+	var b mesh.Builder
+	agent := b.AddAgentNode("agent", &serializable.TMap{Properties: serializable.TProperties{
+		{Name: "file", Type: &serializable.TReference{ReferenceType: "resource"}, Required: true},
+	}}, "test agent", "", nil, 0, nil)
+	b.AddInput("ask", "ask", agent, &mesh.ResponseDescription{
+		Name:        "answer",
+		MessageType: &serializable.TMap{Properties: serializable.TProperties{{Name: "text", Type: &serializable.TString{}}}},
+	})
+	m, err := b.Build(modeltest.NewScript(), externaltool.NewSchemeToolExecutor(nil), inmemory.NewCheckpointer(), droppedWork{}, nil, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, db, assets := setupConversationStoreWithAssets(t, t.TempDir())
+	api := NewConversationAPI(db, oneBuiltMesh{m}, store, fullAssetStore{assets}, fixedBoundaries{}, runtime.NewBoundaryDecisionStore(db))
+	convo, err := tx.DoTx(context.Background(), db, &tx.Opts{}, func(ctx context.Context) (*runtime.Conversation, error) {
+		return store.NewConversation(ctx, "m1", "v1")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	_ = w.WriteField("params", `{"input":{"file":{"$ref":"attachment://a.txt"}}}`)
+	part, _ := w.CreateFormFile("attachments", "a.txt")
+	_, _ = part.Write([]byte("hello"))
+	_ = w.Close()
+	r := httptest.NewRequest(http.MethodPost, "/conversations/"+convo.ID()+"/requests", &body)
+	r.Header.Set("Content-Type", w.FormDataContentType())
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusInsufficientStorage {
+		t.Errorf("status %d, want 507", rec.Code)
+	}
+	var problem struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("body %q: %v", rec.Body, err)
+	}
+	if problem.Detail != "There is no room left. Delete files to make room." {
+		t.Errorf("detail = %q, want the store's message", problem.Detail)
 	}
 }

@@ -514,26 +514,29 @@ func (a *ConversationAPI) sendMessage(r *http.Request, m *mesh.Mesh, convo *runt
 func (a *ConversationAPI) ingestFiles(r *http.Request, convo *runtime.Conversation, files []*multipart.FileHeader) ([]resource.Handle, response) {
 	added := make([]resource.Handle, 0, len(files))
 	for _, file := range files {
-		stored, err := func() (asset.Asset, error) {
+		addedResource, err := func() (resource.Handle, error) {
 			f, err := file.Open()
 			if err != nil {
 				return nil, err
 			}
 			defer f.Close()
-			return a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
+			stored, err := a.assetStore.StoreAsset(r.Context(), &asset.AssetInfo{
 				Filename:      file.Filename,
 				ContentType:   file.Header.Get("Content-Type"),
 				ExposeToModel: true,
 				Size:          file.Size,
 				Body:          f,
 			})
+			if err != nil {
+				return nil, err
+			}
+			return convo.AddResource(r.Context(), resource.NewFile(stored))
 		}()
-		if err != nil {
-			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
-			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
-		}
-		addedResource, err := convo.AddResource(r.Context(), resource.NewFile(stored))
-		if err != nil {
+		switch {
+		case errors.Is(err, errors.ErrStorageFull):
+			// Its message says what is full and how to make room.
+			return nil, errorResponse{err}
+		case err != nil:
 			log.LogAttrs(r.Context(), slog.LevelError, "error ingesting file", slog.Any("error", err))
 			return nil, errorResponse{errors.Enhanced(err).WithUserMessage("error ingesting file")}
 		}
